@@ -1,0 +1,28 @@
+##### Agent and internal development docs #####
+CLAUDE.md
+.claude/
+docs/development/
+
+##### .NET build output #####
+bin/
+obj/
+artifacts/
+TestResults/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+
+##### Local secrets and state #####
+.env
+*.env
+!*.env.example
+secrets.env
+*.db
+*.db-shm
+*.db-wal
+
+##### OS #####
+Thumbs.db
+.DS_Store

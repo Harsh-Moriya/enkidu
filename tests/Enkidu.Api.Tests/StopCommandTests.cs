@@ -34,6 +34,7 @@ public sealed class StopCommandTests
         var service = StubService.Answering(
             $$"""{"version":"{{ProductVersion.Current}}","apiVersion":{{ApiV1.Version}},"processId":{{processId}}}""",
             Cancellation);
-        return await CliApp.RunAsync(["stop"], service.Installation).WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+        return await CliApp.RunAsync(["stop"], service.Installation, () => throw new UnreachableException())
+            .WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
     }
 }

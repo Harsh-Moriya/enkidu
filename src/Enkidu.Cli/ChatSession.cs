@@ -5,43 +5,99 @@ using Enkidu.Contracts;
 
 namespace Enkidu.Cli;
 
-/// <summary>A line-by-line chat in a new conversation: each line is a message, and its reply is shown as it arrives.</summary>
-internal sealed class ChatSession(ServiceClient service, TextReader input, TextWriter output)
+/// <summary>
+/// A chat in a new conversation. What is typed is a message, whose reply is shown as it arrives, unless it is a
+/// slash command.
+/// </summary>
+internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScreen screen)
 {
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
-    /// <summary>Runs until <c>/exit</c> or the end of the input.</summary>
+    /// <summary>Runs until <c>/exit</c>, the end of the input or Ctrl+C.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var conversation = await service.CreateConversationAsync(cancellationToken);
-        await output.WriteLineAsync("Type a message. /exit leaves, and the service keeps running.");
+        await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
         long seen = 0;
         while (true)
         {
-            await output.WriteAsync("> ");
-            await output.FlushAsync(cancellationToken);
-            var line = await input.ReadLineAsync(cancellationToken);
-            if (line is null)
-            {
-                // Leaves the shell's prompt on a line of its own.
-                await output.WriteLineAsync();
-                return;
-            }
-
-            // A Windows console hands over Ctrl+Z as a character rather than as the end of the input.
-            if (line.Trim() == "/exit" || line.StartsWith('\u001a'))
+            if (await read(cancellationToken) is not { } entry)
             {
                 return;
             }
 
+            var line = entry.Text;
             if (string.IsNullOrWhiteSpace(line))
             {
                 continue;
             }
 
-            await service.PostMessageAsync(conversation.Id, line, cancellationToken);
-            seen = await ShowReplyAsync(conversation.Id, seen, cancellationToken);
+            if (CommandName(line) is { } name)
+            {
+                if (!await RunCommandAsync(name))
+                {
+                    return;
+                }
+
+                continue;
+            }
+
+            using var interruptible = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, entry.Interrupted);
+            try
+            {
+                await service.PostMessageAsync(conversation.Id, line, interruptible.Token);
+                seen = await ShowReplyAsync(conversation.Id, seen, interruptible.Token);
+            }
+            // Ctrl+C leaves the chat, and the service carries on with the reply.
+            catch (OperationCanceledException) when (entry.Interrupted.IsCancellationRequested)
+            {
+                await screen.LineAsync();
+                return;
+            }
         }
+    }
+
+    // A line such as "/etc/hosts is missing" is a message, since no command name holds a second slash. So is one
+    // that starts with a space.
+    private static string? CommandName(string line)
+    {
+        if (!line.StartsWith('/') || line.Contains('\n'))
+        {
+            return null;
+        }
+
+        var name = line.Split((char[]?)null, 2)[0];
+        return name[1..].All(c => char.IsAsciiLetterOrDigit(c) || c == '-') ? name : null;
+    }
+
+    private SlashCommand[] Commands() =>
+    [
+        new("/help", "List the commands.", ShowHelpAsync),
+        new("/exit", "Leave the chat. The service keeps running.", () => Task.FromResult(false)),
+    ];
+
+    /// <returns>Whether the chat goes on.</returns>
+    private async Task<bool> RunCommandAsync(string name)
+    {
+        if (Commands().FirstOrDefault(command => command.Name == name) is { } known)
+        {
+            return await known.RunAsync();
+        }
+
+        await screen.NoticeAsync($"(There is no command {name}. /help lists the commands.)");
+        return true;
+    }
+
+    private async Task<bool> ShowHelpAsync()
+    {
+        foreach (var command in Commands())
+        {
+            await screen.LineAsync($"{command.Name}  {command.Description}");
+        }
+
+        await screen.HintAsync("At a terminal, Shift+Enter starts a new line and the up arrow recalls earlier messages.");
+        await screen.HintAsync("Start a line with a space to send a message that begins with a slash.");
+        return true;
     }
 
     /// <summary>Writes the reply of the turn that follows event <paramref name="after"/>.</summary>
@@ -66,18 +122,18 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
                 case EventTypes.TurnCompleted:
                     if (shown.Length > 0)
                     {
-                        await output.WriteLineAsync();
+                        await screen.LineAsync();
                     }
 
                     var ended = entry.Data.Deserialize(Json.TurnCompletedData)!;
                     if (ended.Status == TurnStatuses.Failed)
                     {
                         var reason = ended.Error?.Message ?? "The service log has the details.";
-                        await output.WriteLineAsync($"(The reply failed. {TerminalText.Clean(reason)})");
+                        await screen.FailureAsync($"(The reply failed. {reason})");
                     }
                     else if (ended.Status == TurnStatuses.Interrupted)
                     {
-                        await output.WriteLineAsync("(The reply was interrupted.)");
+                        await screen.NoticeAsync("(The reply was interrupted.)");
                     }
 
                     return entry.Seq;
@@ -91,7 +147,11 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
     {
         // Counted as received, so that it lines up with the finished reply.
         shown.Append(text);
-        await output.WriteAsync(TerminalText.Clean(text));
-        await output.FlushAsync(cancellationToken);
+        await screen.WriteAsync(text, cancellationToken);
     }
+
+    /// <param name="Name">What is typed, with its slash.</param>
+    /// <param name="Description">What it does, as <c>/help</c> says it.</param>
+    /// <param name="RunAsync">Does it, and answers whether the chat goes on.</param>
+    private sealed record SlashCommand(string Name, string Description, Func<Task<bool>> RunAsync);
 }

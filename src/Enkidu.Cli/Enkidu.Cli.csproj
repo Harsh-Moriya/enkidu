@@ -5,6 +5,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="PrettyPrompt" />
+    <PackageReference Include="Spectre.Console" />
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Enkidu.Api.Tests" />
   </ItemGroup>
 </Project>

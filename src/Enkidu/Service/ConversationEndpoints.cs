@@ -13,8 +13,17 @@ internal static class ConversationEndpoints
 {
     public static void MapConversations(this WebApplication app, ConversationStore conversations, EventLog events, TurnRunner turns)
     {
-        app.MapPost(ApiV1.Conversations, (CreateConversationRequest? request) =>
-            TypedResults.Created((string?)null, conversations.Create(request?.SpaceId)));
+        app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
+        {
+            var folder = request?.WorkingDirectory;
+            if (folder is not null && !(Path.IsPathFullyQualified(folder) && Directory.Exists(folder)))
+            {
+                return Invalid("workingDirectory must be the full path of a folder on the service's computer.");
+            }
+
+            return TypedResults.Created(
+                (string?)null, conversations.Create(request?.SpaceId, folder is null ? null : Path.GetFullPath(folder)));
+        });
 
         app.MapPost(ApiV1.MessagesRoute, (Guid conversationId, PostMessageRequest request) =>
         {

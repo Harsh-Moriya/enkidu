@@ -1,4 +1,3 @@
-using System.Text;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 
@@ -14,16 +13,11 @@ public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status
 
 /// <summary>Answers queued turns, one at a time within a conversation, whether or not any client is connected.</summary>
 /// <param name="conversations">The turns and what is said in them.</param>
-/// <param name="model">Writes the replies.</param>
+/// <param name="agent">Answers each turn.</param>
 /// <param name="defaultModel">Answers conversations that name no model of their own.</param>
-/// <param name="instructions">Gives the system prompt as it is now.</param>
 /// <param name="report">Told how each turn ended, for the log.</param>
 public sealed class TurnRunner(
-    ConversationStore conversations,
-    IChatModel model,
-    string defaultModel,
-    Func<string> instructions,
-    Action<TurnReport> report)
+    ConversationStore conversations, AgentLoop agent, string defaultModel, Action<TurnReport> report)
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
@@ -164,33 +158,7 @@ public sealed class TurnRunner(
                 return;
             }
 
-            var request = new ModelRequest(modelId, instructions(), conversations.History(conversationId, turn.TurnId), Tools: []);
-            var messageId = Guid.CreateVersion7();
-            var reply = new StringBuilder();
-            ReplyEnd? end = null;
-            await foreach (var output in model.ReplyAsync(request, cancel.Token))
-            {
-                switch (output)
-                {
-                    case ReplyText { Text: var text }:
-                        reply.Append(text);
-                        conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turn.TurnId, text));
-                        break;
-
-                    case ReplyEnd last:
-                        end = last;
-                        break;
-                }
-            }
-
-            if (reply.Length == 0)
-            {
-                throw new ModelException(
-                    TurnErrorCodes.EmptyReply, $"The model returned no text (finish reason: {end?.FinishReason ?? "none"}).");
-            }
-
-            conversations.CompleteTurn(
-                conversationId, new MessageData(messageId, turn.TurnId, MessageRoles.Assistant, reply.ToString()), end?.Usage);
+            await agent.AnswerAsync(conversationId, turn, modelId, cancel.Token);
             report(new TurnReport(conversationId, turn.TurnId, TurnStatuses.Completed, null));
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)

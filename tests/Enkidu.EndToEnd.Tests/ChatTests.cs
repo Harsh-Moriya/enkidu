@@ -67,6 +67,9 @@ public sealed class ChatTests : IAsyncLifetime
         var messages = asked.RootElement.GetProperty("messages").EnumerateArray().ToArray();
         Assert.Equal("system", messages[0].GetProperty("role").GetString());
         Assert.Contains("Mind the cedar.", messages[0].GetProperty("content").GetString());
+        // The chat's own folder, not the service's.
+        Assert.Contains($"The working folder is {Root},", messages[0].GetProperty("content").GetString());
+        Assert.Equal("read_file", asked.RootElement.GetProperty("tools")[0].GetProperty("function").GetProperty("name").GetString());
         Assert.Equal(["héllo ✓", Reply, "again"], messages[1..].Select(m => m.GetProperty("content").GetString()));
         Assert.Contains("Starting the enkidu service", first.Errors);
         var service = await FindServiceAsync(_deadline.Token);

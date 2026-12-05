@@ -51,6 +51,26 @@ public sealed class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_working_folder_must_be_the_full_path_of_a_folder_that_exists()
+    {
+        await _host.StartAsync(_model);
+
+        foreach (var folder in new[] { ".", Path.Combine(_host.Paths.Home, "gone"), _host.Paths.ConfigFile })
+        {
+            using var refused = await CreateAsync(folder);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        using var created = await CreateAsync(_host.Paths.Home);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(_host.Paths.Home, (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!.WorkingDirectory);
+
+        Task<HttpResponseMessage> CreateAsync(string folder) => _host.Client.PostAsJsonAsync(
+            ApiV1.Conversations, new CreateConversationRequest(SpaceId: null, folder), Cancellation);
+    }
+
+    [Fact]
     public async Task A_running_turn_can_be_cancelled_only_through_its_own_conversation()
     {
         await _host.StartAsync(_model);

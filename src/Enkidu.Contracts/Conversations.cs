@@ -1,9 +1,10 @@
 namespace Enkidu.Contracts;
 
 /// <param name="SpaceId">The permanent id of the space the conversation belongs to; null for the global layer.</param>
-public sealed record CreateConversationRequest(Guid? SpaceId);
+/// <param name="WorkingDirectory">The full path, on the service's computer, of the folder tools work in.</param>
+public sealed record CreateConversationRequest(Guid? SpaceId, string? WorkingDirectory = null);
 
-public sealed record Conversation(Guid Id, Guid? SpaceId, DateTimeOffset CreatedAt);
+public sealed record Conversation(Guid Id, Guid? SpaceId, DateTimeOffset CreatedAt, string? WorkingDirectory = null);
 
 public sealed record PostMessageRequest(string Content);
 

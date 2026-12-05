@@ -71,9 +71,13 @@ internal sealed class ServiceClient : IDisposable
         }
     }
 
-    public async Task<Conversation> CreateConversationAsync(CancellationToken cancellationToken)
+    public async Task<Conversation> CreateConversationAsync(string workingDirectory, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsync(ApiV1.Conversations, content: null, cancellationToken);
+        using var response = await _http.PostAsJsonAsync(
+            ApiV1.Conversations,
+            new CreateConversationRequest(SpaceId: null, workingDirectory),
+            Json.CreateConversationRequest,
+            cancellationToken);
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.Conversation, cancellationToken))!;
     }

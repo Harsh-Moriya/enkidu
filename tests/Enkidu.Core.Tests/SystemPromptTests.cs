@@ -14,12 +14,14 @@ public sealed class SystemPromptTests : IDisposable
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(_home.Paths.UserFile, " \n\n");
 
-        var bare = Build();
+        var bare = Build(folder: null);
         File.WriteAllText(_home.Paths.InstructionsFile, "Answer in French.\n");
         File.WriteAllText(_home.Paths.UserFile, "Lives in Pune.\n");
-        var filled = Build();
+        var filled = Build("/projects/site");
 
         Assert.StartsWith("You are Enkidu,", bare);
+        Assert.Contains("This conversation has no working folder.", bare);
+        Assert.Contains("The working folder is /projects/site, and a relative path starts there.", filled);
         Assert.DoesNotContain(".md", bare);
         Assert.Contains(
             "\n\n# Instructions from ENKIDU.md\n\nAnswer in French."
@@ -28,7 +30,7 @@ public sealed class SystemPromptTests : IDisposable
         Assert.EndsWith("Today is 2026-03-04.", filled);
     }
 
-    private string Build() => SystemPrompt.Build(_home.Paths, new FixedTime());
+    private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);
 
     private sealed class FixedTime : TimeProvider
     {

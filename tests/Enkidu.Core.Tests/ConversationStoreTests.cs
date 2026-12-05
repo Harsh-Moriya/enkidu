@@ -28,7 +28,7 @@ public sealed class ConversationStoreTests : IDisposable
         Assert.Equal(
             new MessageData(posted.MessageId, posted.TurnId, MessageRoles.User, "hello"),
             TemporaryStore.Data<MessageData>(events[0]));
-        Assert.Equal(new QueuedTurn(posted.TurnId, null), Conversations.NextQueuedTurn(first));
+        Assert.Equal(new QueuedTurn(posted.TurnId, null, null), Conversations.NextQueuedTurn(first));
         Assert.Equal([1L, 2L], _store.Events.Read(second, after: 0).Select(e => e.Seq));
     }
 

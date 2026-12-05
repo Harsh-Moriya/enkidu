@@ -23,8 +23,17 @@ public static class EventTypes
     /// <summary>The next piece of a reply being written. Removed once the reply completes. Payload: <see cref="MessageDeltaData"/>.</summary>
     public const string MessageDelta = "message.delta";
 
-    /// <summary>The whole reply, which replaces its pieces. Payload: <see cref="MessageData"/>.</summary>
+    /// <summary>
+    /// A whole reply, which replaces its pieces. A turn has several when the model calls tools, and one that
+    /// only calls them has no text. Payload: <see cref="MessageData"/>.
+    /// </summary>
     public const string MessageCompleted = "message.completed";
+
+    /// <summary>A tool the model called is being run. Payload: <see cref="ToolStartedData"/>.</summary>
+    public const string ToolStarted = "tool.started";
+
+    /// <summary>What the tool returned, which the model is given. Payload: <see cref="ToolCompletedData"/>.</summary>
+    public const string ToolCompleted = "tool.completed";
 
     /// <summary>A turn is over. Payload: <see cref="TurnCompletedData"/>.</summary>
     public const string TurnCompleted = "turn.completed";
@@ -57,6 +66,20 @@ public sealed record MessageData(Guid MessageId, Guid TurnId, string Role, strin
 public sealed record MessageDeltaData(Guid MessageId, Guid TurnId, string Text);
 
 public sealed record TurnData(Guid TurnId);
+
+/// <param name="TurnId">The turn the call belongs to.</param>
+/// <param name="CallId">Ties this to the call's result.</param>
+/// <param name="Name">The tool.</param>
+/// <param name="Arguments">JSON text as the model wrote it, which may not be valid.</param>
+public sealed record ToolStartedData(Guid TurnId, string CallId, string Name, string Arguments);
+
+/// <param name="MessageId">The message holding the result.</param>
+/// <param name="TurnId">The turn the call belongs to.</param>
+/// <param name="CallId">The call this answers.</param>
+/// <param name="Name">The tool.</param>
+/// <param name="Failed">Whether the call could not be done, and the content says why.</param>
+/// <param name="Content">What the tool returned, cut short when long.</param>
+public sealed record ToolCompletedData(Guid MessageId, Guid TurnId, string CallId, string Name, bool Failed, string Content);
 
 /// <param name="TurnId">The turn that ended.</param>
 /// <param name="Status">Completed, failed or interrupted.</param>
@@ -91,6 +114,8 @@ public static class TurnErrorCodes
     public const string ProviderTimeout = "provider_timeout";
 
     public const string EmptyReply = "empty_reply";
+
+    public const string StepLimit = "step_limit";
 
     public const string InternalError = "internal_error";
 }

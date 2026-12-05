@@ -9,14 +9,16 @@ namespace Enkidu.Cli;
 /// A chat in a new conversation. What is typed is a message, whose reply is shown as it arrives, unless it is a
 /// slash command.
 /// </summary>
-internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScreen screen)
+internal sealed class ChatSession(ServiceClient service, string workingDirectory, ReadEntry read, ChatScreen screen)
 {
+    private const int ShownArguments = 100;
+
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
     /// <summary>Runs until <c>/exit</c> or the end of the input.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        var conversation = await service.CreateConversationAsync(cancellationToken);
+        var conversation = await service.CreateConversationAsync(workingDirectory, cancellationToken);
         await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
         long seen = 0;
         while (true)
@@ -107,10 +109,11 @@ internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScr
         return true;
     }
 
-    /// <summary>Writes the reply of the turn that follows event <paramref name="after"/>.</summary>
+    /// <summary>Writes the replies and tool calls of the turn that follows event <paramref name="after"/>.</summary>
     /// <returns>The number of the event that ended the turn.</returns>
     private async Task<long> ShowReplyAsync(Guid conversationId, long after, CancellationToken cancellationToken)
     {
+        // What has been shown of the message being written. A turn that calls tools has several.
         var shown = new StringBuilder();
         await foreach (var entry in service.FollowAsync(conversationId, after, cancellationToken))
         {
@@ -124,14 +127,25 @@ internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScr
                     // The full reply holds more than was shown when pieces were removed while the stream was down.
                     var reply = entry.Data.Deserialize(Json.MessageData)!.Content;
                     await ShowAsync(shown, reply[shown.Length..], cancellationToken);
+                    await EndLineAsync(shown);
+                    break;
+
+                case EventTypes.ToolStarted:
+                    var call = entry.Data.Deserialize(Json.ToolStartedData)!;
+                    await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                    break;
+
+                case EventTypes.ToolCompleted:
+                    var result = entry.Data.Deserialize(Json.ToolCompletedData)!;
+                    if (result.Failed)
+                    {
+                        await screen.NoticeAsync($"({result.Name} failed: {OnOneLine(result.Content)})");
+                    }
+
                     break;
 
                 case EventTypes.TurnCompleted:
-                    if (shown.Length > 0)
-                    {
-                        await screen.LineAsync();
-                    }
-
+                    await EndLineAsync(shown);
                     var ended = entry.Data.Deserialize(Json.TurnCompletedData)!;
                     if (ended.Status == TurnStatuses.Failed)
                     {
@@ -155,6 +169,23 @@ internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScr
         // Counted as received, so that it lines up with the finished reply.
         shown.Append(text);
         await screen.WriteAsync(text, cancellationToken);
+    }
+
+    private async Task EndLineAsync(StringBuilder shown)
+    {
+        // Models often end what they say before a call with a line break of their own.
+        if (shown.Length > 0 && shown[^1] != '\n')
+        {
+            await screen.LineAsync();
+        }
+
+        shown.Clear();
+    }
+
+    private static string OnOneLine(string text)
+    {
+        var line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= ShownArguments ? line : line[..ShownArguments] + "...";
     }
 
     /// <param name="Name">What is typed, with its slash.</param>

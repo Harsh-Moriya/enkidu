@@ -69,8 +69,19 @@ public static class CliApp
         var output = OpenOutput();
         // Set up after the output, whose encoding it takes over.
         var screen = new ChatScreen(output, Console.IsOutputRedirected ? null : AnsiConsole.Console);
-        await new ChatSession(service, input, screen).RunAsync(CancellationToken.None);
+        // The line editor needs a terminal on both sides.
+        if (Console.IsInputRedirected || Console.IsOutputRedirected)
+        {
+            await ChatSessionAsync(ChatInput.Lines(input, screen));
+        }
+        else
+        {
+            await using var editor = new LineEditor();
+            await ChatSessionAsync(editor.ReadAsync);
+        }
         return 0;
+
+        Task ChatSessionAsync(ReadEntry read) => new ChatSession(service, read, screen).RunAsync(CancellationToken.None);
     }
 
     // A Windows console otherwise passes text through a legacy code page, which loses most characters.

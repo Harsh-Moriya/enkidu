@@ -1,0 +1,112 @@
+using Enkidu.Cli;
+using PrettyPrompt.Consoles;
+
+namespace Enkidu.Api.Tests;
+
+public sealed class LineEditorTests
+{
+    private static readonly ConsoleKeyInfo Enter = Key(ConsoleKey.Enter, '\r');
+    private static readonly ConsoleKeyInfo ShiftEnter = Key(ConsoleKey.Enter, '\r', ConsoleModifiers.Shift);
+    private static readonly ConsoleKeyInfo Up = Key(ConsoleKey.UpArrow);
+    private static readonly ConsoleKeyInfo Home = Key(ConsoleKey.Home);
+    private static readonly ConsoleKeyInfo CtrlC = Key(ConsoleKey.C, '\u0003', ConsoleModifiers.Control);
+    private static readonly ConsoleKeyInfo CtrlD = Key(ConsoleKey.D, '\u0004', ConsoleModifiers.Control);
+
+    private readonly Keyboard _keyboard = new();
+
+    [Fact]
+    public async Task A_message_can_span_lines_and_be_recalled()
+    {
+        await using var editor = new LineEditor(_keyboard);
+        _keyboard.Type("one");
+        _keyboard.Press(ShiftEnter);
+        _keyboard.Type("two");
+        _keyboard.Press(Enter, Up, Enter);
+
+        Assert.Equal("one\ntwo", (await ReadAsync(editor))?.Text);
+        Assert.Equal("one\ntwo", (await ReadAsync(editor))?.Text);
+    }
+
+    [Fact]
+    public async Task Ctrl_C_throws_away_what_is_typed_and_leaves_when_nothing_is()
+    {
+        await using var editor = new LineEditor(_keyboard);
+        _keyboard.Type("never mind");
+        _keyboard.Press(CtrlC, CtrlC);
+
+        Assert.Equal("", (await ReadAsync(editor))?.Text);
+        Assert.Null(await ReadAsync(editor));
+    }
+
+    [Fact]
+    public async Task Ctrl_D_deletes_in_a_message_and_leaves_an_empty_prompt()
+    {
+        await using var editor = new LineEditor(_keyboard);
+        _keyboard.Type("ab");
+        _keyboard.Press(Home, CtrlD, Enter, CtrlD);
+
+        Assert.Equal("b", (await ReadAsync(editor))?.Text);
+        Assert.Null(await ReadAsync(editor));
+    }
+
+    // Reading keys blocks, so a prompt that wants more of them than were pressed must not block the test.
+    private static Task<ChatEntry?> ReadAsync(LineEditor editor) =>
+        Task.Run(() => editor.ReadAsync(TestContext.Current.CancellationToken))
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+    private static ConsoleKeyInfo Key(ConsoleKey key, char character = '\0', ConsoleModifiers modifiers = 0) =>
+        new(
+            character,
+            key,
+            modifiers.HasFlag(ConsoleModifiers.Shift),
+            modifiers.HasFlag(ConsoleModifiers.Alt),
+            modifiers.HasFlag(ConsoleModifiers.Control));
+
+    /// <summary>A terminal whose keys are pressed one at a time and whose screen nobody reads.</summary>
+    private sealed class Keyboard : IConsole
+    {
+        private readonly Queue<ConsoleKeyInfo> _pressed = new();
+
+        public void Press(params ConsoleKeyInfo[] keys)
+        {
+            foreach (var key in keys)
+            {
+                _pressed.Enqueue(key);
+            }
+        }
+
+        public void Type(string text) =>
+            Press([.. text.Select(c => Key(c == ' ' ? ConsoleKey.Spacebar : ConsoleKey.A + (char.ToUpperInvariant(c) - 'A'), c))]);
+
+        // Keys that arrive together would be taken for pasted text.
+        public bool KeyAvailable => false;
+
+        public ConsoleKeyInfo ReadKey(bool intercept) => _pressed.Dequeue();
+
+        public int CursorTop => 0;
+        public int BufferWidth => 80;
+        public int WindowHeight => 30;
+        public int WindowTop => 0;
+        public bool IsErrorRedirected => true;
+        public bool CaptureControlC { get; set; }
+
+        public event ConsoleCancelEventHandler CancelKeyPress
+        {
+            add { }
+            remove { }
+        }
+
+        public void Write(string? value) { }
+        public void WriteLine(string? value) { }
+        public void WriteError(string? value) { }
+        public void WriteErrorLine(string? value) { }
+        public void Write(ReadOnlySpan<char> value) { }
+        public void WriteLine(ReadOnlySpan<char> value) { }
+        public void WriteError(ReadOnlySpan<char> value) { }
+        public void WriteErrorLine(ReadOnlySpan<char> value) { }
+        public void Clear() { }
+        public void ShowCursor() { }
+        public void HideCursor() { }
+        public void InitVirtualTerminalProcessing() { }
+    }
+}

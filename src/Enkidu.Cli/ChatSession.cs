@@ -9,11 +9,11 @@ namespace Enkidu.Cli;
 /// A chat in a new conversation. What is typed is a message, whose reply is shown as it arrives, unless it is a
 /// slash command.
 /// </summary>
-internal sealed class ChatSession(ServiceClient service, TextReader input, ChatScreen screen)
+internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScreen screen)
 {
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
-    /// <summary>Runs until <c>/exit</c> or the end of the input.</summary>
+    /// <summary>Runs until <c>/exit</c>, the end of the input or Ctrl+C.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var conversation = await service.CreateConversationAsync(cancellationToken);
@@ -21,21 +21,12 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, ChatS
         long seen = 0;
         while (true)
         {
-            await screen.WriteAsync("> ", cancellationToken);
-            var line = await input.ReadLineAsync(cancellationToken);
-            if (line is null)
-            {
-                // Leaves the shell's prompt on a line of its own.
-                await screen.LineAsync();
-                return;
-            }
-
-            // A Windows console hands over Ctrl+Z as a character rather than as the end of the input.
-            if (line.StartsWith('\u001a'))
+            if (await read(cancellationToken) is not { } entry)
             {
                 return;
             }
 
+            var line = entry.Text;
             if (string.IsNullOrWhiteSpace(line))
             {
                 continue;
@@ -51,8 +42,18 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, ChatS
                 continue;
             }
 
-            await service.PostMessageAsync(conversation.Id, line, cancellationToken);
-            seen = await ShowReplyAsync(conversation.Id, seen, cancellationToken);
+            using var interruptible = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, entry.Interrupted);
+            try
+            {
+                await service.PostMessageAsync(conversation.Id, line, interruptible.Token);
+                seen = await ShowReplyAsync(conversation.Id, seen, interruptible.Token);
+            }
+            // Ctrl+C leaves the chat, and the service carries on with the reply.
+            catch (OperationCanceledException) when (entry.Interrupted.IsCancellationRequested)
+            {
+                await screen.LineAsync();
+                return;
+            }
         }
     }
 
@@ -94,6 +95,7 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, ChatS
             await screen.LineAsync($"{command.Name}  {command.Description}");
         }
 
+        await screen.HintAsync("At a terminal, Shift+Enter starts a new line and the up arrow recalls earlier messages.");
         await screen.HintAsync("Start a line with a space to send a message that begins with a slash.");
         return true;
     }

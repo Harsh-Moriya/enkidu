@@ -114,6 +114,24 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_interrupt_during_a_reply_leaves_the_chat_and_the_reply_carries_on()
+    {
+        _model.ReplyTo("question").TryWrite("half");
+        using var interrupt = new CancellationTokenSource();
+        var chat = ChatAsync(
+            _host.Service.Address,
+            _ => Task.FromResult<ChatEntry?>(new ChatEntry("question", interrupt.Token)),
+            new ChatScreen(_screen));
+        await _screen.ShowsAsync("half", _deadline.Token);
+
+        await interrupt.CancelAsync();
+        await chat;
+        _model.ReplyTo("question").Complete();
+
+        await WaitForCompletionAsync();
+    }
+
+    [Fact]
     public async Task A_reply_cut_short_by_the_service_stopping_is_marked_as_interrupted()
     {
         _model.ReplyTo("question").TryWrite("half");
@@ -155,8 +173,14 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
     private async Task ChatAsync(Uri address, string typed, IAnsiConsole? colors = null)
     {
+        var screen = new ChatScreen(_screen, colors);
+        await ChatAsync(address, ChatInput.Lines(new StringReader(typed), screen), screen);
+    }
+
+    private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen)
+    {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
-        await new ChatSession(service, new StringReader(typed), new ChatScreen(_screen, colors)).RunAsync(_deadline.Token);
+        await new ChatSession(service, read, screen).RunAsync(_deadline.Token);
     }
 
     private async Task WaitForCompletionAsync()

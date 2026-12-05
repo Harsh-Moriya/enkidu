@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Enkidu/Enkidu.csproj" />
+    <Project Path="src/Enkidu.Cli/Enkidu.Cli.csproj" />
+    <Project Path="src/Enkidu.Contracts/Enkidu.Contracts.csproj" />
+    <Project Path="src/Enkidu.Core/Enkidu.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Enkidu.Core.Tests/Enkidu.Core.Tests.csproj" />
+    <Project Path="tests/Enkidu.EndToEnd.Tests/Enkidu.EndToEnd.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,14 +1,14 @@
 using System.Security.Cryptography;
 
-namespace Hudhud.Core;
+namespace Enkidu.Core;
 
 /// <summary>
 /// Reads secrets from environment variables and <c>secrets.env</c> (<c>NAME=value</c> lines, <c>#</c> comments).
 /// An environment variable wins over the file.
 /// </summary>
-public sealed class Secrets(HudhudPaths paths, Func<string, string?> environment)
+public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment)
 {
-    public const string ApiTokenName = "HUDHUD_API_TOKEN";
+    public const string ApiTokenName = "ENKIDU_API_TOKEN";
 
     public string? Find(string name)
     {

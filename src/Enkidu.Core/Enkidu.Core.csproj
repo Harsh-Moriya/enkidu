@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
-    <ProjectReference Include="../Hudhud.Contracts/Hudhud.Contracts.csproj" />
+    <ProjectReference Include="../Enkidu.Contracts/Enkidu.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

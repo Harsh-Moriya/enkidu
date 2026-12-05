@@ -2,7 +2,7 @@ using System.Data;
 using System.Globalization;
 using Dapper;
 
-namespace Hudhud.Core.Storage;
+namespace Enkidu.Core.Storage;
 
 /// <summary>How ids and times are stored as SQLite text.</summary>
 internal static class SqliteTypeHandlers

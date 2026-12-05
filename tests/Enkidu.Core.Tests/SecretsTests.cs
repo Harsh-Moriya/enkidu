@@ -1,4 +1,4 @@
-namespace Hudhud.Core.Tests;
+namespace Enkidu.Core.Tests;
 
 public sealed class SecretsTests : IDisposable
 {
@@ -16,13 +16,13 @@ public sealed class SecretsTests : IDisposable
         Assert.Matches("^[0-9a-f]{64}$", created);
         Assert.Equal(created, FileOnly.GetOrCreateApiToken());
         Assert.Equal(created, FileOnly.Find(Secrets.ApiTokenName));
-        Assert.Equal($"HUDHUD_API_TOKEN={created}\n", File.ReadAllText(_home.Paths.SecretsFile));
+        Assert.Equal($"ENKIDU_API_TOKEN={created}\n", File.ReadAllText(_home.Paths.SecretsFile));
     }
 
     [Theory]
     [InlineData("OTHER_KEY=keep-me", "\n")]
-    [InlineData("# HUDHUD_API_TOKEN=commented-out\nOTHER_KEY=keep-me\n", "")]
-    [InlineData("OTHER_KEY=keep-me\nHUDHUD_API_TOKEN=\n", "")]
+    [InlineData("# ENKIDU_API_TOKEN=commented-out\nOTHER_KEY=keep-me\n", "")]
+    [InlineData("OTHER_KEY=keep-me\nENKIDU_API_TOKEN=\n", "")]
     public void Creating_the_token_keeps_what_the_file_already_holds(string existing, string separator)
     {
         WriteSecretsFile(existing);
@@ -31,7 +31,7 @@ public sealed class SecretsTests : IDisposable
 
         Assert.Equal(token, FileOnly.Find(Secrets.ApiTokenName));
         Assert.Equal("keep-me", FileOnly.Find("OTHER_KEY"));
-        Assert.Equal($"{existing}{separator}HUDHUD_API_TOKEN={token}\n", File.ReadAllText(_home.Paths.SecretsFile));
+        Assert.Equal($"{existing}{separator}ENKIDU_API_TOKEN={token}\n", File.ReadAllText(_home.Paths.SecretsFile));
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public sealed class SecretsTests : IDisposable
     [Fact]
     public void A_token_already_in_the_file_is_used_even_with_spaces_around_it()
     {
-        WriteSecretsFile("  HUDHUD_API_TOKEN = from=file  \r\n");
+        WriteSecretsFile("  ENKIDU_API_TOKEN = from=file  \r\n");
 
         Assert.Equal("from=file", FileOnly.GetOrCreateApiToken());
     }

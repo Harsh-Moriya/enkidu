@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace Hudhud.Cli;
+namespace Enkidu.Cli;
 
 public static class CliApp
 {
@@ -11,11 +11,11 @@ public static class CliApp
             var version = typeof(CliApp).Assembly
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
                 .InformationalVersion;
-            Console.WriteLine($"hudhud {version}");
+            Console.WriteLine($"enkidu {version}");
             return 0;
         }
 
-        Console.Error.WriteLine("Usage: hudhud --version");
+        Console.Error.WriteLine("Usage: enkidu --version");
         return 1;
     }
 }

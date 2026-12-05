@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>enkidu</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Enkidu.Cli/Enkidu.Cli.csproj" />
+    <ProjectReference Include="../Enkidu.Core/Enkidu.Core.csproj" />
+  </ItemGroup>
+</Project>

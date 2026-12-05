@@ -1,8 +1,8 @@
-# Hudhud
+# Enkidu
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Hudhud is in early development. The executable currently only reports its version.
+Enkidu is in early development. The executable currently only reports its version.
 
 ## Requirements
 
@@ -19,5 +19,5 @@ dotnet test
 ## Run
 
 ```
-dotnet run --project src/Hudhud -- --version
+dotnet run --project src/Enkidu -- --version
 ```

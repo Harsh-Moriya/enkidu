@@ -2,19 +2,19 @@ using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
-namespace Hudhud.Core;
+namespace Enkidu.Core;
 
 /// <summary>Settings read from <c>config.yaml</c>.</summary>
-public sealed record HudhudConfig(int ServicePort)
+public sealed record EnkiduConfig(int ServicePort)
 {
     public const int DefaultServicePort = 47318;
 
     /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad value.</exception>
-    public static HudhudConfig Load(HudhudPaths paths)
+    public static EnkiduConfig Load(EnkiduPaths paths)
     {
         var port = Read(paths.ConfigFile)?.Service?.Port ?? DefaultServicePort;
         return port is >= 1 and <= 65535
-            ? new HudhudConfig(port)
+            ? new EnkiduConfig(port)
             : throw new InvalidDataException($"service.port in {paths.ConfigFile} must be between 1 and 65535, not {port}.");
     }
 

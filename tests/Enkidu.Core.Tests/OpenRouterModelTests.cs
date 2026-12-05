@@ -1,0 +1,250 @@
+using System.Net;
+using System.Text.Json;
+using Enkidu.Contracts;
+using Enkidu.Core.Models;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class OpenRouterModelTests : IDisposable
+{
+    private const string Key = "sk-test-0123";
+
+    private const string Hello = """{"choices":[{"index":0,"delta":{"role":"assistant","content":"Hel"},"finish_reason":null}]}""";
+
+    private const string Done =
+        """{"choices":[{"index":0,"delta":{"content":"lo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12,"completion_tokens":2,"total_tokens":14,"cost":0.0000021}}""";
+
+    private readonly StubHttp _stub = new();
+    private readonly SkippedWaits _time = new();
+    private readonly HttpClient _http;
+
+    public OpenRouterModelTests() => _http = new HttpClient(_stub);
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _http.Dispose();
+
+    [Fact]
+    public async Task A_streamed_reply_arrives_in_pieces_and_ends_with_what_it_cost()
+    {
+        _stub.Streams(Hello, Done, "[DONE]");
+
+        var outputs = await ReplyAsync(new ModelRequest(
+            "vendor/name", "Be brief.", [new ModelMessage(MessageRoles.User, "hi")], []));
+
+        Assert.Equal(
+            [new ReplyText("Hel"), new ReplyText("lo"), new ReplyEnd("stop", new ModelUsage(12, 2, 0.0000021))],
+            outputs);
+        var (request, body) = Assert.Single(_stub.Requests);
+        Assert.Equal("https://stub.test/api/v1/chat/completions", request.RequestUri!.AbsoluteUri);
+        Assert.Equal($"Bearer {Key}", request.Headers.Authorization!.ToString());
+        AssertJson(
+            """{"model":"vendor/name","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"hi"}],"stream":true}""",
+            body);
+    }
+
+    [Fact]
+    public async Task Tools_are_offered_and_a_call_arriving_in_fragments_is_put_together()
+    {
+        _stub.Streams(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_2","type":"function","function":{"name":"read_file","arguments":""}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_3","function":{"name":"shell","arguments":"{}"}},{"index":0,"function":{"arguments":"{\"pa"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\":1}"}}]},"finish_reason":"tool_calls"}]}""",
+            "[DONE]");
+        using var schema = JsonDocument.Parse("""{"type":"object"}""");
+        var earlier = new ToolCall("call_1", "read_file", "{}");
+
+        var outputs = await ReplyAsync(new ModelRequest(
+            "vendor/name",
+            null,
+            [
+                new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [earlier] },
+                new ModelMessage(MessageRoles.Tool, "contents") { ToolCallId = "call_1" },
+            ],
+            [new ToolDefinition("read_file", "Reads a file.", schema.RootElement)]));
+
+        Assert.Equal(
+            [
+                new ReplyToolCall(new ToolCall("call_2", "read_file", """{"path":1}""")),
+                new ReplyToolCall(new ToolCall("call_3", "shell", "{}")),
+                new ReplyEnd("tool_calls", null),
+            ],
+            outputs);
+        AssertJson(
+            """
+            {"model":"vendor/name","messages":[
+              {"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"read_file","arguments":"{}"}}]},
+              {"role":"tool","content":"contents","tool_call_id":"call_1"}],
+             "tools":[{"type":"function","function":{"name":"read_file","description":"Reads a file.","parameters":{"type":"object"}}}],
+             "stream":true}
+            """,
+            _stub.Requests[0].Body);
+    }
+
+    [Fact]
+    public async Task Passing_failures_are_tried_again_after_growing_or_requested_waits()
+    {
+        _stub.Fails(new HttpRequestException("no route"))
+            .Refuses(HttpStatusCode.TooManyRequests, "{}", retryAfter: TimeSpan.FromSeconds(7))
+            .Streams("""{"error":{"code":502,"message":"host down"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}""")
+            .Streams(Done, "[DONE]");
+
+        var outputs = await ReplyAsync(Question);
+
+        Assert.Equal(new ReplyText("lo"), outputs[0]);
+        Assert.Equal(4, _stub.Requests.Count);
+        Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(4)], _time.Waits);
+    }
+
+    [Fact]
+    public async Task A_failure_that_keeps_happening_is_reported_after_four_attempts()
+    {
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            _stub.Refuses(HttpStatusCode.ServiceUnavailable, "<html>gateway</html>");
+        }
+
+        var failure = await FailureAsync();
+
+        Assert.Equal(TurnErrorCodes.ProviderError, failure.Code);
+        Assert.Null(failure.ProviderMessage);
+        Assert.Equal(4, _stub.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, TurnErrorCodes.ProviderAuth)]
+    [InlineData(HttpStatusCode.PaymentRequired, TurnErrorCodes.InsufficientCredit)]
+    [InlineData(HttpStatusCode.Forbidden, TurnErrorCodes.RequestRejected)]
+    [InlineData(HttpStatusCode.NotFound, TurnErrorCodes.RequestRejected)]
+    public async Task A_refusal_that_will_not_pass_is_reported_at_once_with_the_providers_words(HttpStatusCode status, string code)
+    {
+        _stub.Refuses(status, """{"error":{"code":1,"message":"their explanation"}}""");
+
+        var failure = await FailureAsync();
+
+        Assert.Equal((code, "their explanation"), (failure.Code, failure.ProviderMessage));
+        Assert.DoesNotContain("their explanation", failure.ToString());
+        Assert.DoesNotContain(Key, failure.ToString());
+        Assert.Single(_stub.Requests);
+    }
+
+    [Fact]
+    public async Task A_refusal_sent_with_a_successful_status_is_still_a_refusal()
+    {
+        _stub.Refuses(HttpStatusCode.OK, """{"error":{"code":402,"message":"LONG"}}""".Replace("LONG", new string('x', 400)));
+
+        var failure = await FailureAsync();
+
+        Assert.Equal(TurnErrorCodes.InsufficientCredit, failure.Code);
+        Assert.Equal(new string('x', 300) + "...", failure.ProviderMessage);
+    }
+
+    [Fact]
+    public async Task A_wait_longer_than_half_a_minute_is_not_sat_out()
+    {
+        _stub.Refuses(HttpStatusCode.TooManyRequests, "{}", retryAfter: TimeSpan.FromSeconds(31));
+
+        var failure = await FailureAsync();
+
+        Assert.Equal(TurnErrorCodes.RateLimited, failure.Code);
+        Assert.Empty(_time.Waits);
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"code":429,"message":"slow down"},"choices":[{"delta":{"content":""},"finish_reason":"error"}]}""", TurnErrorCodes.RateLimited)]
+    [InlineData("""{"choices":[{"delta":{},"finish_reason":null,"error":{"code":"server_error","message":"broke"}}]}""", TurnErrorCodes.ProviderError)]
+    [InlineData("""{"choices":[{"delta":{},"finish_reason":"error"}]}""", TurnErrorCodes.ProviderUnreachable)]
+    [InlineData("not json", TurnErrorCodes.ProviderError)]
+    [InlineData(null, TurnErrorCodes.ProviderUnreachable)]
+    public async Task Once_part_of_a_reply_is_out_a_failure_ends_it_without_another_attempt(string? then, string code)
+    {
+        _stub.Streams(then is null ? [Hello] : [Hello, then]);
+        var received = new List<ModelOutput>();
+
+        var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question, received));
+
+        Assert.Equal(code, failure.Code);
+        Assert.Equal([new ReplyText("Hel")], received);
+        Assert.Single(_stub.Requests);
+    }
+
+    [Fact]
+    public async Task A_connection_lost_mid_reply_fails_it_but_one_lost_after_the_end_does_not()
+    {
+        _stub.Streams(new StalledStream(StubHttp.Events(Hello), new IOException("reset")))
+            .Streams(new StalledStream(StubHttp.Events(Done), new IOException("reset")));
+
+        var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question));
+        var whole = await ReplyAsync(Question);
+
+        Assert.Equal(TurnErrorCodes.ProviderUnreachable, failure.Code);
+        Assert.IsType<ReplyEnd>(whole[^1]);
+    }
+
+    [Fact]
+    public async Task A_reply_that_goes_silent_is_given_up_and_not_asked_for_again()
+    {
+        _stub.Streams(new StalledStream(StubHttp.Events(Hello)));
+
+        var failure = await Assert.ThrowsAsync<ModelException>(
+            () => ReplyAsync(Question, silenceLimit: TimeSpan.FromMilliseconds(200)));
+
+        Assert.Equal(TurnErrorCodes.ProviderTimeout, failure.Code);
+        Assert.Single(_stub.Requests);
+    }
+
+    [Fact]
+    public async Task Cancelling_ends_the_reply_as_cancelled_rather_than_failed()
+    {
+        _stub.Streams(new StalledStream(StubHttp.Events(Hello)));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var _ in Model().ReplyAsync(Question, stop.Token))
+            {
+                await stop.CancelAsync();
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(null, TurnErrorCodes.MissingApiKey)]
+    [InlineData("sk-“quoted”", TurnErrorCodes.ProviderAuth)]
+    [InlineData("sk-one\nsk-two", TurnErrorCodes.ProviderAuth)]
+    public async Task A_missing_or_impossible_key_is_reported_without_sending_or_repeating_it(string? key, string code)
+    {
+        var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question, key: key));
+
+        Assert.Equal(code, failure.Code);
+        Assert.Contains(OpenRouterModel.KeyName, failure.Message);
+        Assert.DoesNotContain("sk-", failure.ToString());
+        Assert.Empty(_stub.Requests);
+    }
+
+    private static ModelRequest Question => new("vendor/name", null, [new ModelMessage(MessageRoles.User, "hi")], []);
+
+    private static void AssertJson(string expected, string actual)
+    {
+        using var left = JsonDocument.Parse(expected);
+        using var right = JsonDocument.Parse(actual);
+        Assert.True(JsonElement.DeepEquals(left.RootElement, right.RootElement), actual);
+    }
+
+    private OpenRouterModel Model(string? key = Key, TimeSpan? silenceLimit = null) =>
+        new(_http, new Uri("https://stub.test/api/v1"), () => key, "the-secrets-file", _time, silenceLimit);
+
+    private Task<ModelException> FailureAsync() => Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question));
+
+    private async Task<List<ModelOutput>> ReplyAsync(
+        ModelRequest request, List<ModelOutput>? into = null, string? key = Key, TimeSpan? silenceLimit = null)
+    {
+        into ??= [];
+        await foreach (var output in Model(key, silenceLimit).ReplyAsync(request, Cancellation))
+        {
+            into.Add(output);
+        }
+
+        return into;
+    }
+}

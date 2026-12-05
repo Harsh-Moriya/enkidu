@@ -12,4 +12,10 @@ public sealed class ModelException(string code, string message, string? provider
 
     /// <summary>Shown to the user who asked, but never logged, as it may quote what they said.</summary>
     public string? ProviderMessage => providerMessage;
+
+    /// <summary>Whether asking again soon may work.</summary>
+    internal bool IsTransient { get; init; }
+
+    /// <summary>How long the provider asked to be left alone.</summary>
+    internal TimeSpan? RetryAfter { get; init; }
 }

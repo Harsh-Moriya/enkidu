@@ -12,8 +12,15 @@ internal static class BackgroundService
 
     public static async Task<ServiceClient> ConnectAsync(Installation installation, CancellationToken cancellationToken)
     {
-        if (await TryConnectAsync(installation.ReadEndpoint(), cancellationToken) is { } running)
+        var configured = installation.ReadEndpoint();
+        if (await TryConnectAsync(configured, cancellationToken) is { } running)
         {
+            if (configured.PendingPort is { } port)
+            {
+                await Console.Error.WriteLineAsync(
+                    $"The running service listens on port {configured.Address.Port}. Run `enkidu stop` for port {port} to take effect.");
+            }
+
             return running;
         }
 

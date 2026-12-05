@@ -11,15 +11,14 @@ internal static class BearerToken
     private const string Scheme = "Bearer ";
 
     /// <summary>Rejects every request without the token, including requests for paths that do not exist.</summary>
-    public static void RequireBearerToken(this WebApplication app, string token)
+    public static void RequireBearerToken(this WebApplication app, Func<string> currentToken)
     {
-        var expected = Digest(token);
         app.Use(async (context, next) =>
         {
             if (context.Request.Headers.Authorization is [{ } header]
                 && header.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase)
                 // Digests share one length, so the comparison time reveals nothing about the token, not even its length.
-                && CryptographicOperations.FixedTimeEquals(Digest(header[Scheme.Length..]), expected))
+                && CryptographicOperations.FixedTimeEquals(Digest(header[Scheme.Length..]), Digest(currentToken())))
             {
                 await next(context);
                 return;

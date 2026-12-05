@@ -87,6 +87,23 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Chat_and_stop_still_reach_a_service_whose_port_and_token_were_changed()
+    {
+        await RunAsync("/exit\n", []);
+        var changed = FreePort();
+        File.WriteAllText(_home.Paths.ConfigFile, $"service:\n  port: {changed}\n");
+        File.WriteAllText(_home.Paths.SecretsFile, $"{Secrets.ApiTokenName}=changed-token\n");
+
+        var chat = await RunAsync("", []);
+        var stop = await RunAsync("", ["stop"]);
+
+        Assert.Equal(0, chat.ExitCode);
+        Assert.Contains($"listens on port {_port}. Run `enkidu stop` for port {changed}", chat.Errors);
+        Assert.DoesNotContain("Starting", chat.Errors);
+        Assert.StartsWith("The enkidu service has stopped.", stop.Output);
+    }
+
+    [Fact]
     public async Task Chat_says_why_the_service_could_not_start()
     {
         // A file where the config directory belongs leaves the service nowhere to keep its token.

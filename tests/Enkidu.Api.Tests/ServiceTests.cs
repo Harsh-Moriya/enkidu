@@ -143,6 +143,32 @@ public sealed class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_running_service_records_where_it_listens_until_it_stops()
+    {
+        await using (var service = await StartAsync())
+        {
+            Assert.Equal(new ServiceRecord(service.Address, Environment.ProcessId), ServiceRecord.FindRunning(_home.Paths));
+        }
+
+        Assert.False(File.Exists(_home.Paths.ServiceFile));
+    }
+
+    [Fact]
+    public async Task A_token_changed_in_the_file_replaces_the_old_one_at_once()
+    {
+        await using var service = await StartAsync();
+        var old = Token;
+
+        File.WriteAllText(_home.Paths.SecretsFile, $"{Secrets.ApiTokenName}=replacement\n");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await StatusCodeAsync(service, old));
+        Assert.Equal(HttpStatusCode.OK, await StatusCodeAsync(service, "replacement"));
+        // A file caught while it is being saved must not lock everyone out.
+        File.WriteAllText(_home.Paths.SecretsFile, "");
+        Assert.Equal(HttpStatusCode.OK, await StatusCodeAsync(service, "replacement"));
+    }
+
+    [Fact]
     public async Task The_log_records_refusals_as_json_and_never_holds_the_token()
     {
         string token;
@@ -163,6 +189,13 @@ public sealed class ServiceTests : IDisposable
 
     private Task<EnkiduService> StartAsync(int port = 0) =>
         EnkiduService.StartAsync(_home.Paths, _ => null, port, cancellationToken: Cancellation);
+
+    private static async Task<HttpStatusCode> StatusCodeAsync(EnkiduService service, string token)
+    {
+        using var client = Client(service, $"Bearer {token}");
+        using var response = await client.GetAsync(ApiV1.Status, Cancellation);
+        return response.StatusCode;
+    }
 
     private static HttpClient Client(EnkiduService service, string? authorization)
     {

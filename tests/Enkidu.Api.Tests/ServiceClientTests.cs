@@ -97,11 +97,14 @@ public sealed class ServiceClientTests : IAsyncLifetime
     [Fact]
     public async Task A_refused_token_is_reported_rather_than_taken_for_a_missing_service()
     {
-        using var client = new ServiceClient(new ServiceEndpoint(_host.Service.Address, "not-the-token"));
+        using var client = new ServiceClient(
+            new ServiceEndpoint(_host.Service.Address, "not-the-token") { ProcessId = 4242 });
 
         var problem = await Assert.ThrowsAnyAsync<Exception>(() => client.FindStatusAsync(_deadline.Token));
 
         Assert.Contains("refused the token", problem.Message);
+        // Nothing else would tell which process to end.
+        Assert.Contains("running as process 4242", problem.Message);
     }
 
     private static Uri AddressOf(TcpListener listener) =>

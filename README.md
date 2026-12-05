@@ -60,7 +60,7 @@ The first run creates what is missing and never overwrites your edits.
 |---|---|
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Places for facts about you and for instructions; nothing reads them yet |
-| `~/.enkidu/state/` | Database, lock file and logs (JSON lines, one file per day, the latest 14 kept) |
+| `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets, including the generated API token |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
@@ -71,6 +71,10 @@ To use another port, set it in `config.yaml`:
 service:
   port: 47318
 ```
+
+A running service keeps its port until you stop it. Until then the chat and `stop` still reach it, and the chat says which port it is on.
+
+A running service picks up a token changed in `secrets.env` at once. A token in `ENKIDU_API_TOKEN` is read when the service starts, so stop the service before changing it.
 
 ## API
 

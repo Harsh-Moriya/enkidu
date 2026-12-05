@@ -233,6 +233,19 @@ public sealed class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Disposing_the_service_records_the_running_turn_before_it_lets_go_of_the_database()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        var posted = await _host.PostAsync(id, "question");
+        await WaitForTurnAsync(posted.TurnId, TurnStatuses.Running);
+
+        await _host.StopAsync();
+
+        Assert.Equal([TurnStatuses.Interrupted], Query<string>("SELECT status FROM turns"));
+    }
+
+    [Fact]
     public async Task A_turn_left_running_by_a_dead_service_is_interrupted_before_clients_connect()
     {
         HomeBootstrap.Run(_host.Paths);
@@ -265,10 +278,11 @@ public sealed class ConversationApiTests : IAsyncLifetime
 
         await _host.StopAsync();
 
-        var log = File.ReadAllText(Assert.Single(Directory.GetFiles(_host.Paths.LogDirectory)));
-        Assert.Contains(posted.TurnId.ToString(), log);
-        Assert.Contains("model gave up", log);
-        Assert.DoesNotContain("private", log);
+        var lines = File.ReadAllLines(Assert.Single(Directory.GetFiles(_host.Paths.LogDirectory)));
+        var failure = Assert.Single(lines, line => line.Contains("model gave up"));
+        Assert.Contains("\"@l\":\"Error\"", failure);
+        Assert.Contains($"\"TurnId\":\"{posted.TurnId}\"", failure);
+        Assert.All(lines, line => Assert.DoesNotContain("private", line));
     }
 
     private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)

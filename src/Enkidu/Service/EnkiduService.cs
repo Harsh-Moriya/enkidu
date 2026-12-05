@@ -24,15 +24,13 @@ public sealed class EnkiduService : IAsyncDisposable
     private static readonly TimeSpan FakeModelDelayPerWord = TimeSpan.FromMilliseconds(40);
 
     private readonly WebApplication _app;
-    private readonly TurnRunner _turns;
     private readonly Database _database;
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
 
-    private EnkiduService(WebApplication app, TurnRunner turns, Database database, Logger logger, IDisposable instanceLock)
+    private EnkiduService(WebApplication app, Database database, Logger logger, IDisposable instanceLock)
     {
         _app = app;
-        _turns = turns;
         _database = database;
         _logger = logger;
         _instanceLock = instanceLock;
@@ -59,7 +57,6 @@ public sealed class EnkiduService : IAsyncDisposable
             ?? throw new IOException($"Another enkidu service is already using {paths.Home}.");
         var logger = CreateLogger(paths);
         var database = new Database(paths.DatabaseFile);
-        TurnRunner? turns = null;
         WebApplication? app = null;
         try
         {
@@ -71,7 +68,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var conversations = new ConversationStore(database, events, TimeProvider.System);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
-            turns = new TurnRunner(
+            var turns = new TurnRunner(
                 conversations,
                 model ?? new FakeModel(FakeModelDelayPerWord, TimeProvider.System),
                 report => LogTurn(logger, report));
@@ -83,7 +80,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns.Wake(conversationId);
             }
 
-            var service = new EnkiduService(app, turns, database, logger, instanceLock);
+            var service = new EnkiduService(app, database, logger, instanceLock);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
                 ProductVersion.Current,
@@ -94,7 +91,7 @@ public sealed class EnkiduService : IAsyncDisposable
         catch (Exception exception)
         {
             logger.Fatal(exception, "The service failed to start");
-            await ReleaseAsync(app, turns, database, logger, instanceLock);
+            await ReleaseAsync(app, database, logger, instanceLock);
             throw;
         }
     }
@@ -104,20 +101,14 @@ public sealed class EnkiduService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // Stopping ends the running turns, which write to the database, before anything is released.
         await _app.StopAsync();
         _logger.Information("Service stopped");
-        await ReleaseAsync(_app, _turns, _database, _logger, _instanceLock);
+        await ReleaseAsync(_app, _database, _logger, _instanceLock);
     }
 
-    private static async ValueTask ReleaseAsync(
-        WebApplication? app, TurnRunner? turns, Database database, Logger logger, IDisposable instanceLock)
+    private static async ValueTask ReleaseAsync(WebApplication? app, Database database, Logger logger, IDisposable instanceLock)
     {
-        // Turns write to the database, so they end before it closes.
-        if (turns is not null)
-        {
-            await turns.StopAsync();
-        }
-
         if (app is not null)
         {
             await app.DisposeAsync();

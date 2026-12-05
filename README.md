@@ -110,7 +110,7 @@ The first run creates what is missing and never overwrites your edits.
 | Location | Contents |
 |---|---|
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
-| `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Places for facts about you and for instructions; nothing reads them yet |
+| `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
 

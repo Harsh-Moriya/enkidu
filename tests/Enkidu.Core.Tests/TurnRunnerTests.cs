@@ -12,6 +12,8 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 {
     private const string DefaultModel = "test:default";
 
+    private static readonly Func<string> Instructions = () => "Be brief.";
+
     private readonly TemporaryStore _store = new();
     private readonly ScriptedModel _model = new();
     private readonly ConcurrentQueue<TurnReport> _reports = new();
@@ -104,7 +106,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task A_queue_that_cannot_be_read_is_reported_and_retried_until_it_can_be()
     {
         var reported = new TaskCompletionSource<TurnReport>();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, report => reported.TrySetResult(report));
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, Instructions, report => reported.TrySetResult(report));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         var turn = Conversations.PostMessage(id, "one")!.TurnId;
@@ -142,7 +144,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task An_end_that_cannot_be_recorded_is_retried_without_holding_up_a_stop(bool stop)
     {
         var retrying = new TaskCompletionSource();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, report =>
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, Instructions, report =>
         {
             _reports.Enqueue(report);
             if (report.RetryIn is not null)
@@ -177,7 +179,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task Writes_that_keep_failing_are_retried_less_and_less_often()
     {
         var waits = Channel.CreateUnbounded<TimeSpan>();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, report =>
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, Instructions, report =>
         {
             if (report.RetryIn is { } wait)
             {
@@ -315,7 +317,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     {
         var caller = new AsyncLocal<string?>();
         var seenByTurn = new TaskCompletionSource<string?>();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, _ => seenByTurn.TrySetResult(caller.Value));
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, Instructions, _ => seenByTurn.TrySetResult(caller.Value));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         Conversations.PostMessage(id, "one");
@@ -368,6 +370,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
         }
 
         Assert.Equal([DefaultModel, "test:chosen"], _model.Requests.Select(request => request.Model));
+        Assert.All(_model.Requests, request => Assert.Equal("Be brief.", request.SystemPrompt));
         using var connection = _store.Database.Open();
         Assert.Equal(
             [(DefaultModel, 120L, 30L, 0.0004), ("test:chosen", 120L, 30L, 0.0004)],
@@ -413,7 +416,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
     private TurnRunner Runner(IChatModel model)
     {
-        var runner = new TurnRunner(Conversations, model, DefaultModel, _reports.Enqueue);
+        var runner = new TurnRunner(Conversations, model, DefaultModel, Instructions, _reports.Enqueue);
         _runners.Add(runner);
         return runner;
     }

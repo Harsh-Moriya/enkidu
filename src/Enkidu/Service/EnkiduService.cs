@@ -83,6 +83,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversations,
                 model ?? Providers(paths, config, secrets, environment, logger),
                 config.DefaultModel,
+                () => SystemPrompt.Build(paths, TimeProvider.System),
                 report => LogTurn(logger, report));
             app = BuildApp(
                 logger, () => token = secrets.CurrentApiToken(token), port ?? config.ServicePort, conversations, events, turns);

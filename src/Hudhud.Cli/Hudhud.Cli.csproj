@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The CLI reaches the service only through its API, so it may reference the contracts and nothing else. -->
+  <ItemGroup>
+    <ProjectReference Include="../Hudhud.Contracts/Hudhud.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+namespace Enkidu.Contracts;
+
+/// <summary>Values of the <c>code</c> field in the API's problem details responses.</summary>
+public static class ErrorCodes
+{
+    public const string Unauthorized = "unauthorized";
+
+    public const string NotFound = "not_found";
+
+    public const string MethodNotAllowed = "method_not_allowed";
+
+    public const string InvalidRequest = "invalid_request";
+
+    public const string InternalError = "internal_error";
+}

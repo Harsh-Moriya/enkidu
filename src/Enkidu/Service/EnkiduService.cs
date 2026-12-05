@@ -1,0 +1,143 @@
+using System.Net;
+using Enkidu.Contracts;
+using Enkidu.Core;
+using Enkidu.Core.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Serilog;
+using Serilog.Core;
+using Serilog.Events;
+using Serilog.Formatting.Compact;
+
+namespace Enkidu.Service;
+
+/// <summary>A running service. It holds its home folder's lock until it is disposed.</summary>
+public sealed class EnkiduService : IAsyncDisposable
+{
+    private const int LogFilesKept = 14;
+
+    private readonly WebApplication _app;
+    private readonly Database _database;
+    private readonly Logger _logger;
+    private readonly IDisposable _instanceLock;
+
+    private EnkiduService(WebApplication app, Database database, Logger logger, IDisposable instanceLock)
+    {
+        _app = app;
+        _database = database;
+        _logger = logger;
+        _instanceLock = instanceLock;
+    }
+
+    public Uri Address => new(_app.Urls.Single());
+
+    /// <param name="paths">The home folder and config directory to serve.</param>
+    /// <param name="environment">Looks up environment variables.</param>
+    /// <param name="port">Replaces the configured port; 0 picks a free one.</param>
+    /// <param name="cancellationToken">Abandons the start.</param>
+    /// <exception cref="IOException">Another service holds the home folder, or the port is taken.</exception>
+    /// <exception cref="InvalidDataException">The config file or the database cannot be used.</exception>
+    public static async Task<EnkiduService> StartAsync(
+        EnkiduPaths paths,
+        Func<string, string?> environment,
+        int? port = null,
+        CancellationToken cancellationToken = default)
+    {
+        // The lock comes first: only its holder may create the token, migrate the database or write the log.
+        var instanceLock = ServiceLock.TryAcquire(paths)
+            ?? throw new IOException($"Another enkidu service is already using {paths.Home}.");
+        var logger = CreateLogger(paths);
+        var database = new Database(paths.DatabaseFile);
+        WebApplication? app = null;
+        try
+        {
+            HomeBootstrap.Run(paths);
+            var config = EnkiduConfig.Load(paths);
+            var token = new Secrets(paths, environment).GetOrCreateApiToken();
+            database.Migrate();
+            app = BuildApp(logger, token, port ?? config.ServicePort);
+            await app.StartAsync(cancellationToken);
+            var service = new EnkiduService(app, database, logger, instanceLock);
+            logger.Information(
+                "Service {Version} listening on {Address}, process {ProcessId}",
+                ProductVersion.Current,
+                service.Address,
+                Environment.ProcessId);
+            return service;
+        }
+        catch (Exception exception)
+        {
+            logger.Fatal(exception, "The service failed to start");
+            await ReleaseAsync(app, database, logger, instanceLock);
+            throw;
+        }
+    }
+
+    /// <summary>Completes once a stop request or a termination signal has shut the API down.</summary>
+    public Task WaitForShutdownAsync() => _app.WaitForShutdownAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync();
+        _logger.Information("Service stopped");
+        await ReleaseAsync(_app, _database, _logger, _instanceLock);
+    }
+
+    private static async ValueTask ReleaseAsync(WebApplication? app, Database database, Logger logger, IDisposable instanceLock)
+    {
+        if (app is not null)
+        {
+            await app.DisposeAsync();
+        }
+
+        database.Dispose();
+        logger.Dispose();
+        // Last, so the next service starts only once the database and log are closed.
+        instanceLock.Dispose();
+    }
+
+    private static Logger CreateLogger(EnkiduPaths paths) => new LoggerConfiguration()
+        .MinimumLevel.Information()
+        .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+        .WriteTo.File(
+            new CompactJsonFormatter(),
+            Path.Combine(paths.LogDirectory, "enkidu-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: LogFilesKept)
+        .CreateLogger();
+
+    private static WebApplication BuildApp(Logger logger, string token, int port)
+    {
+        // An empty builder reads no appsettings files or ASPNETCORE_ variables,
+        // so nothing in the surroundings can add an address beyond this machine.
+        var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port));
+        builder.Services.AddSerilog(logger);
+        builder.Services.AddRoutingCore();
+        builder.Services.ConfigureHttpJsonOptions(
+            options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ContractsJsonContext.Default));
+        builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
+
+        var app = builder.Build();
+        app.UseExceptionHandler();
+        app.UseStatusCodePages();
+        app.RequireBearerToken(token);
+
+        app.MapGet(ApiV1.Status, () => new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId));
+        app.MapPost(ApiV1.StopService, (HttpResponse response, IHostApplicationLifetime lifetime) =>
+        {
+            logger.Information("Stop requested through the API");
+            // Stopping only after the response is sent lets the caller learn the request was accepted.
+            response.OnCompleted(() =>
+            {
+                lifetime.StopApplication();
+                return Task.CompletedTask;
+            });
+            return TypedResults.Accepted((string?)null);
+        });
+        return app;
+    }
+}

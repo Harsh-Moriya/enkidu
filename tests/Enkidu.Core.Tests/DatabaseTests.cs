@@ -17,8 +17,8 @@ public sealed class DatabaseTests : IDisposable
 
     public void Dispose()
     {
-        // Pooled connections keep the file open.
-        SqliteConnection.ClearAllPools();
+        // On Windows the folder cannot be deleted unless this releases the file.
+        _database.Dispose();
         _home.Dispose();
     }
 

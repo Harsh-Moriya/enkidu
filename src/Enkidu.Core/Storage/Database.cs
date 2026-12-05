@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace Enkidu.Core.Storage;
 
 /// <summary>The SQLite database that records activity.</summary>
-public sealed class Database(string file)
+public sealed class Database(string file) : IDisposable
 {
     private readonly string _connectionString =
         new SqliteConnectionStringBuilder { DataSource = file, ForeignKeys = true }.ToString();
@@ -17,6 +17,13 @@ public sealed class Database(string file)
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
         return connection;
+    }
+
+    /// <summary>Closes the pooled connections, which otherwise keep the file open.</summary>
+    public void Dispose()
+    {
+        using var connection = new SqliteConnection(_connectionString);
+        SqliteConnection.ClearPool(connection);
     }
 
     /// <summary>Brings the schema up to date, applying all pending migrations or none.</summary>

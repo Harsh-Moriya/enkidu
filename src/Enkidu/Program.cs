@@ -1,3 +1,4 @@
 using Enkidu.Cli;
+using Enkidu.Service;
 
-return CliApp.Run(args);
+return args is ["serve"] ? await ServeCommand.RunAsync() : CliApp.Run(args);

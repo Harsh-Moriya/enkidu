@@ -64,6 +64,19 @@ public sealed class SecretsTests : IDisposable
     }
 
     [Fact]
+    public void A_file_that_cannot_be_read_for_the_moment_leaves_the_token_as_it_was()
+    {
+        WriteSecretsFile("ENKIDU_API_TOKEN=newer\n");
+
+        using (new FileStream(_home.Paths.SecretsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal("last", FileOnly.CurrentApiToken("last"));
+        }
+
+        Assert.Equal("newer", FileOnly.CurrentApiToken("last"));
+    }
+
+    [Fact]
     public void On_Linux_only_the_owner_can_read_the_secrets()
     {
         if (OperatingSystem.IsWindows())

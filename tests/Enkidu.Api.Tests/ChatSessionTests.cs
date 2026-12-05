@@ -62,6 +62,18 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Without_a_key_the_chat_says_where_to_put_one()
+    {
+        // The service's own providers, with no key anywhere, so nothing is sent out.
+        await _host.StartAsync();
+
+        await ChatAsync(_host.Service.Address, "question\n");
+
+        Assert.Contains("(The reply failed. There is no OpenRouter API key. Add a line OPENROUTER_API_KEY=", _screen.Text);
+        Assert.Contains(_host.Paths.SecretsFile, _screen.Text);
+    }
+
+    [Fact]
     public async Task A_reply_finished_while_the_connection_was_down_is_shown_whole_and_once()
     {
         using var link = new SeverableLink(_host.Service.Address);

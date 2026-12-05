@@ -3,10 +3,12 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Models;
+using Enkidu.Service;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
 
@@ -14,8 +16,11 @@ namespace Enkidu.EndToEnd.Tests;
 
 public sealed class ChatTests : IAsyncLifetime
 {
+    private const string Reply = "A reply from the stand-in, héllo ✓";
+
     private readonly TemporaryHome _home = new();
     private readonly int _port = FreePort();
+    private readonly StubOpenRouter _openRouter = new(FreePort(), Reply);
     private readonly CancellationTokenSource _deadline =
         CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
@@ -39,6 +44,7 @@ public sealed class ChatTests : IAsyncLifetime
             await process.WaitForExitAsync(CancellationToken.None);
         }
 
+        _openRouter.Dispose();
         _deadline.Dispose();
         _home.Dispose();
     }
@@ -47,10 +53,17 @@ public sealed class ChatTests : IAsyncLifetime
     public async Task Chat_starts_a_service_that_outlives_it_and_stop_ends_it()
     {
         // Relative folders must mean the same to the service, which runs somewhere else.
-        var first = await RunAsync("héllo ✓\n/exit\n", []);
+        var first = await RunAsync("héllo ✓\nagain\n/exit\n", []);
 
         Assert.Equal(0, first.ExitCode);
-        Assert.Contains($"> {FakeModel.Reply}", first.Output);
+        Assert.Contains($"> {Reply}", first.Output);
+        // The service was given the key and the address, and sends what was said before with each message.
+        var (authorization, body) = _openRouter.Requests.Last();
+        Assert.Equal("Bearer test-key", authorization);
+        using var asked = JsonDocument.Parse(body);
+        Assert.Equal(
+            ["héllo ✓", Reply, "again"],
+            asked.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("content").GetString()));
         Assert.Contains("Starting the enkidu service", first.Errors);
         var service = await FindServiceAsync(_deadline.Token);
         Assert.NotNull(service);
@@ -61,7 +74,7 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Equal(0, second.ExitCode);
         Assert.Empty(second.Errors);
         Assert.Equal(service.ProcessId, (await FindServiceAsync(_deadline.Token))?.ProcessId);
-        Assert.Equal("héllo ✓", QueryUserMessage());
+        Assert.Equal("héllo ✓", QueryFirstUserMessage());
 
         var stop = await RunAsync("", ["stop"]);
 
@@ -133,6 +146,9 @@ public sealed class ChatTests : IAsyncLifetime
         startInfo.Environment["ENKIDU_HOME"] = Path.GetFileName(_home.Paths.Home);
         startInfo.Environment["ENKIDU_CONFIG_DIR"] = Path.GetFileName(_home.Paths.ConfigDirectory);
         startInfo.Environment.Remove(Secrets.ApiTokenName);
+        // Both set for every run, so that no test can reach the real provider with a real key.
+        startInfo.Environment[OpenRouterModel.KeyName] = "test-key";
+        startInfo.Environment[EnkiduService.OpenRouterAddressVariable] = _openRouter.Address;
         startInfo.RedirectStandardInput = true;
         startInfo.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         startInfo.StandardOutputEncoding = Encoding.UTF8;
@@ -175,11 +191,11 @@ public sealed class ChatTests : IAsyncLifetime
         }
     }
 
-    private string QueryUserMessage()
+    private string QueryFirstUserMessage()
     {
         using var database = new Database(_home.Paths.DatabaseFile);
         using var connection = database.Open();
-        return connection.QuerySingle<string>("SELECT content FROM messages WHERE role = 'user'");
+        return connection.QueryFirst<string>("SELECT content FROM messages WHERE role = 'user' ORDER BY rowid");
     }
 
     private static int FreePort()

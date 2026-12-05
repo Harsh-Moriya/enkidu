@@ -21,7 +21,12 @@ public sealed class EnkiduService : IAsyncDisposable
 {
     private const int LogFilesKept = 14;
 
-    private static readonly TimeSpan FakeModelDelayPerWord = TimeSpan.FromMilliseconds(40);
+    /// <summary>Sends OpenRouter's requests somewhere else, such as to a proxy.</summary>
+    public const string OpenRouterAddressVariable = "ENKIDU_OPENROUTER_URL";
+
+    // One for the whole process; connections are renewed now and then so that address changes are noticed.
+    private static readonly HttpClient ProviderHttp =
+        new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }) { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly EnkiduPaths _paths;
     private readonly WebApplication _app;
@@ -44,10 +49,10 @@ public sealed class EnkiduService : IAsyncDisposable
     /// <param name="paths">The home folder and config directory to serve.</param>
     /// <param name="environment">Looks up environment variables.</param>
     /// <param name="port">Replaces the configured port; 0 picks a free one.</param>
-    /// <param name="model">Answers the messages; the built-in fake model when null.</param>
+    /// <param name="model">Answers the messages; the model providers when null.</param>
     /// <param name="cancellationToken">Abandons the start.</param>
     /// <exception cref="IOException">Another service holds the home folder, or the port is taken.</exception>
-    /// <exception cref="InvalidDataException">The config file or the database cannot be used.</exception>
+    /// <exception cref="InvalidDataException">The config file, the database or a provider's address cannot be used.</exception>
     public static async Task<EnkiduService> StartAsync(
         EnkiduPaths paths,
         Func<string, string?> environment,
@@ -76,7 +81,7 @@ public sealed class EnkiduService : IAsyncDisposable
             conversations.InterruptRunningTurns();
             var turns = new TurnRunner(
                 conversations,
-                model ?? new FakeModel(FakeModelDelayPerWord, TimeProvider.System),
+                model ?? Providers(paths, secrets, environment, logger),
                 config.DefaultModel,
                 report => LogTurn(logger, report));
             app = BuildApp(
@@ -129,6 +134,25 @@ public sealed class EnkiduService : IAsyncDisposable
         logger.Dispose();
         // Last, so the next service starts only once the database and log are closed.
         instanceLock.Dispose();
+    }
+
+    private static ModelRouter Providers(EnkiduPaths paths, Secrets secrets, Func<string, string?> environment, Logger logger)
+    {
+        var address = OpenRouterModel.DefaultAddress;
+        if (environment(OpenRouterAddressVariable) is { Length: > 0 } replaced)
+        {
+            if (!Uri.TryCreate(replaced, UriKind.Absolute, out address) || address.Scheme is not ("http" or "https"))
+            {
+                throw new InvalidDataException($"{OpenRouterAddressVariable} must be an http or https address.");
+            }
+
+            // The key goes wherever this points, so the log says where that is.
+            logger.Information("OpenRouter requests go to {Server}", address.GetLeftPart(UriPartial.Authority));
+        }
+
+        var openRouter = new OpenRouterModel(
+            ProviderHttp, address, () => secrets.Find(OpenRouterModel.KeyName), paths.SecretsFile, TimeProvider.System);
+        return new ModelRouter(new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter });
     }
 
     private static Logger CreateLogger(EnkiduPaths paths) => new LoggerConfiguration()

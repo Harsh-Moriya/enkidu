@@ -1,0 +1,137 @@
+using System.Collections.Concurrent;
+using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class TurnRunnerTests : IAsyncLifetime
+{
+    private readonly TemporaryStore _store = new();
+    private readonly ScriptedModel _model = new();
+    private readonly ConcurrentQueue<TurnReport> _reports = new();
+    private readonly List<TurnRunner> _runners = [];
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private ConversationStore Conversations => _store.Conversations;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var runner in _runners)
+        {
+            await runner.StopAsync();
+        }
+
+        _store.Dispose();
+    }
+
+    [Fact]
+    public async Task Turns_in_one_conversation_run_one_at_a_time_in_the_order_posted()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var first = Conversations.PostMessage(id, "one")!.TurnId;
+        var second = Conversations.PostMessage(id, "two")!.TurnId;
+        // The second answer is ready first, so running the turns side by side would finish it first.
+        _model.Answer("two", "second reply");
+
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.TurnStarted);
+        _model.Answer("one", "first reply");
+
+        var events = await _store.UntilEndOfAsync(id, second);
+        Assert.Equal(
+            [(EventTypes.TurnStarted, first), (EventTypes.TurnCompleted, first), (EventTypes.TurnStarted, second), (EventTypes.TurnCompleted, second)],
+            events
+                .Where(e => e.Type is EventTypes.TurnStarted or EventTypes.TurnCompleted)
+                .Select(e => (e.Type, TemporaryStore.Data<TurnData>(e).TurnId)));
+        Assert.Equal(
+            ["first reply", "second reply"],
+            events.Where(e => e.Type == EventTypes.MessageCompleted).Select(e => TemporaryStore.Data<MessageData>(e).Content));
+    }
+
+    [Fact]
+    public async Task A_conversation_waiting_for_its_model_does_not_hold_up_another()
+    {
+        var runner = Runner(_model);
+        var slow = Conversations.Create(spaceId: null).Id;
+        var quick = Conversations.Create(spaceId: null).Id;
+        Conversations.PostMessage(slow, "slow");
+        runner.Wake(slow);
+        await _store.UntilAsync(slow, e => e.Type == EventTypes.TurnStarted);
+
+        var turn = Conversations.PostMessage(quick, "quick")!.TurnId;
+        _model.Answer("quick", "done");
+        runner.Wake(quick);
+
+        await _store.UntilEndOfAsync(quick, turn);
+    }
+
+    [Fact]
+    public async Task A_model_failure_fails_that_turn_and_the_next_one_still_runs()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var failing = Conversations.PostMessage(id, "one")!.TurnId;
+        var next = Conversations.PostMessage(id, "two")!.TurnId;
+        _model.ReplyTo("one").Complete(new TimeoutException("model gave up"));
+        _model.Answer("two", "fine");
+
+        runner.Wake(id);
+
+        var events = await _store.UntilEndOfAsync(id, next);
+        Assert.Equal(
+            [new TurnCompletedData(failing, TurnStatuses.Failed), new TurnCompletedData(next, TurnStatuses.Completed)],
+            events.Where(e => e.Type == EventTypes.TurnCompleted).Select(TemporaryStore.Data<TurnCompletedData>));
+        await runner.StopAsync();
+        Assert.IsType<TimeoutException>(Assert.Single(_reports, r => r.TurnId == failing).Error);
+    }
+
+    [Fact]
+    public async Task Stopping_interrupts_the_running_turn_and_the_next_start_runs_what_was_queued()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(id, "one")!.TurnId;
+        var queued = Conversations.PostMessage(id, "two")!.TurnId;
+        _model.ReplyTo("one").TryWrite("half a ");
+        _model.Answer("two", "later");
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.MessageDelta);
+
+        await runner.StopAsync().WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        runner.Wake(id);
+
+        var stopped = _store.Events.Read(id, after: 0);
+        Assert.Equal(new TurnCompletedData(running, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(stopped[^1]));
+        Assert.Contains(stopped, e => e.Type == EventTypes.MessageDelta);
+        Assert.Equal(queued, Conversations.NextQueuedTurn(id)!.TurnId);
+
+        Runner(_model).Wake(id);
+        await _store.UntilEndOfAsync(id, queued);
+    }
+
+    [Fact]
+    public async Task The_fake_model_streams_its_reply_in_pieces_that_add_up()
+    {
+        var pieces = new List<string>();
+
+        await foreach (var piece in new FakeModel(TimeSpan.Zero, TimeProvider.System).ReplyAsync("anything", Cancellation))
+        {
+            pieces.Add(piece);
+        }
+
+        Assert.True(pieces.Count > 5);
+        Assert.Equal(FakeModel.Reply, string.Concat(pieces));
+    }
+
+    private TurnRunner Runner(IChatModel model)
+    {
+        var runner = new TurnRunner(Conversations, model, _reports.Enqueue);
+        _runners.Add(runner);
+        return runner;
+    }
+}

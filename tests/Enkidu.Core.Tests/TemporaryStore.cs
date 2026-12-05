@@ -27,6 +27,29 @@ internal sealed class TemporaryStore : IDisposable
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 
+    /// <summary>The conversation's events up to the first that matches, waiting for it to happen.</summary>
+    public async Task<List<ConversationEvent>> UntilAsync(Guid conversationId, Func<ConversationEvent, bool> match)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var seen = new List<ConversationEvent>();
+        await foreach (var entry in Events.FollowAsync(conversationId, after: 0, deadline.Token))
+        {
+            seen.Add(entry);
+            if (match(entry))
+            {
+                return seen;
+            }
+        }
+
+        throw new InvalidOperationException("The event log closed before the expected event.");
+    }
+
+    /// <summary>The conversation's events up to the end of the given turn.</summary>
+    public Task<List<ConversationEvent>> UntilEndOfAsync(Guid conversationId, Guid turnId) => UntilAsync(
+        conversationId,
+        entry => entry.Type == EventTypes.TurnCompleted && Data<TurnCompletedData>(entry).TurnId == turnId);
+
     public void Dispose()
     {
         Database.Dispose();

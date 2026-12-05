@@ -42,6 +42,8 @@ dotnet run --no-build --project src/Enkidu -- stop
 
 On Windows a running service keeps its program files in use, so a build after a code change fails until you stop it. `--no-build` runs what is already built.
 
+The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
+
 ## Run the service in the foreground
 
 ```

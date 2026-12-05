@@ -52,7 +52,7 @@ public static class CliApp
 
     private static async Task ChatAsync(Installation installation)
     {
-        using var service = await BackgroundService.ConnectAsync(installation, CancellationToken.None);
+        using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
         await new ChatSession(service, OpenInput(), OpenOutput()).RunAsync(CancellationToken.None);
     }
 

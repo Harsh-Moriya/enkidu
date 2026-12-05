@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Enkidu.Contracts;
 
 namespace Enkidu.Cli;
 
@@ -10,21 +11,22 @@ internal static class BackgroundService
     private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan WaitAfterExit = TimeSpan.FromSeconds(2);
 
-    public static async Task<ServiceClient> ConnectAsync(Installation installation, CancellationToken cancellationToken)
+    public static async Task<ServiceClient> ConnectAsync(
+        Installation installation, TextWriter notices, CancellationToken cancellationToken)
     {
         var configured = installation.ReadEndpoint();
-        if (await TryConnectAsync(configured, cancellationToken) is { } running)
+        if (await TryConnectAsync(configured, notices, cancellationToken) is { } running)
         {
             if (configured.PendingPort is { } port)
             {
-                await Console.Error.WriteLineAsync(
+                await notices.WriteLineAsync(
                     $"The running service listens on port {configured.Address.Port}. Run `enkidu stop` for port {port} to take effect.");
             }
 
             return running;
         }
 
-        await Console.Error.WriteLineAsync("Starting the enkidu service...");
+        await notices.WriteLineAsync("Starting the enkidu service...");
         using var process = Start(installation.ServiceEnvironment);
         var waiting = Stopwatch.StartNew();
         TimeSpan? exited = null;
@@ -34,7 +36,7 @@ internal static class BackgroundService
             // Read again, because the first start creates the token. A service saves it before it listens,
             // so while there is none there is nothing to ask.
             var endpoint = installation.ReadEndpoint();
-            if (endpoint.Token is not null && await TryConnectAsync(endpoint, cancellationToken) is { } started)
+            if (endpoint.Token is not null && await TryConnectAsync(endpoint, notices, cancellationToken) is { } started)
             {
                 return started;
             }
@@ -55,16 +57,32 @@ internal static class BackgroundService
             $"The service did not answer within {StartTimeout.TotalSeconds:0} seconds. Its logs are in {installation.LogDirectory}.");
     }
 
-    private static async Task<ServiceClient?> TryConnectAsync(ServiceEndpoint endpoint, CancellationToken cancellationToken)
+    private static async Task<ServiceClient?> TryConnectAsync(
+        ServiceEndpoint endpoint, TextWriter notices, CancellationToken cancellationToken)
     {
         var client = new ServiceClient(endpoint);
-        if (await client.FindStatusAsync(cancellationToken) is not null)
+        if (await client.FindStatusAsync(cancellationToken) is not { } status)
         {
-            return client;
+            client.Dispose();
+            return null;
         }
 
-        client.Dispose();
-        return null;
+        // A service outlives the program that started it, so it may be older or newer than this one.
+        if (status.ApiVersion != ApiV1.Version)
+        {
+            client.Dispose();
+            throw new ServiceException(
+                $"The running service speaks version {status.ApiVersion} of the API and this enkidu version {ApiV1.Version}. "
+                + "Run `enkidu stop`, then try again.");
+        }
+
+        if (status.Version != ProductVersion.Current)
+        {
+            await notices.WriteLineAsync(
+                $"The running service is enkidu {status.Version} and this is {ProductVersion.Current}. Run `enkidu stop` to switch.");
+        }
+
+        return client;
     }
 
     private static Process Start(IReadOnlyDictionary<string, string> environment)

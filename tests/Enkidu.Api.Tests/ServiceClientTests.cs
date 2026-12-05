@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
 using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
@@ -115,16 +114,39 @@ public sealed class ServiceClientTests : IAsyncLifetime
     [Fact]
     public async Task Another_program_answering_on_the_port_is_reported_as_such()
     {
-        using var other = new TcpListener(IPAddress.Loopback, 0);
-        other.Start();
-        var answering = AnswerOnceAsync(other, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
-        using var client = new ServiceClient(new ServiceEndpoint(AddressOf(other), _host.Token));
+        var other = StubService.Answering("hello", _deadline.Token);
+        using var client = new ServiceClient(new ServiceEndpoint(other.Address, _host.Token));
 
         var problem = await Assert.ThrowsAnyAsync<Exception>(() => client.FindStatusAsync(_deadline.Token));
 
         Assert.Contains("not an enkidu service", problem.Message);
-        await answering;
+        await other.Answered;
     }
+
+    [Fact]
+    public async Task A_running_service_that_speaks_another_api_version_is_not_used()
+    {
+        var other = StubService.Answering(Status(ProductVersion.Current, ApiV1.Version + 1), _deadline.Token);
+
+        var problem = await Assert.ThrowsAnyAsync<Exception>(
+            () => BackgroundService.ConnectAsync(other.Installation, TextWriter.Null, _deadline.Token));
+
+        Assert.Contains("Run `enkidu stop`", problem.Message);
+    }
+
+    [Fact]
+    public async Task A_running_service_built_from_other_code_is_used_with_a_warning()
+    {
+        var other = StubService.Answering(Status("0.0.1", ApiV1.Version), _deadline.Token);
+        var notices = new StringWriter();
+
+        using var client = await BackgroundService.ConnectAsync(other.Installation, notices, _deadline.Token);
+
+        Assert.Contains($"is enkidu 0.0.1 and this is {ProductVersion.Current}", notices.ToString());
+    }
+
+    private static string Status(string version, int apiVersion) =>
+        $$"""{"version":"{{version}}","apiVersion":{{apiVersion}},"processId":1}""";
 
     [Fact]
     public async Task Something_that_never_answers_on_the_port_counts_as_no_service()
@@ -157,15 +179,6 @@ public sealed class ServiceClientTests : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return AddressOf(listener);
-    }
-
-    private async Task AnswerOnceAsync(TcpListener listener, string response)
-    {
-        using var connection = await listener.AcceptTcpClientAsync(_deadline.Token);
-        var stream = connection.GetStream();
-        // Read the request first: closing with it unread would reset the connection and lose the answer.
-        _ = await stream.ReadAsync(new byte[4096], _deadline.Token);
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(response), _deadline.Token);
     }
 
     private static async Task<ConversationEvent> NextDeltaAsync(IAsyncEnumerator<ConversationEvent> events)

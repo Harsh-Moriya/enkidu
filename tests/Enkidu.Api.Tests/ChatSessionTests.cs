@@ -47,6 +47,18 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_a_model_sends_cannot_control_the_terminal()
+    {
+        _model.ReplyTo("one").TryWrite("\u001b");
+        _model.ReplyTo("one").TryWrite("[2Jred\u0007\r\u009b\tkept\nkept");
+        _model.ReplyTo("one").Complete();
+
+        await ChatAsync(_host.Service.Address, "one\n");
+
+        Assert.Contains("> [2Jred\tkept\nkept\n> ", _screen.Text);
+    }
+
+    [Fact]
     public async Task A_reply_finished_while_the_connection_was_down_is_shown_whole_and_once()
     {
         using var link = new SeverableLink(_host.Service.Address);

@@ -88,8 +88,9 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
 
     private async Task ShowAsync(StringBuilder shown, string text, CancellationToken cancellationToken)
     {
+        // Counted as received, so that it lines up with the finished reply.
         shown.Append(text);
-        await output.WriteAsync(text);
+        await output.WriteAsync(TerminalText.Clean(text));
         await output.FlushAsync(cancellationToken);
     }
 }

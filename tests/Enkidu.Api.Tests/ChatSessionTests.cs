@@ -1,6 +1,7 @@
 using System.Text;
 using Dapper;
 using Enkidu.Cli;
+using Enkidu.Contracts;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
 
@@ -61,6 +62,33 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await chat;
 
         Assert.Contains("> alpha beta\n> \n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_reply_cut_short_by_the_service_stopping_is_marked_as_interrupted()
+    {
+        _model.ReplyTo("question").TryWrite("half");
+        var shutdown = _host.Service.WaitForShutdownAsync();
+        var chat = ChatAsync(_host.Service.Address, "question\n");
+        await _screen.ShowsAsync("half", _deadline.Token);
+
+        using var stop = await _host.Client.PostAsync(ApiV1.StopService, content: null, _deadline.Token);
+        await chat;
+        await shutdown.WaitAsync(_deadline.Token);
+
+        Assert.Contains("> half\n(The reply was interrupted.)\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_message_the_service_fails_to_take_ends_the_chat_with_the_reason()
+    {
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        connection.Execute("DROP TABLE messages");
+
+        var problem = await Assert.ThrowsAnyAsync<Exception>(() => ChatAsync(_host.Service.Address, "question\n"));
+
+        Assert.Contains("answered 500", problem.Message);
     }
 
     private async Task ChatAsync(Uri address, string typed)

@@ -76,6 +76,17 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Chats_started_at_the_same_moment_both_get_a_service()
+    {
+        // Both start one, and only one of the two can keep the home folder.
+        var chats = await Task.WhenAll(RunAsync("", []), RunAsync("", []));
+        var stop = await RunAsync("", ["stop"]);
+
+        Assert.All(chats, chat => Assert.Equal(0, chat.ExitCode));
+        Assert.Equal(0, stop.ExitCode);
+    }
+
+    [Fact]
     public async Task Chat_says_why_the_service_could_not_start()
     {
         // A file where the config directory belongs leaves the service nowhere to keep its token.

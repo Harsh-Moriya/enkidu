@@ -2,6 +2,7 @@ using System.Text;
 using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
 
@@ -44,6 +45,32 @@ public sealed class ChatSessionTests : IAsyncLifetime
             + "> > > all of it\n"
             + "> ",
             _screen.Text);
+    }
+
+    [Fact]
+    public async Task What_a_model_or_provider_sends_cannot_control_the_terminal()
+    {
+        _model.ReplyTo("one").TryWrite("\u001b");
+        _model.ReplyTo("one").TryWrite("[2Jred\u0007\r\u009b\tkept\nkept");
+        _model.ReplyTo("one").Complete();
+        _model.ReplyTo("two").Complete(new ModelException(
+            TurnErrorCodes.RequestRejected, "Refused.", providerMessage: "\u001b]52;c;aGk=\u0007no"));
+
+        await ChatAsync(_host.Service.Address, "one\ntwo\n");
+
+        Assert.Contains("> [2Jred\tkept\nkept\n> (The reply failed. Refused. The provider said: ]52;c;aGk=no)\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task Without_a_key_the_chat_says_where_to_put_one()
+    {
+        // The service's own providers, with no key anywhere, so nothing is sent out.
+        await _host.StartAsync();
+
+        await ChatAsync(_host.Service.Address, "question\n");
+
+        Assert.Contains("(The reply failed. There is no OpenRouter API key. Add a line OPENROUTER_API_KEY=", _screen.Text);
+        Assert.Contains(_host.Paths.SecretsFile, _screen.Text);
     }
 
     [Fact]

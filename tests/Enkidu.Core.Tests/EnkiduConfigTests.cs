@@ -28,6 +28,24 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal(5123, EnkiduConfig.Load(_home.Paths).ServicePort);
     }
 
+    [Fact]
+    public void Models_default_to_built_in_ones_until_the_template_is_changed()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        var untouched = EnkiduConfig.Load(_home.Paths);
+        var edited = File.ReadAllText(_home.Paths.ConfigFile)
+            .Replace("# model:", "model:")
+            .Replace($"#   default: {EnkiduConfig.BuiltInDefaultModel}", "  default: openrouter:vendor/name:free")
+            .Replace($"#   cheap: {EnkiduConfig.BuiltInCheapModel}", "  cheap: other:small");
+        File.WriteAllText(_home.Paths.ConfigFile, edited);
+
+        var changed = EnkiduConfig.Load(_home.Paths);
+
+        Assert.Equal(
+            (EnkiduConfig.BuiltInDefaultModel, EnkiduConfig.BuiltInCheapModel), (untouched.DefaultModel, untouched.CheapModel));
+        Assert.Equal(("openrouter:vendor/name:free", "other:small"), (changed.DefaultModel, changed.CheapModel));
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(65535)]
@@ -45,6 +63,9 @@ public sealed class EnkiduConfigTests : IDisposable
     [InlineData("service:\n  port: soon")]
     [InlineData("service:\n  prot: 5123")]
     [InlineData("service: [")]
+    [InlineData("model:\n  default: vendor/name")]
+    [InlineData("model:\n  default: \":name\"")]
+    [InlineData("model:\n  cheap: \"openrouter:\"")]
     public void Bad_settings_are_reported_with_the_file_name(string yaml)
     {
         Directory.CreateDirectory(_home.Paths.Home);

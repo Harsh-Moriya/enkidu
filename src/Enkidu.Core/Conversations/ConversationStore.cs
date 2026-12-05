@@ -1,10 +1,13 @@
 using Dapper;
 using Enkidu.Contracts;
+using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 
 namespace Enkidu.Core.Conversations;
 
-public sealed record QueuedTurn(Guid TurnId, string Message);
+/// <param name="TurnId">The turn.</param>
+/// <param name="Model">The conversation's own model; null when it uses the configured default.</param>
+public sealed record QueuedTurn(Guid TurnId, string? Model);
 
 /// <summary>Conversations, their messages and turns. Every change a client can see is also appended as an event.</summary>
 public sealed class ConversationStore(Database database, EventLog events, TimeProvider time)
@@ -62,14 +65,33 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         // The row id gives the order of insertion, which the clock cannot disturb.
         return connection.QueryFirstOrDefault<QueuedTurn>(
             """
-            SELECT t.id AS turn_id, m.content AS message
+            SELECT t.id AS turn_id, c.model
             FROM turns t
-            JOIN messages m ON m.conversation_id = t.conversation_id AND m.turn_id = t.id AND m.role = @role
+            JOIN conversations c ON c.id = t.conversation_id
             WHERE t.conversation_id = @conversationId AND t.status = @status
             ORDER BY t.rowid
             LIMIT 1
             """,
-            new { conversationId, role = MessageRoles.User, status = TurnStatuses.Queued });
+            new { conversationId, status = TurnStatuses.Queued });
+    }
+
+    /// <summary>What the model is given to answer a turn: the messages of earlier turns, then the turn's own.</summary>
+    public IReadOnlyList<ModelMessage> History(Guid conversationId, Guid turnId)
+    {
+        using var connection = database.Open();
+        // By turn, because a message queued behind a reply is stored before that reply is.
+        return connection
+            .Query<(string Role, string Content)>(
+                """
+                SELECT m.role, m.content
+                FROM messages m
+                JOIN turns t ON t.id = m.turn_id
+                WHERE m.conversation_id = @conversationId AND t.rowid <= (SELECT rowid FROM turns WHERE id = @turnId)
+                ORDER BY t.rowid, m.rowid
+                """,
+                new { conversationId, turnId })
+            .Select(message => new ModelMessage(message.Role, message.Content))
+            .ToArray();
     }
 
     public IReadOnlyList<Guid> ConversationsWithQueuedTurns()
@@ -81,11 +103,11 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             .ToArray();
     }
 
-    public void StartTurn(Guid conversationId, Guid turnId) => events.Write(write =>
+    public void StartTurn(Guid conversationId, Guid turnId, string model) => events.Write(write =>
     {
         write.Execute(
-            "UPDATE turns SET status = @status, started_at = @now WHERE id = @turnId",
-            new { status = TurnStatuses.Running, now = write.Now, turnId });
+            "UPDATE turns SET status = @status, started_at = @now, model = @model WHERE id = @turnId",
+            new { status = TurnStatuses.Running, now = write.Now, model, turnId });
         write.Append(conversationId, EventTypes.TurnStarted, new TurnData(turnId), Json.TurnData);
         return true;
     });
@@ -97,7 +119,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     });
 
     /// <summary>Stores the whole reply in place of its chunks and completes the turn, all or nothing.</summary>
-    public void CompleteTurn(Guid conversationId, MessageData reply) => events.Write(write =>
+    public void CompleteTurn(Guid conversationId, MessageData reply, ModelUsage? usage) => events.Write(write =>
     {
         var now = write.Now;
         write.Execute(InsertMessage, new { reply.MessageId, conversationId, reply.TurnId, reply.Role, reply.Content, now });
@@ -107,6 +129,9 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         write.Execute(
             "DELETE FROM events WHERE conversation_id = @conversationId AND type = @type AND data ->> 'messageId' = @MessageId",
             new { conversationId, type = EventTypes.MessageDelta, reply.MessageId });
+        write.Execute(
+            "UPDATE turns SET input_tokens = @InputTokens, output_tokens = @OutputTokens, cost_usd = @CostUsd WHERE id = @TurnId",
+            new { usage?.InputTokens, usage?.OutputTokens, usage?.CostUsd, reply.TurnId });
         End(write, conversationId, reply.TurnId, TurnStatuses.Completed);
         return true;
     });
@@ -115,9 +140,10 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     /// <param name="conversationId">The conversation the turn belongs to.</param>
     /// <param name="turnId">The turn to end.</param>
     /// <param name="status">Failed or interrupted.</param>
-    public void AbandonTurn(Guid conversationId, Guid turnId, string status) => events.Write(write =>
+    /// <param name="error">Why it failed.</param>
+    public void AbandonTurn(Guid conversationId, Guid turnId, string status, TurnError? error = null) => events.Write(write =>
     {
-        End(write, conversationId, turnId, status);
+        End(write, conversationId, turnId, status, error);
         return true;
     });
 
@@ -134,9 +160,10 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
-    private static void End(EventWrite write, Guid conversationId, Guid turnId, string status)
+    private static void End(EventWrite write, Guid conversationId, Guid turnId, string status, TurnError? error = null)
     {
         write.Execute("UPDATE turns SET status = @status, ended_at = @now WHERE id = @turnId", new { status, now = write.Now, turnId });
-        write.Append(conversationId, EventTypes.TurnCompleted, new TurnCompletedData(turnId, status), Json.TurnCompletedData);
+        write.Append(
+            conversationId, EventTypes.TurnCompleted, new TurnCompletedData(turnId, status, error), Json.TurnCompletedData);
     }
 }

@@ -10,6 +10,8 @@ namespace Enkidu.Core.Tests;
 
 public sealed class TurnRunnerTests : IAsyncLifetime
 {
+    private const string DefaultModel = "test:default";
+
     private readonly TemporaryStore _store = new();
     private readonly ScriptedModel _model = new();
     private readonly ConcurrentQueue<TurnReport> _reports = new();
@@ -89,7 +91,10 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
         var events = await _store.UntilEndOfAsync(id, next);
         Assert.Equal(
-            [new TurnCompletedData(failing, TurnStatuses.Failed), new TurnCompletedData(next, TurnStatuses.Completed)],
+            [
+                new TurnCompletedData(failing, TurnStatuses.Failed, Internal),
+                new TurnCompletedData(next, TurnStatuses.Completed),
+            ],
             events.Where(e => e.Type == EventTypes.TurnCompleted).Select(TemporaryStore.Data<TurnCompletedData>));
         await runner.StopAsync();
         Assert.IsType<TimeoutException>(Assert.Single(_reports, r => r.TurnId == failing).Error);
@@ -99,17 +104,17 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task A_queue_that_cannot_be_read_is_reported_and_retried_until_it_can_be()
     {
         var reported = new TaskCompletionSource<TurnReport>();
-        var runner = new TurnRunner(Conversations, _model, report => reported.TrySetResult(report));
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, report => reported.TrySetResult(report));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         var turn = Conversations.PostMessage(id, "one")!.TurnId;
         _model.Answer("one", "reply");
-        Execute("ALTER TABLE messages RENAME TO unavailable");
+        Execute("ALTER TABLE conversations RENAME TO unavailable");
 
         runner.Wake(id);
         var report = await reported.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
         // Nothing wakes the conversation again: whoever posted is waiting for this turn.
-        Execute("ALTER TABLE unavailable RENAME TO messages");
+        Execute("ALTER TABLE unavailable RENAME TO conversations");
 
         Assert.Null(report.TurnId);
         Assert.NotNull(report.Error);
@@ -128,7 +133,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
         runner.Wake(id);
 
         var events = await _store.UntilEndOfAsync(id, turn);
-        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed, Internal), TemporaryStore.Data<TurnCompletedData>(events[^1]));
     }
 
     [Theory]
@@ -137,7 +142,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task An_end_that_cannot_be_recorded_is_retried_without_holding_up_a_stop(bool stop)
     {
         var retrying = new TaskCompletionSource();
-        var runner = new TurnRunner(Conversations, _model, report =>
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, report =>
         {
             _reports.Enqueue(report);
             if (report.RetryIn is not null)
@@ -164,7 +169,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
         {
             Execute("DROP TRIGGER refuse");
             var events = await _store.UntilEndOfAsync(id, turn);
-            Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+            Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed, Internal), TemporaryStore.Data<TurnCompletedData>(events[^1]));
         }
     }
 
@@ -172,7 +177,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task Writes_that_keep_failing_are_retried_less_and_less_often()
     {
         var waits = Channel.CreateUnbounded<TimeSpan>();
-        var runner = new TurnRunner(Conversations, _model, report =>
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, report =>
         {
             if (report.RetryIn is { } wait)
             {
@@ -264,7 +269,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     {
         var caller = new AsyncLocal<string?>();
         var seenByTurn = new TaskCompletionSource<string?>();
-        var runner = new TurnRunner(Conversations, _model, _ => seenByTurn.TrySetResult(caller.Value));
+        var runner = new TurnRunner(Conversations, _model, DefaultModel, _ => seenByTurn.TrySetResult(caller.Value));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         Conversations.PostMessage(id, "one");
@@ -277,18 +282,82 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_fake_model_streams_its_reply_in_pieces_that_add_up()
+    public async Task Each_turn_is_given_the_conversation_up_to_its_own_message()
     {
-        var pieces = new List<string>();
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        Conversations.PostMessage(id, "one");
+        // Queued before the first reply exists, so stored ahead of it.
+        var second = Conversations.PostMessage(id, "two")!.TurnId;
+        var third = Conversations.PostMessage(id, "three")!.TurnId;
+        _model.ReplyTo("one").Complete(new TimeoutException("model gave up"));
+        _model.Answer("two", "second reply");
+        _model.Answer("three", "third reply");
 
-        await foreach (var piece in new FakeModel(TimeSpan.Zero, TimeProvider.System).ReplyAsync("anything", Cancellation))
+        runner.Wake(id);
+        await _store.UntilEndOfAsync(id, third);
+
+        // A message whose reply failed is still part of what was said.
+        Assert.Equal(
+            [["user one"], ["user one", "user two"], ["user one", "user two", "assistant second reply", "user three"]],
+            _model.Requests.Select(request => request.Messages.Select(m => $"{m.Role} {m.Content}").ToArray()));
+    }
+
+    [Fact]
+    public async Task A_turn_asks_the_conversations_model_or_the_default_and_records_what_it_used()
+    {
+        var runner = Runner(_model);
+        var plain = Conversations.Create(spaceId: null).Id;
+        var chosen = Conversations.Create(spaceId: null).Id;
+        Execute($"UPDATE conversations SET model = 'test:chosen' WHERE id = '{chosen}'");
+        _model.Usage = new ModelUsage(120, 30, 0.0004);
+        _model.Answer("one", "reply");
+        _model.Answer("two", "reply");
+
+        foreach (var (conversation, message) in new[] { (plain, "one"), (chosen, "two") })
         {
-            pieces.Add(piece);
+            var turn = Conversations.PostMessage(conversation, message)!.TurnId;
+            runner.Wake(conversation);
+            await _store.UntilEndOfAsync(conversation, turn);
         }
 
-        Assert.True(pieces.Count > 5);
-        Assert.Equal(FakeModel.Reply, string.Concat(pieces));
+        Assert.Equal([DefaultModel, "test:chosen"], _model.Requests.Select(request => request.Model));
+        using var connection = _store.Database.Open();
+        Assert.Equal(
+            [(DefaultModel, 120L, 30L, 0.0004), ("test:chosen", 120L, 30L, 0.0004)],
+            connection.Query<(string, long, long, double)>(
+                "SELECT model, input_tokens, output_tokens, cost_usd FROM turns ORDER BY rowid"));
     }
+
+    [Fact]
+    public async Task A_reply_the_model_could_not_give_ends_the_turn_with_the_reason()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var refused = Conversations.PostMessage(id, "one")!.TurnId;
+        var silent = Conversations.PostMessage(id, "two")!.TurnId;
+        _model.ReplyTo("one").Complete(
+            new ModelException(TurnErrorCodes.RateLimited, "Too fast.", providerMessage: "Wait a minute."));
+        _model.ReplyTo("two").Complete();
+
+        runner.Wake(id);
+
+        var events = await _store.UntilEndOfAsync(id, silent);
+        Assert.Equal(
+            [
+                new TurnCompletedData(
+                    refused, TurnStatuses.Failed, new TurnError(TurnErrorCodes.RateLimited, "Too fast. The provider said: Wait a minute.")),
+                new TurnCompletedData(
+                    silent,
+                    TurnStatuses.Failed,
+                    new TurnError(TurnErrorCodes.EmptyReply, "The model returned no text (finish reason: stop).")),
+            ],
+            events.Where(e => e.Type == EventTypes.TurnCompleted).Select(TemporaryStore.Data<TurnCompletedData>));
+        // An empty reply would otherwise be sent back to the model with every later turn.
+        Assert.DoesNotContain(events, e => e.Type == EventTypes.MessageCompleted);
+    }
+
+    private static TurnError Internal => new(TurnErrorCodes.InternalError, "The service log has the details.");
 
     private void Execute(string sql)
     {
@@ -298,7 +367,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
     private TurnRunner Runner(IChatModel model)
     {
-        var runner = new TurnRunner(Conversations, model, _reports.Enqueue);
+        var runner = new TurnRunner(Conversations, model, DefaultModel, _reports.Enqueue);
         _runners.Add(runner);
         return runner;
     }

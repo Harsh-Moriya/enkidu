@@ -13,7 +13,8 @@ namespace Enkidu.Core.Conversations;
 public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status, Exception? Error, TimeSpan? RetryIn = null);
 
 /// <summary>Answers queued turns, one at a time within a conversation, whether or not any client is connected.</summary>
-public sealed class TurnRunner(ConversationStore conversations, IChatModel model, Action<TurnReport> report)
+public sealed class TurnRunner(
+    ConversationStore conversations, IChatModel model, string defaultModel, Action<TurnReport> report)
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
@@ -116,17 +117,36 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
     {
         try
         {
-            conversations.StartTurn(conversationId, turn.TurnId);
+            var modelId = turn.Model ?? defaultModel;
+            conversations.StartTurn(conversationId, turn.TurnId, modelId);
+            var request = new ModelRequest(
+                modelId, SystemPrompt: null, conversations.History(conversationId, turn.TurnId), Tools: []);
             var messageId = Guid.CreateVersion7();
             var reply = new StringBuilder();
-            await foreach (var text in model.ReplyAsync(turn.Message, _stopping.Token))
+            ReplyEnd? end = null;
+            await foreach (var output in model.ReplyAsync(request, _stopping.Token))
             {
-                reply.Append(text);
-                conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turn.TurnId, text));
+                switch (output)
+                {
+                    case ReplyText { Text: var text }:
+                        reply.Append(text);
+                        conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turn.TurnId, text));
+                        break;
+
+                    case ReplyEnd last:
+                        end = last;
+                        break;
+                }
+            }
+
+            if (reply.Length == 0)
+            {
+                throw new ModelException(
+                    TurnErrorCodes.EmptyReply, $"The model returned no text (finish reason: {end?.FinishReason ?? "none"}).");
             }
 
             conversations.CompleteTurn(
-                conversationId, new MessageData(messageId, turn.TurnId, MessageRoles.Assistant, reply.ToString()));
+                conversationId, new MessageData(messageId, turn.TurnId, MessageRoles.Assistant, reply.ToString()), end?.Usage);
             report(new TurnReport(conversationId, turn.TurnId, TurnStatuses.Completed, null));
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
@@ -143,12 +163,21 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
     private Task AbandonAsync(Guid conversationId, Guid turnId, string status, Exception? error)
     {
         report(new TurnReport(conversationId, turnId, status, error));
+        var shown = error is null ? null : Explain(error);
         return UntilDoneAsync(conversationId, turnId, () =>
         {
-            conversations.AbandonTurn(conversationId, turnId, status);
+            conversations.AbandonTurn(conversationId, turnId, status, shown);
             return Task.CompletedTask;
         });
     }
+
+    private static TurnError Explain(Exception error) => error switch
+    {
+        ModelException { ProviderMessage: { } said } failure =>
+            new TurnError(failure.Code, $"{failure.Message} The provider said: {said}"),
+        ModelException failure => new TurnError(failure.Code, failure.Message),
+        _ => new TurnError(TurnErrorCodes.InternalError, "The service log has the details."),
+    };
 
     /// <summary>
     /// Repeats a step until it succeeds, waiting longer after each failure. A stopping service tries once

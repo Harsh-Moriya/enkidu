@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Enkidu.Contracts;
 
@@ -47,6 +48,8 @@ public static class MessageRoles
     public const string User = "user";
 
     public const string Assistant = "assistant";
+
+    public const string Tool = "tool";
 }
 
 public sealed record MessageData(Guid MessageId, Guid TurnId, string Role, string Content);
@@ -57,4 +60,37 @@ public sealed record TurnData(Guid TurnId);
 
 /// <param name="TurnId">The turn that ended.</param>
 /// <param name="Status">Completed, failed or interrupted.</param>
-public sealed record TurnCompletedData(Guid TurnId, string Status);
+/// <param name="Error">Why a failed turn failed.</param>
+public sealed record TurnCompletedData(
+    Guid TurnId,
+    string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TurnError? Error = null);
+
+/// <param name="Code">One of <see cref="TurnErrorCodes"/>.</param>
+/// <param name="Message">Written for the user.</param>
+public sealed record TurnError(string Code, string Message);
+
+public static class TurnErrorCodes
+{
+    public const string MissingApiKey = "missing_api_key";
+
+    public const string UnknownProvider = "unknown_provider";
+
+    public const string ProviderAuth = "provider_auth";
+
+    public const string InsufficientCredit = "insufficient_credit";
+
+    public const string RateLimited = "rate_limited";
+
+    public const string RequestRejected = "request_rejected";
+
+    public const string ProviderError = "provider_error";
+
+    public const string ProviderUnreachable = "provider_unreachable";
+
+    public const string ProviderTimeout = "provider_timeout";
+
+    public const string EmptyReply = "empty_reply";
+
+    public const string InternalError = "internal_error";
+}

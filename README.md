@@ -2,12 +2,13 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat with it in a terminal, but no language model is connected yet: a built-in fake model answers every message with the same text.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai). It cannot yet read files or run tools.
 
 ## Requirements
 
 - Windows or Linux
 - [.NET SDK 10.0.300](https://dotnet.microsoft.com/download/dotnet/10.0) or a later feature band of .NET 10
+- An [OpenRouter API key](https://openrouter.ai/keys). Replies are billed to it
 
 ## Build and test
 
@@ -26,9 +27,17 @@ dotnet run --project src/Enkidu
 Starting the enkidu service...
 Type a message. /exit leaves, and the service keeps running.
 > Hello, Enkidu
-This is a canned reply from Enkidu's built-in fake model. No language model is connected.
+Hello! How can I help?
 >
 ```
+
+Without a key, a reply fails and says where to put one. Add this line to `secrets.env` (see [Files](#files)), then send the message again; the running service picks it up:
+
+```
+OPENROUTER_API_KEY=<your key>
+```
+
+You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
 Each run starts a new conversation. Leave with `/exit`, or end the input with Ctrl+D (Linux) or Ctrl+Z then Enter (Windows).
 
@@ -43,6 +52,24 @@ dotnet run --no-build --project src/Enkidu -- stop
 On Windows a running service keeps its program files in use, so a build after a code change fails until you stop it. `--no-build` runs what is already built.
 
 The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
+
+## Models
+
+Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for OpenRouter and the host of the model.
+
+Model ids are written as `provider:model`. `openrouter` is the only provider so far, followed by the model's id on OpenRouter. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
+
+```yaml
+model:
+  default: openrouter:deepseek/deepseek-v4.1-flash
+  cheap: openrouter:deepseek/deepseek-v4.1-flash
+```
+
+`default` answers your messages. `cheap` is for small jobs on the side, and nothing uses it yet.
+
+A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records which model each reply asked for, and the tokens and cost OpenRouter reports, in its database.
+
+To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address.
 
 ## Run the service in the foreground
 
@@ -60,10 +87,10 @@ The first run creates what is missing and never overwrites your edits.
 
 | Location | Contents |
 |---|---|
-| `~/.enkidu/config.yaml` | Settings, all commented out until you change them |
+| `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Places for facts about you and for instructions; nothing reads them yet |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
-| `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets, including the generated API token |
+| `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
 
@@ -134,13 +161,13 @@ curl -N -H "Authorization: Bearer $token" $url/$id/events
 Creating a conversation returns:
 
 ```json
-{"id":"01a245c2-bc93-75aa-a151-9e2c61e535c7","spaceId":null,"createdAt":"2026-12-05T10:31:59.8914774+00:00"}
+{"id":"01a2463f-9fd3-77c7-a9ec-ee5cb4239ae7","spaceId":null,"createdAt":"2026-12-05T12:48:24.5314682+00:00"}
 ```
 
 Sending a message returns:
 
 ```json
-{"messageId":"01a245c2-bed7-7021-8236-f375c1fed709","turnId":"01a245c2-bed7-77f8-bc27-541c49217400"}
+{"messageId":"01a2463f-a03f-783e-bd00-935cb14a2fae","turnId":"01a2463f-a03f-7202-ac6c-50b752c8eb7e"}
 ```
 
 ### Event stream
@@ -149,19 +176,19 @@ The stream first replays what is stored and then follows the conversation live, 
 
 ```
 event: message.created
-data: {"seq":1,"type":"message.created","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.470253+00:00","data":{"messageId":"01a245c2-bed7-7021-8236-f375c1fed709","turnId":"01a245c2-bed7-77f8-bc27-541c49217400","role":"user","content":"Hello, Enkidu"}}
+data: {"seq":1,"type":"message.created","conversationId":"01a2463f-9fd3-77c7-a9ec-ee5cb4239ae7","createdAt":"2026-12-05T12:48:24.6398923+00:00","data":{"messageId":"01a2463f-a03f-783e-bd00-935cb14a2fae","turnId":"01a2463f-a03f-7202-ac6c-50b752c8eb7e","role":"user","content":"Hello, Enkidu"}}
 id: 1
 
 event: turn.queued
-data: {"seq":2,"type":"turn.queued","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.470253+00:00","data":{"turnId":"01a245c2-bed7-77f8-bc27-541c49217400"}}
+data: {"seq":2,"type":"turn.queued","conversationId":"01a2463f-9fd3-77c7-a9ec-ee5cb4239ae7","createdAt":"2026-12-05T12:48:24.6398923+00:00","data":{"turnId":"01a2463f-a03f-7202-ac6c-50b752c8eb7e"}}
 id: 2
 
 event: turn.started
-data: {"seq":3,"type":"turn.started","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.5069404+00:00","data":{"turnId":"01a245c2-bed7-77f8-bc27-541c49217400"}}
+data: {"seq":3,"type":"turn.started","conversationId":"01a2463f-9fd3-77c7-a9ec-ee5cb4239ae7","createdAt":"2026-12-05T12:48:24.6417428+00:00","data":{"turnId":"01a2463f-a03f-7202-ac6c-50b752c8eb7e"}}
 id: 3
 
 event: message.delta
-data: {"seq":4,"type":"message.delta","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.5642007+00:00","data":{"messageId":"01a245c2-befc-7d53-8b06-879bc9240771","turnId":"01a245c2-bed7-77f8-bc27-541c49217400","text":"This"}}
+data: {"seq":4,"type":"message.delta","conversationId":"01a2463f-9fd3-77c7-a9ec-ee5cb4239ae7","createdAt":"2026-12-05T12:48:24.6464178+00:00","data":{"messageId":"01a2463f-a043-7899-a079-96b55c46aa70","turnId":"01a2463f-a03f-7202-ac6c-50b752c8eb7e","text":"Hello!"}}
 id: 4
 ```
 
@@ -172,13 +199,35 @@ id: 4
 | `turn.started` | The reply is being written | `turnId` |
 | `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
 | `message.completed` | The finished reply, in full | `messageId`, `turnId`, `role`, `content` |
-| `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted` |
+| `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted`; a failed turn may carry `error` |
 
 An event's `id` is its number within the conversation. To resume after a disconnect, send the last one you saw in the `Last-Event-ID` header, or as `?after=<number>`. The header wins when both are present.
 
 Numbers always increase but can skip: once a reply is complete, its `message.delta` events are removed and `message.completed` stands for them. Treat its `content` as the reply, replacing whatever you assembled from the pieces. The pieces of a failed or interrupted reply are kept.
 
 Stopping the service ends the running reply as `interrupted` and closes open streams. Messages still waiting are answered when the service next starts.
+
+### Failed turns
+
+The `error` of a failed turn has a `code` and a `message` written for the user, which can include the provider's own explanation. This is the end of a turn when there is no key (the path is shortened here):
+
+```json
+{"turnId":"01a2463f-bf21-76bc-9577-0e8b46350dc0","status":"failed","error":{"code":"missing_api_key","message":"There is no OpenRouter API key. Add a line OPENROUTER_API_KEY=<your key> to C:\\Users\\you\\AppData\\Roaming\\enkidu\\secrets.env, or set that environment variable and restart the service."}}
+```
+
+| `code` | Cause |
+|---|---|
+| `missing_api_key` | The provider has no key set |
+| `provider_auth` | The key was refused, or holds characters no key has |
+| `unknown_provider` | The model id names no known provider |
+| `insufficient_credit` | The account or key is out of credit |
+| `rate_limited` | Too many requests |
+| `request_rejected` | The provider would not take the request, for example for an unknown model |
+| `provider_error` | The provider or the model's host failed, or sent something unreadable |
+| `provider_unreachable` | No connection, or it was lost during the reply |
+| `provider_timeout` | Nothing arrived for five minutes |
+| `empty_reply` | The model returned no text |
+| `internal_error` | Enkidu failed; the log has the details |
 
 ### Errors
 

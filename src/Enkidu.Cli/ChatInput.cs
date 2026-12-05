@@ -8,6 +8,12 @@ internal sealed record ChatEntry(string Text, CancellationToken Interrupted = de
 /// <summary>Reads what is typed next; null when the typing is over.</summary>
 internal delegate Task<ChatEntry?> ReadEntry(CancellationToken cancellationToken);
 
+/// <summary>
+/// Prompts for a line in answer to a question put while a message is being dealt with; null when there is no more
+/// input. Cancelled when the question no longer needs an answer.
+/// </summary>
+internal delegate Task<string?> ReadAnswer(CancellationToken cancellationToken);
+
 internal static class ChatInput
 {
     /// <summary>Input read line by line, for pipes, files and terminals whose output goes elsewhere.</summary>
@@ -22,7 +28,19 @@ internal static class ChatInput
             return null;
         }
 
-        // A Windows console hands over Ctrl+Z as a character rather than as the end of the input.
-        return line.StartsWith('\u001a') ? null : new ChatEntry(line);
+        return EndsInput(line) ? null : new ChatEntry(line);
     };
+
+    /// <summary>Answers read as the next lines of the same input.</summary>
+    public static ReadAnswer Answers(TextReader input, ChatScreen screen) => async cancellationToken =>
+    {
+        await screen.WriteAsync("? ", cancellationToken);
+        // Some inputs hold up the thread that reads them, and the question may be settled meanwhile.
+        var line = await Task.Run(() => input.ReadLineAsync(cancellationToken).AsTask(), cancellationToken)
+            .WaitAsync(cancellationToken);
+        return line is null || EndsInput(line) ? null : line;
+    };
+
+    // A Windows console hands over Ctrl+Z as a character rather than as the end of the input.
+    private static bool EndsInput(string line) => line.StartsWith('\u001a');
 }

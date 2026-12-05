@@ -1,4 +1,6 @@
+using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Dapper;
 using Enkidu.Cli;
@@ -71,6 +73,92 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.StartsWith("(read_file failed: There is no file ", lines[4]);
         Assert.EndsWith("...)", lines[4]);
         Assert.Equal(["It is heron.", "> ", ""], lines[5..]);
+    }
+
+    [Theory]
+    [InlineData("y\ny\n", 2, 2)]
+    [InlineData("maybe\n\n A \n", 1, 2)]
+    [InlineData("n\nyes\n", 2, 1)]
+    [InlineData("", 2, 0)]
+    public async Task A_tool_that_needs_approval_runs_as_the_answers_typed_allow(string answers, int questions, int reads)
+    {
+        var (model, file) = await ReadingOutsideAsync();
+
+        await ChatAsync(_host.Service.Address, $"which?\n{answers}");
+
+        var results = model.Requests.Last().Messages.Where(message => message.Role == MessageRoles.Tool).ToArray();
+        Assert.Equal(reads, results.Count(result => result.Content.Contains("heron")));
+        Assert.Equal(2 - reads, results.Count(result => result.Content.Contains("declined")));
+        // What would hide the true name of a file is shown as its code.
+        var named = file.Replace("\u202E", "\\u{202E}");
+        Assert.Equal(
+            questions,
+            Regex.Count(_screen.Text, Regex.Escape($"(read_file asks for your approval: Read {named}, outside the working folder)")));
+        Assert.Contains("Done.", _screen.Text);
+    }
+
+    [Theory]
+    [InlineData("answered elsewhere while asking")]
+    [InlineData("answered elsewhere just before the user")]
+    [InlineData("interrupted")]
+    public async Task A_question_settled_some_other_way_is_withdrawn_and_the_chat_goes_on(string how)
+    {
+        await ReadingOutsideAsync();
+        using var interrupt = new CancellationTokenSource();
+        var typed = new Queue<ChatEntry>([new ChatEntry("which?", interrupt.Token)]);
+        var asked = 0;
+
+        async Task<string?> Answer(CancellationToken withdrawn)
+        {
+            if (Interlocked.Increment(ref asked) > 1)
+            {
+                return "n";
+            }
+
+            if (how == "interrupted")
+            {
+                await interrupt.CancelAsync();
+            }
+            else
+            {
+                await AllowElsewhereAsync();
+                if (how == "answered elsewhere just before the user")
+                {
+                    return "n";
+                }
+            }
+
+            await Task.Delay(Timeout.Infinite, withdrawn);
+            return null;
+        }
+
+        await ChatAsync(
+            _host.Service.Address,
+            _ => Task.FromResult(typed.TryDequeue(out var next) ? next : null),
+            new ChatScreen(_screen),
+            Answer);
+
+        if (how == "interrupted")
+        {
+            Assert.EndsWith("\n(The reply was interrupted.)\n", _screen.Text);
+            Assert.DoesNotContain("elsewhere", _screen.Text);
+        }
+        else
+        {
+            Assert.Contains("\n(Allowed from elsewhere.)\n", _screen.Text);
+            Assert.EndsWith("Done.\n", _screen.Text);
+        }
+
+        async Task AllowElsewhereAsync()
+        {
+            using var database = new Database(_host.Paths.DatabaseFile);
+            using var connection = database.Open();
+            var (asking, approval) = connection.QuerySingle<(string, string)>(
+                "SELECT conversation_id, id FROM approvals WHERE status = 'pending'");
+            using var response = await _host.Client.PostAsJsonAsync(
+                ApiV1.Approval(Guid.Parse(asking), Guid.Parse(approval)), new AnswerApprovalRequest(ApprovalAnswers.Yes), _deadline.Token);
+            response.EnsureSuccessStatusCode();
+        }
     }
 
     [Fact]
@@ -199,14 +287,32 @@ public sealed class ChatSessionTests : IAsyncLifetime
     private async Task ChatAsync(Uri address, string typed, IAnsiConsole? colors = null)
     {
         var screen = new ChatScreen(_screen, colors);
-        await ChatAsync(address, ChatInput.Lines(new StringReader(typed), screen), screen);
+        var input = new StringReader(typed);
+        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen));
     }
 
-    private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen)
+    private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen, ReadAnswer? answer = null)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
         Directory.CreateDirectory(_host.Paths.Home);
-        await new ChatSession(service, _host.Paths.Home, read, screen).RunAsync(_deadline.Token);
+        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen).RunAsync(_deadline.Token);
+    }
+
+    private static Task<string?> NoQuestions(CancellationToken cancellationToken) =>
+        throw new InvalidOperationException("Nothing was expected to need approval.");
+
+    /// <summary>A model that reads a file outside the chat's folder twice, and then answers.</summary>
+    private async Task<(ListedModel Model, string File)> ReadingOutsideAsync()
+    {
+        var file = Path.Combine(_host.Paths.ConfigDirectory, "other\u202Ecodename.txt");
+        var arguments = JsonSerializer.Serialize(new { path = file });
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "read_file", arguments), new ReplyEnd("tool_calls", null)],
+            [ListedModel.Calls("2", "read_file", arguments), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+        System.IO.File.WriteAllText(file, "heron");
+        return (model, file);
     }
 
     private async Task WaitForCompletionAsync()

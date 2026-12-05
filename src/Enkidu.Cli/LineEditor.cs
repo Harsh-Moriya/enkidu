@@ -1,3 +1,4 @@
+using System.Text;
 using PrettyPrompt;
 using PrettyPrompt.Consoles;
 
@@ -14,6 +15,8 @@ internal sealed class LineEditor : IAsyncDisposable
     private readonly Keys _keys = new();
     private readonly WatchedConsole _console;
     private readonly Prompt _prompt;
+    // Cancelled when the user asks for the latest message to be given up.
+    private CancellationTokenSource? _interrupted;
     private CancellationTokenSource? _stopLooking;
     private Task _looking = Task.CompletedTask;
 
@@ -27,41 +30,102 @@ internal sealed class LineEditor : IAsyncDisposable
     /// <summary>Ends with null on Ctrl+D or Ctrl+C with nothing typed. Takes no notice of cancellation.</summary>
     public async Task<ChatEntry?> ReadAsync(CancellationToken cancellationToken)
     {
-        await StopLookingAsync();
+        await EndMessageAsync();
         var result = await _prompt.ReadLineAsync();
         if (result.IsSuccess)
         {
             // The editor sees Ctrl+C after a message is entered; Esc is looked for here until the next prompt.
-            var interrupted = CancellationTokenSource.CreateLinkedTokenSource(result.CancellationToken);
-            _stopLooking = new CancellationTokenSource();
-            _looking = LookForEscapeAsync(interrupted, _stopLooking.Token);
-            return new ChatEntry(result.Text.ReplaceLineEndings("\n"), interrupted.Token);
+            _interrupted = CancellationTokenSource.CreateLinkedTokenSource(result.CancellationToken);
+            StartLooking();
+            return new ChatEntry(result.Text.ReplaceLineEndings("\n"), _interrupted.Token);
         }
 
         // Ctrl+C throws away what was typed, and leaves only when there was nothing to throw away.
         return _keys.Discarded ? new ChatEntry("") : null;
     }
 
-    public async ValueTask DisposeAsync()
+    /// <summary>
+    /// Reads an answer to a question put about the latest message. Only keys pressed after it is prompted for
+    /// count, so that typing ahead never answers; the others wait for the next prompt. Esc gives the message up,
+    /// as it does while a reply arrives, and the reading goes on until it is cancelled.
+    /// </summary>
+    public async Task<string?> AnswerAsync(CancellationToken cancellationToken)
     {
         await StopLookingAsync();
+        try
+        {
+            if (_console.TakeEscape())
+            {
+                await _interrupted!.CancelAsync();
+            }
+
+            _console.Write("? ");
+            var typed = new StringBuilder();
+            while (true)
+            {
+                while (_console.TakeNewKey() is { } key)
+                {
+                    if (key.Key == ConsoleKey.Enter)
+                    {
+                        _console.WriteLine("");
+                        return typed.ToString();
+                    }
+
+                    if (key.Key == ConsoleKey.Escape)
+                    {
+                        await _interrupted!.CancelAsync();
+                    }
+                    else if (key.Key == ConsoleKey.Backspace && typed.Length > 0)
+                    {
+                        typed.Length--;
+                        _console.Write("\b \b");
+                    }
+                    else if (!char.IsControl(key.KeyChar))
+                    {
+                        typed.Append(key.KeyChar);
+                        _console.Write(key.KeyChar.ToString());
+                    }
+                }
+
+                await Task.Delay(BetweenLooks, cancellationToken);
+            }
+        }
+        finally
+        {
+            StartLooking();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await EndMessageAsync();
         await _prompt.DisposeAsync();
+    }
+
+    private void StartLooking()
+    {
+        _stopLooking = new CancellationTokenSource();
+        _looking = LookForEscapeAsync(_interrupted!, _stopLooking.Token);
     }
 
     private async Task LookForEscapeAsync(CancellationTokenSource interrupted, CancellationToken until)
     {
-        using (interrupted)
+        while (!until.IsCancellationRequested)
         {
-            while (!until.IsCancellationRequested)
+            if (_console.TakeEscape())
             {
-                if (_console.TakeEscape())
-                {
-                    await interrupted.CancelAsync();
-                }
-
-                await Task.Delay(BetweenLooks, until).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await interrupted.CancelAsync();
             }
+
+            await Task.Delay(BetweenLooks, until).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
+    }
+
+    private async Task EndMessageAsync()
+    {
+        await StopLookingAsync();
+        _interrupted?.Dispose();
+        _interrupted = null;
     }
 
     private async Task StopLookingAsync()

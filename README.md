@@ -54,7 +54,7 @@ At a terminal the prompt is a small editor:
 
 A pasted block of several lines stays one message until you press Enter. The editor turns pasted tabs into spaces and removes indentation that every line shares. On Linux, pasting with Ctrl+V needs `xsel`.
 
-When input or output is a pipe or a file, each line is one message, and the chat ends when the input does (at a terminal: Ctrl+D on Linux, Ctrl+Z then Enter on Windows).
+When input or output is a pipe or a file, each line is one message, and the chat ends when the input does (at a terminal: Ctrl+D on Linux, Ctrl+Z then Enter on Windows). A question about [approval](#approvals) takes the next line as its answer, and is declined if the input has ended.
 
 A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
@@ -116,7 +116,21 @@ tools:
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
 
-An answer is yes, no, or yes for the rest of the chat, which stops all questions about that tool in that conversation, wherever the files are. A question waits until it is answered, or until the reply is cancelled or the service stops. A declined call is not run, and the model is told so.
+The chat puts the question to you (the path is shortened here):
+
+```
+> Read todo.txt and tell me the total of the figures it points to.
+I'll read the file first.
+(read_file {"path": "todo.txt"})
+(read_file {"path":"../shared/budget.txt"})
+(read_file asks for your approval: Read C:\Users\you\shared\budget.txt, outside the working folder)
+y = yes, n = no, a = yes, and do not ask about read_file again in this chat
+? y
+```
+
+Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it, and wait for the next prompt. Esc or Ctrl+C cancels the reply instead.
+
+`a` stops all questions about that tool in that conversation, wherever the files are. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
 Tools run with your account's rights. Approvals decide what runs, and do not confine it.
 
@@ -294,6 +308,18 @@ id: 9
 event: tool.completed
 data: {"seq":10,"type":"tool.completed","conversationId":"01a246a8-a7d0-7c88-b715-0c063113386c","createdAt":"2026-12-05T14:43:09.4253084+00:00","data":{"messageId":"01a246a8-aded-7216-b6ab-884057076003","turnId":"01a246a8-a7ec-70ce-83b2-79240938c164","callId":"call_133f3b56dfd44ef99d6bf2072d982022","name":"read_file","failed":false,"content":"owner: build team\r\ncodename: heron\r\nstatus: draft\r\n"}}
 id: 10
+```
+
+A call that waited for approval, and the answer (the path is shortened here):
+
+```
+event: approval.requested
+data: {"seq":8,"type":"approval.requested","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6145061+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","callId":"chatcmpl-tool-b5dfe1391c1e9765","tool":"read_file","summary":"Read C:\Users\you\shared\budget.txt, outside the working folder"}}
+id: 8
+
+event: approval.resolved
+data: {"seq":9,"type":"approval.resolved","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6382768+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","status":"approved","forChat":false}}
+id: 9
 ```
 
 An event's `id` is its number within the conversation. To resume after a disconnect, send the last one you saw in the `Last-Event-ID` header, or as `?after=<number>`. The header wins when both are present.

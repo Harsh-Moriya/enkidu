@@ -96,6 +96,28 @@ internal sealed class ServiceClient : IDisposable
         Require(response);
     }
 
+    /// <param name="conversationId">The conversation that asked.</param>
+    /// <param name="approvalId">What was asked.</param>
+    /// <param name="answer">One of <see cref="ApprovalAnswers"/>.</param>
+    /// <param name="cancellationToken">Abandons the request.</param>
+    /// <returns>Whether this answer was taken; false when the question had been settled already.</returns>
+    public async Task<bool> AnswerApprovalAsync(
+        Guid conversationId, Guid approvalId, string answer, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync(
+            ApiV1.Approval(conversationId, approvalId),
+            new AnswerApprovalRequest(answer),
+            Json.AnswerApprovalRequest,
+            cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            return false;
+        }
+
+        Require(response);
+        return true;
+    }
+
     public async Task StopServiceAsync(CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsync(ApiV1.StopService, content: null, cancellationToken);

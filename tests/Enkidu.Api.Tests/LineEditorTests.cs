@@ -68,6 +68,56 @@ public sealed class LineEditorTests
         Assert.Equal("xy", (await ReadAsync(editor))?.Text);
     }
 
+    [Fact]
+    public async Task An_answer_is_made_only_of_keys_pressed_after_it_was_asked_for()
+    {
+        await using var editor = new LineEditor(_keyboard);
+        _keyboard.Type("go");
+        _keyboard.Press(Enter);
+        var entry = (await ReadAsync(editor))!;
+        _keyboard.PressAhead(Key(ConsoleKey.A, 'a'), Enter);
+
+        var answering = Task.Run(() => editor.AnswerAsync(TestContext.Current.CancellationToken));
+        await UntilAsync(() => _keyboard.Shown.Contains("? "));
+        _keyboard.PressAhead(
+            Key(ConsoleKey.N, 'n'), Key(ConsoleKey.Backspace, '\b'), Key(ConsoleKey.Backspace, '\b'), Key(ConsoleKey.Y, 'y'), Enter);
+        var answer = await answering.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal("y", answer);
+        Assert.False(entry.Interrupted.IsCancellationRequested);
+        // What was typed ahead was left for the next prompt.
+        Assert.Equal("a", (await ReadAsync(editor))?.Text);
+    }
+
+    [Fact]
+    public async Task Esc_at_a_question_gives_the_message_up_and_the_question_is_read_until_withdrawn()
+    {
+        await using var editor = new LineEditor(_keyboard);
+        _keyboard.Type("go");
+        _keyboard.Press(Enter);
+        var entry = (await ReadAsync(editor))!;
+        using var withdraw = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var answering = Task.Run(() => editor.AnswerAsync(withdraw.Token));
+        await UntilAsync(() => _keyboard.Shown.Contains("? "));
+        _keyboard.PressAhead(Key(ConsoleKey.Escape, '\u001b'));
+        await UntilAsync(() => entry.Interrupted.IsCancellationRequested);
+        Assert.False(answering.IsCompleted);
+        await withdraw.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => answering);
+    }
+
+    private static async Task UntilAsync(Func<bool> happened)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!happened())
+        {
+            await Task.Delay(10, deadline.Token);
+        }
+    }
+
     // Reading keys blocks, so a prompt that wants more of them than were pressed must not block the test.
     private static Task<ChatEntry?> ReadAsync(LineEditor editor) =>
         Task.Run(() => editor.ReadAsync(TestContext.Current.CancellationToken))
@@ -86,6 +136,10 @@ public sealed class LineEditorTests
     {
         private readonly ConcurrentQueue<ConsoleKeyInfo> _pressed = new();
         private volatile bool _ahead;
+        private readonly ConcurrentQueue<string> _written = new();
+
+        /// <summary>What has been written to the terminal as plain strings.</summary>
+        public string Shown => string.Concat(_written);
 
         public void Press(params ConsoleKeyInfo[] keys)
         {
@@ -128,7 +182,7 @@ public sealed class LineEditorTests
             remove { }
         }
 
-        public void Write(string? value) { }
+        public void Write(string? value) => _written.Enqueue(value ?? "");
         public void WriteLine(string? value) { }
         public void WriteError(string? value) { }
         public void WriteErrorLine(string? value) { }

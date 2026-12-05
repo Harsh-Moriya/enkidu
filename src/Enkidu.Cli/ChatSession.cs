@@ -9,7 +9,7 @@ namespace Enkidu.Cli;
 /// A chat in a new conversation. What is typed is a message, whose reply is shown as it arrives, unless it is a
 /// slash command.
 /// </summary>
-internal sealed class ChatSession(ServiceClient service, TextReader input, TextWriter output)
+internal sealed class ChatSession(ServiceClient service, TextReader input, ChatScreen screen)
 {
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
@@ -17,17 +17,16 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var conversation = await service.CreateConversationAsync(cancellationToken);
-        await output.WriteLineAsync("Type a message. /help lists the commands, and /exit leaves.");
+        await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
         long seen = 0;
         while (true)
         {
-            await output.WriteAsync("> ");
-            await output.FlushAsync(cancellationToken);
+            await screen.WriteAsync("> ", cancellationToken);
             var line = await input.ReadLineAsync(cancellationToken);
             if (line is null)
             {
                 // Leaves the shell's prompt on a line of its own.
-                await output.WriteLineAsync();
+                await screen.LineAsync();
                 return;
             }
 
@@ -84,7 +83,7 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
             return await known.RunAsync();
         }
 
-        await output.WriteLineAsync($"(There is no command {name}. /help lists the commands.)");
+        await screen.NoticeAsync($"(There is no command {name}. /help lists the commands.)");
         return true;
     }
 
@@ -92,10 +91,10 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
     {
         foreach (var command in Commands())
         {
-            await output.WriteLineAsync($"{command.Name}  {command.Description}");
+            await screen.LineAsync($"{command.Name}  {command.Description}");
         }
 
-        await output.WriteLineAsync("Start a line with a space to send a message that begins with a slash.");
+        await screen.HintAsync("Start a line with a space to send a message that begins with a slash.");
         return true;
     }
 
@@ -121,18 +120,18 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
                 case EventTypes.TurnCompleted:
                     if (shown.Length > 0)
                     {
-                        await output.WriteLineAsync();
+                        await screen.LineAsync();
                     }
 
                     var ended = entry.Data.Deserialize(Json.TurnCompletedData)!;
                     if (ended.Status == TurnStatuses.Failed)
                     {
                         var reason = ended.Error?.Message ?? "The service log has the details.";
-                        await output.WriteLineAsync($"(The reply failed. {TerminalText.Clean(reason)})");
+                        await screen.FailureAsync($"(The reply failed. {reason})");
                     }
                     else if (ended.Status == TurnStatuses.Interrupted)
                     {
-                        await output.WriteLineAsync("(The reply was interrupted.)");
+                        await screen.NoticeAsync("(The reply was interrupted.)");
                     }
 
                     return entry.Seq;
@@ -146,8 +145,7 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
     {
         // Counted as received, so that it lines up with the finished reply.
         shown.Append(text);
-        await output.WriteAsync(TerminalText.Clean(text));
-        await output.FlushAsync(cancellationToken);
+        await screen.WriteAsync(text, cancellationToken);
     }
 
     /// <param name="Name">What is typed, with its slash.</param>

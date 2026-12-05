@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using Enkidu.Contracts;
+using Spectre.Console;
 
 namespace Enkidu.Cli;
 
@@ -64,7 +65,11 @@ public static class CliApp
     private static async Task<int> ChatAsync(Installation installation)
     {
         using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
-        await new ChatSession(service, OpenInput(), OpenOutput()).RunAsync(CancellationToken.None);
+        var input = OpenInput();
+        var output = OpenOutput();
+        // Set up after the output, whose encoding it takes over.
+        var screen = new ChatScreen(output, Console.IsOutputRedirected ? null : AnsiConsole.Console);
+        await new ChatSession(service, input, screen).RunAsync(CancellationToken.None);
         return 0;
     }
 

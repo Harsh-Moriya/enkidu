@@ -1,10 +1,12 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
+using Spectre.Console;
 
 namespace Enkidu.Api.Tests;
 
@@ -60,8 +62,10 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
-    [Fact]
-    public async Task What_a_model_or_provider_sends_cannot_control_the_terminal()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_model_or_provider_sends_cannot_control_the_terminal(bool colors)
     {
         _model.ReplyTo("one").TryWrite("\u001b");
         _model.ReplyTo("one").TryWrite("[2Jred\u0007\r\u009b\tkept\nkept");
@@ -69,9 +73,14 @@ public sealed class ChatSessionTests : IAsyncLifetime
         _model.ReplyTo("two").Complete(new ModelException(
             TurnErrorCodes.RequestRejected, "Refused.", providerMessage: "\u001b]52;c;aGk=\u0007no"));
 
-        await ChatAsync(_host.Service.Address, "one\ntwo\n");
+        await ChatAsync(_host.Service.Address, "one\ntwo\n", colors ? ColorTerminal() : null);
 
-        Assert.Contains("> [2Jred\tkept\nkept\n> (The reply failed. Refused. The provider said: ]52;c;aGk=no)\n", _screen.Text);
+        // The only escapes left are the chat's own colors.
+        var plain = Regex.Replace(_screen.Text, "\u001b\\[[0-9;]*m", "");
+        Assert.Equal(colors, plain != _screen.Text);
+        // Styled lines end as the system ends lines.
+        var shown = plain.ReplaceLineEndings("\n");
+        Assert.Contains("> [2Jred\tkept\nkept\n> (The reply failed. Refused. The provider said: ]52;c;aGk=no)\n", shown);
     }
 
     [Fact]
@@ -131,10 +140,23 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Contains("answered 500", problem.Message);
     }
 
-    private async Task ChatAsync(Uri address, string typed)
+    private IAnsiConsole ColorTerminal()
+    {
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = AnsiSupport.Yes,
+            ColorSystem = ColorSystemSupport.Standard,
+            Out = new AnsiConsoleOutput(_screen),
+        });
+        // Wide enough that no line is wrapped.
+        console.Profile.Width = 200;
+        return console;
+    }
+
+    private async Task ChatAsync(Uri address, string typed, IAnsiConsole? colors = null)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
-        await new ChatSession(service, new StringReader(typed), _screen).RunAsync(_deadline.Token);
+        await new ChatSession(service, new StringReader(typed), new ChatScreen(_screen, colors)).RunAsync(_deadline.Token);
     }
 
     private async Task WaitForCompletionAsync()

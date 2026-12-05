@@ -1,13 +1,13 @@
 using System.Diagnostics;
 
-namespace Hudhud.EndToEnd.Tests;
+namespace Enkidu.EndToEnd.Tests;
 
 public class VersionTests
 {
     [Fact]
     public async Task Version_flag_prints_the_version_from_the_built_executable()
     {
-        var executable = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "hudhud.exe" : "hudhud");
+        var executable = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "enkidu.exe" : "enkidu");
         using var process = Process.Start(new ProcessStartInfo(executable, ["--version"])
         {
             RedirectStandardOutput = true,
@@ -17,6 +17,6 @@ public class VersionTests
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal(0, process.ExitCode);
-        Assert.Matches(@"^hudhud \d+\.\d+\.\d+", output);
+        Assert.Matches(@"^enkidu \d+\.\d+\.\d+", output);
     }
 }

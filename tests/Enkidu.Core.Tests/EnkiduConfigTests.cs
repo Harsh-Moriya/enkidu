@@ -1,6 +1,6 @@
-namespace Hudhud.Core.Tests;
+namespace Enkidu.Core.Tests;
 
-public sealed class HudhudConfigTests : IDisposable
+public sealed class EnkiduConfigTests : IDisposable
 {
     private readonly TemporaryHome _home = new();
 
@@ -9,11 +9,11 @@ public sealed class HudhudConfigTests : IDisposable
     [Fact]
     public void Missing_file_and_untouched_template_give_the_default_port()
     {
-        Assert.Equal(HudhudConfig.DefaultServicePort, HudhudConfig.Load(_home.Paths).ServicePort);
+        Assert.Equal(EnkiduConfig.DefaultServicePort, EnkiduConfig.Load(_home.Paths).ServicePort);
 
         HomeBootstrap.Run(_home.Paths);
 
-        Assert.Equal(HudhudConfig.DefaultServicePort, HudhudConfig.Load(_home.Paths).ServicePort);
+        Assert.Equal(EnkiduConfig.DefaultServicePort, EnkiduConfig.Load(_home.Paths).ServicePort);
     }
 
     [Fact]
@@ -22,10 +22,10 @@ public sealed class HudhudConfigTests : IDisposable
         HomeBootstrap.Run(_home.Paths);
         var edited = File.ReadAllText(_home.Paths.ConfigFile)
             .Replace("# service:", "service:")
-            .Replace($"#   port: {HudhudConfig.DefaultServicePort}", "  port: 5123");
+            .Replace($"#   port: {EnkiduConfig.DefaultServicePort}", "  port: 5123");
         File.WriteAllText(_home.Paths.ConfigFile, edited);
 
-        Assert.Equal(5123, HudhudConfig.Load(_home.Paths).ServicePort);
+        Assert.Equal(5123, EnkiduConfig.Load(_home.Paths).ServicePort);
     }
 
     [Theory]
@@ -36,7 +36,7 @@ public sealed class HudhudConfigTests : IDisposable
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(_home.Paths.ConfigFile, $"service:\n  port: {port}");
 
-        Assert.Equal(port, HudhudConfig.Load(_home.Paths).ServicePort);
+        Assert.Equal(port, EnkiduConfig.Load(_home.Paths).ServicePort);
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class HudhudConfigTests : IDisposable
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(_home.Paths.ConfigFile, yaml);
 
-        var exception = Assert.Throws<InvalidDataException>(() => HudhudConfig.Load(_home.Paths));
+        var exception = Assert.Throws<InvalidDataException>(() => EnkiduConfig.Load(_home.Paths));
 
         Assert.Contains(_home.Paths.ConfigFile, exception.Message);
     }

@@ -1,4 +1,4 @@
-namespace Hudhud.Core;
+namespace Enkidu.Core;
 
 internal static class OwnerOnlyDirectory
 {

@@ -1,7 +1,7 @@
 using Dapper;
 using Microsoft.Data.Sqlite;
 
-namespace Hudhud.Core.Storage;
+namespace Enkidu.Core.Storage;
 
 /// <summary>The SQLite database that records activity.</summary>
 public sealed class Database(string file)
@@ -20,7 +20,7 @@ public sealed class Database(string file)
     }
 
     /// <summary>Brings the schema up to date, applying all pending migrations or none.</summary>
-    /// <exception cref="InvalidDataException">A newer version of Hudhud wrote the database.</exception>
+    /// <exception cref="InvalidDataException">A newer version of Enkidu wrote the database.</exception>
     public void Migrate()
     {
         var migrations = ReadMigrations();
@@ -33,7 +33,7 @@ public sealed class Database(string file)
         if (version > migrations.Length)
         {
             throw new InvalidDataException(
-                $"{file} has schema version {version}, but this hudhud supports up to {migrations.Length}. Update hudhud.");
+                $"{file} has schema version {version}, but this enkidu supports up to {migrations.Length}. Update enkidu.");
         }
 
         foreach (var migration in migrations.Skip(version))

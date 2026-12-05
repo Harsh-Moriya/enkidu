@@ -1,8 +1,8 @@
 using Dapper;
-using Hudhud.Core.Storage;
+using Enkidu.Core.Storage;
 using Microsoft.Data.Sqlite;
 
-namespace Hudhud.Core.Tests;
+namespace Enkidu.Core.Tests;
 
 public sealed class DatabaseTests : IDisposable
 {

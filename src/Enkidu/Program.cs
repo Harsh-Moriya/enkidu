@@ -1,3 +1,3 @@
-using Hudhud.Cli;
+using Enkidu.Cli;
 
 return CliApp.Run(args);

@@ -1,4 +1,4 @@
-namespace Hudhud.Core.Tests;
+namespace Enkidu.Core.Tests;
 
 public sealed class HomeBootstrapTests : IDisposable
 {
@@ -13,7 +13,7 @@ public sealed class HomeBootstrapTests : IDisposable
 
         Assert.True(File.Exists(_home.Paths.ConfigFile));
         Assert.True(File.Exists(Path.Combine(_home.Paths.Home, "USER.md")));
-        Assert.True(File.Exists(Path.Combine(_home.Paths.Home, "HUDHUD.md")));
+        Assert.True(File.Exists(Path.Combine(_home.Paths.Home, "ENKIDU.md")));
         Assert.True(Directory.Exists(_home.Paths.StateDirectory));
     }
 
@@ -22,7 +22,7 @@ public sealed class HomeBootstrapTests : IDisposable
     {
         HomeBootstrap.Run(_home.Paths);
         var user = Path.Combine(_home.Paths.Home, "USER.md");
-        var instructions = Path.Combine(_home.Paths.Home, "HUDHUD.md");
+        var instructions = Path.Combine(_home.Paths.Home, "ENKIDU.md");
         File.WriteAllText(user, "mine");
         File.Delete(instructions);
 

@@ -81,7 +81,7 @@ public sealed class EnkiduService : IAsyncDisposable
             conversations.InterruptRunningTurns();
             var turns = new TurnRunner(
                 conversations,
-                model ?? Providers(paths, secrets, environment, logger),
+                model ?? Providers(paths, config, secrets, environment, logger),
                 config.DefaultModel,
                 report => LogTurn(logger, report));
             app = BuildApp(
@@ -136,7 +136,8 @@ public sealed class EnkiduService : IAsyncDisposable
         instanceLock.Dispose();
     }
 
-    private static ModelRouter Providers(EnkiduPaths paths, Secrets secrets, Func<string, string?> environment, Logger logger)
+    private static ModelRouter Providers(
+        EnkiduPaths paths, EnkiduConfig config, Secrets secrets, Func<string, string?> environment, Logger logger)
     {
         var address = OpenRouterModel.DefaultAddress;
         if (environment(OpenRouterAddressVariable) is { Length: > 0 } replaced)
@@ -152,7 +153,8 @@ public sealed class EnkiduService : IAsyncDisposable
 
         var openRouter = new OpenRouterModel(
             ProviderHttp, address, () => secrets.Find(OpenRouterModel.KeyName), paths.SecretsFile, TimeProvider.System);
-        return new ModelRouter(new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter });
+        return new ModelRouter(
+            new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter }, config.SkipsReasoning);
     }
 
     private static Logger CreateLogger(EnkiduPaths paths) => new LoggerConfiguration()

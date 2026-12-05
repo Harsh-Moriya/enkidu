@@ -21,7 +21,11 @@ public sealed record ModelRequest(
     string Model,
     string? SystemPrompt,
     IReadOnlyList<ModelMessage> Messages,
-    IReadOnlyList<ToolDefinition> Tools);
+    IReadOnlyList<ToolDefinition> Tools)
+{
+    /// <summary>Asks the model to answer without reasoning first, which costs less. Some models refuse.</summary>
+    public bool SkipReasoning { get; init; }
+}
 
 /// <param name="Role">One of <see cref="Contracts.MessageRoles"/>.</param>
 /// <param name="Content">The text.</param>

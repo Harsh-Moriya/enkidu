@@ -79,9 +79,12 @@ Model ids are written as `provider:model`. `openrouter` is the only provider so 
 model:
   default: openrouter:deepseek/deepseek-v4.1-flash
   cheap: openrouter:deepseek/deepseek-v4.1-flash
+  reasoning: off
 ```
 
 `default` answers your messages. `cheap` is for small jobs on the side, and nothing uses it yet.
+
+Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
 
 A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records which model each reply asked for, and the tokens and cost OpenRouter reports, in its database.
 

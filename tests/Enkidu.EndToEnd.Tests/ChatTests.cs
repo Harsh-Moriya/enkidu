@@ -61,6 +61,8 @@ public sealed class ChatTests : IAsyncLifetime
         var (authorization, body) = _openRouter.Requests.Last();
         Assert.Equal("Bearer test-key", authorization);
         using var asked = JsonDocument.Parse(body);
+        // The built-in model is asked not to reason, which the service reads from its settings.
+        Assert.Equal("none", asked.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());
         Assert.Equal(
             ["héllo ✓", Reply, "again"],
             asked.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("content").GetString()));

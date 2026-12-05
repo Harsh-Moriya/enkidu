@@ -249,7 +249,10 @@ public sealed class OpenRouterModel(
             request.Tools.Count == 0
                 ? null
                 : [.. request.Tools.Select(tool => new WireTool("function", new WireFunction(tool.Name, tool.Description, tool.Parameters)))],
-            Stream: true);
+            Stream: true)
+        {
+            Reasoning = request.SkipReasoning ? new WireReasoning("none") : null,
+        };
     }
 
     private static CompletionChunk Parse(string data)

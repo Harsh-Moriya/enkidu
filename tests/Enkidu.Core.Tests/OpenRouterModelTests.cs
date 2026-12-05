@@ -250,6 +250,8 @@ public sealed class OpenRouterModelTests : IDisposable
     [InlineData("sk-“quoted”", TurnErrorCodes.ProviderAuth)]
     [InlineData("sk-one\nsk-two", TurnErrorCodes.ProviderAuth)]
     [InlineData("sk-one sk-two", TurnErrorCodes.ProviderAuth)]
+    [InlineData("\"sk-quoted\"", TurnErrorCodes.ProviderAuth)]
+    [InlineData("'sk-quoted'", TurnErrorCodes.ProviderAuth)]
     public async Task A_missing_or_impossible_key_is_reported_without_sending_or_repeating_it(string? key, string code)
     {
         var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question, key: key));

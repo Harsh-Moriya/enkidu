@@ -89,6 +89,12 @@ public sealed class OpenRouterModel(
             $"There is no OpenRouter API key. Add a line {KeyName}=<your key> to {secretsFile}, "
             + "or set that environment variable and restart the service.");
 
+        // Common in files of this kind, and otherwise reported by OpenRouter only as a refused key.
+        if (key[0] is '"' or '\'')
+        {
+            throw new ModelException(TurnErrorCodes.ProviderAuth, $"{KeyName} is wrapped in quotes. Write it without them.");
+        }
+
         // The HTTP stack's own complaint about such a value can quote it, and so put the key in the log.
         return key.All(c => c is > ' ' and <= '~')
             ? key

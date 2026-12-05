@@ -100,7 +100,8 @@ public sealed class AgentLoopTests : IAsyncLifetime
             });
         var model = new ListedModel(
             [Calls("call-1", "wait", ""), Calls("call-2", "wait", ""), new ReplyEnd("tool_calls", null)],
-            Says("Moving on."));
+            Says("Moving on."),
+            Says("Still here."));
         var runner = Runner(model, wait);
         var id = Conversations.Create(spaceId: null).Id;
         var first = Conversations.PostMessage(id, "one")!.TurnId;
@@ -110,10 +111,12 @@ public sealed class AgentLoopTests : IAsyncLifetime
         await runner.CancelAsync(id, first);
         var ended = await _store.UntilEndOfAsync(id, first);
         await AnswerAsync(runner, id, "two");
+        await AnswerAsync(runner, id, "three");
 
         Assert.Equal(new TurnCompletedData(first, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(ended[^1]));
         var messages = model.Requests.Last().Messages;
-        Assert.Equal(["user", "assistant", "tool", "tool", "user"], messages.Select(message => message.Role));
+        // Each call left over gets one result, however many turns follow.
+        Assert.Equal(["user", "assistant", "tool", "tool", "user", "assistant", "user"], messages.Select(message => message.Role));
         Assert.Equal(["call-1", "call-2"], messages.Skip(2).Take(2).Select(message => message.ToolCallId));
         Assert.Equal(toolCarriesOn, messages[2].Content.Contains("\nwaited\n"));
         Assert.Equal(!toolCarriesOn, messages[2].Content.Contains("no result"));

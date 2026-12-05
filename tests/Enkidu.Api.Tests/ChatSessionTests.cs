@@ -76,11 +76,13 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("y\ny\n", 2, 2)]
-    [InlineData("maybe\n\n A \n", 1, 2)]
-    [InlineData("n\nyes\n", 2, 1)]
-    [InlineData("", 2, 0)]
-    public async Task A_tool_that_needs_approval_runs_as_the_answers_typed_allow(string answers, int questions, int reads)
+    [InlineData("y\ny\n", 2, 2, 0)]
+    [InlineData("maybe\n\n A \n", 1, 2, 0)]
+    [InlineData("n\nAlways\n", 2, 1, 0)]
+    [InlineData("yes\nno\n", 2, 1, 0)]
+    [InlineData("", 2, 0, 2)]
+    public async Task A_tool_that_needs_approval_runs_as_the_answers_typed_allow(
+        string answers, int questions, int reads, int unanswered)
     {
         var (model, file) = await ReadingOutsideAsync();
 
@@ -94,12 +96,42 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(
             questions,
             Regex.Count(_screen.Text, Regex.Escape($"(read_file asks for your approval: Read {named}, outside the working folder)")));
+        Assert.Equal(unanswered, Regex.Count(_screen.Text, Regex.Escape("? \n(There is no more input, so the call is declined.)\n")));
+        // Nothing but a recognised answer is sent.
+        Assert.DoesNotContain("could not be sent", _screen.Text);
         Assert.Contains("Done.", _screen.Text);
+    }
+
+    [Fact]
+    public async Task An_answer_that_cannot_be_sent_is_asked_for_again()
+    {
+        var (model, _) = await ReadingOutsideAsync();
+        using var link = new SeverableLink(_host.Service.Address);
+        var screen = new ChatScreen(_screen);
+        var asked = 0;
+
+        await ChatAsync(link.Address, ChatInput.Lines(new StringReader("which?\n"), screen), screen, _ =>
+        {
+            if (Interlocked.Increment(ref asked) == 1)
+            {
+                link.Sever();
+            }
+            else
+            {
+                link.Restore();
+            }
+
+            return Task.FromResult<string?>("a");
+        });
+
+        Assert.Contains("(The answer could not be sent. ", _screen.Text);
+        Assert.Equal(2, model.Requests.Last().Messages.Count(message => message.Content.Contains("heron")));
     }
 
     [Theory]
     [InlineData("answered elsewhere while asking")]
     [InlineData("answered elsewhere just before the user")]
+    [InlineData("declined elsewhere")]
     [InlineData("interrupted")]
     public async Task A_question_settled_some_other_way_is_withdrawn_and_the_chat_goes_on(string how)
     {
@@ -145,7 +177,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
         }
         else
         {
-            Assert.Contains("\n(Allowed from elsewhere.)\n", _screen.Text);
+            var said = how == "declined elsewhere" ? "Declined" : "Allowed";
+            Assert.Contains($"\n({said} from elsewhere.)\n", _screen.Text);
             Assert.EndsWith("Done.\n", _screen.Text);
         }
 
@@ -156,7 +189,9 @@ public sealed class ChatSessionTests : IAsyncLifetime
             var (asking, approval) = connection.QuerySingle<(string, string)>(
                 "SELECT conversation_id, id FROM approvals WHERE status = 'pending'");
             using var response = await _host.Client.PostAsJsonAsync(
-                ApiV1.Approval(Guid.Parse(asking), Guid.Parse(approval)), new AnswerApprovalRequest(ApprovalAnswers.Yes), _deadline.Token);
+                ApiV1.Approval(Guid.Parse(asking), Guid.Parse(approval)),
+                new AnswerApprovalRequest(how == "declined elsewhere" ? ApprovalAnswers.No : ApprovalAnswers.Yes),
+                _deadline.Token);
             response.EnsureSuccessStatusCode();
         }
     }

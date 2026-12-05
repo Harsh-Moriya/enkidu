@@ -80,11 +80,13 @@ public sealed class ToolTests : IDisposable
     {
         var unknown = await RunAsync(new ToolCall("1", "delete_everything", "{}"), _folder);
         var relative = await RunAsync(Call("""{"path":"notes.txt"}"""), folder: null);
+        await ReadAsync("""{"path":"../far.txt","offset":0}""");
+        await ReadAsync("""{"path":"../far.txt","limit":"2"}""");
 
         Assert.Equal(new ToolResult("There is no tool named delete_everything.", Failed: true), unknown);
         Assert.True(relative.Failed);
         Assert.Contains("no working folder", relative.Output);
-        // Neither is worth troubling the user about.
+        // None of these is worth troubling the user about.
         Assert.Empty(_asked);
     }
 

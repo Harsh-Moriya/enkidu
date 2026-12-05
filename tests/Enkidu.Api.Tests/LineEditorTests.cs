@@ -84,7 +84,14 @@ public sealed class LineEditorTests
         var answer = await answering.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         Assert.Equal("y", answer);
+        // What is typed is shown, and taken back again.
+        Assert.Contains("? n\b \by\n", _keyboard.Shown);
         Assert.False(entry.Interrupted.IsCancellationRequested);
+        // Esc is still listened for while the rest of the reply arrives.
+        var givenUp = new TaskCompletionSource();
+        using var registration = entry.Interrupted.Register(givenUp.SetResult);
+        _keyboard.PressAhead(Key(ConsoleKey.Escape, '\u001b'));
+        await givenUp.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         // What was typed ahead was left for the next prompt.
         Assert.Equal("a", (await ReadAsync(editor))?.Text);
     }
@@ -183,7 +190,7 @@ public sealed class LineEditorTests
         }
 
         public void Write(string? value) => _written.Enqueue(value ?? "");
-        public void WriteLine(string? value) { }
+        public void WriteLine(string? value) => _written.Enqueue(value + "\n");
         public void WriteError(string? value) { }
         public void WriteErrorLine(string? value) { }
         public void Write(ReadOnlySpan<char> value) { }

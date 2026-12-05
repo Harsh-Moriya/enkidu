@@ -1,6 +1,8 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -19,14 +21,18 @@ public sealed class EnkiduService : IAsyncDisposable
 {
     private const int LogFilesKept = 14;
 
+    private static readonly TimeSpan FakeModelDelayPerWord = TimeSpan.FromMilliseconds(40);
+
     private readonly WebApplication _app;
+    private readonly TurnRunner _turns;
     private readonly Database _database;
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
 
-    private EnkiduService(WebApplication app, Database database, Logger logger, IDisposable instanceLock)
+    private EnkiduService(WebApplication app, TurnRunner turns, Database database, Logger logger, IDisposable instanceLock)
     {
         _app = app;
+        _turns = turns;
         _database = database;
         _logger = logger;
         _instanceLock = instanceLock;
@@ -37,6 +43,7 @@ public sealed class EnkiduService : IAsyncDisposable
     /// <param name="paths">The home folder and config directory to serve.</param>
     /// <param name="environment">Looks up environment variables.</param>
     /// <param name="port">Replaces the configured port; 0 picks a free one.</param>
+    /// <param name="model">Answers the messages; the built-in fake model when null.</param>
     /// <param name="cancellationToken">Abandons the start.</param>
     /// <exception cref="IOException">Another service holds the home folder, or the port is taken.</exception>
     /// <exception cref="InvalidDataException">The config file or the database cannot be used.</exception>
@@ -44,6 +51,7 @@ public sealed class EnkiduService : IAsyncDisposable
         EnkiduPaths paths,
         Func<string, string?> environment,
         int? port = null,
+        IChatModel? model = null,
         CancellationToken cancellationToken = default)
     {
         // The lock comes first: only its holder may create the token, migrate the database or write the log.
@@ -51,6 +59,7 @@ public sealed class EnkiduService : IAsyncDisposable
             ?? throw new IOException($"Another enkidu service is already using {paths.Home}.");
         var logger = CreateLogger(paths);
         var database = new Database(paths.DatabaseFile);
+        TurnRunner? turns = null;
         WebApplication? app = null;
         try
         {
@@ -58,9 +67,23 @@ public sealed class EnkiduService : IAsyncDisposable
             var config = EnkiduConfig.Load(paths);
             var token = new Secrets(paths, environment).GetOrCreateApiToken();
             database.Migrate();
-            app = BuildApp(logger, token, port ?? config.ServicePort);
+            var events = new EventLog(database, TimeProvider.System);
+            var conversations = new ConversationStore(database, events, TimeProvider.System);
+            // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
+            conversations.InterruptRunningTurns();
+            turns = new TurnRunner(
+                conversations,
+                model ?? new FakeModel(FakeModelDelayPerWord, TimeProvider.System),
+                report => LogTurn(logger, report));
+            app = BuildApp(logger, token, port ?? config.ServicePort, conversations, events, turns);
             await app.StartAsync(cancellationToken);
-            var service = new EnkiduService(app, database, logger, instanceLock);
+            // Queued turns run only once the service is sure to stay up.
+            foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
+            {
+                turns.Wake(conversationId);
+            }
+
+            var service = new EnkiduService(app, turns, database, logger, instanceLock);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
                 ProductVersion.Current,
@@ -71,7 +94,7 @@ public sealed class EnkiduService : IAsyncDisposable
         catch (Exception exception)
         {
             logger.Fatal(exception, "The service failed to start");
-            await ReleaseAsync(app, database, logger, instanceLock);
+            await ReleaseAsync(app, turns, database, logger, instanceLock);
             throw;
         }
     }
@@ -83,11 +106,18 @@ public sealed class EnkiduService : IAsyncDisposable
     {
         await _app.StopAsync();
         _logger.Information("Service stopped");
-        await ReleaseAsync(_app, _database, _logger, _instanceLock);
+        await ReleaseAsync(_app, _turns, _database, _logger, _instanceLock);
     }
 
-    private static async ValueTask ReleaseAsync(WebApplication? app, Database database, Logger logger, IDisposable instanceLock)
+    private static async ValueTask ReleaseAsync(
+        WebApplication? app, TurnRunner? turns, Database database, Logger logger, IDisposable instanceLock)
     {
+        // Turns write to the database, so they end before it closes.
+        if (turns is not null)
+        {
+            await turns.StopAsync();
+        }
+
         if (app is not null)
         {
             await app.DisposeAsync();
@@ -109,7 +139,16 @@ public sealed class EnkiduService : IAsyncDisposable
             retainedFileCountLimit: LogFilesKept)
         .CreateLogger();
 
-    private static WebApplication BuildApp(Logger logger, string token, int port)
+    private static void LogTurn(Logger logger, TurnReport report) => logger.Write(
+        report.Error is null ? LogEventLevel.Information : LogEventLevel.Error,
+        report.Error,
+        "Turn {TurnId} in conversation {ConversationId} ended: {Status}",
+        report.TurnId,
+        report.ConversationId,
+        report.Status);
+
+    private static WebApplication BuildApp(
+        Logger logger, string token, int port, ConversationStore conversations, EventLog events, TurnRunner turns)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -120,6 +159,7 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.Services.ConfigureHttpJsonOptions(
             options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ContractsJsonContext.Default));
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
+        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, events));
 
         var app = builder.Build();
         app.UseExceptionHandler();
@@ -138,6 +178,7 @@ public sealed class EnkiduService : IAsyncDisposable
             });
             return TypedResults.Accepted((string?)null);
         });
+        app.MapConversations(conversations, events, turns);
         return app;
     }
 }

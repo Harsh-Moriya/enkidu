@@ -133,7 +133,7 @@ public sealed class ServiceTests : IDisposable
     public async Task A_token_from_the_environment_is_the_one_required()
     {
         await using var service = await EnkiduService.StartAsync(
-            _home.Paths, name => name == Secrets.ApiTokenName ? "from-environment" : null, port: 0, Cancellation);
+            _home.Paths, name => name == Secrets.ApiTokenName ? "from-environment" : null, port: 0, cancellationToken: Cancellation);
         using var client = Client(service, "Bearer from-environment");
 
         using var status = await client.GetAsync(ApiV1.Status, Cancellation);
@@ -162,7 +162,7 @@ public sealed class ServiceTests : IDisposable
     }
 
     private Task<EnkiduService> StartAsync(int port = 0) =>
-        EnkiduService.StartAsync(_home.Paths, _ => null, port, Cancellation);
+        EnkiduService.StartAsync(_home.Paths, _ => null, port, cancellationToken: Cancellation);
 
     private static HttpClient Client(EnkiduService service, string? authorization)
     {

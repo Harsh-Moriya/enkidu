@@ -1,0 +1,22 @@
+using System.Text.Json;
+using Enkidu.Core.Models;
+
+namespace Enkidu.Core.Tools;
+
+/// <summary>Something a model can ask to have done.</summary>
+/// <param name="Definition">What the model is told about it.</param>
+/// <param name="RunAsync">
+/// Does it, with arguments that are a JSON object, and returns what the model is told. Throws
+/// <see cref="ToolException"/> when it cannot.
+/// </param>
+public sealed record Tool(ToolDefinition Definition, Func<JsonElement, ToolContext, CancellationToken, Task<string>> RunAsync);
+
+/// <param name="WorkingDirectory">The conversation's folder, as a full path; null when it has none.</param>
+public sealed record ToolContext(string? WorkingDirectory);
+
+/// <param name="Output">What the model is told.</param>
+/// <param name="Failed">Whether the call could not be done, and the output says why.</param>
+public sealed record ToolResult(string Output, bool Failed);
+
+/// <summary>Why a tool could not do what was asked, written for the model.</summary>
+public sealed class ToolException(string message) : Exception(message);

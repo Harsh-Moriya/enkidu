@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Enkidu.Core.Models;
 
 namespace Enkidu.Core;
 
@@ -9,6 +10,8 @@ namespace Enkidu.Core;
 public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment)
 {
     public const string ApiTokenName = "ENKIDU_API_TOKEN";
+
+    private const int ShortestSecret = 8;
 
     public string? Find(string name)
     {
@@ -46,24 +49,46 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         return token;
     }
 
-    private string? FindInFile(string name)
+    /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
+    /// <remarks>Values on commented lines count too, as an old key left there is a secret still.</remarks>
+    public string Redact(string text)
     {
-        if (!File.Exists(paths.SecretsFile))
+        var values = FileEntries().Select(entry => entry.Value)
+            .Append(Find(ApiTokenName))
+            .Append(Find(OpenRouterModel.KeyName));
+        foreach (var value in values)
         {
-            return null;
-        }
-
-        string? found = null;
-        foreach (var line in SharedFile.ReadAllText(paths.SecretsFile).Split('\n'))
-        {
-            var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
-            if (parts.Length == 2 && parts[0] == name)
+            // A very short value is no secret, and replacing it would garble ordinary text.
+            if (value?.Trim('"', '\'') is { Length: >= ShortestSecret } secret)
             {
-                found = parts[1];
+                text = text.Replace(secret, "[secret removed]", StringComparison.Ordinal);
             }
         }
 
+        return text;
+    }
+
+    private string? FindInFile(string name)
+    {
+        var found = FileEntries().LastOrDefault(entry => entry.Name == name).Value;
         return string.IsNullOrEmpty(found) ? null : found;
+    }
+
+    private IEnumerable<(string Name, string Value)> FileEntries()
+    {
+        if (!File.Exists(paths.SecretsFile))
+        {
+            yield break;
+        }
+
+        foreach (var line in SharedFile.ReadAllText(paths.SecretsFile).Split('\n'))
+        {
+            var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
+            if (parts.Length == 2)
+            {
+                yield return (parts[0], parts[1]);
+            }
+        }
     }
 
     private void Append(string name, string value)

@@ -19,6 +19,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public string LogDirectory => Path.Combine(StateDirectory, "logs");
 
+    /// <summary>Holds the whole of each tool output too long to be given to a model.</summary>
+    public string ToolOutputDirectory => Path.Combine(StateDirectory, "tool-output");
+
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
     public static EnkiduPaths Resolve(Func<string, string?> environment) => new(

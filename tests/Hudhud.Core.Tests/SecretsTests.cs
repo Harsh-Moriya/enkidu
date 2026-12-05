@@ -16,22 +16,34 @@ public sealed class SecretsTests : IDisposable
         Assert.Matches("^[0-9a-f]{64}$", created);
         Assert.Equal(created, FileOnly.GetOrCreateApiToken());
         Assert.Equal(created, FileOnly.Find(Secrets.ApiTokenName));
+        Assert.Equal($"HUDHUD_API_TOKEN={created}\n", File.ReadAllText(_home.Paths.SecretsFile));
     }
 
     [Theory]
-    [InlineData("OTHER_KEY=keep-me")]
-    [InlineData("# HUDHUD_API_TOKEN=commented-out\nOTHER_KEY=keep-me\n")]
-    [InlineData("OTHER_KEY=keep-me\nHUDHUD_API_TOKEN=\n")]
-    public void Creating_the_token_keeps_what_the_file_already_holds(string existing)
+    [InlineData("OTHER_KEY=keep-me", "\n")]
+    [InlineData("# HUDHUD_API_TOKEN=commented-out\nOTHER_KEY=keep-me\n", "")]
+    [InlineData("OTHER_KEY=keep-me\nHUDHUD_API_TOKEN=\n", "")]
+    public void Creating_the_token_keeps_what_the_file_already_holds(string existing, string separator)
     {
         WriteSecretsFile(existing);
 
         var token = FileOnly.GetOrCreateApiToken();
 
-        Assert.Matches("^[0-9a-f]{64}$", token);
         Assert.Equal(token, FileOnly.Find(Secrets.ApiTokenName));
         Assert.Equal("keep-me", FileOnly.Find("OTHER_KEY"));
-        Assert.StartsWith(existing, File.ReadAllText(_home.Paths.SecretsFile));
+        Assert.Equal($"{existing}{separator}HUDHUD_API_TOKEN={token}\n", File.ReadAllText(_home.Paths.SecretsFile));
+    }
+
+    [Fact]
+    public void A_temporary_file_left_by_an_interrupted_write_does_not_block_the_next_one()
+    {
+        WriteSecretsFile("OTHER_KEY=keep-me\n");
+        File.WriteAllText(_home.Paths.SecretsFile + ".tmp", "half-written");
+
+        var token = FileOnly.GetOrCreateApiToken();
+
+        Assert.Equal(token, FileOnly.Find(Secrets.ApiTokenName));
+        Assert.False(File.Exists(_home.Paths.SecretsFile + ".tmp"));
     }
 
     [Fact]

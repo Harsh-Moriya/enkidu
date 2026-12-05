@@ -29,6 +29,17 @@ public sealed class HudhudConfigTests : IDisposable
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(65535)]
+    public void The_lowest_and_highest_ports_are_accepted(int port)
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, $"service:\n  port: {port}");
+
+        Assert.Equal(port, HudhudConfig.Load(_home.Paths).ServicePort);
+    }
+
+    [Theory]
     [InlineData("service:\n  port: 0")]
     [InlineData("service:\n  port: 65536")]
     [InlineData("service:\n  port: soon")]

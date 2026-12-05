@@ -7,6 +7,8 @@ public sealed record HudhudPaths(string Home, string ConfigDirectory)
 
     public string StateDirectory => Path.Combine(Home, "state");
 
+    public string DatabaseFile => Path.Combine(StateDirectory, "hudhud.db");
+
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
     public static HudhudPaths Resolve(Func<string, string?> environment) => new(

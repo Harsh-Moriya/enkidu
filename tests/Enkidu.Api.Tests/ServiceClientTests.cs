@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
@@ -56,6 +58,46 @@ public sealed class ServiceClientTests : IAsyncLifetime
 
         var problem = await Assert.ThrowsAnyAsync<Exception>(async () => await events.MoveNextAsync());
         Assert.StartsWith("Lost the connection", problem.Message);
+    }
+
+    [Fact]
+    public async Task A_stream_that_opens_but_keeps_breaking_is_given_up_on()
+    {
+        var id = await _host.CreateConversationAsync();
+        await _host.PostAsync(id, "question");
+        // A stored event the service cannot read: every stream opens and then breaks.
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        connection.Execute("UPDATE events SET data = 'unreadable' WHERE seq = 1");
+        using var client = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token), TimeSpan.FromSeconds(1));
+
+        await using var events = client.FollowAsync(id, after: 0, _deadline.Token).GetAsyncEnumerator(_deadline.Token);
+
+        var problem = await Assert.ThrowsAnyAsync<Exception>(async () => await events.MoveNextAsync());
+        Assert.StartsWith("Lost the connection", problem.Message);
+    }
+
+    [Fact]
+    public async Task A_quiet_stream_that_drops_now_and_then_is_not_given_up_on()
+    {
+        using var link = new SeverableLink(_host.Service.Address);
+        using var client = new ServiceClient(new ServiceEndpoint(link.Address, _host.Token), TimeSpan.FromSeconds(1));
+        var id = await _host.CreateConversationAsync();
+        await using var events = client.FollowAsync(id, after: 0, _deadline.Token).GetAsyncEnumerator(_deadline.Token);
+        var first = events.MoveNextAsync().AsTask();
+
+        // Two drops further apart than the client waits for one, with nothing to receive in between.
+        for (var drop = 0; drop < 2; drop++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2.5), _deadline.Token);
+            link.Sever();
+            link.Restore();
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(1), _deadline.Token);
+        await _host.PostAsync(id, "question");
+
+        Assert.True(await first);
     }
 
     [Fact]

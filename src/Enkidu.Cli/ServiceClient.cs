@@ -18,6 +18,9 @@ internal sealed class ServiceClient : IDisposable
 
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
 
+    // A stream that breaks as soon as it opens, again and again, stays open for far less than this.
+    private static readonly TimeSpan SteadyAfter = TimeSpan.FromSeconds(2);
+
     private readonly HttpClient _http;
     private readonly TimeSpan _reconnectFor;
     private readonly int? _processId;
@@ -107,7 +110,7 @@ internal sealed class ServiceClient : IDisposable
             {
                 if (response is not null)
                 {
-                    lostAt = null;
+                    var openedAt = Stopwatch.GetTimestamp();
                     await using var frames = SseParser
                         .Create(
                             await response.Content.ReadAsStreamAsync(cancellationToken),
@@ -118,7 +121,14 @@ internal sealed class ServiceClient : IDisposable
                     {
                         var next = frames.Current.Data;
                         last = next.Seq;
+                        lostAt = null;
                         yield return next;
+                    }
+
+                    // Opening alone proves little, but a quiet conversation may have nothing to send for a long while.
+                    if (Stopwatch.GetElapsedTime(openedAt) >= SteadyAfter)
+                    {
+                        lostAt = null;
                     }
                 }
             }

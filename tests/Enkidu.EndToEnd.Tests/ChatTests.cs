@@ -104,6 +104,16 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Chat_launched_through_the_dotnet_host_can_start_the_service()
+    {
+        var chat = await RunAsync("/exit\n", [], EnkiduExecutable.HostedStartInfo());
+        var stop = await RunAsync("", ["stop"]);
+
+        Assert.Equal(0, chat.ExitCode);
+        Assert.StartsWith("The enkidu service has stopped.", stop.Output);
+    }
+
+    [Fact]
     public async Task Chat_says_why_the_service_could_not_start()
     {
         // A file where the config directory belongs leaves the service nowhere to keep its token.
@@ -115,9 +125,10 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Contains("enkidu: The service did not start. enkidu could not run:", chat.Errors);
     }
 
-    private async Task<(int ExitCode, string Output, string Errors)> RunAsync(string typed, string[] arguments)
+    private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
+        string typed, string[] arguments, ProcessStartInfo? startInfo = null)
     {
-        var startInfo = EnkiduExecutable.StartInfo(arguments);
+        startInfo ??= EnkiduExecutable.StartInfo(arguments);
         startInfo.WorkingDirectory = Root;
         startInfo.Environment["ENKIDU_HOME"] = Path.GetFileName(_home.Paths.Home);
         startInfo.Environment["ENKIDU_CONFIG_DIR"] = Path.GetFileName(_home.Paths.ConfigDirectory);

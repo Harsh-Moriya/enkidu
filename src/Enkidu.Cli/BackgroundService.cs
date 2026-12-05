@@ -70,10 +70,14 @@ internal static class BackgroundService
     private static Process Start(IReadOnlyDictionary<string, string> environment)
     {
         var executable = Environment.ProcessPath!;
+        // Under `dotnet enkidu.dll` the process is the shared host, which has to be told what to run.
+        string[] serve = Path.GetFileNameWithoutExtension(executable) == "dotnet"
+            ? [Environment.GetCommandLineArgs()[0], "serve"]
+            : ["serve"];
         var start = OperatingSystem.IsWindows()
-            ? new ProcessStartInfo(executable, ["serve"])
+            ? new ProcessStartInfo(executable, serve)
             // A session of its own, so that signals aimed at this terminal, such as Ctrl+C, miss the service.
-            : new ProcessStartInfo("setsid", [executable, "serve"]);
+            : new ProcessStartInfo("setsid", [executable, .. serve]);
         // On Windows this gives the service a hidden console of its own, to the same end.
         start.CreateNoWindow = true;
         start.RedirectStandardInput = true;

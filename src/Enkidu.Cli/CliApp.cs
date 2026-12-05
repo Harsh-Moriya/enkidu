@@ -1,4 +1,4 @@
-using System.Reflection;
+using Enkidu.Contracts;
 
 namespace Enkidu.Cli;
 
@@ -8,14 +8,11 @@ public static class CliApp
     {
         if (args is ["--version"])
         {
-            var version = typeof(CliApp).Assembly
-                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
-                .InformationalVersion;
-            Console.WriteLine($"enkidu {version}");
+            Console.WriteLine($"enkidu {ProductVersion.Current}");
             return 0;
         }
 
-        Console.Error.WriteLine("Usage: enkidu --version");
+        Console.Error.WriteLine("Usage: enkidu serve | enkidu --version");
         return 1;
     }
 }

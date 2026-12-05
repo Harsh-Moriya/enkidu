@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Hudhud/Hudhud.csproj" />
+    <Project Path="src/Hudhud.Cli/Hudhud.Cli.csproj" />
+    <Project Path="src/Hudhud.Contracts/Hudhud.Contracts.csproj" />
+    <Project Path="src/Hudhud.Core/Hudhud.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Hudhud.EndToEnd.Tests/Hudhud.EndToEnd.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -44,6 +44,21 @@ public sealed class OpenRouterModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_request_to_skip_reasoning_says_so()
+    {
+        _stub.Streams("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""", "[DONE]");
+
+        await ReplyAsync(new ModelRequest("vendor/name", null, [new ModelMessage(MessageRoles.User, "hi")], [])
+        {
+            SkipReasoning = true,
+        });
+
+        AssertJson(
+            """{"model":"vendor/name","messages":[{"role":"user","content":"hi"}],"stream":true,"reasoning":{"effort":"none"}}""",
+            Assert.Single(_stub.Requests).Body);
+    }
+
+    [Fact]
     public async Task Tools_are_offered_and_a_call_arriving_in_fragments_is_put_together()
     {
         _stub.Streams(

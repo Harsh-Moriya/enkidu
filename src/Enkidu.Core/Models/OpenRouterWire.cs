@@ -6,7 +6,12 @@ namespace Enkidu.Core.Models;
 // The parts of OpenRouter's chat completions format that Enkidu uses.
 
 internal sealed record CompletionRequest(
-    string Model, IReadOnlyList<WireMessage> Messages, IReadOnlyList<WireTool>? Tools, bool Stream);
+    string Model, IReadOnlyList<WireMessage> Messages, IReadOnlyList<WireTool>? Tools, bool Stream)
+{
+    public WireReasoning? Reasoning { get; init; }
+}
+
+internal sealed record WireReasoning(string Effort);
 
 internal sealed record WireMessage(string Role, string Content, IReadOnlyList<WireToolCall>? ToolCalls, string? ToolCallId);
 

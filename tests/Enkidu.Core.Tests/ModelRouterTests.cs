@@ -11,13 +11,16 @@ public sealed class ModelRouterTests
         var first = new ScriptedModel();
         var second = new ScriptedModel();
         second.Answer("hi", "from the second");
-        var router = new ModelRouter(new Dictionary<string, IChatModel> { ["first"] = first, ["second"] = second });
+        var router = new ModelRouter(
+            new Dictionary<string, IChatModel> { ["first"] = first, ["second"] = second },
+            id => id == "second:vendor/name:free");
 
         await foreach (var _ in router.ReplyAsync(Request("second:vendor/name:free"), TestContext.Current.CancellationToken))
         {
         }
 
-        Assert.Equal("vendor/name:free", Assert.Single(second.Requests).Model);
+        var asked = Assert.Single(second.Requests);
+        Assert.Equal(("vendor/name:free", true), (asked.Model, asked.SkipReasoning));
         Assert.Empty(first.Requests);
     }
 

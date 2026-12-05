@@ -11,6 +11,7 @@ public static class HomeBootstrap
         # model:
         #   default: {EnkiduConfig.BuiltInDefaultModel}
         #   cheap: {EnkiduConfig.BuiltInCheapModel}
+        #   reasoning: off  # or default; applies to every model
 
         """;
 

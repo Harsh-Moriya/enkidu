@@ -9,7 +9,8 @@ namespace Enkidu.Core;
 /// <param name="ServicePort">The port the service listens on.</param>
 /// <param name="DefaultModel">Answers conversations that name no model of their own.</param>
 /// <param name="CheapModel">For small jobs done on the side.</param>
-public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string CheapModel)
+/// <param name="Reasoning"><c>off</c> or <c>default</c> for every model; null when the file says neither.</param>
+public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string CheapModel, string? Reasoning)
 {
     public const int DefaultServicePort = 47318;
 
@@ -27,11 +28,23 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
             throw new InvalidDataException($"service.port in {paths.ConfigFile} must be between 1 and 65535, not {port}.");
         }
 
+        var reasoning = document?.Model?.Reasoning;
+        if (reasoning is not (null or "off" or "default"))
+        {
+            throw new InvalidDataException($"model.reasoning in {paths.ConfigFile} must be off or default, not \"{reasoning}\".");
+        }
+
         return new EnkiduConfig(
             port,
             ModelId("model.default", document?.Model?.Default ?? BuiltInDefaultModel, paths),
-            ModelId("model.cheap", document?.Model?.Cheap ?? BuiltInCheapModel, paths));
+            ModelId("model.cheap", document?.Model?.Cheap ?? BuiltInCheapModel, paths),
+            reasoning);
     }
+
+    /// <summary>Whether a model is asked to answer without reasoning first.</summary>
+    // Unless the file says, only the built-in model is, since some models refuse to answer that way.
+    public bool SkipsReasoning(string modelId) =>
+        Reasoning is null ? modelId == BuiltInDefaultModel || modelId == BuiltInCheapModel : Reasoning == "off";
 
     private static string ModelId(string setting, string value, EnkiduPaths paths) =>
         ModelRouter.TrySplit(value, out _, out _)
@@ -77,5 +90,7 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
         public string? Default { get; set; }
 
         public string? Cheap { get; set; }
+
+        public string? Reasoning { get; set; }
     }
 }

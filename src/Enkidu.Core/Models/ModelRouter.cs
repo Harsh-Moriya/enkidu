@@ -3,7 +3,10 @@ using Enkidu.Contracts;
 namespace Enkidu.Core.Models;
 
 /// <summary>Sends each request to the provider its model id names: <c>provider:model</c>.</summary>
-public sealed class ModelRouter(IReadOnlyDictionary<string, IChatModel> providers) : IChatModel
+/// <param name="providers">Each provider by its name.</param>
+/// <param name="skipsReasoning">Says by id which models are asked to answer without reasoning; none when null.</param>
+public sealed class ModelRouter(
+    IReadOnlyDictionary<string, IChatModel> providers, Func<string, bool>? skipsReasoning = null) : IChatModel
 {
     /// <summary>Splits an id at its first colon, as a model's own name may hold more of them.</summary>
     public static bool TrySplit(string id, out string provider, out string model)
@@ -24,6 +27,7 @@ public sealed class ModelRouter(IReadOnlyDictionary<string, IChatModel> provider
                 + $"with one of these providers: {string.Join(", ", providers.Keys)}.");
         }
 
-        return chosen.ReplyAsync(request with { Model = model }, cancellationToken);
+        var asked = request with { Model = model, SkipReasoning = skipsReasoning?.Invoke(request.Model) ?? false };
+        return chosen.ReplyAsync(asked, cancellationToken);
     }
 }

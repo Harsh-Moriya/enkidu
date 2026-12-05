@@ -47,6 +47,23 @@ public sealed class EnkiduConfigTests : IDisposable
     }
 
     [Theory]
+    [InlineData("", true, false)]
+    [InlineData("model:\n  default: openrouter:vendor/name", true, false)]
+    [InlineData("model:\n  reasoning: off", true, true)]
+    [InlineData("model:\n  reasoning: default", false, false)]
+    public void Only_the_built_in_model_skips_reasoning_unless_the_settings_say(string yaml, bool builtIn, bool other)
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, yaml);
+
+        var config = EnkiduConfig.Load(_home.Paths);
+
+        Assert.Equal(
+            (builtIn, other),
+            (config.SkipsReasoning(EnkiduConfig.BuiltInDefaultModel), config.SkipsReasoning("openrouter:vendor/name")));
+    }
+
+    [Theory]
     [InlineData(1)]
     [InlineData(65535)]
     public void The_lowest_and_highest_ports_are_accepted(int port)
@@ -66,6 +83,7 @@ public sealed class EnkiduConfigTests : IDisposable
     [InlineData("model:\n  default: vendor/name")]
     [InlineData("model:\n  default: \":name\"")]
     [InlineData("model:\n  cheap: \"openrouter:\"")]
+    [InlineData("model:\n  reasoning: none")]
     public void Bad_settings_are_reported_with_the_file_name(string yaml)
     {
         Directory.CreateDirectory(_home.Paths.Home);

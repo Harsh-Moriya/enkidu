@@ -58,15 +58,8 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
                     break;
 
                 case EventTypes.MessageCompleted:
+                    // The full reply holds more than was shown when pieces were removed while the stream was down.
                     var reply = entry.Data.Deserialize(Json.MessageData)!.Content;
-                    // The full reply is the authority. It holds more than was shown when pieces were removed
-                    // while the stream was down, and replaces what was shown if the two disagree.
-                    if (!reply.StartsWith(shown.ToString(), StringComparison.Ordinal))
-                    {
-                        await output.WriteLineAsync();
-                        shown.Clear();
-                    }
-
                     await ShowAsync(shown, reply[shown.Length..], cancellationToken);
                     break;
 

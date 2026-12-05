@@ -30,7 +30,7 @@ public sealed class DatabaseTests : IDisposable
         using var connection = _database.Open();
         var tables = connection.Query<string>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name");
         Assert.Equal(["conversations", "events", "messages", "turns"], tables);
-        Assert.Equal(1, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(2, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 

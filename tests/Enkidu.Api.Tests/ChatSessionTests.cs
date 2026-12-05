@@ -2,6 +2,7 @@ using System.Text;
 using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
 
@@ -47,15 +48,17 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task What_a_model_sends_cannot_control_the_terminal()
+    public async Task What_a_model_or_provider_sends_cannot_control_the_terminal()
     {
         _model.ReplyTo("one").TryWrite("\u001b");
         _model.ReplyTo("one").TryWrite("[2Jred\u0007\r\u009b\tkept\nkept");
         _model.ReplyTo("one").Complete();
+        _model.ReplyTo("two").Complete(new ModelException(
+            TurnErrorCodes.RequestRejected, "Refused.", providerMessage: "\u001b]52;c;aGk=\u0007no"));
 
-        await ChatAsync(_host.Service.Address, "one\n");
+        await ChatAsync(_host.Service.Address, "one\ntwo\n");
 
-        Assert.Contains("> [2Jred\tkept\nkept\n> ", _screen.Text);
+        Assert.Contains("> [2Jred\tkept\nkept\n> (The reply failed. Refused. The provider said: ]52;c;aGk=no)\n", _screen.Text);
     }
 
     [Fact]

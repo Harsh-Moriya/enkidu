@@ -7,6 +7,10 @@ public static class HomeBootstrap
         #
         # service:
         #   port: {EnkiduConfig.DefaultServicePort}
+        #
+        # model:
+        #   default: {EnkiduConfig.BuiltInDefaultModel}
+        #   cheap: {EnkiduConfig.BuiltInCheapModel}
 
         """;
 

@@ -26,7 +26,8 @@ public sealed class ConversationApiTests : IAsyncLifetime
     [Fact]
     public async Task A_message_is_answered_and_every_step_reaches_a_stream_opened_beforehand()
     {
-        await _host.StartAsync();
+        await _host.StartAsync(_model);
+        _model.Answer("hello", "a reply");
         var space = Guid.CreateVersion7();
         using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(space), Cancellation);
         var conversation = (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
@@ -45,7 +46,7 @@ public sealed class ConversationApiTests : IAsyncLifetime
             [EventTypes.MessageCreated, EventTypes.TurnQueued, EventTypes.TurnStarted, EventTypes.MessageDelta, EventTypes.MessageCompleted, EventTypes.TurnCompleted],
             events.Select(e => e.Type).Distinct());
         Assert.Equal(ids.MessageId, ApiTestHost.Data<MessageData>(events[0]).MessageId);
-        Assert.Equal(FakeModel.Reply, ApiTestHost.Data<MessageData>(events[^2]).Content);
+        Assert.Equal("a reply", ApiTestHost.Data<MessageData>(events[^2]).Content);
         Assert.Equal(new TurnCompletedData(ids.TurnId, TurnStatuses.Completed), ApiTestHost.Data<TurnCompletedData>(events[^1]));
     }
 
@@ -256,7 +257,7 @@ public sealed class ConversationApiTests : IAsyncLifetime
             var conversations = new ConversationStore(database, new EventLog(database, TimeProvider.System), TimeProvider.System);
             id = conversations.Create(spaceId: null).Id;
             turn = conversations.PostMessage(id, "question")!.TurnId;
-            conversations.StartTurn(id, turn);
+            conversations.StartTurn(id, turn, "test:model");
         }
 
         await _host.StartAsync(_model);
@@ -272,7 +273,8 @@ public sealed class ConversationApiTests : IAsyncLifetime
         await _host.StartAsync(_model);
         var id = await _host.CreateConversationAsync();
         _model.ReplyTo("private question").TryWrite("private answer");
-        _model.ReplyTo("private question").Complete(new TimeoutException("model gave up"));
+        _model.ReplyTo("private question").Complete(new ModelException(
+            TurnErrorCodes.RequestRejected, "model gave up", providerMessage: "your private question was refused"));
         var posted = await _host.PostAsync(id, "private question");
         await WaitForTurnAsync(posted.TurnId, TurnStatuses.Failed);
 

@@ -77,6 +77,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var turns = new TurnRunner(
                 conversations,
                 model ?? new FakeModel(FakeModelDelayPerWord, TimeProvider.System),
+                config.DefaultModel,
                 report => LogTurn(logger, report));
             app = BuildApp(
                 logger, () => token = secrets.CurrentApiToken(token), port ?? config.ServicePort, conversations, events, turns);

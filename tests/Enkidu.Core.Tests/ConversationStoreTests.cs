@@ -28,7 +28,7 @@ public sealed class ConversationStoreTests : IDisposable
         Assert.Equal(
             new MessageData(posted.MessageId, posted.TurnId, MessageRoles.User, "hello"),
             TemporaryStore.Data<MessageData>(events[0]));
-        Assert.Equal(new QueuedTurn(posted.TurnId, "hello"), Conversations.NextQueuedTurn(first));
+        Assert.Equal(new QueuedTurn(posted.TurnId, null), Conversations.NextQueuedTurn(first));
         Assert.Equal([1L, 2L], _store.Events.Read(second, after: 0).Select(e => e.Seq));
     }
 
@@ -49,11 +49,11 @@ public sealed class ConversationStoreTests : IDisposable
         var id = Conversations.Create(spaceId: null).Id;
         var turn = Conversations.PostMessage(id, "hello")!.TurnId;
         var reply = new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "hi there");
-        Conversations.StartTurn(id, turn);
+        Conversations.StartTurn(id, turn, "test:model");
         Conversations.AppendReplyChunk(id, new MessageDeltaData(reply.MessageId, turn, "hi "));
         Conversations.AppendReplyChunk(id, new MessageDeltaData(reply.MessageId, turn, "there"));
 
-        Conversations.CompleteTurn(id, reply);
+        Conversations.CompleteTurn(id, reply, usage: null);
 
         var events = _store.Events.Read(id, after: 0);
         Assert.Equal([1L, 2L, 3L, 6L, 7L], events.Select(e => e.Seq));
@@ -74,15 +74,15 @@ public sealed class ConversationStoreTests : IDisposable
     {
         var id = Conversations.Create(spaceId: null).Id;
         var failed = Conversations.PostMessage(id, "one")!.TurnId;
-        Conversations.StartTurn(id, failed);
+        Conversations.StartTurn(id, failed, "test:model");
         Conversations.AppendReplyChunk(id, new MessageDeltaData(Guid.CreateVersion7(), failed, "partial"));
         Conversations.AbandonTurn(id, failed, TurnStatuses.Failed);
         var next = Conversations.PostMessage(id, "two")!.TurnId;
         var reply = new MessageData(Guid.CreateVersion7(), next, MessageRoles.Assistant, "whole");
-        Conversations.StartTurn(id, next);
+        Conversations.StartTurn(id, next, "test:model");
         Conversations.AppendReplyChunk(id, new MessageDeltaData(reply.MessageId, next, "whole"));
 
-        Conversations.CompleteTurn(id, reply);
+        Conversations.CompleteTurn(id, reply, usage: null);
 
         var kept = Assert.Single(_store.Events.Read(id, after: 0), e => e.Type == EventTypes.MessageDelta);
         Assert.Equal("partial", TemporaryStore.Data<MessageDeltaData>(kept).Text);
@@ -94,7 +94,7 @@ public sealed class ConversationStoreTests : IDisposable
         var id = Conversations.Create(spaceId: null).Id;
         var running = Conversations.PostMessage(id, "one")!.TurnId;
         var waiting = Conversations.PostMessage(id, "two")!.TurnId;
-        Conversations.StartTurn(id, running);
+        Conversations.StartTurn(id, running, "test:model");
 
         Conversations.InterruptRunningTurns();
 
@@ -111,7 +111,7 @@ public sealed class ConversationStoreTests : IDisposable
         const long LastSeq = Chunks + 3;
         var id = Conversations.Create(spaceId: null).Id;
         var turn = Conversations.PostMessage(id, "hello")!.TurnId;
-        Conversations.StartTurn(id, turn);
+        Conversations.StartTurn(id, turn, "test:model");
         var message = Guid.CreateVersion7();
 
         var writer = Task.Run(

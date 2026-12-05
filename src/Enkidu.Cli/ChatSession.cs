@@ -69,12 +69,13 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
                         await output.WriteLineAsync();
                     }
 
-                    var status = entry.Data.Deserialize(Json.TurnCompletedData)!.Status;
-                    if (status == TurnStatuses.Failed)
+                    var ended = entry.Data.Deserialize(Json.TurnCompletedData)!;
+                    if (ended.Status == TurnStatuses.Failed)
                     {
-                        await output.WriteLineAsync("(The reply failed. The service log has the details.)");
+                        var reason = ended.Error?.Message ?? "The service log has the details.";
+                        await output.WriteLineAsync($"(The reply failed. {TerminalText.Clean(reason)})");
                     }
-                    else if (status == TurnStatuses.Interrupted)
+                    else if (ended.Status == TurnStatuses.Interrupted)
                     {
                         await output.WriteLineAsync("(The reply was interrupted.)");
                     }

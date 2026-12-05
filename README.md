@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. Its service holds conversations and streams replies from a built-in fake model that always answers with the same text. No language model is connected, and there is no chat client yet, so you talk to it through its API.
+Enkidu is in early development. You can chat with it in a terminal, but no language model is connected yet: a built-in fake model answers every message with the same text.
 
 ## Requirements
 
@@ -16,7 +16,33 @@ dotnet build
 dotnet test
 ```
 
-## Run the service
+## Chat
+
+```
+dotnet run --project src/Enkidu
+```
+
+```
+Starting the enkidu service...
+Type a message. /exit leaves, and the service keeps running.
+> Hello, Enkidu
+This is a canned reply from Enkidu's built-in fake model. No language model is connected.
+>
+```
+
+Each run starts a new conversation. Leave with `/exit`, or end the input with Ctrl+D (Linux) or Ctrl+Z then Enter (Windows).
+
+The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: neither leaving nor pressing Ctrl+C ends it, and a reply in progress is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
+
+To stop the service:
+
+```
+dotnet run --no-build --project src/Enkidu -- stop
+```
+
+On Windows a running service keeps its program files in use, so a build after a code change fails until you stop it. `--no-build` runs what is already built.
+
+## Run the service in the foreground
 
 ```
 dotnet run --project src/Enkidu -- serve

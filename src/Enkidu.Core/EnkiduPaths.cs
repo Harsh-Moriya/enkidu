@@ -3,6 +3,10 @@ namespace Enkidu.Core;
 /// <summary>Where Enkidu keeps user files and secrets.</summary>
 public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 {
+    public const string HomeVariable = "ENKIDU_HOME";
+
+    public const string ConfigDirectoryVariable = "ENKIDU_CONFIG_DIR";
+
     public string ConfigFile => Path.Combine(Home, "config.yaml");
 
     public string StateDirectory => Path.Combine(Home, "state");
@@ -16,8 +20,8 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
     public static EnkiduPaths Resolve(Func<string, string?> environment) => new(
-        ResolveDirectory(environment("ENKIDU_HOME"), Environment.SpecialFolder.UserProfile, ".enkidu"),
-        ResolveDirectory(environment("ENKIDU_CONFIG_DIR"), Environment.SpecialFolder.ApplicationData, "enkidu"));
+        ResolveDirectory(environment(HomeVariable), Environment.SpecialFolder.UserProfile, ".enkidu"),
+        ResolveDirectory(environment(ConfigDirectoryVariable), Environment.SpecialFolder.ApplicationData, "enkidu"));
 
     private static string ResolveDirectory(string? overridden, Environment.SpecialFolder parent, string name) =>
         string.IsNullOrWhiteSpace(overridden)

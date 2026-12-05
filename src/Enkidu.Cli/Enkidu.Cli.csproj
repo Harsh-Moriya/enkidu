@@ -3,4 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="../Enkidu.Contracts/Enkidu.Contracts.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Enkidu.Api.Tests" />
+  </ItemGroup>
 </Project>

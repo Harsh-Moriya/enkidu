@@ -25,7 +25,7 @@ dotnet run --project src/Enkidu
 
 ```
 Starting the enkidu service...
-Type a message. /exit leaves, and the service keeps running.
+Type a message. /help lists the commands, and /exit leaves.
 > Hello, Enkidu
 Hello! How can I help?
 >
@@ -40,6 +40,8 @@ OPENROUTER_API_KEY=<your key>
 You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
 Each run starts a new conversation. Leave with `/exit`, or end the input with Ctrl+D (Linux) or Ctrl+Z then Enter (Windows).
+
+A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
 The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: neither leaving nor pressing Ctrl+C ends it, and a reply in progress is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
 

@@ -40,11 +40,24 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, $"one\n\n   \ntwo\n{leave}\nnever sent\n");
 
         Assert.Equal(
-            "Type a message. /exit leaves, and the service keeps running.\n"
+            "Type a message. /help lists the commands, and /exit leaves.\n"
             + "> half\n(The reply failed. The service log has the details.)\n"
             + "> > > all of it\n"
             + "> ",
             _screen.Text);
+    }
+
+    [Fact]
+    public async Task Commands_are_handled_by_the_chat_and_only_messages_are_sent()
+    {
+        _model.Answer("/etc/hosts is missing", "noted");
+        _model.Answer(" /help", "sure");
+
+        await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
+
+        Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
+        Assert.Contains("> /help  List the commands.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
     [Fact]

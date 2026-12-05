@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
@@ -91,6 +92,27 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_queue_that_cannot_be_read_is_reported_and_is_worked_once_it_can_be()
+    {
+        var reported = new TaskCompletionSource<TurnReport>();
+        var runner = new TurnRunner(Conversations, _model, report => reported.TrySetResult(report));
+        _runners.Add(runner);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        _model.Answer("one", "reply");
+        Execute("ALTER TABLE messages RENAME TO unavailable");
+
+        runner.Wake(id);
+        var report = await reported.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        Execute("ALTER TABLE unavailable RENAME TO messages");
+        runner.Wake(id);
+
+        Assert.Null(report.TurnId);
+        Assert.NotNull(report.Error);
+        await _store.UntilEndOfAsync(id, turn);
+    }
+
+    [Fact]
     public async Task Stopping_interrupts_the_running_turn_and_the_next_start_runs_what_was_queued()
     {
         var runner = Runner(_model);
@@ -143,6 +165,12 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
         Assert.True(pieces.Count > 5);
         Assert.Equal(FakeModel.Reply, string.Concat(pieces));
+    }
+
+    private void Execute(string sql)
+    {
+        using var connection = _store.Database.Open();
+        connection.Execute(sql);
     }
 
     private TurnRunner Runner(IChatModel model)

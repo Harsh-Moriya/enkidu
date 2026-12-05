@@ -142,6 +142,33 @@ public sealed class ConversationStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task A_follower_that_leaves_does_not_cut_off_the_others()
+    {
+        var id = Conversations.Create(spaceId: null).Id;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        await using var staying = _store.Events.FollowAsync(id, after: 0, deadline.Token).GetAsyncEnumerator(Cancellation);
+        var first = staying.MoveNextAsync();
+        await using (var leaving = _store.Events.FollowAsync(id, after: 0, deadline.Token).GetAsyncEnumerator(Cancellation))
+        {
+            var arrived = leaving.MoveNextAsync();
+            Conversations.PostMessage(id, "one");
+            Assert.True(await arrived);
+        }
+
+        Conversations.PostMessage(id, "two");
+
+        Assert.True(await first);
+        var seen = new List<long> { staying.Current.Seq };
+        while (seen.Count < 4 && await staying.MoveNextAsync())
+        {
+            seen.Add(staying.Current.Seq);
+        }
+
+        Assert.Equal([1L, 2L, 3L, 4L], seen);
+    }
+
+    [Fact]
     public async Task Closing_the_log_ends_followers_and_later_ones_see_only_what_is_stored()
     {
         var id = Conversations.Create(spaceId: null).Id;

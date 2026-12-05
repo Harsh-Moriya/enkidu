@@ -22,6 +22,8 @@ internal sealed class ApiTestHost : IAsyncDisposable
 
     public HttpClient Client => _client!;
 
+    public string Token => new Secrets(Paths, _ => null).Find(Secrets.ApiTokenName)!;
+
     public static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     /// <summary>Starts a service over the home, stopping the one already running.</summary>
@@ -30,8 +32,7 @@ internal sealed class ApiTestHost : IAsyncDisposable
         await StopAsync();
         _service = await EnkiduService.StartAsync(Paths, _ => null, port: 0, model, Cancellation);
         _client = new HttpClient { BaseAddress = _service.Address };
-        _client.DefaultRequestHeaders.Authorization =
-            new("Bearer", new Secrets(Paths, _ => null).Find(Secrets.ApiTokenName));
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", Token);
     }
 
     public async Task StopAsync()

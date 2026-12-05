@@ -1,0 +1,172 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Enkidu.Contracts;
+
+namespace Enkidu.Cli;
+
+/// <summary>Speaks to a service through its API.</summary>
+internal sealed class ServiceClient : IDisposable
+{
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
+
+    private readonly HttpClient _http;
+    private readonly TimeSpan _reconnectFor;
+
+    /// <param name="endpoint">The service to speak to.</param>
+    /// <param name="reconnectFor">How long to keep trying to reopen a lost event stream.</param>
+    public ServiceClient(ServiceEndpoint endpoint, TimeSpan? reconnectFor = null)
+    {
+        // No proxy: the service is on this machine, and the token must not travel anywhere else.
+        _http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = endpoint.Address };
+        if (endpoint.Token is not null)
+        {
+            _http.DefaultRequestHeaders.Authorization = new("Bearer", endpoint.Token);
+        }
+
+        _reconnectFor = reconnectFor ?? TimeSpan.FromSeconds(10);
+    }
+
+    private static ContractsJsonContext Json => ContractsJsonContext.Default;
+
+    /// <summary>The service's status, or null when nothing answers.</summary>
+    /// <exception cref="ServiceException">Something answers, but not as this client's service.</exception>
+    public async Task<ServiceStatus?> FindStatusAsync(CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(ProbeTimeout);
+        try
+        {
+            using var response = await _http.GetAsync(ApiV1.Status, deadline.Token);
+            Require(response);
+            return await response.Content.ReadFromJsonAsync(Json.ServiceStatus, deadline.Token);
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (JsonException)
+        {
+            throw new ServiceException($"Whatever is listening at {_http.BaseAddress} is not an enkidu service.");
+        }
+    }
+
+    public async Task<Conversation> CreateConversationAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(ApiV1.Conversations, content: null, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.Conversation, cancellationToken))!;
+    }
+
+    public async Task<PostMessageResponse> PostMessageAsync(Guid conversationId, string content, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync(
+            ApiV1.Messages(conversationId), new PostMessageRequest(content), Json.PostMessageRequest, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.PostMessageResponse, cancellationToken))!;
+    }
+
+    public async Task StopServiceAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(ApiV1.StopService, content: null, cancellationToken);
+        Require(response);
+    }
+
+    /// <summary>
+    /// Yields the conversation's events numbered above <paramref name="after"/> for as long as the caller reads,
+    /// reopening the stream after the last event received whenever it drops.
+    /// </summary>
+    /// <exception cref="ServiceException">The stream could not be reopened in time, or the service refused it.</exception>
+    public async IAsyncEnumerable<ConversationEvent> FollowAsync(
+        Guid conversationId,
+        long after,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var last = after;
+        long? lostAt = null;
+        while (true)
+        {
+            using (var response = await TryOpenEventsAsync(conversationId, last, cancellationToken))
+            {
+                if (response is not null)
+                {
+                    lostAt = null;
+                    await using var frames = SseParser
+                        .Create(
+                            await response.Content.ReadAsStreamAsync(cancellationToken),
+                            (_, data) => JsonSerializer.Deserialize(data, Json.ConversationEvent)!)
+                        .EnumerateAsync(cancellationToken)
+                        .GetAsyncEnumerator(cancellationToken);
+                    while (await TryReadAsync(frames))
+                    {
+                        var next = frames.Current.Data;
+                        last = next.Seq;
+                        yield return next;
+                    }
+                }
+            }
+
+            lostAt ??= Stopwatch.GetTimestamp();
+            if (Stopwatch.GetElapsedTime(lostAt.Value) >= _reconnectFor)
+            {
+                throw new ServiceException($"Lost the connection to the service at {_http.BaseAddress}.");
+            }
+
+            await Task.Delay(RetryDelay, cancellationToken);
+        }
+    }
+
+    public void Dispose() => _http.Dispose();
+
+    private async Task<HttpResponseMessage?> TryOpenEventsAsync(Guid conversationId, long after, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, ApiV1.Events(conversationId));
+        request.Headers.Add("Last-Event-ID", after.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+
+        Require(response);
+        return response;
+    }
+
+    private static async ValueTask<bool> TryReadAsync(IAsyncEnumerator<SseItem<ConversationEvent>> frames)
+    {
+        try
+        {
+            return await frames.MoveNextAsync();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private void Require(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var problem = response.StatusCode == HttpStatusCode.Unauthorized
+            ? $"The service at {_http.BaseAddress} refused the token. It may belong to another home folder or use another token."
+            : $"The service answered {(int)response.StatusCode} {response.ReasonPhrase} to {response.RequestMessage!.RequestUri!.AbsolutePath}.";
+        response.Dispose();
+        throw new ServiceException(problem);
+    }
+}

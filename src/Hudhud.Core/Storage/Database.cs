@@ -1,0 +1,63 @@
+using Dapper;
+using Microsoft.Data.Sqlite;
+
+namespace Hudhud.Core.Storage;
+
+/// <summary>The SQLite database that records activity.</summary>
+public sealed class Database(string file)
+{
+    private readonly string _connectionString =
+        new SqliteConnectionStringBuilder { DataSource = file, ForeignKeys = true }.ToString();
+
+    static Database() => SqliteTypeHandlers.Register();
+
+    /// <summary>Opens a connection. The provider retries while another writer holds the lock.</summary>
+    public SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    /// <summary>Brings the schema up to date, applying all pending migrations or none.</summary>
+    /// <exception cref="InvalidDataException">A newer version of Hudhud wrote the database.</exception>
+    public void Migrate()
+    {
+        var migrations = ReadMigrations();
+        using var connection = Open();
+        connection.Execute("PRAGMA journal_mode = WAL");
+
+        // The transaction takes the write lock at once, so the version cannot change before the scripts run.
+        using var transaction = connection.BeginTransaction();
+        var version = connection.ExecuteScalar<int>("PRAGMA user_version", transaction: transaction);
+        if (version > migrations.Length)
+        {
+            throw new InvalidDataException(
+                $"{file} has schema version {version}, but this hudhud supports up to {migrations.Length}. Update hudhud.");
+        }
+
+        foreach (var migration in migrations.Skip(version))
+        {
+            connection.Execute(migration, transaction: transaction);
+        }
+
+        // PRAGMA takes no parameters; the value is the number of embedded scripts.
+        connection.Execute($"PRAGMA user_version = {migrations.Length}", transaction: transaction);
+        transaction.Commit();
+    }
+
+    /// <summary>The embedded scripts in version order, which their numbered names give.</summary>
+    private static string[] ReadMigrations()
+    {
+        var assembly = typeof(Database).Assembly;
+        return assembly.GetManifestResourceNames()
+            .Where(name => name.StartsWith("Migrations/", StringComparison.Ordinal))
+            .Order(StringComparer.Ordinal)
+            .Select(name =>
+            {
+                using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+                return reader.ReadToEnd();
+            })
+            .ToArray();
+    }
+}

@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../../src/Hudhud.Core/Hudhud.Core.csproj" />
+  </ItemGroup>
+</Project>

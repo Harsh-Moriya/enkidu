@@ -2,4 +2,14 @@
   <ItemGroup>
     <ProjectReference Include="../Hudhud.Contracts/Hudhud.Contracts.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="YamlDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Storage/Migrations/*.sql" LogicalName="Migrations/%(Filename)%(Extension)" />
+  </ItemGroup>
 </Project>

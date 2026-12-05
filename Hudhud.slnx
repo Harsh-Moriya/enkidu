@@ -6,6 +6,7 @@
     <Project Path="src/Hudhud.Core/Hudhud.Core.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Hudhud.Core.Tests/Hudhud.Core.Tests.csproj" />
     <Project Path="tests/Hudhud.EndToEnd.Tests/Hudhud.EndToEnd.Tests.csproj" />
   </Folder>
 </Solution>

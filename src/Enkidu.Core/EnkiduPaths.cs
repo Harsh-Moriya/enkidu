@@ -15,6 +15,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>The user's instructions to the assistant.</summary>
     public string InstructionsFile => Path.Combine(Home, "ENKIDU.md");
 
+    /// <summary>What tools may do without asking.</summary>
+    public string PolicyFile => Path.Combine(Home, "policies", "default.yaml");
+
     public string StateDirectory => Path.Combine(Home, "state");
 
     public string DatabaseFile => Path.Combine(StateDirectory, "enkidu.db");

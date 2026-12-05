@@ -15,6 +15,20 @@ public static class HomeBootstrap
 
         """;
 
+    private const string PolicyTemplate = """
+        # What each tool may do: allow (it runs), ask (it waits for your yes) or deny (it never runs).
+        # A tool that is not listed here is asked about. Whatever this file says, reading a file outside
+        # a chat's working folder is asked about too. A change applies from the next tool call.
+        tools:
+          read_file: allow
+          web_search: allow
+          write_file: ask
+          edit_file: ask
+          shell: ask
+          web_fetch: ask
+
+        """;
+
     private const string UserTemplate = """
         # About you
 
@@ -32,6 +46,8 @@ public static class HomeBootstrap
         CreateIfMissing(paths.ConfigFile, ConfigTemplate);
         CreateIfMissing(paths.UserFile, UserTemplate);
         CreateIfMissing(paths.InstructionsFile, InstructionsTemplate);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.PolicyFile)!);
+        CreateIfMissing(paths.PolicyFile, PolicyTemplate);
     }
 
     private static void CreateIfMissing(string file, string content)

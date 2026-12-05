@@ -9,6 +9,8 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public string DatabaseFile => Path.Combine(StateDirectory, "enkidu.db");
 
+    public string LockFile => Path.Combine(StateDirectory, "service.lock");
+
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
     public static EnkiduPaths Resolve(Func<string, string?> environment) => new(

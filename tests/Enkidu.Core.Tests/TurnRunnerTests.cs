@@ -311,6 +311,35 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_turn_cancelled_just_as_it_was_about_to_start_is_not_answered()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        // Stands in for a cancel that lands between the worker picking the turn and starting it.
+        Execute(
+            """
+            CREATE TRIGGER cancelled BEFORE UPDATE ON turns WHEN NEW.status = 'running'
+            BEGIN
+              UPDATE turns SET status = 'interrupted' WHERE id = NEW.id;
+              SELECT RAISE(IGNORE);
+            END
+            """);
+
+        runner.Wake(id);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (Conversations.NextQueuedTurn(id) is not null || runner.WorkingConversations > 0)
+        {
+            await Task.Delay(10, deadline.Token);
+        }
+
+        Assert.Empty(_model.Requests);
+        Assert.Empty(_reports);
+        Assert.Equal(turn, TemporaryStore.Data<TurnData>(_store.Events.Read(id, after: 0)[^1]).TurnId);
+    }
+
+    [Fact]
     public async Task A_turn_does_not_run_in_the_context_of_whoever_woke_its_conversation()
     {
         var caller = new AsyncLocal<string?>();

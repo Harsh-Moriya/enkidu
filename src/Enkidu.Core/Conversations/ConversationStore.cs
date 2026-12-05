@@ -113,20 +113,15 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
                 continue;
             }
 
-            AnswerTheRest();
+            // The history ends with the turn's own message, so no call is left unanswered after the loop.
+            history.AddRange(unanswered.Select(ToolMessage.Unfinished));
+            unanswered.Clear();
             var calls = details.ToolCalls ?? [];
             history.Add(new ModelMessage(message.Role, message.Content) { ToolCalls = calls });
             unanswered.AddRange(calls.Select(call => call.Id));
         }
 
-        AnswerTheRest();
         return history;
-
-        void AnswerTheRest()
-        {
-            history.AddRange(unanswered.Select(ToolMessage.Unfinished));
-            unanswered.Clear();
-        }
     }
 
     public IReadOnlyList<Guid> ConversationsWithQueuedTurns()

@@ -27,9 +27,11 @@ public sealed class ToolTests : IDisposable
     [InlineData("""{"path":"notes.txt","limit":1}""", "(Lines 1 to 1 of 3.)\none")]
     [InlineData("""{"path":"notes.txt","offset":3,"limit":2147483647}""", "(Lines 3 to 3 of 3.)\nthree")]
     [InlineData("""{"path":"notes.txt","offset":null,"limit":null}""", "one\ntwo\nthree\n")]
+    [InlineData("""{"path":"empty.txt"}""", "(The file is empty.)")]
     public async Task A_file_in_the_working_folder_is_read_whole_or_by_lines(string arguments, string expected)
     {
         Write("notes.txt", "one\ntwo\nthree\n");
+        Write("empty.txt", "");
 
         Assert.Equal(new ToolResult(expected, Failed: false), await ReadAsync(arguments));
     }
@@ -127,6 +129,10 @@ public sealed class ToolTests : IDisposable
         Assert.StartsWith("line 0001 of the long file\n", result.Output);
         Assert.EndsWith("\nline 5000 of the long file", result.Output);
         Assert.Contains($"5000 lines, is in {spill}.", result.Output);
+        var parts = result.Output.Split('\n');
+        var at = Array.FindIndex(parts, line => line.StartsWith('['));
+        var kept = string.Join('\n', parts[..at]).Length + 1 + string.Join('\n', parts[(at + 1)..]).Length;
+        Assert.StartsWith($"[{content.Length - kept} characters are left out here,", parts[at]);
         // Cut between lines, and the line named is the first one left out.
         var note = result.Output.Split('\n').Single(line => line.StartsWith('['));
         var named = int.Parse(note.Split("from line ")[1].Split(' ')[0]);
@@ -148,6 +154,18 @@ public sealed class ToolTests : IDisposable
         Assert.Equal(19_999, kept[0].Length);
         Assert.Equal(5_999, kept[^1].Length);
         Assert.Equal(result.Output, Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(result.Output)));
+    }
+
+    [Fact]
+    public async Task A_cut_is_not_moved_to_a_line_end_far_from_it()
+    {
+        Write("uneven.txt", "title\n" + new string('x', 50_000) + "\nend");
+
+        var result = await ReadAsync("""{"path":"uneven.txt"}""");
+
+        var kept = result.Output.Split('\n');
+        Assert.Equal(["title", new string('x', 20_000 - 6)], kept[..2]);
+        Assert.Equal([new string('x', 6_000 - 4), "end"], kept[^2..]);
     }
 
     private Task<ToolResult> ReadAsync(string arguments) =>

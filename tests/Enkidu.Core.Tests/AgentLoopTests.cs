@@ -81,8 +81,10 @@ public sealed class AgentLoopTests : IAsyncLifetime
             connection.QueryFirst<(long, long, double)>("SELECT input_tokens, output_tokens, cost_usd FROM turns ORDER BY rowid"));
     }
 
-    [Fact]
-    public async Task Calls_cut_off_by_a_cancel_are_given_a_result_in_later_turns()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nothing_more_is_run_after_a_cancel_and_calls_left_over_are_given_a_result_later(bool toolCarriesOn)
     {
         var running = new TaskCompletionSource();
         var wait = new Tool(
@@ -90,7 +92,9 @@ public sealed class AgentLoopTests : IAsyncLifetime
             async (_, _, cancellationToken) =>
             {
                 running.TrySetResult();
-                await Task.Delay(Timeout.Infinite, cancellationToken);
+                var waiting = Task.Delay(Timeout.Infinite, cancellationToken);
+                // A tool may finish what it was doing after being told to stop.
+                await waiting.ConfigureAwait(toolCarriesOn ? ConfigureAwaitOptions.SuppressThrowing : ConfigureAwaitOptions.None);
                 return "waited";
             });
         var model = new ListedModel(
@@ -110,7 +114,10 @@ public sealed class AgentLoopTests : IAsyncLifetime
         var messages = model.Requests.Last().Messages;
         Assert.Equal(["user", "assistant", "tool", "tool", "user"], messages.Select(message => message.Role));
         Assert.Equal(["call-1", "call-2"], messages.Skip(2).Take(2).Select(message => message.ToolCallId));
-        Assert.All(messages.Skip(2).Take(2), message => Assert.Contains("no result", message.Content));
+        Assert.Equal(toolCarriesOn, messages[2].Content.Contains("\nwaited\n"));
+        Assert.Equal(!toolCarriesOn, messages[2].Content.Contains("no result"));
+        Assert.Contains("no result", messages[3].Content);
+        Assert.Single(ended, e => e.Type == EventTypes.ToolStarted);
     }
 
     [Fact]

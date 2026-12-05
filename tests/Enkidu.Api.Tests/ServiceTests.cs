@@ -29,6 +29,7 @@ public sealed class ServiceTests : IDisposable
 
         Assert.Equal("127.0.0.1", service.Address.Host);
         Assert.Equal(new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId), status);
+        Assert.True(File.Exists(_home.Paths.ConfigFile));
         Assert.True(File.Exists(_home.Paths.DatabaseFile));
     }
 

@@ -7,6 +7,8 @@ public static class ErrorCodes
 
     public const string NotFound = "not_found";
 
+    public const string ConversationNotFound = "conversation_not_found";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

@@ -1,0 +1,58 @@
+using System.Text.Json;
+using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Storage;
+
+namespace Enkidu.Core.Tests;
+
+/// <summary>A migrated database in a temporary home, with the event log and store over it.</summary>
+internal sealed class TemporaryStore : IDisposable
+{
+    private readonly TemporaryHome _home = new();
+
+    public TemporaryStore()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        Database = new Database(_home.Paths.DatabaseFile);
+        Database.Migrate();
+        Events = new EventLog(Database, TimeProvider.System);
+        Conversations = new ConversationStore(Database, Events, TimeProvider.System);
+    }
+
+    public Database Database { get; }
+
+    public EventLog Events { get; }
+
+    public ConversationStore Conversations { get; }
+
+    public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
+
+    /// <summary>The conversation's events up to the first that matches, waiting for it to happen.</summary>
+    public async Task<List<ConversationEvent>> UntilAsync(Guid conversationId, Func<ConversationEvent, bool> match)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var seen = new List<ConversationEvent>();
+        await foreach (var entry in Events.FollowAsync(conversationId, after: 0, deadline.Token))
+        {
+            seen.Add(entry);
+            if (match(entry))
+            {
+                return seen;
+            }
+        }
+
+        throw new InvalidOperationException("The event log closed before the expected event.");
+    }
+
+    /// <summary>The conversation's events up to the end of the given turn.</summary>
+    public Task<List<ConversationEvent>> UntilEndOfAsync(Guid conversationId, Guid turnId) => UntilAsync(
+        conversationId,
+        entry => entry.Type == EventTypes.TurnCompleted && Data<TurnCompletedData>(entry).TurnId == turnId);
+
+    public void Dispose()
+    {
+        Database.Dispose();
+        _home.Dispose();
+    }
+}

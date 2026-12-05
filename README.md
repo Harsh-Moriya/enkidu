@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. Its service starts, checks who is calling, reports its status and stops. There is no chat yet.
+Enkidu is in early development. Its service holds conversations and streams replies from a built-in fake model that always answers with the same text. No language model is connected, and there is no chat client yet, so you talk to it through its API.
 
 ## Requirements
 
@@ -72,8 +72,96 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version and process id |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
+| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>"}` |
+| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
+| `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 
-Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `code` field. This is the response to a request without a valid token:
+### Conversations
+
+Each message you send starts a turn, in which the model replies. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected.
+
+PowerShell, with `$token` set as above:
+
+```powershell
+$headers = @{ Authorization = "Bearer $token" }
+$url = "http://127.0.0.1:47318/v1/conversations"
+$id = (Invoke-RestMethod -Method Post -Uri $url -Headers $headers -ContentType application/json -Body '{}').id
+Invoke-RestMethod -Method Post -Uri "$url/$id/messages" -Headers $headers -ContentType application/json -Body '{"content":"Hello, Enkidu"}'
+curl.exe -N -H "Authorization: Bearer $token" "$url/$id/events"
+```
+
+Linux shell, with `token` set as above:
+
+```bash
+url=http://127.0.0.1:47318/v1/conversations
+id=$(curl -s -X POST -H "Authorization: Bearer $token" $url | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
+curl -H "Authorization: Bearer $token" -H 'Content-Type: application/json' -d '{"content":"Hello, Enkidu"}' $url/$id/messages
+curl -N -H "Authorization: Bearer $token" $url/$id/events
+```
+
+Creating a conversation returns:
+
+```json
+{"id":"01a245c2-bc93-75aa-a151-9e2c61e535c7","spaceId":null,"createdAt":"2026-12-05T10:31:59.8914774+00:00"}
+```
+
+Sending a message returns:
+
+```json
+{"messageId":"01a245c2-bed7-7021-8236-f375c1fed709","turnId":"01a245c2-bed7-77f8-bc27-541c49217400"}
+```
+
+### Event stream
+
+The stream first replays what is stored and then follows the conversation live, until you disconnect or the service stops. This is the start of a stream, as it arrives while the reply is being written:
+
+```
+event: message.created
+data: {"seq":1,"type":"message.created","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.470253+00:00","data":{"messageId":"01a245c2-bed7-7021-8236-f375c1fed709","turnId":"01a245c2-bed7-77f8-bc27-541c49217400","role":"user","content":"Hello, Enkidu"}}
+id: 1
+
+event: turn.queued
+data: {"seq":2,"type":"turn.queued","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.470253+00:00","data":{"turnId":"01a245c2-bed7-77f8-bc27-541c49217400"}}
+id: 2
+
+event: turn.started
+data: {"seq":3,"type":"turn.started","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.5069404+00:00","data":{"turnId":"01a245c2-bed7-77f8-bc27-541c49217400"}}
+id: 3
+
+event: message.delta
+data: {"seq":4,"type":"message.delta","conversationId":"01a245c2-bc93-75aa-a151-9e2c61e535c7","createdAt":"2026-12-05T10:32:00.5642007+00:00","data":{"messageId":"01a245c2-befc-7d53-8b06-879bc9240771","turnId":"01a245c2-bed7-77f8-bc27-541c49217400","text":"This"}}
+id: 4
+```
+
+| Event | Meaning | `data` |
+|---|---|---|
+| `message.created` | You sent a message | `messageId`, `turnId`, `role`, `content` |
+| `turn.queued` | A reply is waiting to run | `turnId` |
+| `turn.started` | The reply is being written | `turnId` |
+| `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
+| `message.completed` | The finished reply, in full | `messageId`, `turnId`, `role`, `content` |
+| `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted` |
+
+An event's `id` is its number within the conversation. To resume after a disconnect, send the last one you saw in the `Last-Event-ID` header, or as `?after=<number>`. The header wins when both are present.
+
+Numbers always increase but can skip: once a reply is complete, its `message.delta` events are removed and `message.completed` stands for them. Treat its `content` as the reply, replacing whatever you assembled from the pieces. The pieces of a failed or interrupted reply are kept.
+
+Stopping the service ends the running reply as `interrupted` and closes open streams. Messages still waiting are answered when the service next starts.
+
+### Errors
+
+Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `code` field:
+
+| Status | `code` | Cause |
+|---|---|---|
+| `400` | `invalid_request` | A missing or empty `content`, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `401` | `unauthorized` | A missing or wrong token |
+| `404` | `not_found` | No such address |
+| `404` | `conversation_not_found` | No such conversation |
+| `415` | `invalid_request` | A body not sent as `application/json` |
+| `500` | `internal_error` | The service failed; the log has the details |
+
+This is the response to a request without a valid token:
 
 ```json
 {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.2","title":"Unauthorized","status":401,"traceId":"00-44e0d44dab53f3fb1111fac9e85f88b3-5ee9926b3c4bded5-00","code":"unauthorized"}

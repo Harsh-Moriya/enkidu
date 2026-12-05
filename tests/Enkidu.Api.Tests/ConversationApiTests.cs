@@ -1,0 +1,313 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
+using Enkidu.Core.Storage;
+using Enkidu.Core.Tests;
+
+namespace Enkidu.Api.Tests;
+
+public sealed class ConversationApiTests : IAsyncLifetime
+{
+    private readonly ApiTestHost _host = new();
+    private readonly ScriptedModel _model = new();
+
+    private static CancellationToken Cancellation => ApiTestHost.Cancellation;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public ValueTask DisposeAsync() => _host.DisposeAsync();
+
+    [Fact]
+    public async Task A_message_is_answered_and_every_step_reaches_a_stream_opened_beforehand()
+    {
+        await _host.StartAsync();
+        var space = Guid.CreateVersion7();
+        using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(space), Cancellation);
+        var conversation = (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
+        // Opening the stream must not wait for there to be something to send.
+        using var stream = await _host.FollowAsync(conversation.Id);
+
+        using var posted = await _host.Client.PostAsJsonAsync(
+            ApiV1.Messages(conversation.Id), new PostMessageRequest("hello"), Cancellation);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(space, conversation.SpaceId);
+        Assert.Equal(HttpStatusCode.Accepted, posted.StatusCode);
+        var ids = (await posted.Content.ReadFromJsonAsync<PostMessageResponse>(Cancellation))!;
+        var events = await stream.UntilAsync(EventTypes.TurnCompleted);
+        Assert.Equal(
+            [EventTypes.MessageCreated, EventTypes.TurnQueued, EventTypes.TurnStarted, EventTypes.MessageDelta, EventTypes.MessageCompleted, EventTypes.TurnCompleted],
+            events.Select(e => e.Type).Distinct());
+        Assert.Equal(ids.MessageId, ApiTestHost.Data<MessageData>(events[0]).MessageId);
+        Assert.Equal(FakeModel.Reply, ApiTestHost.Data<MessageData>(events[^2]).Content);
+        Assert.Equal(new TurnCompletedData(ids.TurnId, TurnStatuses.Completed), ApiTestHost.Data<TurnCompletedData>(events[^1]));
+    }
+
+    [Fact]
+    public async Task A_client_that_drops_mid_reply_resumes_where_it_left_off()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        await _host.PostAsync(id, "question");
+        _model.ReplyTo("question").TryWrite("a");
+        long seen;
+        using (var first = await _host.FollowAsync(id))
+        {
+            seen = (await first.UntilAsync(EventTypes.MessageDelta))[^1].Seq;
+        }
+
+        _model.ReplyTo("question").TryWrite("b");
+        using var second = await _host.FollowAsync(id, lastEventId: seen);
+        var missed = await second.UntilAsync(EventTypes.MessageDelta);
+        _model.ReplyTo("question").TryWrite("c");
+        var live = await second.UntilAsync(EventTypes.MessageDelta);
+
+        Assert.Equal([seen + 1, seen + 2], missed.Concat(live).Select(e => e.Seq));
+        Assert.Equal(["b", "c"], missed.Concat(live).Select(e => ApiTestHost.Data<MessageDeltaData>(e).Text));
+    }
+
+    [Fact]
+    public async Task A_reply_finishes_with_no_client_connected_and_is_there_on_return()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        var posted = await _host.PostAsync(id, "question");
+        _model.ReplyTo("question").TryWrite("whole ");
+        long seen;
+        using (var first = await _host.FollowAsync(id))
+        {
+            seen = (await first.UntilAsync(EventTypes.MessageDelta))[^1].Seq;
+        }
+
+        _model.Answer("question", "answer");
+        await WaitForTurnAsync(posted.TurnId, TurnStatuses.Completed);
+        using var second = await _host.FollowAsync(id, lastEventId: seen);
+        var events = await second.UntilAsync(EventTypes.TurnCompleted);
+
+        Assert.Equal([EventTypes.MessageCompleted, EventTypes.TurnCompleted], events.Select(e => e.Type));
+        Assert.Equal("whole answer", ApiTestHost.Data<MessageData>(events[0]).Content);
+        Assert.All(events, e => Assert.True(e.Seq > seen));
+    }
+
+    [Theory]
+    [InlineData("?after=2", null)]
+    [InlineData("", 2L)]
+    [InlineData("?after=0", 2L)]
+    public async Task A_stream_starts_after_the_named_event_with_the_header_winning(string query, long? lastEventId)
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        _model.Answer("question", "answer");
+        await _host.PostAsync(id, "question");
+
+        using var stream = await _host.FollowAsync(id, query, lastEventId);
+        var events = await stream.UntilAsync(EventTypes.TurnCompleted);
+
+        Assert.Equal(3, events[0].Seq);
+    }
+
+    [Fact]
+    public async Task A_message_posted_during_a_reply_is_accepted_and_answered_next()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        using var stream = await _host.FollowAsync(id);
+        var first = await _host.PostAsync(id, "one");
+        await stream.UntilAsync(EventTypes.TurnStarted);
+
+        var second = await _host.PostAsync(id, "two");
+        _model.Answer("two", "second");
+        _model.Answer("one", "first");
+
+        var ended = await stream.UntilAsync(EventTypes.TurnCompleted);
+        Assert.Equal(first.TurnId, ApiTestHost.Data<TurnCompletedData>(ended[^1]).TurnId);
+        var next = await stream.UntilAsync(EventTypes.TurnCompleted);
+        Assert.Equal(second.TurnId, ApiTestHost.Data<TurnCompletedData>(next[^1]).TurnId);
+    }
+
+    [Theory]
+    [InlineData("POST", "messages")]
+    [InlineData("GET", "events")]
+    public async Task An_unknown_conversation_is_reported_as_such(string method, string resource)
+    {
+        await _host.StartAsync(_model);
+        var request = new HttpRequestMessage(new HttpMethod(method), $"{ApiV1.Conversations}/{Guid.CreateVersion7()}/{resource}");
+        if (method == "POST")
+        {
+            request.Content = JsonContent.Create(new PostMessageRequest("hello"));
+        }
+
+        using var response = await _host.Client.SendAsync(request, Cancellation);
+
+        await AssertProblemAsync(response, HttpStatusCode.NotFound, ErrorCodes.ConversationNotFound);
+    }
+
+    [Theory]
+    [InlineData("""{"content":"  "}""")]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("not json")]
+    public async Task A_message_without_usable_content_is_refused_and_not_stored(string body)
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+
+        using var response = await _host.Client.PostAsync(
+            ApiV1.Messages(id), new StringContent(body, Encoding.UTF8, "application/json"), Cancellation);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        Assert.Empty(Query<long>("SELECT seq FROM events"));
+    }
+
+    [Theory]
+    [InlineData("?after=-1", null)]
+    [InlineData("?after=soon", null)]
+    [InlineData("", "soon")]
+    [InlineData("", "-1")]
+    public async Task A_stream_position_that_is_not_an_event_number_is_refused(string query, string? lastEventId)
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        var request = new HttpRequestMessage(HttpMethod.Get, ApiV1.Events(id) + query);
+        if (lastEventId is not null)
+        {
+            request.Headers.Add("Last-Event-ID", lastEventId);
+        }
+
+        using var response = await _host.Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Cancellation);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+    }
+
+    [Fact]
+    public async Task A_failure_inside_the_service_is_a_problem_that_gives_nothing_away()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        Query<long>("DROP TABLE messages");
+
+        using var response = await _host.Client.PostAsJsonAsync(ApiV1.Messages(id), new PostMessageRequest("hello"), Cancellation);
+
+        await AssertProblemAsync(response, HttpStatusCode.InternalServerError, ErrorCodes.InternalError);
+        Assert.DoesNotContain("messages", await response.Content.ReadAsStringAsync(Cancellation));
+    }
+
+    [Fact]
+    public async Task Stopping_reports_the_interrupted_turn_ends_streams_and_a_restart_runs_what_was_queued()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        var running = await _host.PostAsync(id, "one");
+        var queued = await _host.PostAsync(id, "two");
+        _model.ReplyTo("one").TryWrite("half");
+        // As `enkidu serve` does: waiting here is what carries a stop request through.
+        var shutdown = _host.Service.WaitForShutdownAsync();
+        long seen;
+        using (var stream = await _host.FollowAsync(id))
+        {
+            await stream.UntilAsync(EventTypes.MessageDelta);
+
+            using var stop = await _host.Client.PostAsync(ApiV1.StopService, content: null, Cancellation);
+            var last = (await stream.UntilAsync(EventTypes.TurnCompleted))[^1];
+
+            Assert.Equal(new TurnCompletedData(running.TurnId, TurnStatuses.Interrupted), ApiTestHost.Data<TurnCompletedData>(last));
+            Assert.True(await stream.HasEndedAsync());
+            seen = last.Seq;
+        }
+
+        // Well within the time the server would otherwise give an open stream.
+        await shutdown.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        var restarted = new ScriptedModel();
+        restarted.Answer("two", "later");
+        await _host.StartAsync(restarted);
+
+        using var resumed = await _host.FollowAsync(id, lastEventId: seen);
+        var events = await resumed.UntilAsync(EventTypes.TurnCompleted);
+        Assert.Equal(new TurnCompletedData(queued.TurnId, TurnStatuses.Completed), ApiTestHost.Data<TurnCompletedData>(events[^1]));
+    }
+
+    [Fact]
+    public async Task Disposing_the_service_records_the_running_turn_before_it_lets_go_of_the_database()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        var posted = await _host.PostAsync(id, "question");
+        await WaitForTurnAsync(posted.TurnId, TurnStatuses.Running);
+
+        await _host.StopAsync();
+
+        Assert.Equal([TurnStatuses.Interrupted], Query<string>("SELECT status FROM turns"));
+    }
+
+    [Fact]
+    public async Task A_turn_left_running_by_a_dead_service_is_interrupted_before_clients_connect()
+    {
+        HomeBootstrap.Run(_host.Paths);
+        Guid id, turn;
+        using (var database = new Database(_host.Paths.DatabaseFile))
+        {
+            database.Migrate();
+            var conversations = new ConversationStore(database, new EventLog(database, TimeProvider.System), TimeProvider.System);
+            id = conversations.Create(spaceId: null).Id;
+            turn = conversations.PostMessage(id, "question")!.TurnId;
+            conversations.StartTurn(id, turn);
+        }
+
+        await _host.StartAsync(_model);
+
+        using var stream = await _host.FollowAsync(id);
+        var events = await stream.UntilAsync(EventTypes.TurnCompleted);
+        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Interrupted), ApiTestHost.Data<TurnCompletedData>(events[^1]));
+    }
+
+    [Fact]
+    public async Task The_log_names_a_failed_turn_without_holding_what_was_said()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        _model.ReplyTo("private question").TryWrite("private answer");
+        _model.ReplyTo("private question").Complete(new TimeoutException("model gave up"));
+        var posted = await _host.PostAsync(id, "private question");
+        await WaitForTurnAsync(posted.TurnId, TurnStatuses.Failed);
+
+        await _host.StopAsync();
+
+        var lines = File.ReadAllLines(Assert.Single(Directory.GetFiles(_host.Paths.LogDirectory)));
+        var failure = Assert.Single(lines, line => line.Contains("model gave up"));
+        Assert.Contains("\"@l\":\"Error\"", failure);
+        Assert.Contains($"\"TurnId\":\"{posted.TurnId}\"", failure);
+        Assert.All(lines, line => Assert.DoesNotContain("private", line));
+    }
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+    }
+
+    /// <summary>Looks at the database directly, for states a test must reach without a client attached.</summary>
+    private T[] Query<T>(string sql, object? parameters = null)
+    {
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        return connection.Query<T>(sql, parameters).ToArray();
+    }
+
+    private async Task WaitForTurnAsync(Guid turnId, string status)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (Query<string>("SELECT status FROM turns WHERE id = @turnId", new { turnId }) is not [var current] || current != status)
+        {
+            await Task.Delay(20, deadline.Token);
+        }
+    }
+}

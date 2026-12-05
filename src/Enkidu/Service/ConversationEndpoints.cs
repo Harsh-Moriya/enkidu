@@ -11,7 +11,8 @@ namespace Enkidu.Service;
 
 internal static class ConversationEndpoints
 {
-    public static void MapConversations(this WebApplication app, ConversationStore conversations, EventLog events, TurnRunner turns)
+    public static void MapConversations(
+        this WebApplication app, ConversationStore conversations, EventLog events, TurnRunner turns, ApprovalBroker approvals)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -55,6 +56,37 @@ internal static class ConversationEndpoints
             app.Logger.LogInformation("Cancel asked for turn {TurnId} in conversation {ConversationId}", turnId, conversationId);
             await turns.CancelAsync(conversationId, turnId);
             return TypedResults.Accepted((string?)null);
+        });
+
+        app.MapPost(ApiV1.ApprovalRoute, IResult (Guid conversationId, Guid approvalId, AnswerApprovalRequest request) =>
+        {
+            if (request.Answer is not (ApprovalAnswers.Yes or ApprovalAnswers.No or ApprovalAnswers.YesForChat))
+            {
+                return Invalid("answer must be yes, no or yes_for_chat.");
+            }
+
+            switch (approvals.Answer(conversationId, approvalId, request.Answer))
+            {
+                case ApprovalOutcome.Unknown:
+                    return ApiProblems.Result(
+                        StatusCodes.Status404NotFound,
+                        ErrorCodes.ApprovalNotFound,
+                        $"There is no approval {approvalId} in conversation {conversationId}.");
+
+                case ApprovalOutcome.AlreadyResolved:
+                    return ApiProblems.Result(
+                        StatusCodes.Status409Conflict,
+                        ErrorCodes.ApprovalResolved,
+                        "The approval was already answered, or its turn is over.");
+
+                default:
+                    app.Logger.LogInformation(
+                        "Approval {ApprovalId} in conversation {ConversationId} answered {Answer}",
+                        approvalId,
+                        conversationId,
+                        request.Answer);
+                    return TypedResults.NoContent();
+            }
         });
 
         app.MapGet(ApiV1.EventsRoute, (

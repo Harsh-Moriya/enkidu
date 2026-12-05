@@ -19,6 +19,11 @@ public static class ApiV1
     /// <summary>Asks for a turn to be ended early. Its <c>turn.completed</c> event says when it has.</summary>
     public const string CancelTurnRoute = Conversations + "/{conversationId:guid}/turns/{turnId:guid}/cancel";
 
+    /// <summary>Answers an <c>approval.requested</c> event. The first answer wins.</summary>
+    public const string ApprovalRoute = Conversations + "/{conversationId:guid}/approvals/{approvalId:guid}";
+
+    public static string Approval(Guid conversationId, Guid approvalId) => $"{Conversations}/{conversationId}/approvals/{approvalId}";
+
     public static string Messages(Guid conversationId) => $"{Conversations}/{conversationId}/messages";
 
     public static string CancelTurn(Guid conversationId, Guid turnId) => $"{Conversations}/{conversationId}/turns/{turnId}/cancel";

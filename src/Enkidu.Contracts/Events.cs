@@ -29,8 +29,17 @@ public static class EventTypes
     /// </summary>
     public const string MessageCompleted = "message.completed";
 
-    /// <summary>A tool the model called is being run. Payload: <see cref="ToolStartedData"/>.</summary>
+    /// <summary>
+    /// A tool the model called is being dealt with, which may mean asking for approval before it runs.
+    /// Payload: <see cref="ToolStartedData"/>.
+    /// </summary>
     public const string ToolStarted = "tool.started";
+
+    /// <summary>A tool call waits for the user's answer. Payload: <see cref="ApprovalRequestedData"/>.</summary>
+    public const string ApprovalRequested = "approval.requested";
+
+    /// <summary>The wait is over, answered or not. Payload: <see cref="ApprovalResolvedData"/>.</summary>
+    public const string ApprovalResolved = "approval.resolved";
 
     /// <summary>What the tool returned, which the model is given. Payload: <see cref="ToolCompletedData"/>.</summary>
     public const string ToolCompleted = "tool.completed";
@@ -61,6 +70,28 @@ public static class MessageRoles
     public const string Tool = "tool";
 }
 
+public static class ApprovalStatuses
+{
+    public const string Pending = "pending";
+
+    public const string Approved = "approved";
+
+    public const string Denied = "denied";
+
+    /// <summary>The turn ended before anyone answered.</summary>
+    public const string Expired = "expired";
+}
+
+public static class ApprovalAnswers
+{
+    public const string Yes = "yes";
+
+    public const string No = "no";
+
+    /// <summary>Yes, and the tool is not asked about again in this conversation.</summary>
+    public const string YesForChat = "yes_for_chat";
+}
+
 public sealed record MessageData(Guid MessageId, Guid TurnId, string Role, string Content);
 
 public sealed record MessageDeltaData(Guid MessageId, Guid TurnId, string Text);
@@ -80,6 +111,19 @@ public sealed record ToolStartedData(Guid TurnId, string CallId, string Name, st
 /// <param name="Failed">Whether the call could not be done, and the content says why.</param>
 /// <param name="Content">What the tool returned, cut short when long.</param>
 public sealed record ToolCompletedData(Guid MessageId, Guid TurnId, string CallId, string Name, bool Failed, string Content);
+
+/// <param name="ApprovalId">What an answer names.</param>
+/// <param name="TurnId">The turn that waits.</param>
+/// <param name="CallId">The call to be allowed.</param>
+/// <param name="Tool">The tool.</param>
+/// <param name="Summary">What the call would do, for the user to judge.</param>
+public sealed record ApprovalRequestedData(Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary);
+
+/// <param name="ApprovalId">The approval that is settled.</param>
+/// <param name="TurnId">The turn that waited.</param>
+/// <param name="Status">Approved, denied or expired.</param>
+/// <param name="ForChat">Whether the tool was allowed for the rest of the conversation.</param>
+public sealed record ApprovalResolvedData(Guid ApprovalId, Guid TurnId, string Status, bool ForChat);
 
 /// <param name="TurnId">The turn that ended.</param>
 /// <param name="Status">Completed, failed or interrupted.</param>
@@ -116,6 +160,8 @@ public static class TurnErrorCodes
     public const string EmptyReply = "empty_reply";
 
     public const string StepLimit = "step_limit";
+
+    public const string InvalidPolicy = "invalid_policy";
 
     public const string InternalError = "internal_error";
 }

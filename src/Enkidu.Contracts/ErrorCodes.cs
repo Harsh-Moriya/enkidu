@@ -11,6 +11,11 @@ public static class ErrorCodes
 
     public const string TurnNotFound = "turn_not_found";
 
+    public const string ApprovalNotFound = "approval_not_found";
+
+    /// <summary>The approval was already answered, or its turn is over.</summary>
+    public const string ApprovalResolved = "approval_resolved";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

@@ -9,9 +9,14 @@ namespace Enkidu.Core.Conversations;
 /// <param name="conversations">Where each step is stored as it happens.</param>
 /// <param name="model">Writes the replies.</param>
 /// <param name="tools">What the model may call.</param>
+/// <param name="approvals">Decides whether each call may go ahead.</param>
 /// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder.</param>
 public sealed class AgentLoop(
-    ConversationStore conversations, IChatModel model, ToolRegistry tools, Func<string?, string> instructions)
+    ConversationStore conversations,
+    IChatModel model,
+    ToolRegistry tools,
+    ApprovalBroker approvals,
+    Func<string?, string> instructions)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -75,7 +80,12 @@ public sealed class AgentLoop(
                 cancellationToken.ThrowIfCancellationRequested();
                 var resultId = Guid.CreateVersion7();
                 conversations.StartTool(conversationId, new ToolStartedData(turn.TurnId, call.Id, call.Name, call.Arguments));
-                var result = await tools.RunAsync(call, context, resultId, cancellationToken);
+                var result = await tools.RunAsync(
+                    call,
+                    context,
+                    resultId,
+                    (intent, token) => approvals.PermitAsync(conversationId, turn.TurnId, call, intent, token),
+                    cancellationToken);
                 conversations.CompleteTool(
                     conversationId,
                     new ToolCompletedData(resultId, turn.TurnId, call.Id, call.Name, result.Failed, result.Output));

@@ -211,6 +211,69 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
+    /// <summary>Whether the user has allowed a tool for the rest of the conversation.</summary>
+    public bool HasGrant(Guid conversationId, string tool)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM conversation_grants WHERE conversation_id = @conversationId AND tool = @tool)",
+            new { conversationId, tool });
+    }
+
+    public void RequestApproval(Guid conversationId, ApprovalRequestedData approval) => events.Write(write =>
+    {
+        write.Execute(
+            """
+            INSERT INTO approvals (id, conversation_id, turn_id, call_id, tool, summary, status, created_at)
+            VALUES (@ApprovalId, @conversationId, @TurnId, @CallId, @Tool, @Summary, @status, @now)
+            """,
+            new
+            {
+                approval.ApprovalId,
+                conversationId,
+                approval.TurnId,
+                approval.CallId,
+                approval.Tool,
+                approval.Summary,
+                status = ApprovalStatuses.Pending,
+                now = write.Now,
+            });
+        write.Append(conversationId, EventTypes.ApprovalRequested, approval, Json.ApprovalRequestedData);
+        return true;
+    });
+
+    /// <summary>Records the user's answer to an approval that is still waiting for one.</summary>
+    /// <param name="conversationId">The conversation that asked.</param>
+    /// <param name="approvalId">What was asked.</param>
+    /// <param name="answer">One of <see cref="ApprovalAnswers"/>.</param>
+    public ApprovalOutcome AnswerApproval(Guid conversationId, Guid approvalId, string answer) => events.Write(write =>
+    {
+        var found = write.Query<(string TurnId, string Tool, string Status)>(
+            "SELECT turn_id, tool, status FROM approvals WHERE id = @approvalId AND conversation_id = @conversationId",
+            new { approvalId, conversationId }).ToArray();
+        if (found is not [var approval])
+        {
+            return ApprovalOutcome.Unknown;
+        }
+
+        if (approval.Status != ApprovalStatuses.Pending)
+        {
+            return ApprovalOutcome.AlreadyResolved;
+        }
+
+        var forChat = answer == ApprovalAnswers.YesForChat;
+        if (forChat)
+        {
+            write.Execute(
+                "INSERT INTO conversation_grants (conversation_id, tool, created_at) VALUES (@conversationId, @Tool, @now)",
+                new { conversationId, approval.Tool, now = write.Now });
+        }
+
+        var status = answer == ApprovalAnswers.No ? ApprovalStatuses.Denied : ApprovalStatuses.Approved;
+        Resolve(write, conversationId, new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), status, forChat));
+        return ApprovalOutcome.Recorded;
+    });
+
     /// <summary>Ends a turn that produced no complete reply. Whatever chunks it produced are kept.</summary>
     /// <param name="conversationId">The conversation the turn belongs to.</param>
     /// <param name="turnId">The turn to end.</param>
@@ -268,8 +331,26 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             new { message.MessageId, conversationId, message.TurnId, message.Role, message.Content, data, now = write.Now });
     }
 
+    private static void Resolve(EventWrite write, Guid conversationId, ApprovalResolvedData approval)
+    {
+        write.Execute(
+            "UPDATE approvals SET status = @Status, decided_at = @now WHERE id = @ApprovalId",
+            new { approval.Status, now = write.Now, approval.ApprovalId });
+        write.Append(conversationId, EventTypes.ApprovalResolved, approval, Json.ApprovalResolvedData);
+    }
+
     private static void End(EventWrite write, Guid conversationId, Guid turnId, string status, TurnError? error = null)
     {
+        // Nobody can answer for a turn that is over.
+        var waiting = write.Query<string>(
+            "SELECT id FROM approvals WHERE conversation_id = @conversationId AND turn_id = @turnId AND status = @pending",
+            new { conversationId, turnId, pending = ApprovalStatuses.Pending });
+        foreach (var approvalId in waiting.ToArray())
+        {
+            Resolve(
+                write, conversationId, new ApprovalResolvedData(Guid.Parse(approvalId), turnId, ApprovalStatuses.Expired, ForChat: false));
+        }
+
         write.Execute("UPDATE turns SET status = @status, ended_at = @now WHERE id = @turnId", new { status, now = write.Now, turnId });
         write.Append(
             conversationId, EventTypes.TurnCompleted, new TurnCompletedData(turnId, status, error), Json.TurnCompletedData);

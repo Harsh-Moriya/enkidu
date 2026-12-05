@@ -71,6 +71,45 @@ public sealed class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_client_that_reconnects_finds_the_approval_still_waiting_and_answers_it_once()
+    {
+        var file = Path.Combine(_host.Paths.Home, "notes.txt");
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "read_file", JsonSerializer.Serialize(new { path = file })), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("It is heron."));
+        await _host.StartAsync(model);
+        File.WriteAllText(file, "codename: heron");
+        // The chat has no working folder, so the read is asked about although the policy allows the tool.
+        var id = await _host.CreateConversationAsync();
+        var other = await _host.CreateConversationAsync();
+        var turn = (await _host.PostAsync(id, "read it")).TurnId;
+        using (var first = await _host.FollowAsync(id))
+        {
+            await first.UntilAsync(EventTypes.ApprovalRequested);
+        }
+
+        using var stream = await _host.FollowAsync(id);
+        var asked = ApiTestHost.Data<ApprovalRequestedData>((await stream.UntilAsync(EventTypes.ApprovalRequested))[^1]);
+
+        await AssertProblemAsync(await AnswerAsync(id, asked.ApprovalId, "maybe"), HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        await AssertProblemAsync(await AnswerAsync(id, Guid.CreateVersion7(), ApprovalAnswers.Yes), HttpStatusCode.NotFound, ErrorCodes.ApprovalNotFound);
+        await AssertProblemAsync(await AnswerAsync(other, asked.ApprovalId, ApprovalAnswers.Yes), HttpStatusCode.NotFound, ErrorCodes.ApprovalNotFound);
+        using var answered = await AnswerAsync(id, asked.ApprovalId, ApprovalAnswers.Yes);
+        await AssertProblemAsync(await AnswerAsync(id, asked.ApprovalId, ApprovalAnswers.No), HttpStatusCode.Conflict, ErrorCodes.ApprovalResolved);
+        var events = await stream.UntilAsync(EventTypes.TurnCompleted);
+
+        Assert.Equal((turn, "read_file", $"Read {file}"), (asked.TurnId, asked.Tool, asked.Summary));
+        Assert.Equal(HttpStatusCode.NoContent, answered.StatusCode);
+        Assert.Equal(
+            "codename: heron",
+            ApiTestHost.Data<ToolCompletedData>(events.Single(e => e.Type == EventTypes.ToolCompleted)).Content);
+        Assert.Equal(TurnStatuses.Completed, ApiTestHost.Data<TurnCompletedData>(events[^1]).Status);
+
+        Task<HttpResponseMessage> AnswerAsync(Guid conversationId, Guid approvalId, string answer) => _host.Client.PostAsJsonAsync(
+            ApiV1.Approval(conversationId, approvalId), new AnswerApprovalRequest(answer), Cancellation);
+    }
+
+    [Fact]
     public async Task A_running_turn_can_be_cancelled_only_through_its_own_conversation()
     {
         await _host.StartAsync(_model);

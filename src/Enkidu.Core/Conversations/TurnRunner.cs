@@ -5,16 +5,20 @@ using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Conversations;
 
-/// <summary>How a turn ended, for the service's log.</summary>
+/// <summary>How a turn ended, or what went wrong while working on it, for the service's log.</summary>
 /// <param name="ConversationId">The conversation.</param>
 /// <param name="TurnId">The turn; null when the queue itself could not be worked.</param>
 /// <param name="Status">Completed, failed or interrupted.</param>
 /// <param name="Error">What went wrong, if anything did.</param>
-public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status, Exception? Error);
+/// <param name="RetryIn">How soon a step that failed is tried again; null when there is nothing to retry.</param>
+public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status, Exception? Error, TimeSpan? RetryIn = null);
 
 /// <summary>Answers queued turns, one at a time within a conversation, whether or not any client is connected.</summary>
 public sealed class TurnRunner(ConversationStore conversations, IChatModel model, Action<TurnReport> report)
 {
+    private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
+
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Channel<bool>> _wakeUps = [];
     private readonly List<Task> _workers = [];
@@ -68,7 +72,7 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
         {
             await foreach (var _ in wakeUps.ReadAllAsync(_stopping.Token))
             {
-                await EmptyQueueAsync(conversationId);
+                await UntilDoneAsync(conversationId, null, () => EmptyQueueAsync(conversationId));
             }
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
@@ -78,25 +82,17 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
 
     private async Task EmptyQueueAsync(Guid conversationId)
     {
-        try
+        while (!_stopping.IsCancellationRequested && conversations.NextQueuedTurn(conversationId) is { } turn)
         {
-            while (!_stopping.IsCancellationRequested && conversations.NextQueuedTurn(conversationId) is { } turn)
-            {
-                await RunAsync(conversationId, turn);
-            }
-        }
-        // The worker has to survive, or the conversation would stop answering until the service restarts.
-        catch (Exception exception)
-        {
-            report(new TurnReport(conversationId, null, TurnStatuses.Failed, exception));
+            await RunAsync(conversationId, turn);
         }
     }
 
     private async Task RunAsync(Guid conversationId, QueuedTurn turn)
     {
-        conversations.StartTurn(conversationId, turn.TurnId);
         try
         {
+            conversations.StartTurn(conversationId, turn.TurnId);
             var messageId = Guid.CreateVersion7();
             var reply = new StringBuilder();
             await foreach (var text in model.ReplyAsync(turn.Message, _stopping.Token))
@@ -111,17 +107,52 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
-            Abandon(conversationId, turn.TurnId, TurnStatuses.Interrupted, null);
+            await AbandonAsync(conversationId, turn.TurnId, TurnStatuses.Interrupted, null);
         }
         catch (Exception exception)
         {
-            Abandon(conversationId, turn.TurnId, TurnStatuses.Failed, exception);
+            await AbandonAsync(conversationId, turn.TurnId, TurnStatuses.Failed, exception);
         }
     }
 
-    private void Abandon(Guid conversationId, Guid turnId, string status, Exception? error)
+    // Clients wait for a turn's end, so recording it is not given up while the service runs.
+    private Task AbandonAsync(Guid conversationId, Guid turnId, string status, Exception? error)
     {
-        conversations.AbandonTurn(conversationId, turnId, status);
         report(new TurnReport(conversationId, turnId, status, error));
+        return UntilDoneAsync(conversationId, turnId, () =>
+        {
+            conversations.AbandonTurn(conversationId, turnId, status);
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>
+    /// Repeats a step until it succeeds, waiting longer after each failure. A stopping service tries once
+    /// and leaves the rest to its next start.
+    /// </summary>
+    private async Task UntilDoneAsync(Guid conversationId, Guid? turnId, Func<Task> step)
+    {
+        var delay = FirstRetry;
+        while (true)
+        {
+            try
+            {
+                await step();
+                return;
+            }
+            // A wait cancelled inside the step is the service stopping, not a fault.
+            catch (Exception exception) when (exception is not OperationCanceledException || !_stopping.IsCancellationRequested)
+            {
+                var stopping = _stopping.IsCancellationRequested;
+                report(new TurnReport(conversationId, turnId, TurnStatuses.Failed, exception, stopping ? null : delay));
+                if (stopping)
+                {
+                    return;
+                }
+            }
+
+            await Task.Delay(delay, _stopping.Token);
+            delay = TimeSpan.FromTicks(Math.Min(delay.Ticks * 2, LongestRetry.Ticks));
+        }
     }
 }

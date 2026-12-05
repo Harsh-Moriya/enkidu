@@ -140,13 +140,27 @@ public sealed class EnkiduService : IAsyncDisposable
             retainedFileCountLimit: LogFilesKept)
         .CreateLogger();
 
-    private static void LogTurn(Logger logger, TurnReport report) => logger.Write(
-        report.Error is null ? LogEventLevel.Information : LogEventLevel.Error,
-        report.Error,
-        "Turn {TurnId} in conversation {ConversationId} ended: {Status}",
-        report.TurnId,
-        report.ConversationId,
-        report.Status);
+    private static void LogTurn(Logger logger, TurnReport report)
+    {
+        if (report.RetryIn is { } wait)
+        {
+            logger.Error(
+                report.Error,
+                "Could not work on turn {TurnId} in conversation {ConversationId}; trying again in {RetryIn}",
+                report.TurnId,
+                report.ConversationId,
+                wait);
+            return;
+        }
+
+        logger.Write(
+            report.Error is null ? LogEventLevel.Information : LogEventLevel.Error,
+            report.Error,
+            "Turn {TurnId} in conversation {ConversationId} ended: {Status}",
+            report.TurnId,
+            report.ConversationId,
+            report.Status);
+    }
 
     private static WebApplication BuildApp(
         Logger logger, Func<string> token, int port, ConversationStore conversations, EventLog events, TurnRunner turns)

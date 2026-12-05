@@ -108,7 +108,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 
 ### Conversations
 
-Each message you send starts a turn, in which the model replies. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected.
+Each message you send starts a turn, in which the model replies. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected. A turn that cannot be started ends as `failed` without a `turn.started`, and while the service cannot store how a turn ended, it keeps trying.
 
 PowerShell, with `$token` set as above:
 

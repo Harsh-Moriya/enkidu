@@ -92,7 +92,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_queue_that_cannot_be_read_is_reported_and_is_worked_once_it_can_be()
+    public async Task A_queue_that_cannot_be_read_is_reported_and_retried_until_it_can_be()
     {
         var reported = new TaskCompletionSource<TurnReport>();
         var runner = new TurnRunner(Conversations, _model, report => reported.TrySetResult(report));
@@ -104,12 +104,61 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
         runner.Wake(id);
         var report = await reported.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        // Nothing wakes the conversation again: whoever posted is waiting for this turn.
         Execute("ALTER TABLE unavailable RENAME TO messages");
-        runner.Wake(id);
 
         Assert.Null(report.TurnId);
         Assert.NotNull(report.Error);
+        Assert.NotNull(report.RetryIn);
         await _store.UntilEndOfAsync(id, turn);
+    }
+
+    [Fact]
+    public async Task A_turn_that_cannot_start_ends_as_failed()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        Execute("CREATE TRIGGER refuse BEFORE UPDATE ON turns WHEN NEW.status = 'running' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        runner.Wake(id);
+
+        var events = await _store.UntilEndOfAsync(id, turn);
+        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_end_that_cannot_be_recorded_is_retried_without_holding_up_a_stop(bool stop)
+    {
+        var retrying = new TaskCompletionSource();
+        var runner = new TurnRunner(Conversations, _model, report =>
+        {
+            if (report.RetryIn is not null)
+            {
+                retrying.TrySetResult();
+            }
+        });
+        _runners.Add(runner);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        Execute("CREATE TRIGGER refuse BEFORE UPDATE ON turns BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        runner.Wake(id);
+        await retrying.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+
+        if (stop)
+        {
+            await runner.StopAsync().WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+            Assert.Equal(turn, Conversations.NextQueuedTurn(id)!.TurnId);
+        }
+        else
+        {
+            Execute("DROP TRIGGER refuse");
+            var events = await _store.UntilEndOfAsync(id, turn);
+            Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+        }
     }
 
     [Fact]

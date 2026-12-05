@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Enkidu.Core.Models;
@@ -12,8 +13,13 @@ public sealed class ToolTests : IDisposable
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
+    /// <summary>What each call that was examined said it would do.</summary>
+    private readonly List<ToolIntent> _asked = [];
+
     private ToolRegistry Registry => new(
-        [ReadFileTool.Create()], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
+        [ReadFileTool.Create(_home.Paths.ToolOutputDirectory)],
+        new Secrets(_home.Paths, _ => null),
+        _home.Paths.ToolOutputDirectory);
 
     public void Dispose()
     {
@@ -42,8 +48,7 @@ public sealed class ToolTests : IDisposable
         var file = Path.Combine(_folder, "wide.txt");
         File.WriteAllText(file, "héllo", Encoding.Unicode);
 
-        var result = await Registry.RunAsync(
-            Call(JsonSerializer.Serialize(new { path = file })), new ToolContext(null), Guid.NewGuid(), Cancellation);
+        var result = await RunAsync(Call(JsonSerializer.Serialize(new { path = file })), folder: null);
 
         Assert.Equal(new ToolResult("héllo", Failed: false), result);
     }
@@ -73,14 +78,134 @@ public sealed class ToolTests : IDisposable
     [Fact]
     public async Task A_call_the_model_cannot_make_here_is_refused()
     {
-        var unknown = await Registry.RunAsync(
-            new ToolCall("1", "delete_everything", "{}"), new ToolContext(_folder), Guid.NewGuid(), Cancellation);
-        var relative = await Registry.RunAsync(
-            Call("""{"path":"notes.txt"}"""), new ToolContext(null), Guid.NewGuid(), Cancellation);
+        var unknown = await RunAsync(new ToolCall("1", "delete_everything", "{}"), _folder);
+        var relative = await RunAsync(Call("""{"path":"notes.txt"}"""), folder: null);
+        await ReadAsync("""{"path":"../far.txt","offset":0}""");
+        await ReadAsync("""{"path":"../far.txt","limit":"2"}""");
 
         Assert.Equal(new ToolResult("There is no tool named delete_everything.", Failed: true), unknown);
         Assert.True(relative.Failed);
         Assert.Contains("no working folder", relative.Output);
+        // None of these is worth troubling the user about.
+        Assert.Empty(_asked);
+    }
+
+    [Theory]
+    [InlineData("notes.txt", false)]
+    [InlineData("missing/deeper/notes.txt", false)]
+    [InlineData("sub/../notes.txt", false)]
+    [InlineData("..", true)]
+    [InlineData("../notes.txt", true)]
+    [InlineData("sub/../../notes.txt", true)]
+    public async Task Reading_outside_the_working_folder_is_asked_about_and_inside_it_is_not(string path, bool outside)
+    {
+        await ReadAsync(JsonSerializer.Serialize(new { path }));
+
+        var intent = Assert.Single(_asked);
+        Assert.Equal(outside, intent.MustAsk);
+        Assert.StartsWith($"Read {Path.GetFullPath(path, _folder)}", intent.Summary);
+        Assert.Equal(outside, intent.Summary.EndsWith(", outside the working folder"));
+    }
+
+    [Fact]
+    public async Task Only_the_folder_itself_and_the_kept_outputs_are_read_without_asking()
+    {
+        var sibling = _folder + "-notes.txt";
+        var kept = Path.Combine(_home.Paths.ToolOutputDirectory, "kept.txt");
+        var secrets = _home.Paths.SecretsFile;
+
+        foreach (var (path, folder) in new[] { (sibling, _folder), (secrets, _folder), (kept, _folder), (kept, null), (sibling, (string?)null) })
+        {
+            await RunAsync(Call(JsonSerializer.Serialize(new { path })), folder);
+        }
+
+        Assert.Equal([true, true, false, false, true], _asked.Select(intent => intent.MustAsk));
+        // With no folder to be outside of, none is spoken of.
+        Assert.Equal($"Read {sibling}", _asked[^1].Summary);
+    }
+
+    [Fact]
+    public async Task A_link_in_the_working_folder_is_judged_by_where_it_leads()
+    {
+        var elsewhere = Directory.CreateTempSubdirectory("enkidu-elsewhere-").FullName;
+        var links = new[] { "out", "in", "twice", "round", "about" }.Select(name => Path.Combine(_folder, name)).ToArray();
+        try
+        {
+            File.WriteAllText(Path.Combine(elsewhere, "key.txt"), "private");
+            Directory.CreateDirectory(Path.Combine(_folder, "real"));
+            Write(Path.Combine("real", "notes.txt"), "shared");
+            LinkFolder(links[0], elsewhere);
+            LinkFolder(links[1], Path.Combine(_folder, "real"));
+            LinkFolder(links[2], links[1]);
+            LinkFolder(links[3], links[4]);
+            LinkFolder(links[4], links[3]);
+
+            var outside = await ReadAsync("""{"path":"out/key.txt"}""");
+            var inside = await ReadAsync("""{"path":"twice/notes.txt"}""");
+            var loop = await ReadAsync("""{"path":"round/notes.txt"}""");
+
+            Assert.Equal(["private", "shared"], [outside.Output, inside.Output]);
+            Assert.True(_asked[0].MustAsk);
+            Assert.Equal(
+                $"Read {Path.Combine(_folder, "out", "key.txt")}, which leads to {Path.Combine(elsewhere, "key.txt")}, outside the working folder",
+                _asked[0].Summary);
+            Assert.False(_asked[1].MustAsk);
+            Assert.Contains("too many links", loop.Output);
+            Assert.Equal(2, _asked.Count);
+        }
+        finally
+        {
+            // Taken down one by one, as a loop of links defeats deleting the folder that holds them.
+            foreach (var link in links.Where(link => new DirectoryInfo(link).LinkTarget is not null))
+            {
+                Directory.Delete(link);
+            }
+
+            Directory.Delete(elsewhere, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_refused_call_is_not_run_and_nothing_outside_is_looked_at_before_it_is_allowed()
+    {
+        var result = await Registry.RunAsync(
+            Call("""{"path":"../no-such-file.txt"}"""),
+            new ToolContext(_folder),
+            Guid.NewGuid(),
+            (_, _) => Task.FromResult<string?>("Not this one."),
+            Cancellation);
+
+        // Had it looked, it would have said there is no such file.
+        Assert.Equal(new ToolResult("Not this one.", Failed: true), result);
+    }
+
+    [Fact]
+    public async Task A_yes_that_arrives_as_the_call_is_cancelled_runs_nothing()
+    {
+        using var cancel = new CancellationTokenSource();
+        var ran = false;
+        var tool = new Tool(
+            new ToolDefinition("act", "Acts.", JsonElement.Parse("""{"type":"object"}""")),
+            (_, _) => new ToolIntent("Act"),
+            (_, _, _) =>
+            {
+                ran = true;
+                return Task.FromResult("done");
+            });
+        var registry = new ToolRegistry([tool], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => registry.RunAsync(
+            new ToolCall("1", "act", "{}"),
+            new ToolContext(_folder),
+            Guid.NewGuid(),
+            async (_, _) =>
+            {
+                await cancel.CancelAsync();
+                return null;
+            },
+            cancel.Token));
+
+        Assert.False(ran);
     }
 
     [Fact]
@@ -121,7 +246,8 @@ public sealed class ToolTests : IDisposable
         Write("long.txt", content);
         var id = Guid.NewGuid();
 
-        var result = await Registry.RunAsync(Call("""{"path":"long.txt"}"""), new ToolContext(_folder), id, Cancellation);
+        var result = await Registry.RunAsync(
+            Call("""{"path":"long.txt"}"""), new ToolContext(_folder), id, Allow, Cancellation);
 
         var spill = Path.Combine(_home.Paths.ToolOutputDirectory, $"{id}.txt");
         Assert.Equal(content, File.ReadAllText(spill));
@@ -168,8 +294,31 @@ public sealed class ToolTests : IDisposable
         Assert.Equal([new string('x', 6_000 - 4), "end"], kept[^2..]);
     }
 
-    private Task<ToolResult> ReadAsync(string arguments) =>
-        Registry.RunAsync(Call(arguments), new ToolContext(_folder), Guid.NewGuid(), Cancellation);
+    private Task<ToolResult> ReadAsync(string arguments) => RunAsync(Call(arguments), _folder);
+
+    private Task<ToolResult> RunAsync(ToolCall call, string? folder) =>
+        Registry.RunAsync(call, new ToolContext(folder), Guid.NewGuid(), Allow, Cancellation);
+
+    private Task<string?> Allow(ToolIntent intent, CancellationToken cancellationToken)
+    {
+        _asked.Add(intent);
+        return Task.FromResult<string?>(null);
+    }
+
+    // A junction needs no special right on Windows, unlike a symbolic link.
+    private static void LinkFolder(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return;
+        }
+
+        using var made = Process.Start(
+            new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target]) { CreateNoWindow = true, RedirectStandardOutput = true })!;
+        made.WaitForExit();
+        Assert.Equal(0, made.ExitCode);
+    }
 
     private static ToolCall Call(string arguments) => new("call-1", "read_file", arguments);
 

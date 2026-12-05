@@ -29,8 +29,8 @@ public sealed class DatabaseTests : IDisposable
 
         using var connection = _database.Open();
         var tables = connection.Query<string>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name");
-        Assert.Equal(["conversations", "events", "messages", "turns"], tables);
-        Assert.Equal(3, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(["approvals", "conversation_grants", "conversations", "events", "messages", "turns"], tables);
+        Assert.Equal(4, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 
@@ -109,12 +109,19 @@ public sealed class DatabaseTests : IDisposable
         connection.Execute(
             "INSERT INTO events (conversation_id, seq, type, data, created_at) VALUES (@conversation, 1, 'turn.queued', '{}', 'now')",
             new { conversation });
+        connection.Execute(
+            """
+            INSERT INTO approvals (id, conversation_id, turn_id, call_id, tool, summary, status, created_at)
+            VALUES ('a', @conversation, @turn, 'c', 'shell', 's', 'pending', 'now');
+            INSERT INTO conversation_grants (conversation_id, tool, created_at) VALUES (@conversation, 'shell', 'now');
+            """,
+            new { turn, conversation });
 
         Assert.Throws<SqliteException>(() =>
             connection.Execute(insertTurn, new { turn = Guid.CreateVersion7(), conversation = Guid.CreateVersion7() }));
         connection.Execute("DELETE FROM conversations WHERE id = @conversation", new { conversation });
 
-        Assert.Equal(0, Count("turns") + Count("messages") + Count("events"));
+        Assert.Equal(0, Count("turns") + Count("messages") + Count("events") + Count("approvals") + Count("conversation_grants"));
     }
 
     [Fact]

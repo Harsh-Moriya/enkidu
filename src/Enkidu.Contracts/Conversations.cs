@@ -8,5 +8,8 @@ public sealed record Conversation(Guid Id, Guid? SpaceId, DateTimeOffset Created
 
 public sealed record PostMessageRequest(string Content);
 
+/// <param name="Answer">One of <see cref="ApprovalAnswers"/>.</param>
+public sealed record AnswerApprovalRequest(string Answer);
+
 /// <summary>The stored message and the turn that will answer it.</summary>
 public sealed record PostMessageResponse(Guid MessageId, Guid TurnId);

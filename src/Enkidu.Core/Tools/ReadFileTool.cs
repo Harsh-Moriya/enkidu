@@ -25,14 +25,47 @@ public static class ReadFileTool
             }
             """));
 
-    public static Tool Create() => new(Definition, RunAsync);
+    /// <param name="ownDirectory">Read without asking, like the working folder: where long outputs are kept.</param>
+    public static Tool Create(string ownDirectory) => new(
+        Definition,
+        (arguments, context) => Examine(arguments, context, ownDirectory),
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, ownDirectory, cancellationToken));
 
-    private static async Task<string> RunAsync(JsonElement arguments, ToolContext context, CancellationToken cancellationToken)
+    private static ToolIntent Examine(JsonElement arguments, ToolContext context, string ownDirectory)
+    {
+        var file = Resolve(arguments, context);
+        // Checked here too, so that nobody is asked to allow a call that cannot work.
+        _ = (Count(arguments, "offset"), Count(arguments, "limit"));
+        var (target, inside) = Reach(file, context, ownDirectory);
+        if (inside)
+        {
+            return new ToolIntent($"Read {file}");
+        }
+
+        var leads = target == file ? "" : $", which leads to {target}";
+        var outside = context.WorkingDirectory is null ? "" : ", outside the working folder";
+        return new ToolIntent($"Read {file}{leads}{outside}", MustAsk: true);
+    }
+
+    private static async Task<string> RunAsync(
+        JsonElement arguments, ToolContext context, string ownDirectory, CancellationToken cancellationToken)
     {
         var file = Resolve(arguments, context);
         var offset = Count(arguments, "offset");
         var limit = Count(arguments, "limit");
-        var text = await ReadAsync(file, cancellationToken);
+        // What is opened is where the links were followed to, so that it is what was examined.
+        var target = Reach(file, context, ownDirectory).Target;
+        if (Directory.Exists(target))
+        {
+            throw new ToolException($"{file} is a folder, not a file.");
+        }
+
+        if (!File.Exists(target))
+        {
+            throw new ToolException($"There is no file {file}.");
+        }
+
+        var text = await ReadAsync(target, file, cancellationToken);
         if (text.Contains('\0'))
         {
             throw new ToolException($"{file} is not a text file.");
@@ -60,6 +93,10 @@ public static class ReadFileTool
         return $"(Lines {first} to {last} of {count}.)\n{string.Join('\n', lines[(first - 1)..last])}";
     }
 
+    private static (string Target, bool Inside) Reach(string file, ToolContext context, string ownDirectory) =>
+        FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, ownDirectory] : [ownDirectory]);
+
+    /// <summary>The full path asked for, worked out from the text alone.</summary>
     private static string Resolve(JsonElement arguments, ToolContext context)
     {
         if (!arguments.TryGetProperty("path", out var value) || value.ValueKind != JsonValueKind.String
@@ -73,13 +110,7 @@ public static class ReadFileTool
             throw new ToolException("This conversation has no working folder, so path must be a full path.");
         }
 
-        var file = context.WorkingDirectory is { } folder ? Path.GetFullPath(path, folder) : Path.GetFullPath(path);
-        if (Directory.Exists(file))
-        {
-            throw new ToolException($"{file} is a folder, not a file.");
-        }
-
-        return File.Exists(file) ? file : throw new ToolException($"There is no file {file}.");
+        return context.WorkingDirectory is { } folder ? Path.GetFullPath(path, folder) : Path.GetFullPath(path);
     }
 
     private static int? Count(JsonElement arguments, string name)
@@ -94,9 +125,9 @@ public static class ReadFileTool
             : throw new ToolException($"{name} must be a whole number, 1 or more.");
     }
 
-    private static async Task<string> ReadAsync(string file, CancellationToken cancellationToken)
+    private static async Task<string> ReadAsync(string target, string file, CancellationToken cancellationToken)
     {
-        await using var source = SharedFile.OpenRead(file);
+        await using var source = SharedFile.OpenRead(target);
         using var content = new MemoryStream();
         var buffer = new byte[81920];
         int read;

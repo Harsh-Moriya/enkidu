@@ -11,6 +11,7 @@ namespace Enkidu.Core.Tests;
 internal sealed class TemporaryStore : IDisposable
 {
     private readonly TemporaryHome _home = new();
+    private ApprovalBroker? _approvals;
 
     public TemporaryStore()
     {
@@ -27,11 +28,17 @@ internal sealed class TemporaryStore : IDisposable
 
     public ConversationStore Conversations { get; }
 
+    /// <summary>What the policy says; every tool is allowed unless a test changes it.</summary>
+    public Func<string, ToolRule> Rule { get; set; } = _ => ToolRule.Allow;
+
+    public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(Conversations, tool => Rule(tool));
+
     /// <summary>A loop over this store whose system prompt names the working folder.</summary>
     public AgentLoop Agent(IChatModel model, params Tool[] tools) => new(
         Conversations,
         model,
         new ToolRegistry(tools, new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory),
+        Approvals,
         folder => $"Working in {folder}.");
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;

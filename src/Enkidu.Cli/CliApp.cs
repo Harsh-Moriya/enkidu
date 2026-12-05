@@ -72,17 +72,17 @@ public static class CliApp
         // The line editor needs a terminal on both sides.
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
-            await ChatSessionAsync(ChatInput.Lines(input, screen));
+            await ChatSessionAsync(ChatInput.Lines(input, screen), ChatInput.Answers(input, screen));
         }
         else
         {
             await using var editor = new LineEditor();
-            await ChatSessionAsync(editor.ReadAsync);
+            await ChatSessionAsync(editor.ReadAsync, editor.AnswerAsync);
         }
         return 0;
 
-        Task ChatSessionAsync(ReadEntry read) =>
-            new ChatSession(service, Environment.CurrentDirectory, read, screen).RunAsync(CancellationToken.None);
+        Task ChatSessionAsync(ReadEntry read, ReadAnswer answer) =>
+            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen).RunAsync(CancellationToken.None);
     }
 
     // A Windows console otherwise passes text through a legacy code page, which loses most characters.

@@ -54,7 +54,7 @@ At a terminal the prompt is a small editor:
 
 A pasted block of several lines stays one message until you press Enter. The editor turns pasted tabs into spaces and removes indentation that every line shares. On Linux, pasting with Ctrl+V needs `xsel`.
 
-When input or output is a pipe or a file, each line is one message, and the chat ends when the input does (at a terminal: Ctrl+D on Linux, Ctrl+Z then Enter on Windows).
+When input or output is a pipe or a file, each line is one message, and the chat ends when the input does (at a terminal: Ctrl+D on Linux, Ctrl+Z then Enter on Windows). A question about [approval](#approvals) takes the next line as its answer, and is declined if the input has ended.
 
 A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
@@ -96,7 +96,43 @@ There is one tool so far.
 |---|---|
 | `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder |
 
-**It runs without asking you**, and it can read any file your account can, by its full path. What it reads is sent to your model's provider.
+What a tool reads is sent to your model's provider.
+
+### Approvals
+
+Before a tool runs, your policy decides. It is the file `policies/default.yaml` in the home folder, and a change to it applies from the next call:
+
+```yaml
+tools:
+  read_file: allow
+  web_search: allow
+  write_file: ask
+  edit_file: ask
+  shell: ask
+  web_fetch: ask
+```
+
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about. The file also names tools that do not exist yet. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+
+**Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
+
+The chat puts the question to you (the path is shortened here):
+
+```
+> Read todo.txt and tell me the total of the figures it points to.
+I'll read the file first.
+(read_file {"path": "todo.txt"})
+(read_file {"path":"../shared/budget.txt"})
+(read_file asks for your approval: Read C:\Users\you\shared\budget.txt, outside the working folder)
+y = yes, n = no, a = yes, and do not ask about read_file again in this chat
+? y
+```
+
+Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it, and wait for the next prompt. Esc or Ctrl+C cancels the reply instead.
+
+`a` stops all questions about that tool in that conversation, wherever the files are. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
+
+Tools run with your account's rights. Approvals decide what runs, and do not confine it.
 
 - The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
@@ -142,6 +178,7 @@ The first run creates what is missing and never overwrites your edits.
 |---|---|
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
+| `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
@@ -189,6 +226,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
+| `POST /v1/conversations/{id}/approvals/{approvalId}` | `204` when the answer is taken. The body is `{"answer": "yes"}`, `"no"` or `"yes_for_chat"`. The first answer wins |
 
 ### Conversations
 
@@ -254,7 +292,9 @@ id: 4
 | `turn.started` | The reply is being written | `turnId` |
 | `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
 | `message.completed` | A finished reply, in full. A turn has one for each step; a step that only calls tools has no text | `messageId`, `turnId`, `role`, `content` |
-| `tool.started` | A tool the model called is being run | `turnId`, `callId`, `name`, `arguments` (JSON text as the model wrote it) |
+| `tool.started` | A tool the model called is being dealt with | `turnId`, `callId`, `name`, `arguments` (JSON text as the model wrote it) |
+| `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do) |
+| `approval.resolved` | The wait is over | `approvalId`, `turnId`, `status`: `approved`, `denied` or `expired`; `forChat` |
 | `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content` |
 | `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted`; a failed turn may carry `error` |
 
@@ -268,6 +308,18 @@ id: 9
 event: tool.completed
 data: {"seq":10,"type":"tool.completed","conversationId":"01a246a8-a7d0-7c88-b715-0c063113386c","createdAt":"2026-12-05T14:43:09.4253084+00:00","data":{"messageId":"01a246a8-aded-7216-b6ab-884057076003","turnId":"01a246a8-a7ec-70ce-83b2-79240938c164","callId":"call_133f3b56dfd44ef99d6bf2072d982022","name":"read_file","failed":false,"content":"owner: build team\r\ncodename: heron\r\nstatus: draft\r\n"}}
 id: 10
+```
+
+A call that waited for approval, and the answer (the path is shortened here):
+
+```
+event: approval.requested
+data: {"seq":8,"type":"approval.requested","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6145061+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","callId":"chatcmpl-tool-b5dfe1391c1e9765","tool":"read_file","summary":"Read C:\Users\you\shared\budget.txt, outside the working folder"}}
+id: 8
+
+event: approval.resolved
+data: {"seq":9,"type":"approval.resolved","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6382768+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","status":"approved","forChat":false}}
+id: 9
 ```
 
 An event's `id` is its number within the conversation. To resume after a disconnect, send the last one you saw in the `Last-Event-ID` header, or as `?after=<number>`. The header wins when both are present.
@@ -297,6 +349,7 @@ The `error` of a failed turn has a `code` and a `message` written for the user, 
 | `provider_timeout` | Nothing arrived for five minutes |
 | `empty_reply` | The model returned no text |
 | `step_limit` | The model was still calling tools after 25 steps |
+| `invalid_policy` | The policy file cannot be read; the message says where |
 | `internal_error` | Enkidu failed; the log has the details |
 
 ### Errors
@@ -305,11 +358,13 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, an unknown `answer`, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |
 | `404` | `turn_not_found` | No such turn in that conversation |
+| `404` | `approval_not_found` | No such approval in that conversation |
+| `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |
 | `500` | `internal_error` | The service failed; the log has the details |
 

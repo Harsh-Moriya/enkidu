@@ -17,21 +17,23 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
 
     public IReadOnlyList<ToolDefinition> Definitions { get; } = [.. tools.Select(tool => tool.Definition)];
 
-    /// <summary>Runs a call. Whatever keeps it from being done becomes a result the model is told.</summary>
+    /// <summary>Runs a call, if it is permitted. Whatever keeps it from being done becomes a result the model is told.</summary>
     /// <param name="call">What the model asked for.</param>
     /// <param name="context">Where it is asked from.</param>
     /// <param name="outputId">Names the file holding the whole output, should it have to be trimmed.</param>
+    /// <param name="permit">Asked once the call is understood and before anything is done.</param>
     /// <param name="cancellationToken">Abandons the call.</param>
     public async Task<ToolResult> RunAsync(
-        ToolCall call, ToolContext context, Guid outputId, CancellationToken cancellationToken)
+        ToolCall call, ToolContext context, Guid outputId, Permit permit, CancellationToken cancellationToken)
     {
-        var result = await AttemptAsync(call, context, cancellationToken);
+        var result = await AttemptAsync(call, context, permit, cancellationToken);
         // Redacted before trimming, so that the file kept holds no secret either.
         var output = await TrimAsync(secrets.Redact(result.Output), outputId, cancellationToken);
         return result with { Output = output };
     }
 
-    private async Task<ToolResult> AttemptAsync(ToolCall call, ToolContext context, CancellationToken cancellationToken)
+    private async Task<ToolResult> AttemptAsync(
+        ToolCall call, ToolContext context, Permit permit, CancellationToken cancellationToken)
     {
         if (tools.FirstOrDefault(tool => tool.Definition.Name == call.Name) is not { } tool)
         {
@@ -56,6 +58,13 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
 
         try
         {
+            if (await permit(tool.Examine(arguments, context), cancellationToken) is { } refusal)
+            {
+                return Failure(refusal);
+            }
+
+            // A yes can arrive just as the turn is cancelled.
+            cancellationToken.ThrowIfCancellationRequested();
             return new ToolResult(await tool.RunAsync(arguments, context, cancellationToken), Failed: false);
         }
         catch (Exception exception) when (exception is ToolException or IOException or UnauthorizedAccessException)

@@ -31,6 +31,9 @@ internal sealed class WatchedConsole(IConsole terminal) : IConsole
         return escaped;
     }
 
+    /// <summary>The next key pressed since the keys were last looked through; null when there is none.</summary>
+    public ConsoleKeyInfo? TakeNewKey() => terminal.KeyAvailable ? terminal.ReadKey(intercept: true) : null;
+
     public bool KeyAvailable => _kept.Count > 0 || terminal.KeyAvailable;
 
     public ConsoleKeyInfo ReadKey(bool intercept) => _kept.TryDequeue(out var key) ? key : terminal.ReadKey(intercept);

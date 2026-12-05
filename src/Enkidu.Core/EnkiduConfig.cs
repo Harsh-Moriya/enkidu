@@ -1,7 +1,4 @@
 using Enkidu.Core.Models;
-using YamlDotNet.Core;
-using YamlDotNet.Serialization;
-using YamlDotNet.Serialization.NamingConventions;
 
 namespace Enkidu.Core;
 
@@ -21,7 +18,7 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
     /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad value.</exception>
     public static EnkiduConfig Load(EnkiduPaths paths)
     {
-        var document = Read(paths.ConfigFile);
+        var document = YamlFile.Read<Document>(paths.ConfigFile);
         var port = document?.Service?.Port ?? DefaultServicePort;
         if (port is < 1 or > 65535)
         {
@@ -51,27 +48,6 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
             ? value
             : throw new InvalidDataException(
                 $"{setting} in {paths.ConfigFile} must be provider:model, such as {BuiltInDefaultModel}, not \"{value}\".");
-
-    private static Document? Read(string file)
-    {
-        if (!File.Exists(file))
-        {
-            return null;
-        }
-
-        var deserializer = new DeserializerBuilder().WithNamingConvention(UnderscoredNamingConvention.Instance).Build();
-        try
-        {
-            // A file holding only comments deserializes to null.
-            return deserializer.Deserialize<Document?>(SharedFile.ReadAllText(file));
-        }
-        catch (YamlException exception)
-        {
-            throw new InvalidDataException(
-                $"Cannot read {file}, line {exception.Start.Line}: {(exception.InnerException ?? exception).Message}",
-                exception);
-        }
-    }
 
     private sealed class Document
     {

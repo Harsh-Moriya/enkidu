@@ -9,9 +9,12 @@ namespace Enkidu.Cli;
 /// A chat in a new conversation. What is typed is a message, whose reply is shown as it arrives, unless it is a
 /// slash command.
 /// </summary>
-internal sealed class ChatSession(ServiceClient service, string workingDirectory, ReadEntry read, ChatScreen screen)
+internal sealed class ChatSession(
+    ServiceClient service, string workingDirectory, ReadEntry read, ReadAnswer answer, ChatScreen screen)
 {
     private const int ShownArguments = 100;
+
+    private static readonly TimeSpan BeforeAskingAgain = TimeSpan.FromSeconds(1);
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
@@ -109,59 +112,157 @@ internal sealed class ChatSession(ServiceClient service, string workingDirectory
         return true;
     }
 
-    /// <summary>Writes the replies and tool calls of the turn that follows event <paramref name="after"/>.</summary>
+    /// <summary>
+    /// Writes the replies and tool calls of the turn that follows event <paramref name="after"/>, and puts its
+    /// requests for approval to the user.
+    /// </summary>
     /// <returns>The number of the event that ended the turn.</returns>
     private async Task<long> ShowReplyAsync(Guid conversationId, long after, CancellationToken cancellationToken)
     {
         // What has been shown of the message being written. A turn that calls tools has several.
         var shown = new StringBuilder();
-        await foreach (var entry in service.FollowAsync(conversationId, after, cancellationToken))
+        // A question is asked beside the following, since it can be settled while the user thinks about it.
+        CancellationTokenSource? settled = null;
+        var asking = Task.FromResult(false);
+        try
         {
-            switch (entry.Type)
+            await foreach (var entry in service.FollowAsync(conversationId, after, cancellationToken))
             {
-                case EventTypes.MessageDelta:
-                    await ShowAsync(shown, entry.Data.Deserialize(Json.MessageDeltaData)!.Text, cancellationToken);
-                    break;
+                switch (entry.Type)
+                {
+                    case EventTypes.MessageDelta:
+                        await ShowAsync(shown, entry.Data.Deserialize(Json.MessageDeltaData)!.Text, cancellationToken);
+                        break;
 
-                case EventTypes.MessageCompleted:
-                    // The full reply holds more than was shown when pieces were removed while the stream was down.
-                    var reply = entry.Data.Deserialize(Json.MessageData)!.Content;
-                    await ShowAsync(shown, reply[shown.Length..], cancellationToken);
-                    await EndLineAsync(shown);
-                    break;
+                    case EventTypes.MessageCompleted:
+                        // The full reply holds more than was shown when pieces were removed while the stream was down.
+                        var reply = entry.Data.Deserialize(Json.MessageData)!.Content;
+                        await ShowAsync(shown, reply[shown.Length..], cancellationToken);
+                        await EndLineAsync(shown);
+                        break;
 
-                case EventTypes.ToolStarted:
-                    var call = entry.Data.Deserialize(Json.ToolStartedData)!;
-                    await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
-                    break;
+                    case EventTypes.ToolStarted:
+                        var call = entry.Data.Deserialize(Json.ToolStartedData)!;
+                        await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                        break;
 
-                case EventTypes.ToolCompleted:
-                    var result = entry.Data.Deserialize(Json.ToolCompletedData)!;
-                    if (result.Failed)
-                    {
-                        await screen.NoticeAsync($"({result.Name} failed: {OnOneLine(result.Content)})");
-                    }
+                    case EventTypes.ToolCompleted:
+                        var result = entry.Data.Deserialize(Json.ToolCompletedData)!;
+                        if (result.Failed)
+                        {
+                            await screen.NoticeAsync($"({result.Name} failed: {OnOneLine(result.Content)})");
+                        }
 
-                    break;
+                        break;
 
-                case EventTypes.TurnCompleted:
-                    await EndLineAsync(shown);
-                    var ended = entry.Data.Deserialize(Json.TurnCompletedData)!;
-                    if (ended.Status == TurnStatuses.Failed)
-                    {
-                        var reason = ended.Error?.Message ?? "The service log has the details.";
-                        await screen.FailureAsync($"(The reply failed. {reason})");
-                    }
-                    else if (ended.Status == TurnStatuses.Interrupted)
-                    {
-                        await screen.NoticeAsync("(The reply was interrupted.)");
-                    }
+                    case EventTypes.ApprovalRequested:
+                        var request = entry.Data.Deserialize(Json.ApprovalRequestedData)!;
+                        settled = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        asking = AskAsync(conversationId, request, settled.Token, cancellationToken);
+                        break;
 
-                    return entry.Seq;
+                    case EventTypes.ApprovalResolved:
+                        var resolved = entry.Data.Deserialize(Json.ApprovalResolvedData)!;
+                        if (!await WithdrawAsync())
+                        {
+                            // The question's line is still open.
+                            await screen.LineAsync();
+                            if (resolved.Status != ApprovalStatuses.Expired)
+                            {
+                                var how = resolved.Status == ApprovalStatuses.Approved ? "Allowed" : "Declined";
+                                await screen.NoticeAsync($"({how} from elsewhere.)");
+                            }
+                        }
+
+                        break;
+
+                    case EventTypes.TurnCompleted:
+                        await EndLineAsync(shown);
+                        var ended = entry.Data.Deserialize(Json.TurnCompletedData)!;
+                        if (ended.Status == TurnStatuses.Failed)
+                        {
+                            var reason = ended.Error?.Message ?? "The service log has the details.";
+                            await screen.FailureAsync($"(The reply failed. {reason})");
+                        }
+                        else if (ended.Status == TurnStatuses.Interrupted)
+                        {
+                            await screen.NoticeAsync("(The reply was interrupted.)");
+                        }
+
+                        return entry.Seq;
+                }
             }
+        }
+        finally
+        {
+            await WithdrawAsync();
         }
 
         throw new UnreachableException("Following ends only by failing.");
+
+        // Stops asking, and says whether the user's own answer was the one taken.
+        async Task<bool> WithdrawAsync()
+        {
+            if (settled is null)
+            {
+                return false;
+            }
+
+            await settled.CancelAsync();
+            try
+            {
+                return await asking;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return false;
+            }
+            finally
+            {
+                settled.Dispose();
+                settled = null;
+            }
+        }
+    }
+
+    /// <returns>Whether the user's answer was taken.</returns>
+    private async Task<bool> AskAsync(
+        Guid conversationId, ApprovalRequestedData request, CancellationToken settled, CancellationToken cancellationToken)
+    {
+        await screen.NoticeAsync($"({request.Tool} asks for your approval: {TerminalText.Reveal(request.Summary)})");
+        await screen.HintAsync($"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this chat");
+        while (true)
+        {
+            var typed = await answer(settled);
+            if (typed is null)
+            {
+                await screen.LineAsync();
+                await screen.NoticeAsync("(There is no more input, so the call is declined.)");
+            }
+
+            var decision = typed is null ? ApprovalAnswers.No : typed.Trim().ToLowerInvariant() switch
+            {
+                "y" or "yes" => ApprovalAnswers.Yes,
+                "n" or "no" => ApprovalAnswers.No,
+                "a" or "always" => ApprovalAnswers.YesForChat,
+                _ => null,
+            };
+            if (decision is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                // Once given, an answer is sent even if the question is being settled just then.
+                return await service.AnswerApprovalAsync(conversationId, request.ApprovalId, decision, cancellationToken);
+            }
+            catch (Exception problem) when (problem is ServiceException or HttpRequestException)
+            {
+                await screen.NoticeAsync($"(The answer could not be sent. {problem.Message})");
+                await Task.Delay(BeforeAskingAgain, settled);
+            }
+        }
     }
 
     private async Task ShowAsync(StringBuilder shown, string text, CancellationToken cancellationToken)

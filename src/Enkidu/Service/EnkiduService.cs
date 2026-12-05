@@ -80,14 +80,22 @@ public sealed class EnkiduService : IAsyncDisposable
             var conversations = new ConversationStore(database, events, TimeProvider.System);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
+            var approvals = new ApprovalBroker(conversations, tool => Policy.RuleFor(paths, tool));
             var agent = new AgentLoop(
                 conversations,
                 model ?? Providers(paths, config, secrets, environment, logger),
-                new ToolRegistry([ReadFileTool.Create()], secrets, paths.ToolOutputDirectory),
+                new ToolRegistry([ReadFileTool.Create(paths.ToolOutputDirectory)], secrets, paths.ToolOutputDirectory),
+                approvals,
                 folder => SystemPrompt.Build(paths, TimeProvider.System, folder));
             var turns = new TurnRunner(conversations, agent, config.DefaultModel, report => LogTurn(logger, report));
             app = BuildApp(
-                logger, () => token = secrets.CurrentApiToken(token), port ?? config.ServicePort, conversations, events, turns);
+                logger,
+                () => token = secrets.CurrentApiToken(token),
+                port ?? config.ServicePort,
+                conversations,
+                events,
+                turns,
+                approvals);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -192,7 +200,13 @@ public sealed class EnkiduService : IAsyncDisposable
     }
 
     private static WebApplication BuildApp(
-        Logger logger, Func<string> token, int port, ConversationStore conversations, EventLog events, TurnRunner turns)
+        Logger logger,
+        Func<string> token,
+        int port,
+        ConversationStore conversations,
+        EventLog events,
+        TurnRunner turns,
+        ApprovalBroker approvals)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -222,7 +236,7 @@ public sealed class EnkiduService : IAsyncDisposable
             });
             return TypedResults.Accepted((string?)null);
         });
-        app.MapConversations(conversations, events, turns);
+        app.MapConversations(conversations, events, turns, approvals);
         return app;
     }
 }

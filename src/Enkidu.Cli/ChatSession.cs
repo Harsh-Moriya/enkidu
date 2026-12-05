@@ -28,7 +28,8 @@ internal sealed class ChatSession(ServiceClient service, TextReader input, TextW
                 return;
             }
 
-            if (line.Trim() == "/exit")
+            // A Windows console hands over Ctrl+Z as a character rather than as the end of the input.
+            if (line.Trim() == "/exit" || line.StartsWith('\u001a'))
             {
                 return;
             }

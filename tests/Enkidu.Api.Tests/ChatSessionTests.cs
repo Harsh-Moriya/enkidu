@@ -26,14 +26,16 @@ public sealed class ChatSessionTests : IAsyncLifetime
         _deadline.Dispose();
     }
 
-    [Fact]
-    public async Task Each_line_is_answered_in_turn_and_a_failed_reply_does_not_end_the_chat()
+    [Theory]
+    [InlineData("/exit")]
+    [InlineData("\u001a")]
+    public async Task Each_line_is_answered_in_turn_until_told_to_leave_even_after_a_failed_reply(string leave)
     {
         _model.ReplyTo("one").TryWrite("half");
         _model.ReplyTo("one").Complete(new TimeoutException("model gave up"));
         _model.Answer("two", "all of it");
 
-        await ChatAsync(_host.Service.Address, "one\n\n   \ntwo\n/exit\nnever sent\n");
+        await ChatAsync(_host.Service.Address, $"one\n\n   \ntwo\n{leave}\nnever sent\n");
 
         Assert.Equal(
             "Type a message. /exit leaves, and the service keeps running.\n"

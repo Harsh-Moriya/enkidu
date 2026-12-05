@@ -1,0 +1,152 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Net.Http.Json;
+using System.Text;
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core;
+using Enkidu.Core.Models;
+using Enkidu.Core.Storage;
+using Enkidu.Core.Tests;
+
+namespace Enkidu.EndToEnd.Tests;
+
+public sealed class ChatTests : IAsyncLifetime
+{
+    private readonly TemporaryHome _home = new();
+    private readonly int _port = FreePort();
+    private readonly CancellationTokenSource _deadline =
+        CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+    private string Root => Path.GetDirectoryName(_home.Paths.Home)!;
+
+    public ValueTask InitializeAsync()
+    {
+        _deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, $"service:\n  port: {_port}\n");
+        return ValueTask.CompletedTask;
+    }
+
+    // A service started by a chat is nobody's child here, so a failed test must hunt it down.
+    public async ValueTask DisposeAsync()
+    {
+        if (await FindServiceAsync(CancellationToken.None) is { } service)
+        {
+            using var process = Process.GetProcessById(service.ProcessId);
+            process.Kill();
+            await process.WaitForExitAsync(CancellationToken.None);
+        }
+
+        _deadline.Dispose();
+        _home.Dispose();
+    }
+
+    [Fact]
+    public async Task Chat_starts_a_service_that_outlives_it_and_stop_ends_it()
+    {
+        // Relative folders must mean the same to the service, which runs somewhere else.
+        var first = await RunAsync("héllo ✓\n/exit\n", []);
+
+        Assert.Equal(0, first.ExitCode);
+        Assert.Contains($"> {FakeModel.Reply}", first.Output);
+        Assert.Contains("Starting the enkidu service", first.Errors);
+        var service = await FindServiceAsync(_deadline.Token);
+        Assert.NotNull(service);
+
+        // The end of the input, as with Ctrl+D, ends a chat too.
+        var second = await RunAsync("", ["chat"]);
+
+        Assert.Equal(0, second.ExitCode);
+        Assert.Empty(second.Errors);
+        Assert.Equal(service.ProcessId, (await FindServiceAsync(_deadline.Token))?.ProcessId);
+        Assert.Equal("héllo ✓", QueryUserMessage());
+
+        var stop = await RunAsync("", ["stop"]);
+
+        Assert.Equal(0, stop.ExitCode);
+        Assert.StartsWith("The enkidu service has stopped.", stop.Output);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(service.ProcessId));
+
+        var again = await RunAsync("", ["stop"]);
+
+        Assert.Equal(0, again.ExitCode);
+        Assert.StartsWith("The enkidu service is not running.", again.Output);
+    }
+
+    [Fact]
+    public async Task Chat_says_why_the_service_could_not_start()
+    {
+        // A file where the config directory belongs leaves the service nowhere to keep its token.
+        File.WriteAllText(_home.Paths.ConfigDirectory, "");
+
+        var chat = await RunAsync("", []);
+
+        Assert.Equal(1, chat.ExitCode);
+        Assert.Contains("enkidu: The service did not start. enkidu could not run:", chat.Errors);
+    }
+
+    private async Task<(int ExitCode, string Output, string Errors)> RunAsync(string typed, string[] arguments)
+    {
+        var startInfo = EnkiduExecutable.StartInfo(arguments);
+        startInfo.WorkingDirectory = Root;
+        startInfo.Environment["ENKIDU_HOME"] = Path.GetFileName(_home.Paths.Home);
+        startInfo.Environment["ENKIDU_CONFIG_DIR"] = Path.GetFileName(_home.Paths.ConfigDirectory);
+        startInfo.Environment.Remove(Secrets.ApiTokenName);
+        startInfo.RedirectStandardInput = true;
+        startInfo.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        startInfo.StandardOutputEncoding = Encoding.UTF8;
+        using var process = Process.Start(startInfo)!;
+        try
+        {
+            await process.StandardInput.WriteAsync(typed);
+            process.StandardInput.Close();
+            // Reading to the end also shows that a service left running holds neither pipe open.
+            var output = process.StandardOutput.ReadToEndAsync(_deadline.Token);
+            var errors = process.StandardError.ReadToEndAsync(_deadline.Token);
+            await process.WaitForExitAsync(_deadline.Token);
+            return (process.ExitCode, await output, await errors);
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill();
+            }
+        }
+    }
+
+    private async Task<ServiceStatus?> FindServiceAsync(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(_home.Paths.SecretsFile))
+        {
+            return null;
+        }
+
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{_port}") };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", new Secrets(_home.Paths, _ => null).Find(Secrets.ApiTokenName));
+        try
+        {
+            return await client.GetFromJsonAsync<ServiceStatus>(ApiV1.Status, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+    }
+
+    private string QueryUserMessage()
+    {
+        using var database = new Database(_home.Paths.DatabaseFile);
+        using var connection = database.Open();
+        return connection.QuerySingle<string>("SELECT content FROM messages WHERE role = 'user'");
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+}

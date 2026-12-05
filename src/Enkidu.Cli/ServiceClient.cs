@@ -12,6 +12,10 @@ namespace Enkidu.Cli;
 internal sealed class ServiceClient : IDisposable
 {
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
+
+    // This machine accepts a connection at once or not at all, but Windows takes two seconds to report a refusal.
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(500);
+
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
 
     private readonly HttpClient _http;
@@ -22,7 +26,10 @@ internal sealed class ServiceClient : IDisposable
     public ServiceClient(ServiceEndpoint endpoint, TimeSpan? reconnectFor = null)
     {
         // No proxy: the service is on this machine, and the token must not travel anywhere else.
-        _http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = endpoint.Address };
+        _http = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = ConnectTimeout })
+        {
+            BaseAddress = endpoint.Address,
+        };
         if (endpoint.Token is not null)
         {
             _http.DefaultRequestHeaders.Authorization = new("Bearer", endpoint.Token);
@@ -136,6 +143,10 @@ internal sealed class ServiceClient : IDisposable
             response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         }
         catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             return null;
         }

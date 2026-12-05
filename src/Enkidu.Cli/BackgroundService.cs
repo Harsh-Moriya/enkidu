@@ -1,0 +1,109 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace Enkidu.Cli;
+
+/// <summary>Finds the running service, starting one in the background when nothing answers.</summary>
+internal static class BackgroundService
+{
+    private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan WaitAfterExit = TimeSpan.FromSeconds(2);
+
+    public static async Task<ServiceClient> ConnectAsync(Installation installation, CancellationToken cancellationToken)
+    {
+        if (await TryConnectAsync(installation.ReadEndpoint(), cancellationToken) is { } running)
+        {
+            return running;
+        }
+
+        await Console.Error.WriteLineAsync("Starting the enkidu service...");
+        using var process = Start(installation.ServiceEnvironment);
+        var waiting = Stopwatch.StartNew();
+        TimeSpan? exited = null;
+        while (waiting.Elapsed < StartTimeout)
+        {
+            await Task.Delay(PollDelay, cancellationToken);
+            // Read again, because the first start creates the token. A service saves it before it listens,
+            // so while there is none there is nothing to ask.
+            var endpoint = installation.ReadEndpoint();
+            if (endpoint.Token is not null && await TryConnectAsync(endpoint, cancellationToken) is { } started)
+            {
+                return started;
+            }
+
+            if (process.HasExited)
+            {
+                // Another client may have started a service at the same moment, which made this one give up.
+                exited ??= waiting.Elapsed;
+                if (waiting.Elapsed - exited >= WaitAfterExit)
+                {
+                    var reason = await process.StandardError.ReadToEndAsync(cancellationToken);
+                    throw new ServiceException($"The service did not start. {reason.Trim()}");
+                }
+            }
+        }
+
+        throw new ServiceException(
+            $"The service did not answer within {StartTimeout.TotalSeconds:0} seconds. Its logs are in {installation.LogDirectory}.");
+    }
+
+    private static async Task<ServiceClient?> TryConnectAsync(ServiceEndpoint endpoint, CancellationToken cancellationToken)
+    {
+        var client = new ServiceClient(endpoint);
+        if (await client.FindStatusAsync(cancellationToken) is not null)
+        {
+            return client;
+        }
+
+        client.Dispose();
+        return null;
+    }
+
+    private static Process Start(IReadOnlyDictionary<string, string> environment)
+    {
+        var executable = Environment.ProcessPath!;
+        var start = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo(executable, ["serve"])
+            // A session of its own, so that signals aimed at this terminal, such as Ctrl+C, miss the service.
+            : new ProcessStartInfo("setsid", [executable, "serve"]);
+        // On Windows this gives the service a hidden console of its own, to the same end.
+        start.CreateNoWindow = true;
+        start.RedirectStandardInput = true;
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+        // Not the caller's folder, which the service would otherwise keep in use for as long as it runs.
+        start.WorkingDirectory = AppContext.BaseDirectory;
+        foreach (var (name, value) in environment)
+        {
+            start.Environment[name] = value;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            KeepStandardHandlesFromChildren();
+        }
+
+        var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        return process;
+    }
+
+    // Windows hands a child every inheritable handle, redirected or not. If this command's output is a pipe,
+    // a service holding on to it would keep whoever reads the pipe waiting until the service exits.
+    private static void KeepStandardHandlesFromChildren()
+    {
+        const uint Inherit = 1;
+        foreach (var standardHandle in (int[])[-10, -11, -12])
+        {
+            SetHandleInformation(GetStdHandle(standardHandle), Inherit, 0);
+        }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetStdHandle(int standardHandle);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetHandleInformation(nint handle, uint mask, uint flags);
+}

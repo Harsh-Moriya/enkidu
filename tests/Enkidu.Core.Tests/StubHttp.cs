@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 
@@ -6,7 +7,7 @@ namespace Enkidu.Core.Tests;
 /// <summary>Answers requests in turn with prepared responses, and keeps what was asked.</summary>
 internal sealed class StubHttp : HttpMessageHandler
 {
-    private readonly Queue<Func<HttpResponseMessage>> _responses = new();
+    private readonly Queue<Func<HttpResponseMessage>?> _responses = new();
 
     public List<(HttpRequestMessage Request, string Body)> Requests { get; } = [];
 
@@ -27,13 +28,26 @@ internal sealed class StubHttp : HttpMessageHandler
 
     public StubHttp Fails(Exception exception) => Responds(() => throw exception);
 
+    /// <summary>A request that is never answered.</summary>
+    public StubHttp NeverAnswers()
+    {
+        _responses.Enqueue(null);
+        return this;
+    }
+
     public static string Events(params string[] data) =>
         ": OPENROUTER PROCESSING\n\n" + string.Concat(data.Select(line => $"data: {line}\n\n"));
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Requests.Add((request, await request.Content!.ReadAsStringAsync(cancellationToken)));
-        return _responses.Dequeue()();
+        if (_responses.Dequeue() is { } response)
+        {
+            return response();
+        }
+
+        await Task.Delay(Timeout.Infinite, cancellationToken);
+        throw new UnreachableException();
     }
 
     private StubHttp Responds(Func<HttpResponseMessage> response)

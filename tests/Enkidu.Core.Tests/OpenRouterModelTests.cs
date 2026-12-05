@@ -96,6 +96,31 @@ public sealed class OpenRouterModelTests : IDisposable
         Assert.Equal([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(7), TimeSpan.FromSeconds(4)], _time.Waits);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.RequestTimeout)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task The_lowest_server_failure_and_a_server_side_timeout_are_tried_again(HttpStatusCode status)
+    {
+        _stub.Refuses(status, "{}").Streams(Done, "[DONE]");
+
+        await ReplyAsync(Question);
+
+        Assert.Equal(2, _stub.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Usage_sent_after_the_reason_for_stopping_still_leaves_the_reply_complete()
+    {
+        _stub.Streams(
+            """{"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}""",
+            """{"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1}}""",
+            "[DONE]");
+
+        var outputs = await ReplyAsync(Question);
+
+        Assert.Equal([new ReplyText("Hi"), new ReplyEnd("stop", new ModelUsage(3, 1, null))], outputs);
+    }
+
     [Fact]
     public async Task A_failure_that_keeps_happening_is_reported_after_four_attempts()
     {
@@ -139,15 +164,18 @@ public sealed class OpenRouterModelTests : IDisposable
         Assert.Equal(new string('x', 300) + "...", failure.ProviderMessage);
     }
 
-    [Fact]
-    public async Task A_wait_longer_than_half_a_minute_is_not_sat_out()
+    [Theory]
+    [InlineData(30, 2)]
+    [InlineData(31, 1)]
+    public async Task A_wait_longer_than_half_a_minute_is_not_sat_out(int seconds, int requests)
     {
-        _stub.Refuses(HttpStatusCode.TooManyRequests, "{}", retryAfter: TimeSpan.FromSeconds(31));
+        _stub.Refuses(HttpStatusCode.TooManyRequests, "{}", retryAfter: TimeSpan.FromSeconds(seconds))
+            .Streams(Done, "[DONE]");
 
-        var failure = await FailureAsync();
+        var failure = await Record.ExceptionAsync(() => ReplyAsync(Question));
 
-        Assert.Equal(TurnErrorCodes.RateLimited, failure.Code);
-        Assert.Empty(_time.Waits);
+        Assert.Equal(requests, _stub.Requests.Count);
+        Assert.Equal(requests == 1 ? TurnErrorCodes.RateLimited : null, (failure as ModelException)?.Code);
     }
 
     [Theory]
@@ -181,13 +209,22 @@ public sealed class OpenRouterModelTests : IDisposable
         Assert.IsType<ReplyEnd>(whole[^1]);
     }
 
-    [Fact]
-    public async Task A_reply_that_goes_silent_is_given_up_and_not_asked_for_again()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_reply_that_goes_silent_is_given_up_and_not_asked_for_again(bool started)
     {
-        _stub.Streams(new StalledStream(StubHttp.Events(Hello)));
+        if (started)
+        {
+            _stub.Streams(new StalledStream(StubHttp.Events(Hello)));
+        }
+        else
+        {
+            _stub.NeverAnswers();
+        }
 
         var failure = await Assert.ThrowsAsync<ModelException>(
-            () => ReplyAsync(Question, silenceLimit: TimeSpan.FromMilliseconds(200)));
+            () => ReplyAsync(Question, silenceLimit: TimeSpan.FromMilliseconds(200)).WaitAsync(TimeSpan.FromSeconds(10), Cancellation));
 
         Assert.Equal(TurnErrorCodes.ProviderTimeout, failure.Code);
         Assert.Single(_stub.Requests);
@@ -212,6 +249,7 @@ public sealed class OpenRouterModelTests : IDisposable
     [InlineData(null, TurnErrorCodes.MissingApiKey)]
     [InlineData("sk-“quoted”", TurnErrorCodes.ProviderAuth)]
     [InlineData("sk-one\nsk-two", TurnErrorCodes.ProviderAuth)]
+    [InlineData("sk-one sk-two", TurnErrorCodes.ProviderAuth)]
     public async Task A_missing_or_impossible_key_is_reported_without_sending_or_repeating_it(string? key, string code)
     {
         var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question, key: key));

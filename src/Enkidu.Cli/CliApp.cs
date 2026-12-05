@@ -1,3 +1,5 @@
+using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
@@ -12,28 +14,20 @@ public static class CliApp
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    public static async Task<int> RunAsync(string[] args, Installation installation)
+    /// <param name="args">The command line.</param>
+    /// <param name="installation">What this install is configured with.</param>
+    /// <param name="serve">Runs the service in the foreground. The CLI itself cannot reach it.</param>
+    public static async Task<int> RunAsync(string[] args, Installation installation, Func<Task<int>> serve)
     {
         try
         {
-            switch (args)
+            return await Commands(installation, serve).Parse(args).InvokeAsync(new InvocationConfiguration
             {
-                case [] or ["chat"]:
-                    await ChatAsync(installation);
-                    return 0;
-
-                case ["stop"]:
-                    await StopAsync(installation);
-                    return 0;
-
-                case ["--version"]:
-                    Console.WriteLine($"enkidu {ProductVersion.Current}");
-                    return 0;
-
-                default:
-                    Console.Error.WriteLine("Usage: enkidu [chat] | enkidu serve | enkidu stop | enkidu --version");
-                    return 1;
-            }
+                // Failures are reported below.
+                EnableDefaultExceptionHandler = false,
+                // Ctrl+C and termination signals are left to the console and to the service's own host.
+                ProcessTerminationTimeout = null,
+            });
         }
         // Problems the user can act on get a message rather than a stack trace.
         catch (Exception exception) when (exception is ServiceException or HttpRequestException or IOException
@@ -50,10 +44,28 @@ public static class CliApp
         }
     }
 
-    private static async Task ChatAsync(Installation installation)
+    private static RootCommand Commands(Installation installation, Func<Task<int>> serve)
+    {
+        Task<int> Chat(ParseResult result, CancellationToken cancellationToken) => ChatAsync(installation);
+
+        var chat = new Command("chat", "Chat in a new conversation. This is what enkidu does by itself.");
+        chat.SetAction(Chat);
+        var background = new Command("serve", "Run the service in the foreground.");
+        background.SetAction((_, _) => serve());
+        var stop = new Command("stop", "Stop the running service.");
+        stop.SetAction((_, _) => StopAsync(installation));
+
+        var root = new RootCommand("A personal agent you run yourself.") { chat, background, stop };
+        root.SetAction(Chat);
+        root.Options.OfType<VersionOption>().Single().Action = new ShowVersion();
+        return root;
+    }
+
+    private static async Task<int> ChatAsync(Installation installation)
     {
         using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
         await new ChatSession(service, OpenInput(), OpenOutput()).RunAsync(CancellationToken.None);
+        return 0;
     }
 
     // A Windows console otherwise passes text through a legacy code page, which loses most characters.
@@ -88,13 +100,13 @@ public static class CliApp
         return Console.Out;
     }
 
-    private static async Task StopAsync(Installation installation)
+    private static async Task<int> StopAsync(Installation installation)
     {
         using var service = new ServiceClient(installation.ReadEndpoint());
         if (await service.FindStatusAsync(CancellationToken.None) is not { } status)
         {
             Console.WriteLine("The enkidu service is not running.");
-            return;
+            return 0;
         }
 
         // Taken before asking it to stop, while the process id is sure to still mean the service.
@@ -107,6 +119,7 @@ public static class CliApp
         }
 
         Console.WriteLine("The enkidu service has stopped.");
+        return 0;
     }
 
     // The service can end by other means between any two of these steps, which is what was asked for anyway.
@@ -143,6 +156,16 @@ public static class CliApp
         catch (OperationCanceledException)
         {
             throw new ServiceException($"The service did not stop and is still running as process {process.Id}.");
+        }
+    }
+
+    // The built-in version option prints the number alone.
+    private sealed class ShowVersion : SynchronousCommandLineAction
+    {
+        public override int Invoke(ParseResult parseResult)
+        {
+            parseResult.InvocationConfiguration.Output.WriteLine($"enkidu {ProductVersion.Current}");
+            return 0;
         }
     }
 }

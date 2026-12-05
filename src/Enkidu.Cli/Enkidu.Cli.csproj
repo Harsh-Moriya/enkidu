@@ -5,6 +5,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Enkidu.Api.Tests" />
   </ItemGroup>
 </Project>

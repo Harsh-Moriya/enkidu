@@ -23,13 +23,16 @@ public sealed class EnkiduService : IAsyncDisposable
 
     private static readonly TimeSpan FakeModelDelayPerWord = TimeSpan.FromMilliseconds(40);
 
+    private readonly EnkiduPaths _paths;
     private readonly WebApplication _app;
     private readonly Database _database;
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
 
-    private EnkiduService(WebApplication app, Database database, Logger logger, IDisposable instanceLock)
+    private EnkiduService(
+        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock)
     {
+        _paths = paths;
         _app = app;
         _database = database;
         _logger = logger;
@@ -60,9 +63,12 @@ public sealed class EnkiduService : IAsyncDisposable
         WebApplication? app = null;
         try
         {
+            // What a service that died left behind must not be taken for this one.
+            ServiceRecord.Delete(paths);
             HomeBootstrap.Run(paths);
             var config = EnkiduConfig.Load(paths);
-            var token = new Secrets(paths, environment).GetOrCreateApiToken();
+            var secrets = new Secrets(paths, environment);
+            var token = secrets.GetOrCreateApiToken();
             database.Migrate();
             var events = new EventLog(database, TimeProvider.System);
             var conversations = new ConversationStore(database, events, TimeProvider.System);
@@ -72,7 +78,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversations,
                 model ?? new FakeModel(FakeModelDelayPerWord, TimeProvider.System),
                 report => LogTurn(logger, report));
-            app = BuildApp(logger, token, port ?? config.ServicePort, conversations, events, turns);
+            app = BuildApp(
+                logger, () => token = secrets.CurrentApiToken(token), port ?? config.ServicePort, conversations, events, turns);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -80,7 +87,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns.Wake(conversationId);
             }
 
-            var service = new EnkiduService(app, database, logger, instanceLock);
+            var service = new EnkiduService(paths, app, database, logger, instanceLock);
+            new ServiceRecord(service.Address, Environment.ProcessId).Save(paths);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
                 ProductVersion.Current,
@@ -91,7 +99,7 @@ public sealed class EnkiduService : IAsyncDisposable
         catch (Exception exception)
         {
             logger.Fatal(exception, "The service failed to start");
-            await ReleaseAsync(app, database, logger, instanceLock);
+            await ReleaseAsync(paths, app, database, logger, instanceLock);
             throw;
         }
     }
@@ -104,16 +112,18 @@ public sealed class EnkiduService : IAsyncDisposable
         // Stopping ends the running turns, which write to the database, before anything is released.
         await _app.StopAsync();
         _logger.Information("Service stopped");
-        await ReleaseAsync(_app, _database, _logger, _instanceLock);
+        await ReleaseAsync(_paths, _app, _database, _logger, _instanceLock);
     }
 
-    private static async ValueTask ReleaseAsync(WebApplication? app, Database database, Logger logger, IDisposable instanceLock)
+    private static async ValueTask ReleaseAsync(
+        EnkiduPaths paths, WebApplication? app, Database database, Logger logger, IDisposable instanceLock)
     {
         if (app is not null)
         {
             await app.DisposeAsync();
         }
 
+        ServiceRecord.Delete(paths);
         database.Dispose();
         logger.Dispose();
         // Last, so the next service starts only once the database and log are closed.
@@ -130,16 +140,30 @@ public sealed class EnkiduService : IAsyncDisposable
             retainedFileCountLimit: LogFilesKept)
         .CreateLogger();
 
-    private static void LogTurn(Logger logger, TurnReport report) => logger.Write(
-        report.Error is null ? LogEventLevel.Information : LogEventLevel.Error,
-        report.Error,
-        "Turn {TurnId} in conversation {ConversationId} ended: {Status}",
-        report.TurnId,
-        report.ConversationId,
-        report.Status);
+    private static void LogTurn(Logger logger, TurnReport report)
+    {
+        if (report.RetryIn is { } wait)
+        {
+            logger.Error(
+                report.Error,
+                "Could not work on turn {TurnId} in conversation {ConversationId}; trying again in {RetryIn}",
+                report.TurnId,
+                report.ConversationId,
+                wait);
+            return;
+        }
+
+        logger.Write(
+            report.Error is null ? LogEventLevel.Information : LogEventLevel.Error,
+            report.Error,
+            "Turn {TurnId} in conversation {ConversationId} ended: {Status}",
+            report.TurnId,
+            report.ConversationId,
+            report.Status);
+    }
 
     private static WebApplication BuildApp(
-        Logger logger, string token, int port, ConversationStore conversations, EventLog events, TurnRunner turns)
+        Logger logger, Func<string> token, int port, ConversationStore conversations, EventLog events, TurnRunner turns)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.

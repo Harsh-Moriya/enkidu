@@ -15,6 +15,8 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public string LockFile => Path.Combine(StateDirectory, "service.lock");
 
+    public string ServiceFile => Path.Combine(StateDirectory, "service.json");
+
     public string LogDirectory => Path.Combine(StateDirectory, "logs");
 
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");

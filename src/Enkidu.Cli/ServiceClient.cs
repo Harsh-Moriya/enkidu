@@ -18,8 +18,12 @@ internal sealed class ServiceClient : IDisposable
 
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(250);
 
+    // A stream that breaks as soon as it opens, again and again, stays open for far less than this.
+    private static readonly TimeSpan SteadyAfter = TimeSpan.FromSeconds(2);
+
     private readonly HttpClient _http;
     private readonly TimeSpan _reconnectFor;
+    private readonly int? _processId;
 
     /// <param name="endpoint">The service to speak to.</param>
     /// <param name="reconnectFor">How long to keep trying to reopen a lost event stream.</param>
@@ -36,6 +40,7 @@ internal sealed class ServiceClient : IDisposable
         }
 
         _reconnectFor = reconnectFor ?? TimeSpan.FromSeconds(10);
+        _processId = endpoint.ProcessId;
     }
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
@@ -105,7 +110,7 @@ internal sealed class ServiceClient : IDisposable
             {
                 if (response is not null)
                 {
-                    lostAt = null;
+                    var openedAt = Stopwatch.GetTimestamp();
                     await using var frames = SseParser
                         .Create(
                             await response.Content.ReadAsStreamAsync(cancellationToken),
@@ -116,7 +121,14 @@ internal sealed class ServiceClient : IDisposable
                     {
                         var next = frames.Current.Data;
                         last = next.Seq;
+                        lostAt = null;
                         yield return next;
+                    }
+
+                    // Opening alone proves little, but a quiet conversation may have nothing to send for a long while.
+                    if (Stopwatch.GetElapsedTime(openedAt) >= SteadyAfter)
+                    {
+                        lostAt = null;
                     }
                 }
             }
@@ -174,8 +186,9 @@ internal sealed class ServiceClient : IDisposable
             return;
         }
 
+        var running = _processId is { } id ? $" It is running as process {id}." : "";
         var problem = response.StatusCode == HttpStatusCode.Unauthorized
-            ? $"The service at {_http.BaseAddress} refused the token. It may belong to another home folder or use another token."
+            ? $"The service at {_http.BaseAddress} refused the token. It may belong to another home folder or use another token.{running}"
             : $"The service answered {(int)response.StatusCode} {response.ReasonPhrase} to {response.RequestMessage!.RequestUri!.AbsolutePath}.";
         response.Dispose();
         throw new ServiceException(problem);

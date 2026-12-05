@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Threading.Channels;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
@@ -41,6 +43,8 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
         runner.Wake(id);
         await _store.UntilAsync(id, e => e.Type == EventTypes.TurnStarted);
+        // A second wake-up, while the worker is busy, must not set a second one going.
+        runner.Wake(id);
         _model.Answer("one", "first reply");
 
         var events = await _store.UntilEndOfAsync(id, second);
@@ -92,7 +96,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_queue_that_cannot_be_read_is_reported_and_is_worked_once_it_can_be()
+    public async Task A_queue_that_cannot_be_read_is_reported_and_retried_until_it_can_be()
     {
         var reported = new TaskCompletionSource<TurnReport>();
         var runner = new TurnRunner(Conversations, _model, report => reported.TrySetResult(report));
@@ -104,12 +108,131 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
         runner.Wake(id);
         var report = await reported.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        // Nothing wakes the conversation again: whoever posted is waiting for this turn.
         Execute("ALTER TABLE unavailable RENAME TO messages");
-        runner.Wake(id);
 
         Assert.Null(report.TurnId);
         Assert.NotNull(report.Error);
+        Assert.NotNull(report.RetryIn);
         await _store.UntilEndOfAsync(id, turn);
+    }
+
+    [Fact]
+    public async Task A_turn_that_cannot_start_ends_as_failed()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        Execute("CREATE TRIGGER refuse BEFORE UPDATE ON turns WHEN NEW.status = 'running' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        runner.Wake(id);
+
+        var events = await _store.UntilEndOfAsync(id, turn);
+        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_end_that_cannot_be_recorded_is_retried_without_holding_up_a_stop(bool stop)
+    {
+        var retrying = new TaskCompletionSource();
+        var runner = new TurnRunner(Conversations, _model, report =>
+        {
+            _reports.Enqueue(report);
+            if (report.RetryIn is not null)
+            {
+                retrying.TrySetResult();
+            }
+        });
+        _runners.Add(runner);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        Execute("CREATE TRIGGER refuse BEFORE UPDATE ON turns BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        runner.Wake(id);
+        await retrying.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+
+        if (stop)
+        {
+            await runner.StopAsync().WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+            Assert.Equal(turn, Conversations.NextQueuedTurn(id)!.TurnId);
+            // Being stopped in the middle of a wait is not another fault.
+            Assert.DoesNotContain(_reports, r => r.Error is OperationCanceledException);
+        }
+        else
+        {
+            Execute("DROP TRIGGER refuse");
+            var events = await _store.UntilEndOfAsync(id, turn);
+            Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Failed), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+        }
+    }
+
+    [Fact]
+    public async Task Writes_that_keep_failing_are_retried_less_and_less_often()
+    {
+        var waits = Channel.CreateUnbounded<TimeSpan>();
+        var runner = new TurnRunner(Conversations, _model, report =>
+        {
+            if (report.RetryIn is { } wait)
+            {
+                waits.Writer.TryWrite(wait);
+            }
+        });
+        _runners.Add(runner);
+        var id = Conversations.Create(spaceId: null).Id;
+        Conversations.PostMessage(id, "one");
+        Execute("CREATE TRIGGER refuse BEFORE UPDATE ON turns BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+
+        runner.Wake(id);
+        var first = await waits.Reader.ReadAsync(deadline.Token);
+        var since = Stopwatch.StartNew();
+        var second = await waits.Reader.ReadAsync(deadline.Token);
+
+        Assert.Equal((TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)), (first, second));
+        Assert.True(since.Elapsed > TimeSpan.FromSeconds(0.8), $"Retried after only {since.Elapsed}.");
+    }
+
+    [Fact]
+    public async Task A_stop_goes_through_when_the_interrupted_turn_cannot_be_recorded()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        Conversations.PostMessage(id, "one");
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.TurnStarted);
+        Execute("CREATE TRIGGER refuse BEFORE UPDATE ON turns BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        await runner.StopAsync().WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+
+        // Tried once and left to the next start, which interrupts what it finds running.
+        var last = _reports.Last();
+        Assert.NotNull(last.Error);
+        Assert.Null(last.RetryIn);
+    }
+
+    [Fact]
+    public async Task A_worker_leaves_once_its_conversation_is_answered_and_a_later_message_gets_another()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+
+        foreach (var message in new[] { "one", "two" })
+        {
+            var turn = Conversations.PostMessage(id, message)!.TurnId;
+            _model.Answer(message, "reply");
+            runner.Wake(id);
+
+            await _store.UntilEndOfAsync(id, turn);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            while (runner.WorkingConversations > 0)
+            {
+                await Task.Delay(10, deadline.Token);
+            }
+        }
     }
 
     [Fact]

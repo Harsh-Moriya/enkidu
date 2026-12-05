@@ -10,9 +10,7 @@ internal static class LocalInstallation
     {
         var paths = EnkiduPaths.Resolve(environment);
         return new Installation(
-            () => new ServiceEndpoint(
-                new Uri($"http://127.0.0.1:{EnkiduConfig.Load(paths).ServicePort}"),
-                new Secrets(paths, environment).Find(Secrets.ApiTokenName)),
+            () => ReadEndpoint(paths, environment),
             // Full paths: the service starts in another folder, where relative overrides would point elsewhere.
             new Dictionary<string, string>
             {
@@ -20,5 +18,19 @@ internal static class LocalInstallation
                 [EnkiduPaths.ConfigDirectoryVariable] = paths.ConfigDirectory,
             },
             paths.LogDirectory);
+    }
+
+    private static ServiceEndpoint ReadEndpoint(EnkiduPaths paths, Func<string, string?> environment)
+    {
+        var port = EnkiduConfig.Load(paths).ServicePort;
+        var token = new Secrets(paths, environment).Find(Secrets.ApiTokenName);
+        // A running service is reached where it says it is, which the settings may no longer name.
+        return ServiceRecord.FindRunning(paths) is { } running
+            ? new ServiceEndpoint(running.Address, token)
+            {
+                ProcessId = running.ProcessId,
+                PendingPort = running.Address.Port == port ? null : port,
+            }
+            : new ServiceEndpoint(new Uri($"http://127.0.0.1:{port}"), token);
     }
 }

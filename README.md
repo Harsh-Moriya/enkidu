@@ -42,6 +42,8 @@ dotnet run --no-build --project src/Enkidu -- stop
 
 On Windows a running service keeps its program files in use, so a build after a code change fails until you stop it. `--no-build` runs what is already built.
 
+The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
+
 ## Run the service in the foreground
 
 ```
@@ -60,7 +62,7 @@ The first run creates what is missing and never overwrites your edits.
 |---|---|
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Places for facts about you and for instructions; nothing reads them yet |
-| `~/.enkidu/state/` | Database, lock file and logs (JSON lines, one file per day, the latest 14 kept) |
+| `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets, including the generated API token |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
@@ -71,6 +73,10 @@ To use another port, set it in `config.yaml`:
 service:
   port: 47318
 ```
+
+A running service keeps its port until you stop it. Until then the chat and `stop` still reach it, and the chat says which port it is on.
+
+A running service picks up a token changed in `secrets.env` at once. A token in `ENKIDU_API_TOKEN` is read when the service starts, so stop the service before changing it.
 
 ## API
 
@@ -104,7 +110,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 
 ### Conversations
 
-Each message you send starts a turn, in which the model replies. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected.
+Each message you send starts a turn, in which the model replies. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected. A turn that cannot be started ends as `failed` without a `turn.started`, and while the service cannot store how a turn ended, it keeps trying.
 
 PowerShell, with `$token` set as above:
 

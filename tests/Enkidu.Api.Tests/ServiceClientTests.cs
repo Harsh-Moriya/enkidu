@@ -1,8 +1,9 @@
 using System.Net;
 using System.Net.Sockets;
-using System.Text;
+using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
@@ -59,6 +60,46 @@ public sealed class ServiceClientTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_stream_that_opens_but_keeps_breaking_is_given_up_on()
+    {
+        var id = await _host.CreateConversationAsync();
+        await _host.PostAsync(id, "question");
+        // A stored event the service cannot read: every stream opens and then breaks.
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        connection.Execute("UPDATE events SET data = 'unreadable' WHERE seq = 1");
+        using var client = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token), TimeSpan.FromSeconds(1));
+
+        await using var events = client.FollowAsync(id, after: 0, _deadline.Token).GetAsyncEnumerator(_deadline.Token);
+
+        var problem = await Assert.ThrowsAnyAsync<Exception>(async () => await events.MoveNextAsync());
+        Assert.StartsWith("Lost the connection", problem.Message);
+    }
+
+    [Fact]
+    public async Task A_quiet_stream_that_drops_now_and_then_is_not_given_up_on()
+    {
+        using var link = new SeverableLink(_host.Service.Address);
+        using var client = new ServiceClient(new ServiceEndpoint(link.Address, _host.Token), TimeSpan.FromSeconds(1));
+        var id = await _host.CreateConversationAsync();
+        await using var events = client.FollowAsync(id, after: 0, _deadline.Token).GetAsyncEnumerator(_deadline.Token);
+        var first = events.MoveNextAsync().AsTask();
+
+        // Two drops further apart than the client waits for one, with nothing to receive in between.
+        for (var drop = 0; drop < 2; drop++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(2.5), _deadline.Token);
+            link.Sever();
+            link.Restore();
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(1), _deadline.Token);
+        await _host.PostAsync(id, "question");
+
+        Assert.True(await first);
+    }
+
+    [Fact]
     public async Task A_stream_the_service_refuses_is_reported_instead_of_being_retried()
     {
         using var client = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
@@ -73,16 +114,39 @@ public sealed class ServiceClientTests : IAsyncLifetime
     [Fact]
     public async Task Another_program_answering_on_the_port_is_reported_as_such()
     {
-        using var other = new TcpListener(IPAddress.Loopback, 0);
-        other.Start();
-        var answering = AnswerOnceAsync(other, "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
-        using var client = new ServiceClient(new ServiceEndpoint(AddressOf(other), _host.Token));
+        var other = StubService.Answering("hello", _deadline.Token);
+        using var client = new ServiceClient(new ServiceEndpoint(other.Address, _host.Token));
 
         var problem = await Assert.ThrowsAnyAsync<Exception>(() => client.FindStatusAsync(_deadline.Token));
 
         Assert.Contains("not an enkidu service", problem.Message);
-        await answering;
+        await other.Answered;
     }
+
+    [Fact]
+    public async Task A_running_service_that_speaks_another_api_version_is_not_used()
+    {
+        var other = StubService.Answering(Status(ProductVersion.Current, ApiV1.Version + 1), _deadline.Token);
+
+        var problem = await Assert.ThrowsAnyAsync<Exception>(
+            () => BackgroundService.ConnectAsync(other.Installation, TextWriter.Null, _deadline.Token));
+
+        Assert.Contains("Run `enkidu stop`", problem.Message);
+    }
+
+    [Fact]
+    public async Task A_running_service_built_from_other_code_is_used_with_a_warning()
+    {
+        var other = StubService.Answering(Status("0.0.1", ApiV1.Version), _deadline.Token);
+        var notices = new StringWriter();
+
+        using var client = await BackgroundService.ConnectAsync(other.Installation, notices, _deadline.Token);
+
+        Assert.Contains($"is enkidu 0.0.1 and this is {ProductVersion.Current}", notices.ToString());
+    }
+
+    private static string Status(string version, int apiVersion) =>
+        $$"""{"version":"{{version}}","apiVersion":{{apiVersion}},"processId":1}""";
 
     [Fact]
     public async Task Something_that_never_answers_on_the_port_counts_as_no_service()
@@ -97,11 +161,14 @@ public sealed class ServiceClientTests : IAsyncLifetime
     [Fact]
     public async Task A_refused_token_is_reported_rather_than_taken_for_a_missing_service()
     {
-        using var client = new ServiceClient(new ServiceEndpoint(_host.Service.Address, "not-the-token"));
+        using var client = new ServiceClient(
+            new ServiceEndpoint(_host.Service.Address, "not-the-token") { ProcessId = 4242 });
 
         var problem = await Assert.ThrowsAnyAsync<Exception>(() => client.FindStatusAsync(_deadline.Token));
 
         Assert.Contains("refused the token", problem.Message);
+        // Nothing else would tell which process to end.
+        Assert.Contains("running as process 4242", problem.Message);
     }
 
     private static Uri AddressOf(TcpListener listener) =>
@@ -112,15 +179,6 @@ public sealed class ServiceClientTests : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return AddressOf(listener);
-    }
-
-    private async Task AnswerOnceAsync(TcpListener listener, string response)
-    {
-        using var connection = await listener.AcceptTcpClientAsync(_deadline.Token);
-        var stream = connection.GetStream();
-        // Read the request first: closing with it unread would reset the connection and lose the answer.
-        _ = await stream.ReadAsync(new byte[4096], _deadline.Token);
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(response), _deadline.Token);
     }
 
     private static async Task<ConversationEvent> NextDeltaAsync(IAsyncEnumerator<ConversationEvent> events)

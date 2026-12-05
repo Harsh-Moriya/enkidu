@@ -12,4 +12,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Storage/Migrations/*.sql" LogicalName="Migrations/%(Filename)%(Extension)" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Enkidu.Core.Tests" />
+  </ItemGroup>
 </Project>

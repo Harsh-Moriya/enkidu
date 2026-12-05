@@ -16,6 +16,22 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         return string.IsNullOrWhiteSpace(value) ? FindInFile(name) : value.Trim();
     }
 
+    /// <summary>
+    /// The token as it is set now, so that a changed one applies to a running service.
+    /// Stays <paramref name="last"/> while none can be read, such as when the file is being saved.
+    /// </summary>
+    public string CurrentApiToken(string last)
+    {
+        try
+        {
+            return Find(ApiTokenName) ?? last;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return last;
+        }
+    }
+
     /// <summary>Returns the token clients present to the service, creating and saving one if there is none.</summary>
     /// <remarks>Only one process may create the token at a time.</remarks>
     public string GetOrCreateApiToken()
@@ -38,7 +54,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         }
 
         string? found = null;
-        foreach (var line in File.ReadLines(paths.SecretsFile))
+        foreach (var line in SharedFile.ReadAllText(paths.SecretsFile).Split('\n'))
         {
             var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
             if (parts.Length == 2 && parts[0] == name)

@@ -98,8 +98,42 @@ public static class CliApp
         }
 
         // Taken before asking it to stop, while the process id is sure to still mean the service.
-        using var process = Process.GetProcessById(status.ProcessId);
-        await service.StopServiceAsync(CancellationToken.None);
+        using (var process = FindProcess(status.ProcessId))
+        {
+            if (process is not null)
+            {
+                await StopProcessAsync(service, process);
+            }
+        }
+
+        Console.WriteLine("The enkidu service has stopped.");
+    }
+
+    // The service can end by other means between any two of these steps, which is what was asked for anyway.
+    private static Process? FindProcess(int id)
+    {
+        try
+        {
+            return Process.GetProcessById(id);
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task StopProcessAsync(ServiceClient service, Process process)
+    {
+        try
+        {
+            await service.StopServiceAsync(CancellationToken.None);
+        }
+        // No answer: it may be on its way out already, which the wait below settles.
+        catch (Exception exception) when (exception is HttpRequestException
+            or OperationCanceledException { InnerException: TimeoutException })
+        {
+        }
+
         // Waiting for the process, not just the reply, so that a new service can start straight away.
         using var deadline = new CancellationTokenSource(StopTimeout);
         try
@@ -108,9 +142,7 @@ public static class CliApp
         }
         catch (OperationCanceledException)
         {
-            throw new ServiceException($"The service accepted the request but is still running as process {status.ProcessId}.");
+            throw new ServiceException($"The service did not stop and is still running as process {process.Id}.");
         }
-
-        Console.WriteLine("The enkidu service has stopped.");
     }
 }

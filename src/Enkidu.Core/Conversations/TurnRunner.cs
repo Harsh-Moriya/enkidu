@@ -37,7 +37,11 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
                 wakeUps = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
                 _wakeUps.Add(conversationId, wakeUps);
                 var reader = wakeUps.Reader;
-                _workers.Add(Task.Run(() => WorkAsync(conversationId, reader)));
+                // The worker outlives this call, so it must not carry the caller's context, such as a request's trace.
+                using (ExecutionContext.SuppressFlow())
+                {
+                    _workers.Add(Task.Run(() => WorkAsync(conversationId, reader)));
+                }
             }
 
             wakeUps.Writer.TryWrite(true);

@@ -115,6 +115,23 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_turn_does_not_run_in_the_context_of_whoever_woke_its_conversation()
+    {
+        var caller = new AsyncLocal<string?>();
+        var seenByTurn = new TaskCompletionSource<string?>();
+        var runner = new TurnRunner(Conversations, _model, _ => seenByTurn.TrySetResult(caller.Value));
+        _runners.Add(runner);
+        var id = Conversations.Create(spaceId: null).Id;
+        Conversations.PostMessage(id, "one");
+        _model.Answer("one", "reply");
+
+        caller.Value = "one request";
+        runner.Wake(id);
+
+        Assert.Null(await seenByTurn.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation));
+    }
+
+    [Fact]
     public async Task The_fake_model_streams_its_reply_in_pieces_that_add_up()
     {
         var pieces = new List<string>();

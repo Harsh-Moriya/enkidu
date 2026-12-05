@@ -1,0 +1,173 @@
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class ConversationStoreTests : IDisposable
+{
+    private readonly TemporaryStore _store = new();
+
+    public void Dispose() => _store.Dispose();
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private ConversationStore Conversations => _store.Conversations;
+
+    [Fact]
+    public void Posting_a_message_records_it_and_queues_a_turn()
+    {
+        var first = Conversations.Create(spaceId: null).Id;
+        var second = Conversations.Create(spaceId: Guid.CreateVersion7()).Id;
+
+        var posted = Conversations.PostMessage(first, "hello")!;
+        Conversations.PostMessage(second, "elsewhere");
+
+        var events = _store.Events.Read(first, after: 0);
+        Assert.Equal([(1, EventTypes.MessageCreated), (2, EventTypes.TurnQueued)], events.Select(e => ((int)e.Seq, e.Type)));
+        Assert.Equal(
+            new MessageData(posted.MessageId, posted.TurnId, MessageRoles.User, "hello"),
+            TemporaryStore.Data<MessageData>(events[0]));
+        Assert.Equal(new QueuedTurn(posted.TurnId, "hello"), Conversations.NextQueuedTurn(first));
+        Assert.Equal([1L, 2L], _store.Events.Read(second, after: 0).Select(e => e.Seq));
+    }
+
+    [Fact]
+    public void A_message_for_an_unknown_conversation_is_not_stored()
+    {
+        var unknown = Guid.CreateVersion7();
+
+        Assert.Null(Conversations.PostMessage(unknown, "hello"));
+
+        Assert.Empty(_store.Events.Read(unknown, after: 0));
+        Assert.False(Conversations.Exists(unknown));
+    }
+
+    [Fact]
+    public void Completing_a_reply_replaces_its_chunks_and_never_reuses_their_numbers()
+    {
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "hello")!.TurnId;
+        var reply = new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "hi there");
+        Conversations.StartTurn(id, turn);
+        Conversations.AppendReplyChunk(id, new MessageDeltaData(reply.MessageId, turn, "hi "));
+        Conversations.AppendReplyChunk(id, new MessageDeltaData(reply.MessageId, turn, "there"));
+
+        Conversations.CompleteTurn(id, reply);
+
+        var events = _store.Events.Read(id, after: 0);
+        Assert.Equal([1L, 2L, 3L, 6L, 7L], events.Select(e => e.Seq));
+        Assert.Equal(reply, TemporaryStore.Data<MessageData>(events[3]));
+        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Completed), TemporaryStore.Data<TurnCompletedData>(events[4]));
+        Assert.Null(Conversations.NextQueuedTurn(id));
+        using var connection = _store.Database.Open();
+        Assert.Equal(
+            ["hello", "hi there"],
+            connection.Query<string>("SELECT content FROM messages ORDER BY rowid"));
+
+        Conversations.PostMessage(id, "again");
+        Assert.Equal([8L, 9L], _store.Events.Read(id, after: 7).Select(e => e.Seq));
+    }
+
+    [Fact]
+    public void Chunks_of_an_abandoned_reply_survive_a_later_completed_one()
+    {
+        var id = Conversations.Create(spaceId: null).Id;
+        var failed = Conversations.PostMessage(id, "one")!.TurnId;
+        Conversations.StartTurn(id, failed);
+        Conversations.AppendReplyChunk(id, new MessageDeltaData(Guid.CreateVersion7(), failed, "partial"));
+        Conversations.AbandonTurn(id, failed, TurnStatuses.Failed);
+        var next = Conversations.PostMessage(id, "two")!.TurnId;
+        var reply = new MessageData(Guid.CreateVersion7(), next, MessageRoles.Assistant, "whole");
+        Conversations.StartTurn(id, next);
+        Conversations.AppendReplyChunk(id, new MessageDeltaData(reply.MessageId, next, "whole"));
+
+        Conversations.CompleteTurn(id, reply);
+
+        var kept = Assert.Single(_store.Events.Read(id, after: 0), e => e.Type == EventTypes.MessageDelta);
+        Assert.Equal("partial", TemporaryStore.Data<MessageDeltaData>(kept).Text);
+    }
+
+    [Fact]
+    public void Turns_left_running_are_interrupted_and_waiting_ones_stay_queued()
+    {
+        var id = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(id, "one")!.TurnId;
+        var waiting = Conversations.PostMessage(id, "two")!.TurnId;
+        Conversations.StartTurn(id, running);
+
+        Conversations.InterruptRunningTurns();
+
+        var last = _store.Events.Read(id, after: 0)[^1];
+        Assert.Equal(new TurnCompletedData(running, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(last));
+        Assert.Equal(waiting, Conversations.NextQueuedTurn(id)!.TurnId);
+        Assert.Equal([id], Conversations.ConversationsWithQueuedTurns());
+    }
+
+    [Fact]
+    public async Task Followers_joining_while_events_are_written_receive_each_one_once_and_in_order()
+    {
+        const int Chunks = 300;
+        const long LastSeq = Chunks + 3;
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "hello")!.TurnId;
+        Conversations.StartTurn(id, turn);
+        var message = Guid.CreateVersion7();
+
+        var writer = Task.Run(
+            () =>
+            {
+                for (var i = 0; i < Chunks; i++)
+                {
+                    Conversations.AppendReplyChunk(id, new MessageDeltaData(message, turn, "x"));
+                }
+            },
+            Cancellation);
+        var followers = new List<Task<List<long>>>();
+        while (!writer.IsCompleted && followers.Count < 40)
+        {
+            followers.Add(CollectAsync(id, after: followers.Count % 3, LastSeq));
+            await Task.Delay(1, Cancellation);
+        }
+
+        await writer;
+        followers.Add(CollectAsync(id, after: 0, LastSeq));
+
+        for (var i = 0; i < followers.Count; i++)
+        {
+            var seen = await followers[i].WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+            var after = i == followers.Count - 1 ? 0 : i % 3;
+            Assert.Equal(Enumerable.Range(after + 1, (int)LastSeq - after).Select(n => (long)n), seen);
+        }
+    }
+
+    [Fact]
+    public async Task Closing_the_log_ends_followers_and_later_ones_see_only_what_is_stored()
+    {
+        var id = Conversations.Create(spaceId: null).Id;
+        var early = CollectAsync(id, after: 0, until: long.MaxValue);
+        Conversations.PostMessage(id, "hello");
+
+        _store.Events.Close();
+
+        Assert.Equal([1L, 2L], await early.WaitAsync(TimeSpan.FromSeconds(10), Cancellation));
+        Assert.Equal([2L], await CollectAsync(id, after: 1, until: long.MaxValue).WaitAsync(TimeSpan.FromSeconds(10), Cancellation));
+    }
+
+    private Task<List<long>> CollectAsync(Guid id, long after, long until) => Task.Run(
+        async () =>
+        {
+            var seen = new List<long>();
+            await foreach (var entry in _store.Events.FollowAsync(id, after, Cancellation))
+            {
+                seen.Add(entry.Seq);
+                if (entry.Seq >= until)
+                {
+                    break;
+                }
+            }
+
+            return seen;
+        },
+        Cancellation);
+}

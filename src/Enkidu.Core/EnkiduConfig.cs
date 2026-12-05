@@ -13,9 +13,9 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
 {
     public const int DefaultServicePort = 47318;
 
-    public const string BuiltInDefaultModel = "openrouter:anthropic/claude-sonnet-5.5";
+    public const string BuiltInDefaultModel = "openrouter:deepseek/deepseek-v4.1-flash";
 
-    public const string BuiltInCheapModel = "openrouter:anthropic/claude-haiku-5.5";
+    public const string BuiltInCheapModel = "openrouter:deepseek/deepseek-v4.1-flash";
 
     /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad value.</exception>
     public static EnkiduConfig Load(EnkiduPaths paths)

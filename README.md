@@ -61,8 +61,8 @@ Model ids are written as `provider:model`. `openrouter` is the only provider so 
 
 ```yaml
 model:
-  default: openrouter:anthropic/claude-sonnet-5.5
-  cheap: openrouter:anthropic/claude-haiku-5.5
+  default: openrouter:deepseek/deepseek-v4.1-flash
+  cheap: openrouter:deepseek/deepseek-v4.1-flash
 ```
 
 `default` answers your messages. `cheap` is for small jobs on the side, and nothing uses it yet.

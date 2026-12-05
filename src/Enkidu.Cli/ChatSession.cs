@@ -13,7 +13,7 @@ internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScr
 {
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
-    /// <summary>Runs until <c>/exit</c>, the end of the input or Ctrl+C.</summary>
+    /// <summary>Runs until <c>/exit</c> or the end of the input.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         var conversation = await service.CreateConversationAsync(cancellationToken);
@@ -42,17 +42,23 @@ internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScr
                 continue;
             }
 
-            using var interruptible = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, entry.Interrupted);
+            var posted = await service.PostMessageAsync(conversation.Id, line, cancellationToken);
+            seen = await AwaitReplyAsync(posted.TurnId, entry.Interrupted);
+        }
+
+        // Shows the reply, and has the service stop writing it if the user interrupts.
+        async Task<long> AwaitReplyAsync(Guid turnId, CancellationToken interrupted)
+        {
+            var showing = ShowReplyAsync(conversation.Id, seen, cancellationToken);
             try
             {
-                await service.PostMessageAsync(conversation.Id, line, interruptible.Token);
-                seen = await ShowReplyAsync(conversation.Id, seen, interruptible.Token);
+                return await showing.WaitAsync(interrupted);
             }
-            // Ctrl+C leaves the chat, and the service carries on with the reply.
-            catch (OperationCanceledException) when (entry.Interrupted.IsCancellationRequested)
+            catch (OperationCanceledException) when (interrupted.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
-                await screen.LineAsync();
-                return;
+                await service.CancelTurnAsync(conversation.Id, turnId, cancellationToken);
+                // The turn's end is shown like any other.
+                return await showing;
             }
         }
     }
@@ -96,6 +102,7 @@ internal sealed class ChatSession(ServiceClient service, ReadEntry read, ChatScr
         }
 
         await screen.HintAsync("At a terminal, Shift+Enter starts a new line and the up arrow recalls earlier messages.");
+        await screen.HintAsync("There, Ctrl+C or Esc cancels a reply as it arrives.");
         await screen.HintAsync("Start a line with a space to send a message that begins with a slash.");
         return true;
     }

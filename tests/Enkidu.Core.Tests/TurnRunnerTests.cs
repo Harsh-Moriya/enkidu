@@ -265,6 +265,52 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cancelling_a_running_turn_interrupts_it_and_the_next_one_runs()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(id, "one")!.TurnId;
+        var next = Conversations.PostMessage(id, "two")!.TurnId;
+        _model.ReplyTo("one").TryWrite("half a ");
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.MessageDelta);
+
+        await runner.CancelAsync(id, running);
+        var events = await _store.UntilEndOfAsync(id, running);
+        _model.Answer("two", "later");
+        var after = await _store.UntilEndOfAsync(id, next);
+        var stored = _store.Events.Read(id, after: 0).Count;
+        // Over already, so nothing more is said of it.
+        await runner.CancelAsync(id, running);
+
+        Assert.Equal(new TurnCompletedData(running, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+        Assert.Contains(events, e => e.Type == EventTypes.MessageDelta);
+        Assert.Equal(new TurnCompletedData(next, TurnStatuses.Completed), TemporaryStore.Data<TurnCompletedData>(after[^1]));
+        Assert.Equal(stored, _store.Events.Read(id, after: 0).Count);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_waiting_turn_ends_it_without_asking_the_model()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(id, "one")!.TurnId;
+        var waiting = Conversations.PostMessage(id, "two")!.TurnId;
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.TurnStarted);
+
+        await runner.CancelAsync(id, waiting);
+
+        var ended = _store.Events.Read(id, after: 0)[^1];
+        Assert.Equal(new TurnCompletedData(waiting, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(ended));
+        _model.Answer("one", "reply");
+        await _store.UntilEndOfAsync(id, running);
+        await runner.StopAsync();
+        Assert.Single(_model.Requests);
+        Assert.Null(Conversations.NextQueuedTurn(id));
+    }
+
+    [Fact]
     public async Task A_turn_does_not_run_in_the_context_of_whoever_woke_its_conversation()
     {
         var caller = new AsyncLocal<string?>();

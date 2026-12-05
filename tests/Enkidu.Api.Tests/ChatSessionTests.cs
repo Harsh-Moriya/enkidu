@@ -114,23 +114,22 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_interrupt_during_a_reply_leaves_the_chat_and_the_reply_carries_on()
+    public async Task An_interrupt_during_a_reply_cancels_it_and_the_chat_goes_on()
     {
         _model.ReplyTo("question").TryWrite("half");
+        _model.Answer("another", "answered");
         using var interrupt = new CancellationTokenSource();
+        var typed = new Queue<ChatEntry>([new ChatEntry("question", interrupt.Token), new ChatEntry("another")]);
         var chat = ChatAsync(
             _host.Service.Address,
-            _ => Task.FromResult<ChatEntry?>(new ChatEntry("question", interrupt.Token)),
+            _ => Task.FromResult(typed.TryDequeue(out var next) ? next : null),
             new ChatScreen(_screen));
         await _screen.ShowsAsync("half", _deadline.Token);
 
         await interrupt.CancelAsync();
         await chat;
-        // Whatever comes next at the terminal starts on a line of its own.
-        Assert.EndsWith("half\n", _screen.Text);
-        _model.ReplyTo("question").Complete();
 
-        await WaitForCompletionAsync();
+        Assert.EndsWith("half\n(The reply was interrupted.)\nanswered\n", _screen.Text);
     }
 
     [Fact]

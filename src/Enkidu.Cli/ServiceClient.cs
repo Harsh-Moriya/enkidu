@@ -86,6 +86,12 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.PostMessageResponse, cancellationToken))!;
     }
 
+    public async Task CancelTurnAsync(Guid conversationId, Guid turnId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(ApiV1.CancelTurn(conversationId, turnId), content: null, cancellationToken);
+        Require(response);
+    }
+
     public async Task StopServiceAsync(CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsync(ApiV1.StopService, content: null, cancellationToken);

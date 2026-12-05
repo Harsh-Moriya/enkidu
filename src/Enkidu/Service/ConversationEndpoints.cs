@@ -33,6 +33,21 @@ internal static class ConversationEndpoints
             return TypedResults.Accepted((string?)null, posted);
         });
 
+        app.MapPost(ApiV1.CancelTurnRoute, async Task<IResult> (Guid conversationId, Guid turnId) =>
+        {
+            if (!conversations.HasTurn(conversationId, turnId))
+            {
+                return ApiProblems.Result(
+                    StatusCodes.Status404NotFound,
+                    ErrorCodes.TurnNotFound,
+                    $"There is no turn {turnId} in conversation {conversationId}.");
+            }
+
+            app.Logger.LogInformation("Cancel asked for turn {TurnId} in conversation {ConversationId}", turnId, conversationId);
+            await turns.CancelAsync(conversationId, turnId);
+            return TypedResults.Accepted((string?)null);
+        });
+
         app.MapGet(ApiV1.EventsRoute, (
             Guid conversationId,
             long? after,

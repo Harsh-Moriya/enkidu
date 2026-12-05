@@ -39,7 +39,7 @@ OPENROUTER_API_KEY=<your key>
 
 You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
-Each run starts a new conversation. Leave with `/exit`, Ctrl+D on an empty prompt, or Ctrl+C.
+Each run starts a new conversation. Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
 
 At a terminal the prompt is a small editor:
 
@@ -48,7 +48,8 @@ At a terminal the prompt is a small editor:
 | Enter | Send |
 | Shift+Enter | Start a new line |
 | Up and down arrows | Recall messages typed earlier in this run; nothing is saved to disk |
-| Ctrl+C | Throw away what is typed, or leave if the prompt is empty. During a reply, leave |
+| Ctrl+C | Throw away what is typed, or leave if the prompt is empty. During a reply, cancel it |
+| Esc | During a reply, cancel it. Other keys typed meanwhile appear at the next prompt |
 | Ctrl+D | Leave, if the prompt is empty |
 
 A pasted block of several lines stays one message until you press Enter. The editor turns pasted tabs into spaces and removes indentation that every line shares. On Linux, pasting with Ctrl+V needs `xsel`.
@@ -57,7 +58,9 @@ When input or output is a pipe or a file, each line is one message, and the chat
 
 A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
-The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: neither leaving nor pressing Ctrl+C ends it, and a reply in progress is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
+A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again.
+
+The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: leaving does not end it, and a reply still being written when the chat is closed, or ended by Ctrl+C while reading a pipe or a file, is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
 
 To stop the service:
 
@@ -153,6 +156,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>"}` |
 | `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
+| `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
 
 ### Conversations
 
@@ -224,7 +228,7 @@ An event's `id` is its number within the conversation. To resume after a disconn
 
 Numbers always increase but can skip: once a reply is complete, its `message.delta` events are removed and `message.completed` stands for them. Treat its `content` as the reply, replacing whatever you assembled from the pieces. The pieces of a failed or interrupted reply are kept.
 
-Stopping the service ends the running reply as `interrupted` and closes open streams. Messages still waiting are answered when the service next starts.
+Cancelling a turn ends it as `interrupted`, whether it is running or still waiting. Stopping the service ends the running reply as `interrupted` and closes open streams. Messages still waiting are answered when the service next starts.
 
 ### Failed turns
 
@@ -258,6 +262,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |
+| `404` | `turn_not_found` | No such turn in that conversation |
 | `415` | `invalid_request` | A body not sent as `application/json` |
 | `500` | `internal_error` | The service failed; the log has the details |
 

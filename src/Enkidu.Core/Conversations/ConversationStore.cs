@@ -103,12 +103,40 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             .ToArray();
     }
 
-    public void StartTurn(Guid conversationId, Guid turnId, string model) => events.Write(write =>
+    public bool HasTurn(Guid conversationId, Guid turnId)
     {
-        write.Execute(
-            "UPDATE turns SET status = @status, started_at = @now, model = @model WHERE id = @turnId",
-            new { status = TurnStatuses.Running, now = write.Now, model, turnId });
+        using var connection = database.Open();
+        return connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM turns WHERE id = @turnId AND conversation_id = @conversationId)",
+            new { conversationId, turnId });
+    }
+
+    /// <summary>Marks a waiting turn as running. False when it is no longer waiting, having been cancelled.</summary>
+    public bool StartTurn(Guid conversationId, Guid turnId, string model) => events.Write(write =>
+    {
+        var started = write.Execute(
+            "UPDATE turns SET status = @status, started_at = @now, model = @model WHERE id = @turnId AND status = @waiting",
+            new { status = TurnStatuses.Running, now = write.Now, model, turnId, waiting = TurnStatuses.Queued });
+        if (started == 0)
+        {
+            return false;
+        }
+
         write.Append(conversationId, EventTypes.TurnStarted, new TurnData(turnId), Json.TurnData);
+        return true;
+    });
+
+    /// <summary>Ends a turn that has not started. False when it is no longer waiting.</summary>
+    public bool CancelQueuedTurn(Guid conversationId, Guid turnId) => events.Write(write =>
+    {
+        var waiting = write.Query<long>(
+            "SELECT 1 FROM turns WHERE id = @turnId AND status = @status", new { turnId, status = TurnStatuses.Queued });
+        if (!waiting.Any())
+        {
+            return false;
+        }
+
+        End(write, conversationId, turnId, TurnStatuses.Interrupted);
         return true;
     });
 

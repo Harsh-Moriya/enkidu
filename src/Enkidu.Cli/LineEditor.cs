@@ -9,27 +9,71 @@ namespace Enkidu.Cli;
 /// </summary>
 internal sealed class LineEditor : IAsyncDisposable
 {
+    private static readonly TimeSpan BetweenLooks = TimeSpan.FromMilliseconds(50);
+
     private readonly Keys _keys = new();
+    private readonly WatchedConsole _console;
     private readonly Prompt _prompt;
+    private CancellationTokenSource? _stopLooking;
+    private Task _looking = Task.CompletedTask;
 
     /// <param name="console">The terminal; null for the process's own.</param>
-    public LineEditor(IConsole? console = null) =>
-        _prompt = new Prompt(callbacks: _keys, console: console, configuration: new PromptConfiguration(prompt: "> "));
+    public LineEditor(IConsole? console = null)
+    {
+        _console = new WatchedConsole(console ?? new SystemConsole());
+        _prompt = new Prompt(callbacks: _keys, console: _console, configuration: new PromptConfiguration(prompt: "> "));
+    }
 
     /// <summary>Ends with null on Ctrl+D or Ctrl+C with nothing typed. Takes no notice of cancellation.</summary>
     public async Task<ChatEntry?> ReadAsync(CancellationToken cancellationToken)
     {
+        await StopLookingAsync();
         var result = await _prompt.ReadLineAsync();
         if (result.IsSuccess)
         {
-            return new ChatEntry(result.Text.ReplaceLineEndings("\n"), result.CancellationToken);
+            // The editor sees Ctrl+C after a message is entered; Esc is looked for here until the next prompt.
+            var interrupted = CancellationTokenSource.CreateLinkedTokenSource(result.CancellationToken);
+            _stopLooking = new CancellationTokenSource();
+            _looking = LookForEscapeAsync(interrupted, _stopLooking.Token);
+            return new ChatEntry(result.Text.ReplaceLineEndings("\n"), interrupted.Token);
         }
 
         // Ctrl+C throws away what was typed, and leaves only when there was nothing to throw away.
         return _keys.Discarded ? new ChatEntry("") : null;
     }
 
-    public ValueTask DisposeAsync() => _prompt.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await StopLookingAsync();
+        await _prompt.DisposeAsync();
+    }
+
+    private async Task LookForEscapeAsync(CancellationTokenSource interrupted, CancellationToken until)
+    {
+        using (interrupted)
+        {
+            while (!until.IsCancellationRequested)
+            {
+                if (_console.TakeEscape())
+                {
+                    await interrupted.CancelAsync();
+                }
+
+                await Task.Delay(BetweenLooks, until).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
+    }
+
+    private async Task StopLookingAsync()
+    {
+        if (_stopLooking is { } stop)
+        {
+            await stop.CancelAsync();
+            await _looking;
+            stop.Dispose();
+            _stopLooking = null;
+        }
+    }
 
     private sealed class Keys : PromptCallbacks
     {

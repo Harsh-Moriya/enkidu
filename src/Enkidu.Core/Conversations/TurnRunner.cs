@@ -22,6 +22,7 @@ public sealed class TurnRunner(
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Task> _workers = [];
     private readonly HashSet<Guid> _woken = [];
+    private readonly Dictionary<Guid, CancellationTokenSource> _answering = [];
     private readonly CancellationTokenSource _stopping = new();
     private bool _stopped;
 
@@ -60,6 +61,30 @@ public sealed class TurnRunner(
                 _workers.Add(conversationId, Task.Run(() => WorkAsync(conversationId)));
             }
         }
+    }
+
+    /// <summary>
+    /// Ends a turn early, as interrupted. A waiting turn has ended when this returns; a running one is told to
+    /// stop. A turn that is over is left as it is.
+    /// </summary>
+    public async Task CancelAsync(Guid conversationId, Guid turnId)
+    {
+        if (conversations.CancelQueuedTurn(conversationId, turnId))
+        {
+            return;
+        }
+
+        var cancelled = Task.CompletedTask;
+        lock (_gate)
+        {
+            if (_answering.TryGetValue(turnId, out var turn))
+            {
+                // Marks it cancelled here and now, and runs what that sets off outside the lock.
+                cancelled = turn.CancelAsync();
+            }
+        }
+
+        await cancelled;
     }
 
     /// <summary>Interrupts running turns and waits for them to be recorded. Queued turns stay queued.</summary>
@@ -115,16 +140,27 @@ public sealed class TurnRunner(
 
     private async Task RunAsync(Guid conversationId, QueuedTurn turn)
     {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        // Listed before the turn is marked running, so that a running turn can always be cancelled.
+        lock (_gate)
+        {
+            _answering[turn.TurnId] = cancel;
+        }
+
         try
         {
             var modelId = turn.Model ?? defaultModel;
-            conversations.StartTurn(conversationId, turn.TurnId, modelId);
+            if (!conversations.StartTurn(conversationId, turn.TurnId, modelId))
+            {
+                return;
+            }
+
             var request = new ModelRequest(
                 modelId, SystemPrompt: null, conversations.History(conversationId, turn.TurnId), Tools: []);
             var messageId = Guid.CreateVersion7();
             var reply = new StringBuilder();
             ReplyEnd? end = null;
-            await foreach (var output in model.ReplyAsync(request, _stopping.Token))
+            await foreach (var output in model.ReplyAsync(request, cancel.Token))
             {
                 switch (output)
                 {
@@ -149,13 +185,20 @@ public sealed class TurnRunner(
                 conversationId, new MessageData(messageId, turn.TurnId, MessageRoles.Assistant, reply.ToString()), end?.Usage);
             report(new TurnReport(conversationId, turn.TurnId, TurnStatuses.Completed, null));
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             await AbandonAsync(conversationId, turn.TurnId, TurnStatuses.Interrupted, null);
         }
         catch (Exception exception)
         {
             await AbandonAsync(conversationId, turn.TurnId, TurnStatuses.Failed, exception);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _answering.Remove(turn.TurnId);
+            }
         }
     }
 

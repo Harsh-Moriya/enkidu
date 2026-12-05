@@ -51,6 +51,32 @@ public sealed class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_running_turn_can_be_cancelled_only_through_its_own_conversation()
+    {
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+        var other = await _host.CreateConversationAsync();
+        using var stream = await _host.FollowAsync(id);
+        var turn = (await _host.PostAsync(id, "question")).TurnId;
+        _model.ReplyTo("question").TryWrite("half");
+        await stream.UntilAsync(EventTypes.MessageDelta);
+
+        foreach (var (conversation, asked) in new[] { (other, turn), (id, Guid.NewGuid()) })
+        {
+            using var refused = await _host.Client.PostAsync(ApiV1.CancelTurn(conversation, asked), content: null, Cancellation);
+            Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+            var problem = await refused.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+            Assert.Equal(ErrorCodes.TurnNotFound, problem.GetProperty("code").GetString());
+        }
+
+        using var cancelled = await _host.Client.PostAsync(ApiV1.CancelTurn(id, turn), content: null, Cancellation);
+
+        Assert.Equal(HttpStatusCode.Accepted, cancelled.StatusCode);
+        var ended = (await stream.UntilAsync(EventTypes.TurnCompleted))[^1];
+        Assert.Equal(new TurnCompletedData(turn, TurnStatuses.Interrupted), ApiTestHost.Data<TurnCompletedData>(ended));
+    }
+
+    [Fact]
     public async Task A_client_that_drops_mid_reply_resumes_where_it_left_off()
     {
         await _host.StartAsync(_model);

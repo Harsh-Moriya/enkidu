@@ -1,0 +1,86 @@
+using System.Text;
+using Enkidu.Contracts;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tools;
+
+namespace Enkidu.Core.Conversations;
+
+/// <summary>Answers a turn: asks the model, runs the tools it calls and asks again, until it answers in words.</summary>
+/// <param name="conversations">Where each step is stored as it happens.</param>
+/// <param name="model">Writes the replies.</param>
+/// <param name="tools">What the model may call.</param>
+/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder.</param>
+public sealed class AgentLoop(
+    ConversationStore conversations, IChatModel model, ToolRegistry tools, Func<string?, string> instructions)
+{
+    /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
+    internal const int MostSteps = 25;
+
+    /// <summary>Completes the turn with the model's answer.</summary>
+    /// <exception cref="ModelException">No answer could be had.</exception>
+    public async Task AnswerAsync(Guid conversationId, QueuedTurn turn, string modelId, CancellationToken cancellationToken)
+    {
+        var prompt = instructions(turn.WorkingDirectory);
+        var context = new ToolContext(turn.WorkingDirectory);
+        var messages = conversations.History(conversationId, turn.TurnId).ToList();
+        for (var step = 1; ; step++)
+        {
+            var messageId = Guid.CreateVersion7();
+            var text = new StringBuilder();
+            var calls = new List<ToolCall>();
+            ReplyEnd? end = null;
+            var request = new ModelRequest(modelId, prompt, [.. messages], tools.Definitions);
+            await foreach (var output in model.ReplyAsync(request, cancellationToken))
+            {
+                switch (output)
+                {
+                    case ReplyText { Text: var piece }:
+                        text.Append(piece);
+                        conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turn.TurnId, piece));
+                        break;
+
+                    case ReplyToolCall { Call: var call }:
+                        calls.Add(call);
+                        break;
+
+                    case ReplyEnd last:
+                        end = last;
+                        break;
+                }
+            }
+
+            var reply = new MessageData(messageId, turn.TurnId, MessageRoles.Assistant, text.ToString());
+            if (calls.Count == 0)
+            {
+                if (text.Length == 0)
+                {
+                    throw new ModelException(
+                        TurnErrorCodes.EmptyReply, $"The model returned no text (finish reason: {end?.FinishReason ?? "none"}).");
+                }
+
+                conversations.CompleteTurn(conversationId, reply, end?.Usage);
+                return;
+            }
+
+            conversations.CompleteStep(conversationId, reply, calls, end?.Usage);
+            if (step == MostSteps)
+            {
+                throw new ModelException(
+                    TurnErrorCodes.StepLimit, $"The model was still calling tools after {MostSteps} steps, so the turn was ended.");
+            }
+
+            messages.Add(new ModelMessage(MessageRoles.Assistant, reply.Content) { ToolCalls = calls });
+            foreach (var call in calls)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var resultId = Guid.CreateVersion7();
+                conversations.StartTool(conversationId, new ToolStartedData(turn.TurnId, call.Id, call.Name, call.Arguments));
+                var result = await tools.RunAsync(call, context, resultId, cancellationToken);
+                conversations.CompleteTool(
+                    conversationId,
+                    new ToolCompletedData(resultId, turn.TurnId, call.Id, call.Name, result.Failed, result.Output));
+                messages.Add(ToolMessage.ForModel(resultId, call.Id, call.Name, result.Output));
+            }
+        }
+    }
+}

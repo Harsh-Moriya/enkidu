@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai). It cannot yet read files or run tools.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), and they can read your files. They cannot yet change files or run commands.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ OPENROUTER_API_KEY=<your key>
 
 You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
-Each run starts a new conversation. Leave with `/exit`, Ctrl+D on an empty prompt, or Ctrl+C.
+Each run starts a new conversation, whose working folder is the one you are in. Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
 
 At a terminal the prompt is a small editor:
 
@@ -48,7 +48,8 @@ At a terminal the prompt is a small editor:
 | Enter | Send |
 | Shift+Enter | Start a new line |
 | Up and down arrows | Recall messages typed earlier in this run; nothing is saved to disk |
-| Ctrl+C | Throw away what is typed, or leave if the prompt is empty. During a reply, leave |
+| Ctrl+C | Throw away what is typed, or leave if the prompt is empty. During a reply, cancel it |
+| Esc | During a reply, cancel it. Other keys typed meanwhile appear at the next prompt |
 | Ctrl+D | Leave, if the prompt is empty |
 
 A pasted block of several lines stays one message until you press Enter. The editor turns pasted tabs into spaces and removes indentation that every line shares. On Linux, pasting with Ctrl+V needs `xsel`.
@@ -57,7 +58,9 @@ When input or output is a pipe or a file, each line is one message, and the chat
 
 A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
-The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: neither leaving nor pressing Ctrl+C ends it, and a reply in progress is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
+A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
+
+The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: leaving does not end it, and a reply still being written when the chat is closed, or ended by Ctrl+C while reading a pipe or a file, is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
 
 To stop the service:
 
@@ -68,6 +71,37 @@ dotnet run --no-build --project src/Enkidu -- stop
 On Windows a running service keeps its program files in use, so a build after a code change fails until you stop it. `--no-build` runs what is already built.
 
 The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
+
+## Tools
+
+The model can call tools while it answers, and is asked again with what they return until it replies in words. The chat shows each call:
+
+```
+> What does notes/current.txt say about the release?
+I'll take a look at that file.
+(read_file {"path": "notes/current.txt"})
+`notes/current.txt` doesn't say much about a release — it has three lines:
+
+- **owner:** build team
+- **codename:** heron
+- **status:** draft
+
+So there's a codename ("heron"), the responsible team (build team), and a status of "draft," but no release date, version number, or other details. If you were expecting more, the notes may be in another file — let me know and I can look.
+>
+```
+
+There is one tool so far.
+
+| Tool | What it does |
+|---|---|
+| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder |
+
+**It runs without asking you**, and it can read any file your account can, by its full path. What it reads is sent to your model's provider.
+
+- The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
+- A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
+- Output longer than 30,000 characters is cut to its start and end. The whole of it is kept in `state/tool-output/` in the home folder, where the model can read the rest.
+- A reply that is still calling tools after 25 steps is ended.
 
 ## Models
 
@@ -107,8 +141,9 @@ The first run creates what is missing and never overwrites your edits.
 | Location | Contents |
 |---|---|
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
-| `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Places for facts about you and for instructions; nothing reads them yet |
+| `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
+| `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
@@ -150,13 +185,14 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version and process id |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
-| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>"}` |
+| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>"}` |
 | `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
+| `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
 
 ### Conversations
 
-Each message you send starts a turn, in which the model replies. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected. A turn that cannot be started ends as `failed` without a `turn.started`, and while the service cannot store how a turn ended, it keeps trying.
+Each message you send starts a turn, in which the model replies, calling tools as it needs to. `workingDirectory` is a folder on the service's computer that relative paths start in. A message sent while a reply is running is accepted and answered afterwards, in the order sent. Replies carry on whether or not any client is connected. A turn that cannot be started ends as `failed` without a `turn.started`, and while the service cannot store how a turn ended, it keeps trying.
 
 PowerShell, with `$token` set as above:
 
@@ -180,7 +216,7 @@ curl -N -H "Authorization: Bearer $token" $url/$id/events
 Creating a conversation returns:
 
 ```json
-{"id":"01a2463f-9fd3-77c7-a9ec-ee5cb4239ae7","spaceId":null,"createdAt":"2026-12-05T12:48:24.5314682+00:00"}
+{"id":"01a246a9-c0ba-7dec-be53-69de78afbafa","spaceId":null,"createdAt":"2026-12-05T14:44:19.7700444+00:00","workingDirectory":null}
 ```
 
 Sending a message returns:
@@ -217,14 +253,28 @@ id: 4
 | `turn.queued` | A reply is waiting to run | `turnId` |
 | `turn.started` | The reply is being written | `turnId` |
 | `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
-| `message.completed` | The finished reply, in full | `messageId`, `turnId`, `role`, `content` |
+| `message.completed` | A finished reply, in full. A turn has one for each step; a step that only calls tools has no text | `messageId`, `turnId`, `role`, `content` |
+| `tool.started` | A tool the model called is being run | `turnId`, `callId`, `name`, `arguments` (JSON text as the model wrote it) |
+| `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content` |
 | `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted`; a failed turn may carry `error` |
+
+A call and its result, from a turn that read a file:
+
+```
+event: tool.started
+data: {"seq":9,"type":"tool.started","conversationId":"01a246a8-a7d0-7c88-b715-0c063113386c","createdAt":"2026-12-05T14:43:09.4215624+00:00","data":{"turnId":"01a246a8-a7ec-70ce-83b2-79240938c164","callId":"call_133f3b56dfd44ef99d6bf2072d982022","name":"read_file","arguments":"{\"path\": \"notes/current.txt\"}"}}
+id: 9
+
+event: tool.completed
+data: {"seq":10,"type":"tool.completed","conversationId":"01a246a8-a7d0-7c88-b715-0c063113386c","createdAt":"2026-12-05T14:43:09.4253084+00:00","data":{"messageId":"01a246a8-aded-7216-b6ab-884057076003","turnId":"01a246a8-a7ec-70ce-83b2-79240938c164","callId":"call_133f3b56dfd44ef99d6bf2072d982022","name":"read_file","failed":false,"content":"owner: build team\r\ncodename: heron\r\nstatus: draft\r\n"}}
+id: 10
+```
 
 An event's `id` is its number within the conversation. To resume after a disconnect, send the last one you saw in the `Last-Event-ID` header, or as `?after=<number>`. The header wins when both are present.
 
 Numbers always increase but can skip: once a reply is complete, its `message.delta` events are removed and `message.completed` stands for them. Treat its `content` as the reply, replacing whatever you assembled from the pieces. The pieces of a failed or interrupted reply are kept.
 
-Stopping the service ends the running reply as `interrupted` and closes open streams. Messages still waiting are answered when the service next starts.
+Cancelling a turn ends it as `interrupted`, whether it is running or still waiting. Stopping the service ends the running reply as `interrupted` and closes open streams. Messages still waiting are answered when the service next starts.
 
 ### Failed turns
 
@@ -246,6 +296,7 @@ The `error` of a failed turn has a `code` and a `message` written for the user, 
 | `provider_unreachable` | No connection, or it was lost during the reply |
 | `provider_timeout` | Nothing arrived for five minutes |
 | `empty_reply` | The model returned no text |
+| `step_limit` | The model was still calling tools after 25 steps |
 | `internal_error` | Enkidu failed; the log has the details |
 
 ### Errors
@@ -254,10 +305,11 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A missing or empty `content`, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |
+| `404` | `turn_not_found` | No such turn in that conversation |
 | `415` | `invalid_request` | A body not sent as `application/json` |
 | `500` | `internal_error` | The service failed; the log has the details |
 

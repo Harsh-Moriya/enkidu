@@ -30,8 +30,8 @@ public static class HomeBootstrap
     {
         OwnerOnlyDirectory.Create(paths.StateDirectory);
         CreateIfMissing(paths.ConfigFile, ConfigTemplate);
-        CreateIfMissing(Path.Combine(paths.Home, "USER.md"), UserTemplate);
-        CreateIfMissing(Path.Combine(paths.Home, "ENKIDU.md"), InstructionsTemplate);
+        CreateIfMissing(paths.UserFile, UserTemplate);
+        CreateIfMissing(paths.InstructionsFile, InstructionsTemplate);
     }
 
     private static void CreateIfMissing(string file, string content)

@@ -30,7 +30,7 @@ public sealed class DatabaseTests : IDisposable
         using var connection = _database.Open();
         var tables = connection.Query<string>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name");
         Assert.Equal(["conversations", "events", "messages", "turns"], tables);
-        Assert.Equal(2, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(3, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 
@@ -43,6 +43,37 @@ public sealed class DatabaseTests : IDisposable
         _database.Migrate();
 
         Assert.Equal(1, Count("conversations"));
+    }
+
+    [Fact]
+    public void Messages_stored_before_there_were_tools_keep_their_order_and_a_tools_output_may_join_them()
+    {
+        using var connection = _database.Open();
+        var assembly = typeof(Database).Assembly;
+        foreach (var script in assembly.GetManifestResourceNames().Where(name => name.StartsWith("Migrations/00")).Order().Take(2))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
+            connection.Execute(reader.ReadToEnd());
+        }
+
+        connection.Execute(
+            """
+            PRAGMA user_version = 2;
+            INSERT INTO conversations (id, created_at, updated_at) VALUES ('c', 'now', 'now');
+            INSERT INTO turns (id, conversation_id, status, created_at) VALUES ('t', 'c', 'completed', 'now');
+            INSERT INTO messages (rowid, id, conversation_id, turn_id, role, content, created_at)
+            VALUES (5, 'z', 'c', 't', 'user', 'asked', 'now'), (9, 'a', 'c', 't', 'assistant', 'answered', 'now');
+            """);
+
+        _database.Migrate();
+
+        const string insert =
+            "INSERT INTO messages (id, conversation_id, turn_id, role, content, data, created_at) VALUES (@id, 'c', 't', @role, 'x', '{}', 'now')";
+        connection.Execute(insert, new { id = "tool", role = "tool" });
+        Assert.Throws<SqliteException>(() => connection.Execute(insert, new { id = "other", role = "system" }));
+        Assert.Equal(
+            [(5L, "asked", null), (9L, "answered", null), (10L, "x", "{}")],
+            connection.Query<(long, string, string?)>("SELECT rowid, content, data FROM messages ORDER BY rowid"));
     }
 
     [Fact]

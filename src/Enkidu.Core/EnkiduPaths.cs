@@ -9,6 +9,12 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public string ConfigFile => Path.Combine(Home, "config.yaml");
 
+    /// <summary>Facts about the user.</summary>
+    public string UserFile => Path.Combine(Home, "USER.md");
+
+    /// <summary>The user's instructions to the assistant.</summary>
+    public string InstructionsFile => Path.Combine(Home, "ENKIDU.md");
+
     public string StateDirectory => Path.Combine(Home, "state");
 
     public string DatabaseFile => Path.Combine(StateDirectory, "enkidu.db");
@@ -18,6 +24,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     public string ServiceFile => Path.Combine(StateDirectory, "service.json");
 
     public string LogDirectory => Path.Combine(StateDirectory, "logs");
+
+    /// <summary>Holds the whole of each tool output too long to be given to a model.</summary>
+    public string ToolOutputDirectory => Path.Combine(StateDirectory, "tool-output");
 
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 

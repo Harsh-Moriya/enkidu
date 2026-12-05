@@ -28,7 +28,7 @@ public sealed class ConversationStoreTests : IDisposable
         Assert.Equal(
             new MessageData(posted.MessageId, posted.TurnId, MessageRoles.User, "hello"),
             TemporaryStore.Data<MessageData>(events[0]));
-        Assert.Equal(new QueuedTurn(posted.TurnId, null), Conversations.NextQueuedTurn(first));
+        Assert.Equal(new QueuedTurn(posted.TurnId, null, null), Conversations.NextQueuedTurn(first));
         Assert.Equal([1L, 2L], _store.Events.Read(second, after: 0).Select(e => e.Seq));
     }
 
@@ -86,6 +86,24 @@ public sealed class ConversationStoreTests : IDisposable
 
         var kept = Assert.Single(_store.Events.Read(id, after: 0), e => e.Type == EventTypes.MessageDelta);
         Assert.Equal("partial", TemporaryStore.Data<MessageDeltaData>(kept).Text);
+    }
+
+    [Fact]
+    public void A_turn_is_started_or_cancelled_while_waiting_but_never_both()
+    {
+        var id = Conversations.Create(spaceId: null).Id;
+        var cancelled = Conversations.PostMessage(id, "one")!.TurnId;
+        var started = Conversations.PostMessage(id, "two")!.TurnId;
+
+        Assert.True(Conversations.CancelQueuedTurn(id, cancelled));
+        // As a worker would that had picked the turn just before it was cancelled.
+        Assert.False(Conversations.StartTurn(id, cancelled, "test:model"));
+        Assert.True(Conversations.StartTurn(id, started, "test:model"));
+        Assert.False(Conversations.CancelQueuedTurn(id, started));
+
+        Assert.Equal(
+            [(EventTypes.TurnCompleted, cancelled), (EventTypes.TurnStarted, started)],
+            _store.Events.Read(id, after: 0).Skip(4).Select(e => (e.Type, e.Data.GetProperty("turnId").GetGuid())));
     }
 
     [Fact]

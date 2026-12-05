@@ -2,7 +2,7 @@ namespace Enkidu.Cli;
 
 /// <summary>Something typed into a chat.</summary>
 /// <param name="Text">What was typed, with its lines divided by line feeds.</param>
-/// <param name="Interrupted">Cancelled if Ctrl+C is pressed while this is being dealt with.</param>
+/// <param name="Interrupted">Cancelled if the user asks, while this is being dealt with, for it to stop.</param>
 internal sealed record ChatEntry(string Text, CancellationToken Interrupted = default);
 
 /// <summary>Reads what is typed next; null when the typing is over.</summary>

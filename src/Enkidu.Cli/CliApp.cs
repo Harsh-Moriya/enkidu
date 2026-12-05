@@ -81,7 +81,8 @@ public static class CliApp
         }
         return 0;
 
-        Task ChatSessionAsync(ReadEntry read) => new ChatSession(service, read, screen).RunAsync(CancellationToken.None);
+        Task ChatSessionAsync(ReadEntry read) =>
+            new ChatSession(service, Environment.CurrentDirectory, read, screen).RunAsync(CancellationToken.None);
     }
 
     // A Windows console otherwise passes text through a legacy code page, which loses most characters.

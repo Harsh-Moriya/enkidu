@@ -16,7 +16,12 @@ public static class ApiV1
     /// <summary>A server-sent event stream. <c>Last-Event-ID</c>, or else <c>?after=</c>, names the last event already seen.</summary>
     public const string EventsRoute = Conversations + "/{conversationId:guid}/events";
 
+    /// <summary>Asks for a turn to be ended early. Its <c>turn.completed</c> event says when it has.</summary>
+    public const string CancelTurnRoute = Conversations + "/{conversationId:guid}/turns/{turnId:guid}/cancel";
+
     public static string Messages(Guid conversationId) => $"{Conversations}/{conversationId}/messages";
+
+    public static string CancelTurn(Guid conversationId, Guid turnId) => $"{Conversations}/{conversationId}/turns/{turnId}/cancel";
 
     public static string Events(Guid conversationId) => $"{Conversations}/{conversationId}/events";
 }

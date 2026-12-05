@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
@@ -7,27 +8,31 @@ namespace Enkidu.Core.Conversations;
 
 /// <param name="TurnId">The turn.</param>
 /// <param name="Model">The conversation's own model; null when it uses the configured default.</param>
-public sealed record QueuedTurn(Guid TurnId, string? Model);
+/// <param name="WorkingDirectory">The conversation's folder; null when it has none.</param>
+public sealed record QueuedTurn(Guid TurnId, string? Model, string? WorkingDirectory);
 
 /// <summary>Conversations, their messages and turns. Every change a client can see is also appended as an event.</summary>
 public sealed class ConversationStore(Database database, EventLog events, TimeProvider time)
 {
     private const string InsertMessage =
         """
-        INSERT INTO messages (id, conversation_id, turn_id, role, content, created_at)
-        VALUES (@MessageId, @conversationId, @TurnId, @Role, @Content, @now)
+        INSERT INTO messages (id, conversation_id, turn_id, role, content, data, created_at)
+        VALUES (@MessageId, @conversationId, @TurnId, @Role, @Content, @data, @now)
         """;
 
     private const string TouchConversation = "UPDATE conversations SET updated_at = @now WHERE id = @conversationId";
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
-    public Conversation Create(Guid? spaceId)
+    public Conversation Create(Guid? spaceId, string? workingDirectory = null)
     {
-        var conversation = new Conversation(Guid.CreateVersion7(), spaceId, time.GetUtcNow());
+        var conversation = new Conversation(Guid.CreateVersion7(), spaceId, time.GetUtcNow(), workingDirectory);
         using var connection = database.Open();
         connection.Execute(
-            "INSERT INTO conversations (id, space_id, created_at, updated_at) VALUES (@Id, @SpaceId, @CreatedAt, @CreatedAt)",
+            """
+            INSERT INTO conversations (id, space_id, working_dir, created_at, updated_at)
+            VALUES (@Id, @SpaceId, @WorkingDirectory, @CreatedAt, @CreatedAt)
+            """,
             conversation);
         return conversation;
     }
@@ -52,7 +57,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         write.Execute(
             "INSERT INTO turns (id, conversation_id, status, created_at) VALUES (@TurnId, @conversationId, @status, @now)",
             new { message.TurnId, conversationId, status = TurnStatuses.Queued, now });
-        write.Execute(InsertMessage, new { message.MessageId, conversationId, message.TurnId, message.Role, message.Content, now });
+        Insert(write, conversationId, message);
         write.Append(conversationId, EventTypes.MessageCreated, message, Json.MessageData);
         write.Append(conversationId, EventTypes.TurnQueued, new TurnData(message.TurnId), Json.TurnData);
         return new PostMessageResponse(message.MessageId, message.TurnId);
@@ -65,7 +70,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         // The row id gives the order of insertion, which the clock cannot disturb.
         return connection.QueryFirstOrDefault<QueuedTurn>(
             """
-            SELECT t.id AS turn_id, c.model
+            SELECT t.id AS turn_id, c.model, c.working_dir AS working_directory
             FROM turns t
             JOIN conversations c ON c.id = t.conversation_id
             WHERE t.conversation_id = @conversationId AND t.status = @status
@@ -76,22 +81,47 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     }
 
     /// <summary>What the model is given to answer a turn: the messages of earlier turns, then the turn's own.</summary>
+    /// <remarks>
+    /// Every call a model made is followed by a result, as providers demand, though its turn may have ended
+    /// before there was one.
+    /// </remarks>
     public IReadOnlyList<ModelMessage> History(Guid conversationId, Guid turnId)
     {
         using var connection = database.Open();
         // By turn, because a message queued behind a reply is stored before that reply is.
-        return connection
-            .Query<(string Role, string Content)>(
-                """
-                SELECT m.role, m.content
-                FROM messages m
-                JOIN turns t ON t.id = m.turn_id
-                WHERE m.conversation_id = @conversationId AND t.rowid <= (SELECT rowid FROM turns WHERE id = @turnId)
-                ORDER BY t.rowid, m.rowid
-                """,
-                new { conversationId, turnId })
-            .Select(message => new ModelMessage(message.Role, message.Content))
-            .ToArray();
+        var stored = connection.Query<(string Id, string Role, string Content, string? Data)>(
+            """
+            SELECT m.id, m.role, m.content, m.data
+            FROM messages m
+            JOIN turns t ON t.id = m.turn_id
+            WHERE m.conversation_id = @conversationId AND t.rowid <= (SELECT rowid FROM turns WHERE id = @turnId)
+            ORDER BY t.rowid, m.rowid
+            """,
+            new { conversationId, turnId });
+
+        var history = new List<ModelMessage>();
+        var unanswered = new List<string>();
+        foreach (var message in stored)
+        {
+            var details = message.Data is null
+                ? new MessageDetails()
+                : JsonSerializer.Deserialize(message.Data, MessageDetailsJson.Default.MessageDetails)!;
+            if (message.Role == MessageRoles.Tool)
+            {
+                unanswered.Remove(details.CallId!);
+                history.Add(ToolMessage.ForModel(Guid.Parse(message.Id), details.CallId!, details.Tool!, message.Content));
+                continue;
+            }
+
+            // The history ends with the turn's own message, so no call is left unanswered after the loop.
+            history.AddRange(unanswered.Select(ToolMessage.Unfinished));
+            unanswered.Clear();
+            var calls = details.ToolCalls ?? [];
+            history.Add(new ModelMessage(message.Role, message.Content) { ToolCalls = calls });
+            unanswered.AddRange(calls.Select(call => call.Id));
+        }
+
+        return history;
     }
 
     public IReadOnlyList<Guid> ConversationsWithQueuedTurns()
@@ -103,12 +133,40 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             .ToArray();
     }
 
-    public void StartTurn(Guid conversationId, Guid turnId, string model) => events.Write(write =>
+    public bool HasTurn(Guid conversationId, Guid turnId)
     {
-        write.Execute(
-            "UPDATE turns SET status = @status, started_at = @now, model = @model WHERE id = @turnId",
-            new { status = TurnStatuses.Running, now = write.Now, model, turnId });
+        using var connection = database.Open();
+        return connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM turns WHERE id = @turnId AND conversation_id = @conversationId)",
+            new { conversationId, turnId });
+    }
+
+    /// <summary>Marks a waiting turn as running. False when it is no longer waiting, having been cancelled.</summary>
+    public bool StartTurn(Guid conversationId, Guid turnId, string model) => events.Write(write =>
+    {
+        var started = write.Execute(
+            "UPDATE turns SET status = @status, started_at = @now, model = @model WHERE id = @turnId AND status = @waiting",
+            new { status = TurnStatuses.Running, now = write.Now, model, turnId, waiting = TurnStatuses.Queued });
+        if (started == 0)
+        {
+            return false;
+        }
+
         write.Append(conversationId, EventTypes.TurnStarted, new TurnData(turnId), Json.TurnData);
+        return true;
+    });
+
+    /// <summary>Ends a turn that has not started. False when it is no longer waiting.</summary>
+    public bool CancelQueuedTurn(Guid conversationId, Guid turnId) => events.Write(write =>
+    {
+        var waiting = write.Query<long>(
+            "SELECT 1 FROM turns WHERE id = @turnId AND status = @status", new { turnId, status = TurnStatuses.Queued });
+        if (!waiting.Any())
+        {
+            return false;
+        }
+
+        End(write, conversationId, turnId, TurnStatuses.Interrupted);
         return true;
     });
 
@@ -118,21 +176,38 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
-    /// <summary>Stores the whole reply in place of its chunks and completes the turn, all or nothing.</summary>
+    /// <summary>Stores the answer in place of its chunks and completes the turn, all or nothing.</summary>
     public void CompleteTurn(Guid conversationId, MessageData reply, ModelUsage? usage) => events.Write(write =>
     {
-        var now = write.Now;
-        write.Execute(InsertMessage, new { reply.MessageId, conversationId, reply.TurnId, reply.Role, reply.Content, now });
-        write.Execute(TouchConversation, new { now, conversationId });
-        // Appended before the chunks go, so their numbers are never handed out again.
-        write.Append(conversationId, EventTypes.MessageCompleted, reply, Json.MessageData);
-        write.Execute(
-            "DELETE FROM events WHERE conversation_id = @conversationId AND type = @type AND data ->> 'messageId' = @MessageId",
-            new { conversationId, type = EventTypes.MessageDelta, reply.MessageId });
-        write.Execute(
-            "UPDATE turns SET input_tokens = @InputTokens, output_tokens = @OutputTokens, cost_usd = @CostUsd WHERE id = @TurnId",
-            new { usage?.InputTokens, usage?.OutputTokens, usage?.CostUsd, reply.TurnId });
+        StoreReply(write, conversationId, reply, [], usage);
         End(write, conversationId, reply.TurnId, TurnStatuses.Completed);
+        return true;
+    });
+
+    /// <summary>Stores a reply that calls tools, in place of its chunks. The turn goes on.</summary>
+    public void CompleteStep(Guid conversationId, MessageData reply, IReadOnlyList<ToolCall> calls, ModelUsage? usage) =>
+        events.Write(write =>
+        {
+            StoreReply(write, conversationId, reply, calls, usage);
+            return true;
+        });
+
+    public void StartTool(Guid conversationId, ToolStartedData call) => events.Write(write =>
+    {
+        write.Append(conversationId, EventTypes.ToolStarted, call, Json.ToolStartedData);
+        return true;
+    });
+
+    /// <summary>Stores what a tool returned.</summary>
+    public void CompleteTool(Guid conversationId, ToolCompletedData result) => events.Write(write =>
+    {
+        Insert(
+            write,
+            conversationId,
+            new MessageData(result.MessageId, result.TurnId, MessageRoles.Tool, result.Content),
+            new MessageDetails(CallId: result.CallId, Tool: result.Name, Failed: result.Failed));
+        write.Execute(TouchConversation, new { now = write.Now, conversationId });
+        write.Append(conversationId, EventTypes.ToolCompleted, result, Json.ToolCompletedData);
         return true;
     });
 
@@ -159,6 +234,39 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
 
         return true;
     });
+
+    private static void StoreReply(
+        EventWrite write, Guid conversationId, MessageData reply, IReadOnlyList<ToolCall> calls, ModelUsage? usage)
+    {
+        Insert(write, conversationId, reply, calls.Count == 0 ? null : new MessageDetails(ToolCalls: calls));
+        write.Execute(TouchConversation, new { now = write.Now, conversationId });
+        // Appended before the chunks go, so their numbers are never handed out again.
+        write.Append(conversationId, EventTypes.MessageCompleted, reply, Json.MessageData);
+        write.Execute(
+            "DELETE FROM events WHERE conversation_id = @conversationId AND type = @type AND data ->> 'messageId' = @MessageId",
+            new { conversationId, type = EventTypes.MessageDelta, reply.MessageId });
+        if (usage is not null)
+        {
+            // A turn's use is that of all its steps. A price that no step reports stays unknown.
+            write.Execute(
+                """
+                UPDATE turns SET
+                  input_tokens = IFNULL(input_tokens, 0) + @InputTokens,
+                  output_tokens = IFNULL(output_tokens, 0) + @OutputTokens,
+                  cost_usd = IIF(@CostUsd IS NULL, cost_usd, IFNULL(cost_usd, 0) + @CostUsd)
+                WHERE id = @TurnId
+                """,
+                new { usage.InputTokens, usage.OutputTokens, usage.CostUsd, reply.TurnId });
+        }
+    }
+
+    private static void Insert(EventWrite write, Guid conversationId, MessageData message, MessageDetails? details = null)
+    {
+        var data = details is null ? null : JsonSerializer.Serialize(details, MessageDetailsJson.Default.MessageDetails);
+        write.Execute(
+            InsertMessage,
+            new { message.MessageId, conversationId, message.TurnId, message.Role, message.Content, data, now = write.Now });
+    }
 
     private static void End(EventWrite write, Guid conversationId, Guid turnId, string status, TurnError? error = null)
     {

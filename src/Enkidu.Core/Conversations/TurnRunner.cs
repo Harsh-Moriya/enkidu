@@ -1,4 +1,3 @@
-using System.Text;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 
@@ -13,8 +12,12 @@ namespace Enkidu.Core.Conversations;
 public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status, Exception? Error, TimeSpan? RetryIn = null);
 
 /// <summary>Answers queued turns, one at a time within a conversation, whether or not any client is connected.</summary>
+/// <param name="conversations">The turns and what is said in them.</param>
+/// <param name="agent">Answers each turn.</param>
+/// <param name="defaultModel">Answers conversations that name no model of their own.</param>
+/// <param name="report">Told how each turn ended, for the log.</param>
 public sealed class TurnRunner(
-    ConversationStore conversations, IChatModel model, string defaultModel, Action<TurnReport> report)
+    ConversationStore conversations, AgentLoop agent, string defaultModel, Action<TurnReport> report)
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
@@ -22,6 +25,7 @@ public sealed class TurnRunner(
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Task> _workers = [];
     private readonly HashSet<Guid> _woken = [];
+    private readonly Dictionary<Guid, CancellationTokenSource> _answering = [];
     private readonly CancellationTokenSource _stopping = new();
     private bool _stopped;
 
@@ -60,6 +64,30 @@ public sealed class TurnRunner(
                 _workers.Add(conversationId, Task.Run(() => WorkAsync(conversationId)));
             }
         }
+    }
+
+    /// <summary>
+    /// Ends a turn early, as interrupted. A waiting turn has ended when this returns; a running one is told to
+    /// stop. A turn that is over is left as it is.
+    /// </summary>
+    public async Task CancelAsync(Guid conversationId, Guid turnId)
+    {
+        if (conversations.CancelQueuedTurn(conversationId, turnId))
+        {
+            return;
+        }
+
+        var cancelled = Task.CompletedTask;
+        lock (_gate)
+        {
+            if (_answering.TryGetValue(turnId, out var turn))
+            {
+                // Marks it cancelled here and now, and runs what that sets off outside the lock.
+                cancelled = turn.CancelAsync();
+            }
+        }
+
+        await cancelled;
     }
 
     /// <summary>Interrupts running turns and waits for them to be recorded. Queued turns stay queued.</summary>
@@ -115,47 +143,38 @@ public sealed class TurnRunner(
 
     private async Task RunAsync(Guid conversationId, QueuedTurn turn)
     {
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        // Listed before the turn is marked running, so that a running turn can always be cancelled.
+        lock (_gate)
+        {
+            _answering[turn.TurnId] = cancel;
+        }
+
         try
         {
             var modelId = turn.Model ?? defaultModel;
-            conversations.StartTurn(conversationId, turn.TurnId, modelId);
-            var request = new ModelRequest(
-                modelId, SystemPrompt: null, conversations.History(conversationId, turn.TurnId), Tools: []);
-            var messageId = Guid.CreateVersion7();
-            var reply = new StringBuilder();
-            ReplyEnd? end = null;
-            await foreach (var output in model.ReplyAsync(request, _stopping.Token))
+            if (!conversations.StartTurn(conversationId, turn.TurnId, modelId))
             {
-                switch (output)
-                {
-                    case ReplyText { Text: var text }:
-                        reply.Append(text);
-                        conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turn.TurnId, text));
-                        break;
-
-                    case ReplyEnd last:
-                        end = last;
-                        break;
-                }
+                return;
             }
 
-            if (reply.Length == 0)
-            {
-                throw new ModelException(
-                    TurnErrorCodes.EmptyReply, $"The model returned no text (finish reason: {end?.FinishReason ?? "none"}).");
-            }
-
-            conversations.CompleteTurn(
-                conversationId, new MessageData(messageId, turn.TurnId, MessageRoles.Assistant, reply.ToString()), end?.Usage);
+            await agent.AnswerAsync(conversationId, turn, modelId, cancel.Token);
             report(new TurnReport(conversationId, turn.TurnId, TurnStatuses.Completed, null));
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             await AbandonAsync(conversationId, turn.TurnId, TurnStatuses.Interrupted, null);
         }
         catch (Exception exception)
         {
             await AbandonAsync(conversationId, turn.TurnId, TurnStatuses.Failed, exception);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _answering.Remove(turn.TurnId);
+            }
         }
     }
 

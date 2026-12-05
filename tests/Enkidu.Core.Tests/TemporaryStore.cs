@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Tests;
 
@@ -24,6 +26,13 @@ internal sealed class TemporaryStore : IDisposable
     public EventLog Events { get; }
 
     public ConversationStore Conversations { get; }
+
+    /// <summary>A loop over this store whose system prompt names the working folder.</summary>
+    public AgentLoop Agent(IChatModel model, params Tool[] tools) => new(
+        Conversations,
+        model,
+        new ToolRegistry(tools, new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory),
+        folder => $"Working in {folder}.");
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 

@@ -31,6 +31,7 @@ public sealed class ChatTests : IAsyncLifetime
         _deadline.CancelAfter(TimeSpan.FromSeconds(60));
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(_home.Paths.ConfigFile, $"service:\n  port: {_port}\n");
+        File.WriteAllText(_home.Paths.InstructionsFile, "Mind the cedar.");
         return ValueTask.CompletedTask;
     }
 
@@ -63,9 +64,13 @@ public sealed class ChatTests : IAsyncLifetime
         using var asked = JsonDocument.Parse(body);
         // The built-in model is asked not to reason, which the service reads from its settings.
         Assert.Equal("none", asked.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());
-        Assert.Equal(
-            ["héllo ✓", Reply, "again"],
-            asked.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("content").GetString()));
+        var messages = asked.RootElement.GetProperty("messages").EnumerateArray().ToArray();
+        Assert.Equal("system", messages[0].GetProperty("role").GetString());
+        Assert.Contains("Mind the cedar.", messages[0].GetProperty("content").GetString());
+        // The chat's own folder, not the service's.
+        Assert.Contains($"The working folder is {Root},", messages[0].GetProperty("content").GetString());
+        Assert.Equal("read_file", asked.RootElement.GetProperty("tools")[0].GetProperty("function").GetProperty("name").GetString());
+        Assert.Equal(["héllo ✓", Reply, "again"], messages[1..].Select(m => m.GetProperty("content").GetString()));
         Assert.Contains("Starting the enkidu service", first.Errors);
         var service = await FindServiceAsync(_deadline.Token);
         Assert.NotNull(service);

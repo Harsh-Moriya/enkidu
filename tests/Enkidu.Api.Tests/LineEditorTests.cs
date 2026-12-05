@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Enkidu.Cli;
 using PrettyPrompt.Consoles;
 
@@ -49,6 +50,24 @@ public sealed class LineEditorTests
         Assert.Null(await ReadAsync(editor));
     }
 
+    [Fact]
+    public async Task Esc_during_a_reply_asks_it_to_stop_and_other_keys_reach_the_next_prompt()
+    {
+        await using var editor = new LineEditor(_keyboard);
+        _keyboard.Type("go");
+        _keyboard.Press(Enter);
+        var entry = (await ReadAsync(editor))!;
+        Assert.False(entry.Interrupted.IsCancellationRequested);
+        var asked = new TaskCompletionSource();
+        using var registration = entry.Interrupted.Register(asked.SetResult);
+
+        _keyboard.PressAhead(Key(ConsoleKey.X, 'x'), Key(ConsoleKey.Escape, '\u001b'), Key(ConsoleKey.Y, 'y'));
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        _keyboard.Press(Enter);
+
+        Assert.Equal("xy", (await ReadAsync(editor))?.Text);
+    }
+
     // Reading keys blocks, so a prompt that wants more of them than were pressed must not block the test.
     private static Task<ChatEntry?> ReadAsync(LineEditor editor) =>
         Task.Run(() => editor.ReadAsync(TestContext.Current.CancellationToken))
@@ -65,7 +84,8 @@ public sealed class LineEditorTests
     /// <summary>A terminal whose keys are pressed one at a time and whose screen nobody reads.</summary>
     private sealed class Keyboard : IConsole
     {
-        private readonly Queue<ConsoleKeyInfo> _pressed = new();
+        private readonly ConcurrentQueue<ConsoleKeyInfo> _pressed = new();
+        private volatile bool _ahead;
 
         public void Press(params ConsoleKeyInfo[] keys)
         {
@@ -78,10 +98,22 @@ public sealed class LineEditorTests
         public void Type(string text) =>
             Press([.. text.Select(c => Key(c == ' ' ? ConsoleKey.Spacebar : ConsoleKey.A + (char.ToUpperInvariant(c) - 'A'), c))]);
 
-        // Keys that arrive together would be taken for pasted text.
-        public bool KeyAvailable => false;
+        /// <summary>Presses keys before anything asks for them, as typing during a reply does.</summary>
+        public void PressAhead(params ConsoleKeyInfo[] keys)
+        {
+            Press(keys);
+            _ahead = true;
+        }
 
-        public ConsoleKeyInfo ReadKey(bool intercept) => _pressed.Dequeue();
+        // Otherwise no key is waiting, since keys that arrive together are taken for pasted text.
+        public bool KeyAvailable => _ahead && !_pressed.IsEmpty;
+
+        public ConsoleKeyInfo ReadKey(bool intercept)
+        {
+            Assert.True(_pressed.TryDequeue(out var key), "The prompt wanted more keys than were pressed.");
+            _ahead &= !_pressed.IsEmpty;
+            return key;
+        }
 
         public int CursorTop => 0;
         public int BufferWidth => 80;

@@ -4,6 +4,7 @@ using Enkidu.Core;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Tools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -79,11 +80,12 @@ public sealed class EnkiduService : IAsyncDisposable
             var conversations = new ConversationStore(database, events, TimeProvider.System);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
-            var turns = new TurnRunner(
+            var agent = new AgentLoop(
                 conversations,
                 model ?? Providers(paths, config, secrets, environment, logger),
-                config.DefaultModel,
-                report => LogTurn(logger, report));
+                new ToolRegistry([ReadFileTool.Create()], secrets, paths.ToolOutputDirectory),
+                folder => SystemPrompt.Build(paths, TimeProvider.System, folder));
+            var turns = new TurnRunner(conversations, agent, config.DefaultModel, report => LogTurn(logger, report));
             app = BuildApp(
                 logger, () => token = secrets.CurrentApiToken(token), port ?? config.ServicePort, conversations, events, turns);
             await app.StartAsync(cancellationToken);

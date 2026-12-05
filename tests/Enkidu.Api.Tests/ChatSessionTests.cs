@@ -50,6 +50,30 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_file_the_model_reads_in_the_chats_folder_is_shown_as_it_happens()
+    {
+        var missing = "{ \"path\":\n    \"" + new string('x', 150) + "\" }";
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
+            [new ReplyText("Not there yet.\n"), ListedModel.Calls("2", "read_file", missing), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("It is heron."));
+        await _host.StartAsync(model);
+        File.WriteAllText(Path.Combine(_host.Paths.Home, "notes.txt"), "codename: heron");
+
+        await ChatAsync(_host.Service.Address, "which?\n");
+
+        Assert.Contains("codename: heron", model.Requests.ElementAt(1).Messages[^1].Content);
+        var lines = _screen.Text.Split('\n');
+        Assert.Equal("> (read_file {\"path\":\"notes.txt\"})", lines[1]);
+        Assert.Equal("Not there yet.", lines[2]);
+        // However the model laid them out, long arguments and reasons are cut to a line.
+        Assert.Equal($"(read_file {{ \"path\": \"{new string('x', 89)}...)", lines[3]);
+        Assert.StartsWith("(read_file failed: There is no file ", lines[4]);
+        Assert.EndsWith("...)", lines[4]);
+        Assert.Equal(["It is heron.", "> ", ""], lines[5..]);
+    }
+
+    [Fact]
     public async Task Commands_are_handled_by_the_chat_and_only_messages_are_sent()
     {
         _model.Answer("/etc/hosts is missing", "noted");
@@ -114,23 +138,22 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_interrupt_during_a_reply_leaves_the_chat_and_the_reply_carries_on()
+    public async Task An_interrupt_during_a_reply_cancels_it_and_the_chat_goes_on()
     {
         _model.ReplyTo("question").TryWrite("half");
+        _model.Answer("another", "answered");
         using var interrupt = new CancellationTokenSource();
+        var typed = new Queue<ChatEntry>([new ChatEntry("question", interrupt.Token), new ChatEntry("another")]);
         var chat = ChatAsync(
             _host.Service.Address,
-            _ => Task.FromResult<ChatEntry?>(new ChatEntry("question", interrupt.Token)),
+            _ => Task.FromResult(typed.TryDequeue(out var next) ? next : null),
             new ChatScreen(_screen));
         await _screen.ShowsAsync("half", _deadline.Token);
 
         await interrupt.CancelAsync();
         await chat;
-        // Whatever comes next at the terminal starts on a line of its own.
-        Assert.EndsWith("half\n", _screen.Text);
-        _model.ReplyTo("question").Complete();
 
-        await WaitForCompletionAsync();
+        Assert.EndsWith("half\n(The reply was interrupted.)\nanswered\n", _screen.Text);
     }
 
     [Fact]
@@ -182,7 +205,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
     private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
-        await new ChatSession(service, read, screen).RunAsync(_deadline.Token);
+        Directory.CreateDirectory(_host.Paths.Home);
+        await new ChatSession(service, _host.Paths.Home, read, screen).RunAsync(_deadline.Token);
     }
 
     private async Task WaitForCompletionAsync()

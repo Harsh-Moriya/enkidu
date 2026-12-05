@@ -71,9 +71,13 @@ internal sealed class ServiceClient : IDisposable
         }
     }
 
-    public async Task<Conversation> CreateConversationAsync(CancellationToken cancellationToken)
+    public async Task<Conversation> CreateConversationAsync(string workingDirectory, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsync(ApiV1.Conversations, content: null, cancellationToken);
+        using var response = await _http.PostAsJsonAsync(
+            ApiV1.Conversations,
+            new CreateConversationRequest(SpaceId: null, workingDirectory),
+            Json.CreateConversationRequest,
+            cancellationToken);
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.Conversation, cancellationToken))!;
     }
@@ -84,6 +88,12 @@ internal sealed class ServiceClient : IDisposable
             ApiV1.Messages(conversationId), new PostMessageRequest(content), Json.PostMessageRequest, cancellationToken);
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.PostMessageResponse, cancellationToken))!;
+    }
+
+    public async Task CancelTurnAsync(Guid conversationId, Guid turnId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(ApiV1.CancelTurn(conversationId, turnId), content: null, cancellationToken);
+        Require(response);
     }
 
     public async Task StopServiceAsync(CancellationToken cancellationToken)

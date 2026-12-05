@@ -104,7 +104,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task A_queue_that_cannot_be_read_is_reported_and_retried_until_it_can_be()
     {
         var reported = new TaskCompletionSource<TurnReport>();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, report => reported.TrySetResult(report));
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, report => reported.TrySetResult(report));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         var turn = Conversations.PostMessage(id, "one")!.TurnId;
@@ -142,7 +142,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task An_end_that_cannot_be_recorded_is_retried_without_holding_up_a_stop(bool stop)
     {
         var retrying = new TaskCompletionSource();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, report =>
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, report =>
         {
             _reports.Enqueue(report);
             if (report.RetryIn is not null)
@@ -177,7 +177,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task Writes_that_keep_failing_are_retried_less_and_less_often()
     {
         var waits = Channel.CreateUnbounded<TimeSpan>();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, report =>
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, report =>
         {
             if (report.RetryIn is { } wait)
             {
@@ -265,11 +265,86 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cancelling_a_running_turn_interrupts_it_and_the_next_one_runs()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(id, "one")!.TurnId;
+        var next = Conversations.PostMessage(id, "two")!.TurnId;
+        _model.ReplyTo("one").TryWrite("half a ");
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.MessageDelta);
+
+        await runner.CancelAsync(id, running);
+        var events = await _store.UntilEndOfAsync(id, running);
+        _model.Answer("two", "later");
+        var after = await _store.UntilEndOfAsync(id, next);
+        var stored = _store.Events.Read(id, after: 0).Count;
+        // Over already, so nothing more is said of it.
+        await runner.CancelAsync(id, running);
+
+        Assert.Equal(new TurnCompletedData(running, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(events[^1]));
+        Assert.Contains(events, e => e.Type == EventTypes.MessageDelta);
+        Assert.Equal(new TurnCompletedData(next, TurnStatuses.Completed), TemporaryStore.Data<TurnCompletedData>(after[^1]));
+        Assert.Equal(stored, _store.Events.Read(id, after: 0).Count);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_waiting_turn_ends_it_without_asking_the_model()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(id, "one")!.TurnId;
+        var waiting = Conversations.PostMessage(id, "two")!.TurnId;
+        runner.Wake(id);
+        await _store.UntilAsync(id, e => e.Type == EventTypes.TurnStarted);
+
+        await runner.CancelAsync(id, waiting);
+
+        var ended = _store.Events.Read(id, after: 0)[^1];
+        Assert.Equal(new TurnCompletedData(waiting, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(ended));
+        _model.Answer("one", "reply");
+        await _store.UntilEndOfAsync(id, running);
+        await runner.StopAsync();
+        Assert.Single(_model.Requests);
+        Assert.Null(Conversations.NextQueuedTurn(id));
+    }
+
+    [Fact]
+    public async Task A_turn_cancelled_just_as_it_was_about_to_start_is_not_answered()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "one")!.TurnId;
+        // Stands in for a cancel that lands between the worker picking the turn and starting it.
+        Execute(
+            """
+            CREATE TRIGGER cancelled BEFORE UPDATE ON turns WHEN NEW.status = 'running'
+            BEGIN
+              UPDATE turns SET status = 'interrupted' WHERE id = NEW.id;
+              SELECT RAISE(IGNORE);
+            END
+            """);
+
+        runner.Wake(id);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (Conversations.NextQueuedTurn(id) is not null || runner.WorkingConversations > 0)
+        {
+            await Task.Delay(10, deadline.Token);
+        }
+
+        Assert.Empty(_model.Requests);
+        Assert.Empty(_reports);
+        Assert.Equal(turn, TemporaryStore.Data<TurnData>(_store.Events.Read(id, after: 0)[^1]).TurnId);
+    }
+
+    [Fact]
     public async Task A_turn_does_not_run_in_the_context_of_whoever_woke_its_conversation()
     {
         var caller = new AsyncLocal<string?>();
         var seenByTurn = new TaskCompletionSource<string?>();
-        var runner = new TurnRunner(Conversations, _model, DefaultModel, _ => seenByTurn.TrySetResult(caller.Value));
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, _ => seenByTurn.TrySetResult(caller.Value));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         Conversations.PostMessage(id, "one");
@@ -322,6 +397,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
         }
 
         Assert.Equal([DefaultModel, "test:chosen"], _model.Requests.Select(request => request.Model));
+        Assert.All(_model.Requests, request => Assert.Equal("Working in .", request.SystemPrompt));
         using var connection = _store.Database.Open();
         Assert.Equal(
             [(DefaultModel, 120L, 30L, 0.0004), ("test:chosen", 120L, 30L, 0.0004)],
@@ -367,7 +443,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
     private TurnRunner Runner(IChatModel model)
     {
-        var runner = new TurnRunner(Conversations, model, DefaultModel, _reports.Enqueue);
+        var runner = new TurnRunner(Conversations, _store.Agent(model), DefaultModel, _reports.Enqueue);
         _runners.Add(runner);
         return runner;
     }

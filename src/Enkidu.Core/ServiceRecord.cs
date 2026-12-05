@@ -11,9 +11,8 @@ public sealed record ServiceRecord(Uri Address, int ProcessId)
     {
         try
         {
-            // Shared for writing and deletion, so that reading never gets in a starting or stopping service's way.
-            using var file = new FileStream(
-                paths.ServiceFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            // Shared, so that reading never gets in a starting or stopping service's way.
+            using var file = SharedFile.OpenRead(paths.ServiceFile);
             var record = JsonSerializer.Deserialize<ServiceRecord>(file)!;
             // Throws for a record left behind by a service that died.
             using var process = Process.GetProcessById(record.ProcessId);

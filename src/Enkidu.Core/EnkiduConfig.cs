@@ -29,7 +29,7 @@ public sealed record EnkiduConfig(int ServicePort)
         try
         {
             // A file holding only comments deserializes to null.
-            return deserializer.Deserialize<Document?>(File.ReadAllText(file));
+            return deserializer.Deserialize<Document?>(SharedFile.ReadAllText(file));
         }
         catch (YamlException exception)
         {

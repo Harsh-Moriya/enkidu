@@ -54,7 +54,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         }
 
         string? found = null;
-        foreach (var line in File.ReadLines(paths.SecretsFile))
+        foreach (var line in SharedFile.ReadAllText(paths.SecretsFile).Split('\n'))
         {
             var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
             if (parts.Length == 2 && parts[0] == name)

@@ -126,6 +126,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         await interrupt.CancelAsync();
         await chat;
+        // Whatever comes next at the terminal starts on a line of its own.
+        Assert.EndsWith("half\n", _screen.Text);
         _model.ReplyTo("question").Complete();
 
         await WaitForCompletionAsync();

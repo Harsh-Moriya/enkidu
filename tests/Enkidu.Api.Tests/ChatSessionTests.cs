@@ -1,0 +1,116 @@
+using System.Text;
+using Dapper;
+using Enkidu.Cli;
+using Enkidu.Core.Storage;
+using Enkidu.Core.Tests;
+
+namespace Enkidu.Api.Tests;
+
+public sealed class ChatSessionTests : IAsyncLifetime
+{
+    private readonly ApiTestHost _host = new();
+    private readonly ScriptedModel _model = new();
+    private readonly Screen _screen = new();
+    private readonly CancellationTokenSource _deadline =
+        CancellationTokenSource.CreateLinkedTokenSource(ApiTestHost.Cancellation);
+
+    public async ValueTask InitializeAsync()
+    {
+        _deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        await _host.StartAsync(_model);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _host.DisposeAsync();
+        _deadline.Dispose();
+    }
+
+    [Fact]
+    public async Task Each_line_is_answered_in_turn_and_a_failed_reply_does_not_end_the_chat()
+    {
+        _model.ReplyTo("one").TryWrite("half");
+        _model.ReplyTo("one").Complete(new TimeoutException("model gave up"));
+        _model.Answer("two", "all of it");
+
+        await ChatAsync(_host.Service.Address, "one\n\n   \ntwo\n/exit\nnever sent\n");
+
+        Assert.Equal(
+            "Type a message. /exit leaves, and the service keeps running.\n"
+            + "> half\n(The reply failed. The service log has the details.)\n"
+            + "> > > all of it\n"
+            + "> ",
+            _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_reply_finished_while_the_connection_was_down_is_shown_whole_and_once()
+    {
+        using var link = new SeverableLink(_host.Service.Address);
+        _model.ReplyTo("question").TryWrite("alpha ");
+        var chat = ChatAsync(link.Address, "question\n");
+        await _screen.ShowsAsync("alpha ", _deadline.Token);
+
+        link.Sever();
+        _model.Answer("question", "beta");
+        // Completion removes the pieces, so only the full reply can supply what was missed.
+        await WaitForCompletionAsync();
+        link.Restore();
+        await chat;
+
+        Assert.Contains("> alpha beta\n> \n", _screen.Text);
+    }
+
+    private async Task ChatAsync(Uri address, string typed)
+    {
+        using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
+        await new ChatSession(service, new StringReader(typed), _screen).RunAsync(_deadline.Token);
+    }
+
+    private async Task WaitForCompletionAsync()
+    {
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        while (connection.ExecuteScalar<long>("SELECT COUNT(*) FROM turns WHERE status = 'completed'") == 0)
+        {
+            await Task.Delay(20, _deadline.Token);
+        }
+    }
+
+    /// <summary>What the chat has written, readable while it is still writing.</summary>
+    private sealed class Screen : TextWriter
+    {
+        private readonly StringBuilder _text = new();
+
+        public Screen() => NewLine = "\n";
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public string Text
+        {
+            get
+            {
+                lock (_text)
+                {
+                    return _text.ToString();
+                }
+            }
+        }
+
+        public override void Write(char value)
+        {
+            lock (_text)
+            {
+                _text.Append(value);
+            }
+        }
+
+        public async Task ShowsAsync(string expected, CancellationToken cancellationToken)
+        {
+            while (!Text.Contains(expected))
+            {
+                await Task.Delay(20, cancellationToken);
+            }
+        }
+    }
+}

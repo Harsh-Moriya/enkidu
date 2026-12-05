@@ -1,5 +1,4 @@
 using System.Text;
-using System.Threading.Channels;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 
@@ -20,10 +19,22 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
     private static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<Guid, Channel<bool>> _wakeUps = [];
-    private readonly List<Task> _workers = [];
+    private readonly Dictionary<Guid, Task> _workers = [];
+    private readonly HashSet<Guid> _woken = [];
     private readonly CancellationTokenSource _stopping = new();
     private bool _stopped;
+
+    /// <summary>The conversations that have a worker at the moment.</summary>
+    internal int WorkingConversations
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _workers.Count;
+            }
+        }
+    }
 
     /// <summary>Says a conversation may have a turn waiting. The queue itself is in the database.</summary>
     public void Wake(Guid conversationId)
@@ -35,20 +46,18 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
                 return;
             }
 
-            if (!_wakeUps.TryGetValue(conversationId, out var wakeUps))
+            // One pending wake-up is as good as many, because the worker empties the queue each time.
+            _woken.Add(conversationId);
+            if (_workers.ContainsKey(conversationId))
             {
-                // One pending wake-up is as good as many, because the worker empties the queue each time.
-                wakeUps = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
-                _wakeUps.Add(conversationId, wakeUps);
-                var reader = wakeUps.Reader;
-                // The worker outlives this call, so it must not carry the caller's context, such as a request's trace.
-                using (ExecutionContext.SuppressFlow())
-                {
-                    _workers.Add(Task.Run(() => WorkAsync(conversationId, reader)));
-                }
+                return;
             }
 
-            wakeUps.Writer.TryWrite(true);
+            // The worker outlives this call, so it must not carry the caller's context, such as a request's trace.
+            using (ExecutionContext.SuppressFlow())
+            {
+                _workers.Add(conversationId, Task.Run(() => WorkAsync(conversationId)));
+            }
         }
     }
 
@@ -59,24 +68,39 @@ public sealed class TurnRunner(ConversationStore conversations, IChatModel model
         lock (_gate)
         {
             _stopped = true;
-            workers = [.. _workers];
+            workers = [.. _workers.Values];
         }
 
         await _stopping.CancelAsync();
         await Task.WhenAll(workers);
     }
 
-    private async Task WorkAsync(Guid conversationId, ChannelReader<bool> wakeUps)
+    private async Task WorkAsync(Guid conversationId)
     {
         try
         {
-            await foreach (var _ in wakeUps.ReadAllAsync(_stopping.Token))
+            while (TakeWakeUp(conversationId))
             {
                 await UntilDoneAsync(conversationId, null, () => EmptyQueueAsync(conversationId));
             }
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
+        }
+    }
+
+    // Retiring the worker in the same step as finding nothing to do leaves no wake-up unanswered.
+    private bool TakeWakeUp(Guid conversationId)
+    {
+        lock (_gate)
+        {
+            if (!_stopped && _woken.Remove(conversationId))
+            {
+                return true;
+            }
+
+            _workers.Remove(conversationId);
+            return false;
         }
     }
 

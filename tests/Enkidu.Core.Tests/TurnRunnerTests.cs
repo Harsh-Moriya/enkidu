@@ -162,6 +162,28 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_worker_leaves_once_its_conversation_is_answered_and_a_later_message_gets_another()
+    {
+        var runner = Runner(_model);
+        var id = Conversations.Create(spaceId: null).Id;
+
+        foreach (var message in new[] { "one", "two" })
+        {
+            var turn = Conversations.PostMessage(id, message)!.TurnId;
+            _model.Answer(message, "reply");
+            runner.Wake(id);
+
+            await _store.UntilEndOfAsync(id, turn);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            while (runner.WorkingConversations > 0)
+            {
+                await Task.Delay(10, deadline.Token);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Stopping_interrupts_the_running_turn_and_the_next_start_runs_what_was_queued()
     {
         var runner = Runner(_model);

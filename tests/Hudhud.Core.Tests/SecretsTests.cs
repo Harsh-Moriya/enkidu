@@ -1,0 +1,76 @@
+namespace Hudhud.Core.Tests;
+
+public sealed class SecretsTests : IDisposable
+{
+    private readonly TemporaryHome _home = new();
+
+    public void Dispose() => _home.Dispose();
+
+    private Secrets FileOnly => new(_home.Paths, _ => null);
+
+    [Fact]
+    public void A_token_is_created_once_and_then_reused()
+    {
+        var created = FileOnly.GetOrCreateApiToken();
+
+        Assert.Matches("^[0-9a-f]{64}$", created);
+        Assert.Equal(created, FileOnly.GetOrCreateApiToken());
+        Assert.Equal(created, FileOnly.Find(Secrets.ApiTokenName));
+    }
+
+    [Theory]
+    [InlineData("OTHER_KEY=keep-me")]
+    [InlineData("# HUDHUD_API_TOKEN=commented-out\nOTHER_KEY=keep-me\n")]
+    [InlineData("OTHER_KEY=keep-me\nHUDHUD_API_TOKEN=\n")]
+    public void Creating_the_token_keeps_what_the_file_already_holds(string existing)
+    {
+        WriteSecretsFile(existing);
+
+        var token = FileOnly.GetOrCreateApiToken();
+
+        Assert.Matches("^[0-9a-f]{64}$", token);
+        Assert.Equal(token, FileOnly.Find(Secrets.ApiTokenName));
+        Assert.Equal("keep-me", FileOnly.Find("OTHER_KEY"));
+        Assert.StartsWith(existing, File.ReadAllText(_home.Paths.SecretsFile));
+    }
+
+    [Fact]
+    public void A_token_already_in_the_file_is_used_even_with_spaces_around_it()
+    {
+        WriteSecretsFile("  HUDHUD_API_TOKEN = from=file  \r\n");
+
+        Assert.Equal("from=file", FileOnly.GetOrCreateApiToken());
+    }
+
+    [Fact]
+    public void An_environment_variable_wins_and_nothing_is_written()
+    {
+        var secrets = new Secrets(_home.Paths, name => name == Secrets.ApiTokenName ? "from-environment" : null);
+
+        Assert.Equal("from-environment", secrets.GetOrCreateApiToken());
+        Assert.False(File.Exists(_home.Paths.SecretsFile));
+    }
+
+    [Fact]
+    public void On_Linux_only_the_owner_can_read_the_secrets()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes do not exist on Windows.");
+            return;
+        }
+
+        WriteSecretsFile("OTHER_KEY=keep-me\n");
+        File.SetUnixFileMode(_home.Paths.SecretsFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+
+        FileOnly.GetOrCreateApiToken();
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_home.Paths.SecretsFile));
+    }
+
+    private void WriteSecretsFile(string content)
+    {
+        Directory.CreateDirectory(_home.Paths.ConfigDirectory);
+        File.WriteAllText(_home.Paths.SecretsFile, content);
+    }
+}

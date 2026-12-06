@@ -32,6 +32,9 @@ public sealed class ContextCompactor(
 
     private const double CharactersPerToken = 3.5;
 
+    // What an image costs varies with its size and the model; one figure keeps the estimate simple.
+    private const int ImageTokens = 1_500;
+
     private const int LongestText = 8_000;
 
     private const int LongestToolOutput = 1_500;
@@ -199,7 +202,7 @@ public sealed class ContextCompactor(
             switch (message.Role)
             {
                 case MessageRoles.User:
-                    text.Append("User: ").AppendLine(Cut(message.Content, LongestText));
+                    text.Append("User: ").AppendLine(Cut(message.WithImagesAsText().Content, LongestText));
                     break;
 
                 case MessageRoles.Tool:
@@ -225,7 +228,9 @@ public sealed class ContextCompactor(
     }
 
     private static int Length(ModelMessage message) =>
-        message.Content.Length + message.ToolCalls.Sum(call => call.Name.Length + call.Arguments.Length);
+        message.Content.Length
+        + message.ToolCalls.Sum(call => call.Name.Length + call.Arguments.Length)
+        + (int)(message.Images.Count * ImageTokens * CharactersPerToken);
 
     // Keeps the start and the end, and never cuts inside a character that takes two UTF-16 units.
     private static string Cut(string text, int most)

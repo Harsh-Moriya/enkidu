@@ -4,6 +4,7 @@ using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Enkidu.Contracts;
 
 namespace Enkidu.Core.Models;
@@ -238,7 +239,7 @@ public sealed class OpenRouterModel(
 
         messages.AddRange(request.Messages.Select(message => new WireMessage(
             message.Role,
-            message.Content,
+            ContentOf(message),
             message.ToolCalls.Count == 0
                 ? null
                 : [.. message.ToolCalls.Select(call => new WireToolCall(call.Id, "function", new WireCall(call.Name, call.Arguments)))],
@@ -254,6 +255,32 @@ public sealed class OpenRouterModel(
         {
             Reasoning = request.Reasoning is { } level ? new WireReasoning(level == ReasoningLevels.Off ? "none" : level) : null,
         };
+    }
+
+    // Text goes as it is. A message with images is a list of parts, the words first, with each image as a data URL.
+    private static JsonNode ContentOf(ModelMessage message)
+    {
+        if (message.Images.Count == 0)
+        {
+            return message.Content;
+        }
+
+        var parts = new JsonArray();
+        if (message.Content.Length > 0)
+        {
+            parts.Add(new JsonObject { ["type"] = "text", ["text"] = message.Content });
+        }
+
+        foreach (var image in message.Images)
+        {
+            parts.Add(new JsonObject
+            {
+                ["type"] = "image_url",
+                ["image_url"] = new JsonObject { ["url"] = $"data:{image.MediaType};base64,{Convert.ToBase64String(image.Read())}" },
+            });
+        }
+
+        return parts;
     }
 
     private static CompletionChunk Parse(string data)

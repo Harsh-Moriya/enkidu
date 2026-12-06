@@ -250,7 +250,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 

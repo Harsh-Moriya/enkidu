@@ -79,7 +79,8 @@ public sealed class EnkiduService : IAsyncDisposable
             var token = secrets.GetOrCreateApiToken();
             database.Migrate();
             var events = new EventLog(database, TimeProvider.System);
-            var conversations = new ConversationStore(database, events, TimeProvider.System);
+            var images = new ImageFiles(paths.AttachmentsDirectory);
+            var conversations = new ConversationStore(database, events, TimeProvider.System, images);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
             var approvals = new ApprovalBroker(conversations, tool => Policy.RuleFor(paths, tool));
@@ -115,7 +116,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 _ => secrets.Find(OpenRouterModel.KeyName) is not null,
                 TimeProvider.System,
                 (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider));
-            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System);
+            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
             var namer = titleModel ?? providers;
             var titles = namer is null
@@ -138,7 +139,9 @@ public sealed class EnkiduService : IAsyncDisposable
                 new ToolRegistry(tools, secrets, paths.ToolOutputDirectory),
                 approvals,
                 folder => SystemPrompt.Build(paths, TimeProvider.System, folder),
-                compactor);
+                compactor,
+                // A model the catalog does not know is given the images, as it may take them.
+                async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }));
             var turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request);
             app = BuildApp(
@@ -154,7 +157,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 catalog,
                 config.DefaultModel,
                 paths,
-                compactor);
+                compactor,
+                images);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -262,6 +266,9 @@ public sealed class EnkiduService : IAsyncDisposable
             report.Status);
     }
 
+    // Eight images of 5 MiB, a third larger as base64, with room for the words and the JSON around them.
+    private const long MostRequestBody = 64L * 1024 * 1024;
+
     private static WebApplication BuildApp(
         Logger logger,
         Func<string> token,
@@ -275,12 +282,18 @@ public sealed class EnkiduService : IAsyncDisposable
         ModelCatalog catalog,
         string defaultModel,
         EnkiduPaths paths,
-        ContextCompactor compactor)
+        ContextCompactor compactor,
+        ImageFiles images)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
         var builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-        builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port));
+        builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel =>
+        {
+            kestrel.Listen(IPAddress.Loopback, port);
+            // A message may carry the most images at the most size, as base64 inside JSON.
+            kestrel.Limits.MaxRequestBodySize = MostRequestBody;
+        });
         builder.Services.AddSerilog(logger);
         builder.Services.AddRoutingCore();
         builder.Services.ConfigureHttpJsonOptions(
@@ -307,7 +320,7 @@ public sealed class EnkiduService : IAsyncDisposable
         });
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images);
         return app;
     }
 }

@@ -33,6 +33,7 @@ public sealed record ReasoningSupport(bool Mandatory, IReadOnlyList<string> Leve
 /// <param name="PromptPrice">US dollars per million tokens sent; null when not said or not fixed.</param>
 /// <param name="CompletionPrice">US dollars per million tokens written; null when not said or not fixed.</param>
 /// <param name="Available">Whether the provider can be used now, which for OpenRouter means its key is set.</param>
+/// <param name="AcceptsImages">Whether a message to it may carry images.</param>
 public sealed record ModelInfo(
     string Id,
     string Provider,
@@ -41,7 +42,8 @@ public sealed record ModelInfo(
     decimal? PromptPrice,
     decimal? CompletionPrice,
     ReasoningSupport Reasoning,
-    bool Available);
+    bool Available,
+    bool AcceptsImages = false);
 
 /// <param name="DefaultModel">The model a chat uses when it has none of its own, as <c>provider:model</c>.</param>
 public sealed record ModelList(IReadOnlyList<ModelInfo> Items, string DefaultModel);

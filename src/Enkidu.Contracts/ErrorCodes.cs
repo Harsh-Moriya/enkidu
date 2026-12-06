@@ -11,6 +11,9 @@ public static class ErrorCodes
 
     public const string TurnNotFound = "turn_not_found";
 
+    /// <summary>The conversation has no such image, or its file is gone.</summary>
+    public const string ImageNotFound = "image_not_found";
+
     public const string ApprovalNotFound = "approval_not_found";
 
     /// <summary>The approval was already answered, or its turn is over.</summary>

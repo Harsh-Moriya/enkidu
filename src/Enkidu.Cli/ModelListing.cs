@@ -15,12 +15,13 @@ internal static class ModelListing
 
     public static readonly IReadOnlyList<string> LevelWords = [.. ReasoningLevels.All, DefaultWord];
 
-    /// <summary>One line per model: id, context, prices per million tokens and the reasoning it allows.</summary>
+    /// <summary>One line per model: id, context, prices per million tokens, the reasoning it allows and whether it takes images.</summary>
     public static IEnumerable<string> Lines(IEnumerable<ModelInfo> models, string defaultModel, string? current = null) =>
         models.Select(model =>
             $"{model.Id}  {Context(model.ContextLength)}  {Prices(model)}  {Reasoning(model.Reasoning)}"
             + (model.Id == defaultModel ? "  [default]" : "")
             + (model.Id == current ? "  [this chat]" : "")
+            + (model.AcceptsImages ? "  [images]" : "")
             + (model.Available ? "" : "  [no key]"));
 
     /// <summary>The model a person means by its whole id, or by its id without the provider when one provider has it.</summary>

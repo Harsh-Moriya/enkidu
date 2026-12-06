@@ -14,6 +14,8 @@ internal static class CatalogModels
 
     public const string NoTools = "openrouter:test/no-tools";
 
+    public const string Vision = "openrouter:test/vision";
+
     public static CatalogEntry Entry(
         string id,
         string[]? levels = null,
@@ -22,7 +24,8 @@ internal static class CatalogModels
         bool tools = true,
         int? context = 100_000,
         decimal? promptPrice = 1m,
-        decimal? completionPrice = 2m) =>
+        decimal? completionPrice = 2m,
+        bool images = false) =>
         new(
             new ModelInfo(
                 id,
@@ -32,7 +35,8 @@ internal static class CatalogModels
                 promptPrice,
                 completionPrice,
                 new ReasoningSupport(mandatory, levels ?? [], defaultLevel),
-                Available: false),
+                Available: false,
+                AcceptsImages: images),
             tools);
 
     /// <summary>OpenRouter's models, as the given entries say.</summary>
@@ -46,10 +50,17 @@ internal static class CatalogModels
         (_, _) => { });
 
     /// <summary>The built-in default, one that may reason at several levels, one that always does, one that says nothing of it, and one that cannot call tools.</summary>
-    public static ModelCatalog Standard() => Of(
+    public static ModelCatalog Standard() => Of(StandardEntries());
+
+    /// <summary>The standard models and one that takes images.</summary>
+    public static ModelCatalog WithVision() => Of([.. StandardEntries(), Entry(Vision, images: true)]);
+
+    private static CatalogEntry[] StandardEntries() =>
+    [
         Entry(EnkiduConfig.BuiltInDefaultModel, [ReasoningLevels.Off, ReasoningLevels.Low, ReasoningLevels.High], defaultLevel: ReasoningLevels.High),
         Entry(Plain, [ReasoningLevels.Off, ReasoningLevels.Low, ReasoningLevels.High]),
         Entry(Thinker, [ReasoningLevels.Low, ReasoningLevels.High], mandatory: true, defaultLevel: ReasoningLevels.High),
         Entry(Silent),
-        Entry(NoTools, tools: false));
+        Entry(NoTools, tools: false),
+    ];
 }

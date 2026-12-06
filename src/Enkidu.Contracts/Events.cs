@@ -98,7 +98,8 @@ public static class ApprovalAnswers
     public const string YesForChat = "yes_for_chat";
 }
 
-public sealed record MessageData(Guid MessageId, Guid TurnId, string Role, string Content);
+/// <param name="Images">The images a user message carries, not their bytes; null when it has none.</param>
+public sealed record MessageData(Guid MessageId, Guid TurnId, string Role, string Content, IReadOnlyList<StoredImage>? Images = null);
 
 public sealed record MessageDeltaData(Guid MessageId, Guid TurnId, string Text);
 

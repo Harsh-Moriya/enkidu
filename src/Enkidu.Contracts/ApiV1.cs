@@ -38,6 +38,11 @@ public static class ApiV1
 
     public const string MessagesRoute = Conversations + "/{conversationId:guid}/messages";
 
+    /// <summary>GET serves the bytes of an image sent with a message, as its media type.</summary>
+    public const string ImageRoute = Conversations + "/{conversationId:guid}/images/{imageId:guid}";
+
+    public static string Image(Guid conversationId, Guid imageId) => $"{Conversations}/{conversationId}/images/{imageId}";
+
     /// <summary>A server-sent event stream. <c>Last-Event-ID</c>, or else <c>?after=</c>, names the last event already seen.</summary>
     public const string EventsRoute = Conversations + "/{conversationId:guid}/events";
 

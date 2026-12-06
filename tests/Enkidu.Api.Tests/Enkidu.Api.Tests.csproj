@@ -5,5 +5,6 @@
     <Compile Include="../Enkidu.Core.Tests/ScriptedModel.cs" Link="ScriptedModel.cs" />
     <Compile Include="../Enkidu.Core.Tests/ListedModel.cs" Link="ListedModel.cs" />
     <Compile Include="../Enkidu.Core.Tests/CatalogModels.cs" Link="CatalogModels.cs" />
+    <Compile Include="../Enkidu.Core.Tests/TestImages.cs" Link="TestImages.cs" />
   </ItemGroup>
 </Project>

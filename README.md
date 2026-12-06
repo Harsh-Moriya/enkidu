@@ -62,6 +62,8 @@ A line that begins with a slash and a command name is handled by the chat and no
 
 `/model` shows the model and reasoning level of the chat and changes them from the next message on; see [Choosing a model](#choosing-a-model).
 
+`/image <path>` attaches a picture to your next message; see [Images](#images).
+
 A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
 
 The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: leaving does not end it, and a reply still being written when the chat is closed, or ended by Ctrl+C while reading a pipe or a file, is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
@@ -128,6 +130,30 @@ WALNUT, HERON, CEDAR, MAPLE
 If the summary cannot be made, the reply goes on without one, and the model may then refuse a prompt that is too long. A turn that is too large on its own cannot be shortened this way, and nor can a model with a window too small for the instructions and the tools.
 
 The summary is written by a model from what was said and what the tools returned, so it can be wrong or leave something out, and what a web page or file said may be passed on in it. The model is told that it is a record and not instructions.
+
+## Images
+
+Some models can look at pictures. In a chat, `/image <path>` attaches a PNG, JPEG, GIF or WebP file to the next message you send. A relative path starts in the chat's working folder, and quotes around the path are fine.
+
+| Command | Effect |
+|---|---|
+| `/image cat.png` | Attach a file, up to 8 per message and 5 MB each |
+| `/image` | List what is attached |
+| `/image clear` | Drop everything attached |
+
+```
+> /image cat.png
+(Attached cat.png. 1 of 8 will go with your next message.)
+> What animal is this?
+```
+
+Things to know:
+
+- The kind of file is read from its first bytes, not its name. A file that is not one of the four kinds, one that is empty or one that is too large is refused with a notice, and nothing is attached.
+- Pictures go with one message. Later messages do not carry them again, but the model still has them in the chat's history, and they count about 1,500 tokens each towards [the size of a long chat](#long-chats).
+- `enkidu models` and the lists `/model` shows mark the models that take images with `[images]`. If the chat's model does not, the message is refused: nothing is sent, the picture stays attached, and you can change the model with `/model` and send again. If the list of models cannot be fetched, the picture is sent on and the provider decides.
+- After you switch a chat to a model that takes no images, earlier pictures reach it as `[image: image/png]` in place of the picture.
+- Pictures are kept as files in `state/attachments/` of the home folder, one folder per chat, and are removed with the chat. Summaries, search and exports show `[image: image/png]`, not the picture. A chat that is resumed shows the same marker after the message that carried one.
 
 ## Tools
 
@@ -320,6 +346,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
+| `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
@@ -370,7 +397,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
-| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
+| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image. See [Images](#images-in-the-api) |
+| `GET /v1/conversations/{id}/images/{imageId}` | `200` with the picture as it was sent. `404` with `image_not_found` for a picture not in that chat |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
 | `POST /v1/conversations/{id}/approvals/{approvalId}` | `204` when the answer is taken. The body is `{"answer": "yes"}`, `"no"` or `"yes_for_chat"`. The first answer wins |
@@ -426,10 +454,16 @@ A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` 
 
 ### Models
 
-`GET /v1/models` lists each model with its provider, context length, prices in US dollars per million tokens, what it allows of reasoning, and whether its provider can be used now. Prices and context length are `null` when the provider does not say. An empty `levels` means the provider does not say which levels the model accepts.
+`GET /v1/models` lists each model with its provider, context length, prices in US dollars per million tokens, what it allows of reasoning, and whether its provider can be used now. Prices and context length are `null` when the provider does not say. An empty `levels` means the provider does not say which levels the model accepts. `acceptsImages` is true when the provider lists images among the model's inputs.
+
+### Images in the API
+
+A message may carry up to 8 pictures of PNG, JPEG, GIF or WebP, up to 5 MB each before base64, and the whole request is limited to 64 MiB. `mediaType` must be the type the bytes really are, as their first bytes show. The picture is refused with `400 invalid_request`, and nothing is stored, when `data` is not base64 or is empty, when the file is of another kind or larger than the limit, when `mediaType` says another type than the file is, when there are more than 8, or when the chat's model does not take images (`GET /v1/models` shows which do). If the list of models cannot be had, the pictures are sent on.
+
+The message in `GET /v1/conversations/{id}` and in the `message.created` event then has `images`, each with `id`, `mediaType` and `bytes` (the size). The picture itself is at `GET /v1/conversations/{id}/images/{imageId}`, with its own type as `Content-Type`.
 
 ```json
-{"items":[{"id":"openrouter:deepseek/deepseek-v4.1-flash","provider":"openrouter","name":"DeepSeek: DeepSeek V4.1 Flash","contextLength":1048576,"promptPrice":0.0503000000,"completionPrice":0.48000000,"reasoning":{"mandatory":false,"levels":["off","low","high","max"],"defaultLevel":"high"},"available":true}],"defaultModel":"openrouter:deepseek/deepseek-v4.1-flash"}
+{"items":[{"id":"openrouter:deepseek/deepseek-v4.1-flash","provider":"openrouter","name":"DeepSeek: DeepSeek V4.1 Flash","contextLength":1048576,"promptPrice":0.0503000000,"completionPrice":0.48000000,"reasoning":{"mandatory":false,"levels":["off","low","high","max"],"defaultLevel":"high"},"available":true,"acceptsImages":true}],"defaultModel":"openrouter:deepseek/deepseek-v4.1-flash"}
 ```
 
 `PATCH /v1/conversations/{id}` with a `model` and a `reasoning` level sets them for the chat's next turn. An empty string goes back to the default, and `null` or leaving it out keeps what is set, except that a new `model` clears the level unless one comes with it. The choice is checked against the list: a model that is not listed or cannot call tools, or a level the model does not allow, is refused with `400` and a message saying why. When the list cannot be fetched at all, a well formed choice is accepted as sent.
@@ -470,7 +504,7 @@ id: 4
 
 | Event | Meaning | `data` |
 |---|---|---|
-| `message.created` | You sent a message | `messageId`, `turnId`, `role`, `content` |
+| `message.created` | You sent a message | `messageId`, `turnId`, `role`, `content`, and `images` when pictures were sent |
 | `turn.queued` | A reply is waiting to run | `turnId` |
 | `turn.started` | The reply is being written | `turnId` |
 | `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
@@ -542,12 +576,13 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |
 | `404` | `turn_not_found` | No such turn in that conversation |
 | `404` | `approval_not_found` | No such approval in that conversation |
+| `404` | `image_not_found` | No such picture in that conversation |
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |

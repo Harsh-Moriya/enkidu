@@ -19,8 +19,9 @@ internal sealed class TemporaryStore : IDisposable
         Database = new Database(_home.Paths.DatabaseFile);
         Database.Migrate();
         Events = new EventLog(Database, TimeProvider.System);
-        Conversations = new ConversationStore(Database, Events, TimeProvider.System);
-        Library = new ConversationLibrary(Database, _home.Paths.ToolOutputDirectory, TimeProvider.System);
+        Images = new ImageFiles(_home.Paths.AttachmentsDirectory);
+        Conversations = new ConversationStore(Database, Events, TimeProvider.System, Images);
+        Library = new ConversationLibrary(Database, _home.Paths.ToolOutputDirectory, TimeProvider.System, Images);
     }
 
     public Database Database { get; }
@@ -30,6 +31,13 @@ internal sealed class TemporaryStore : IDisposable
     public ConversationStore Conversations { get; }
 
     public ConversationLibrary Library { get; }
+
+    public ImageFiles Images { get; }
+
+    public string AttachmentsDirectory => _home.Paths.AttachmentsDirectory;
+
+    /// <summary>Whether the loop sends images to a model, by id; null sends them to every model.</summary>
+    public Func<string, CancellationToken, Task<bool>>? AcceptsImages { get; set; }
 
     public string ToolOutputDirectory => _home.Paths.ToolOutputDirectory;
 
@@ -48,7 +56,8 @@ internal sealed class TemporaryStore : IDisposable
         new ToolRegistry(tools, new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory),
         Approvals,
         folder => $"Working in {folder}.",
-        compactor);
+        compactor,
+        AcceptsImages);
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 

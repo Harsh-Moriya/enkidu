@@ -12,13 +12,15 @@ namespace Enkidu.Core.Conversations;
 /// <param name="approvals">Decides whether each call may go ahead.</param>
 /// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder.</param>
 /// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
+/// <param name="acceptsImages">Says whether a model, by id, can be sent images; null sends them to every model. A model that cannot is given each image as a line of text.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
     ToolRegistry tools,
     ApprovalBroker approvals,
     Func<string?, string> instructions,
-    ContextCompactor? compactor = null)
+    ContextCompactor? compactor = null,
+    Func<string, CancellationToken, Task<bool>>? acceptsImages = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -30,7 +32,8 @@ public sealed class AgentLoop(
         var prompt = instructions(turn.WorkingDirectory);
         var context = new ToolContext(turn.WorkingDirectory);
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
-        var messages = history.ToList();
+        var sendsImages = acceptsImages is null || !history.Any(message => message.Images.Count > 0) || await acceptsImages(modelId, cancellationToken);
+        var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;
         var cannotShrink = compactor is null;
         for (var step = 1; ; step++)
@@ -48,7 +51,7 @@ public sealed class AgentLoop(
                     else
                     {
                         (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
-                        messages = [.. history];
+                        messages = [.. history.Select(message => sendsImages ? message : message.WithImagesAsText())];
                     }
                 }
             }

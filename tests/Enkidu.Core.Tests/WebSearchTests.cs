@@ -109,7 +109,65 @@ public sealed class WebSearchTests : IDisposable
         var unreadable = await Assert.ThrowsAsync<ModelException>(() => Search().SearchAsync("q", 1, Cancellation));
 
         Assert.Equal(TurnErrorCodes.ProviderUnreachable, unreachable.Code);
+        Assert.Equal("OpenRouter at stub.test could not be reached.", unreachable.Message);
         Assert.Equal(TurnErrorCodes.ProviderError, unreadable.Code);
+        Assert.Equal("OpenRouter sent an answer that could not be read.", unreadable.Message);
+    }
+
+    [Fact]
+    public async Task An_answer_with_nothing_in_it_is_a_failure()
+    {
+        _stub.Answers("null");
+
+        var failure = await Assert.ThrowsAsync<ModelException>(() => Search().SearchAsync("q", 1, Cancellation));
+
+        Assert.Equal(TurnErrorCodes.ProviderError, failure.Code);
+        Assert.Equal("OpenRouter sent an empty answer.", failure.Message);
+    }
+
+    [Fact]
+    public async Task An_error_whose_code_is_not_a_number_is_a_provider_error()
+    {
+        _stub.Answers("""{"error":{"code":"overloaded","message":"busy"}}""");
+
+        var failure = await Assert.ThrowsAsync<ModelException>(() => Search().SearchAsync("q", 1, Cancellation));
+
+        Assert.Equal(TurnErrorCodes.ProviderError, failure.Code);
+    }
+
+    [Theory]
+    [InlineData("""{"choices":[]}""")]
+    [InlineData("""{"choices":[{"message":{"content":"OK"}}]}""")]
+    [InlineData("""{"choices":[{"message":{"annotations":[{"type":"url_citation","url_citation":{"url":"","title":"Empty"}}]}}]}""")]
+    public async Task An_answer_without_pages_finds_none(string answer)
+    {
+        _stub.Answers(answer);
+
+        Assert.Empty(await Search().SearchAsync("q", 1, Cancellation));
+    }
+
+    [Fact]
+    public async Task A_search_that_is_not_answered_in_time_is_a_timeout()
+    {
+        _stub.NeverAnswers();
+
+        var failure = await Assert.ThrowsAsync<ModelException>(
+            () => Search(timeLimit: TimeSpan.FromMilliseconds(200)).SearchAsync("q", 1, Cancellation));
+
+        Assert.Equal(TurnErrorCodes.ProviderTimeout, failure.Code);
+        Assert.Equal("OpenRouter sent no results in 0.2 seconds.", failure.Message);
+    }
+
+    [Fact]
+    public async Task A_search_that_is_cancelled_is_cancelled_and_not_a_timeout()
+    {
+        _stub.NeverAnswers();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var running = Search().SearchAsync("q", 1, cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
     }
 
     [Fact]
@@ -227,8 +285,8 @@ public sealed class WebSearchTests : IDisposable
         Assert.True(JsonElement.DeepEquals(left.RootElement, right.RootElement), actual);
     }
 
-    private OpenRouterSearch Search(string? key = Key, bool skipReasoning = false) => new(
-        _http, new Uri("https://stub.test/api/v1"), () => key, "the-secrets-file", "vendor/cheap", skipReasoning);
+    private OpenRouterSearch Search(string? key = Key, bool skipReasoning = false, TimeSpan? timeLimit = null) => new(
+        _http, new Uri("https://stub.test/api/v1"), () => key, "the-secrets-file", "vendor/cheap", skipReasoning, timeLimit);
 
     private Task<ToolResult> RunAsync(string arguments) => new ToolRegistry(
         [WebSearchTool.Create(Search().SearchAsync)],

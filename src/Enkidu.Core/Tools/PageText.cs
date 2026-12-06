@@ -42,7 +42,9 @@ internal static partial class PageText
         }
 
         var title = document.Title?.Trim();
-        var text = BlankLines().Replace(Markdown.Convert(document.Body?.InnerHtml ?? ""), "\n\n").Trim();
+        // The converter ends lines as the platform does, and the same text is wanted on every one.
+        var markdown = Markdown.Convert(document.Body?.InnerHtml ?? "").Replace("\r\n", "\n");
+        var text = BlankLines().Replace(markdown, "\n\n").Trim();
         return (string.IsNullOrEmpty(title) ? null : title, text);
     }
 

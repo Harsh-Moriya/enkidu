@@ -200,8 +200,7 @@ public static partial class WebFetchTool
 
     private static bool IsText(string type) =>
         type.StartsWith("text/", StringComparison.Ordinal)
-        || type is "application/json" or "application/xml" or "application/javascript" or "application/x-yaml"
-            or "application/yaml" or "application/rss+xml" or "application/atom+xml"
+        || type is "application/json" or "application/xml" or "application/javascript" or "application/x-yaml" or "application/yaml"
         || type.EndsWith("+json", StringComparison.Ordinal) || type.EndsWith("+xml", StringComparison.Ordinal);
 
     // A server that sends no type, as some do for plain pages.

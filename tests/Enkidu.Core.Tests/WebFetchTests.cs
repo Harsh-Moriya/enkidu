@@ -96,8 +96,47 @@ public sealed class WebFetchTests : IDisposable
         Assert.EndsWith("caf\u00E9", (await RunAsync($"{_web.Address}/header")).Output);
         Assert.EndsWith("caf\u00E9", (await RunAsync($"{_web.Address}/meta")).Output);
         Assert.EndsWith("caf\u00E9 \u20AC", (await RunAsync($"{_web.Address}/utf8")).Output);
-        Assert.EndsWith("\n\ncaf\u00E9", (await RunAsync($"{_web.Address}/bom")).Output);
+        Assert.Equal($"URL: {_web.Address}/bom\n\ncaf\u00E9", (await RunAsync($"{_web.Address}/bom")).Output);
         Assert.EndsWith("caf\u00E9", (await RunAsync($"{_web.Address}/unknown")).Output);
+    }
+
+    [Fact]
+    public async Task A_charset_named_inside_text_that_is_not_HTML_is_not_taken_for_one()
+    {
+        _web.Serves("/plain", Reply(200, "text/plain", Encoding.UTF8.GetBytes("<meta charset=\"iso-8859-1\"> caf\u00E9")));
+
+        var result = await RunAsync($"{_web.Address}/plain");
+
+        Assert.EndsWith("caf\u00E9", result.Output);
+    }
+
+    [Theory]
+    [InlineData("application/xml")]
+    [InlineData("application/javascript")]
+    [InlineData("application/yaml")]
+    [InlineData("application/x-yaml")]
+    [InlineData("application/rss+xml")]
+    [InlineData("application/ld+json")]
+    public async Task Text_of_these_types_is_returned_as_it_is(string type)
+    {
+        _web.Serves("/data", Reply(200, type, Encoding.UTF8.GetBytes("data words")));
+
+        var result = await RunAsync($"{_web.Address}/data");
+
+        Assert.Equal($"URL: {_web.Address}/data\n\ndata words", result.Output);
+    }
+
+    [Theory]
+    [InlineData("https://example.test/a?b=1#c", "Fetch https://example.test/a?b=1")]
+    [InlineData("http://example.test:8080/a", "Fetch http://example.test:8080/a")]
+    [InlineData("HTTPS://Example.TEST:443/", "Fetch https://example.test/")]
+    [InlineData("https://b\u00FCcher.example/x", "Fetch https://xn--bcher-kva.example/x")]
+    public void A_question_names_the_address_in_one_form(string url, string expected)
+    {
+        var intent = WebFetchTool.Create().Examine(
+            System.Text.Json.JsonSerializer.SerializeToElement(new { url }), new ToolContext(null));
+
+        Assert.Equal(expected, intent.Summary);
     }
 
     [Fact]
@@ -540,6 +579,18 @@ public sealed class PublicAddressTests
     [InlineData("::ffff:8.8.8.8")]
     [InlineData("64:ff9b::808:808")]
     [InlineData("2002:808:808::1")]
+    [InlineData("164:ff9b::7f00:1")]
+    [InlineData("65:ff9b::7f00:1")]
+    [InlineData("64:fe9b::7f00:1")]
+    [InlineData("64:ff9c::7f00:1")]
+    [InlineData("64:ff9b:1::7f00:1")]
+    [InlineData("2001:7f00:1::1")]
+    [InlineData("3002:7f00:1::1")]
+    [InlineData("2680::1")]
+    [InlineData("2001:100::1")]
+    [InlineData("2001:1::1")]
+    [InlineData("2a00::1")]
+    [InlineData("3001::1")]
     public void An_address_of_the_internet_is_public(string address) =>
         Assert.True(PublicAddress.IsPublic(IPAddress.Parse(address)));
 
@@ -606,6 +657,40 @@ public sealed class PageTextTests
         Assert.DoesNotContain("\n\n\n", text);
         Assert.Contains("| Name | Size |", text);
         Assert.Contains("| a | 1 |", text);
+    }
+
+    [Fact]
+    public async Task Paragraphs_are_a_blank_line_apart()
+    {
+        var (_, text) = await PageText.FromHtmlAsync("<body><p>one</p><p>two</p></body>", TestContext.Current.CancellationToken);
+
+        Assert.Equal("one\n\ntwo", text);
+    }
+
+    [Fact]
+    public async Task Only_links_to_the_web_and_mail_are_kept_as_links()
+    {
+        var (_, text) = await PageText.FromHtmlAsync(
+            "<body><p><a href=\"https://a.test/x\">web</a> <a href=\"mailto:me@a.test\">mail</a> <a href=\"ftp://a.test/f\">ftp</a> <a href=\"tel:+1\">phone</a></p></body>",
+            TestContext.Current.CancellationToken);
+
+        Assert.Contains("[web](https://a.test/x)", text);
+        Assert.Contains("[mail](mailto:me@a.test)", text);
+        Assert.DoesNotContain("ftp://", text);
+        Assert.DoesNotContain("tel:", text);
+    }
+
+    [Fact]
+    public async Task Comments_are_dropped_and_strikethrough_and_bare_addresses_keep_their_form()
+    {
+        var (_, text) = await PageText.FromHtmlAsync(
+            "<body><!-- a comment --><p><del>old</del> <a href=\"https://a.test/\">https://a.test/</a></p></body>",
+            TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("a comment", text);
+        Assert.Contains("~~old~~", text);
+        Assert.Contains("~~old~~ https://a.test/", text);
+        Assert.DoesNotContain("](", text);
     }
 
     [Fact]

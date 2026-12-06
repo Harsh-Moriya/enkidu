@@ -16,15 +16,22 @@ public sealed record SearchResult(string Title, string Url, string Excerpt);
 /// <param name="secretsFile">Where a user is told to put a missing key.</param>
 /// <param name="model">The model that carries the request, as OpenRouter names it. Its own answer is thrown away.</param>
 /// <param name="skipReasoning">Whether to ask the model not to reason, which it would be paid for.</param>
+/// <param name="timeLimit">How long a search may take. A minute when not given.</param>
 public sealed class OpenRouterSearch(
-    HttpClient http, Uri address, Func<string?> apiKey, string secretsFile, string model, bool skipReasoning)
+    HttpClient http,
+    Uri address,
+    Func<string?> apiKey,
+    string secretsFile,
+    string model,
+    bool skipReasoning,
+    TimeSpan? timeLimit = null)
 {
     // The plugin searches for the last user message as it is, and the answer is not wanted, only what was found.
     private const string Instruction = "Reply with the single word OK.";
 
     private const int AnswerTokens = 16;
 
-    private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(60);
+    private readonly TimeSpan _timeLimit = timeLimit ?? TimeSpan.FromSeconds(60);
 
     private readonly Uri _completions = new(address.AbsoluteUri.TrimEnd('/') + "/chat/completions");
 
@@ -46,7 +53,7 @@ public sealed class OpenRouterSearch(
         };
         message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(TimeLimit);
+        limit.CancelAfter(_timeLimit);
         try
         {
             using var response = await http.SendAsync(message, limit.Token);
@@ -71,7 +78,7 @@ public sealed class OpenRouterSearch(
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             throw new ModelException(
-                TurnErrorCodes.ProviderTimeout, $"OpenRouter sent no results in {TimeLimit.TotalSeconds:0} seconds.", innerException: exception);
+                TurnErrorCodes.ProviderTimeout, $"OpenRouter sent no results in {_timeLimit.TotalSeconds:0.##} seconds.", innerException: exception);
         }
     }
 

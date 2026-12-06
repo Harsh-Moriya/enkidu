@@ -161,6 +161,8 @@ public static class TurnErrorCodes
 
     public const string UnknownProvider = "unknown_provider";
 
+    public const string ProviderNotInstalled = "provider_not_installed";
+
     public const string ProviderAuth = "provider_auth";
 
     public const string InsufficientCredit = "insufficient_credit";

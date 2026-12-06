@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/Enkidu.Core/Enkidu.Core.csproj" />
+    <ProjectReference Include="../Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
   </ItemGroup>
 </Project>

@@ -271,6 +271,33 @@ public sealed class ContextCompactorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_turn_that_is_queued_when_the_user_asks_is_never_folded_into_the_summary()
+    {
+        var conversation = Conversations.Create(null).Id;
+        Exchange(conversation, 1);
+        var waiting = Conversations.PostMessage(conversation, "still to be answered")!.TurnId;
+
+        var done = await Compactor().CompactAsync(conversation, null, Small, Cancellation);
+
+        Assert.Equal(1, done!.Turns);
+        Assert.Equal(["still to be answered"], Conversations.Prompt(conversation, waiting).Messages.Select(message => message.Content));
+        Assert.Null(await Compactor().CompactAsync(conversation, null, Small, Cancellation));
+    }
+
+    [Fact]
+    public async Task Deleting_a_chat_deletes_its_summaries()
+    {
+        var conversation = Conversations.Create(null).Id;
+        Exchange(conversation, 1);
+        await Compactor().CompactAsync(conversation, null, Small, Cancellation);
+        Assert.Equal(1, Count("SELECT COUNT(*) FROM summaries"));
+
+        Assert.Equal(DeleteOutcome.Deleted, _store.Library.Delete(conversation));
+
+        Assert.Equal(0, Count("SELECT COUNT(*) FROM summaries"));
+    }
+
+    [Fact]
     public void A_summary_is_added_to_the_prompt_as_a_record_and_nothing_is_added_without_one()
     {
         Assert.Equal("prompt", ContextCompactor.WithSummary("prompt", null));

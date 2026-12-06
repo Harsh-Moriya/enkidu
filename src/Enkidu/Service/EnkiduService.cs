@@ -88,6 +88,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 WriteFileTool.Create(paths),
                 EditFileTool.Create(paths),
                 ShellTool.Create(secrets),
+                WebFetchTool.Create(),
             ];
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             if (config.CheapModel.StartsWith($"{OpenRouterModel.ProviderName}:", StringComparison.Ordinal))

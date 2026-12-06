@@ -4,8 +4,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" />
     <PackageReference Include="Dapper" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="ReverseMarkdown" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 

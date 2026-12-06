@@ -126,12 +126,19 @@ public sealed class EnkiduService : IAsyncDisposable
                     config.CheapModel,
                     (conversationId, error) => logger.Warning(
                         error, "Could not title conversation {ConversationId}", conversationId));
+            var compactor = new ContextCompactor(
+                conversations,
+                namer ?? model ?? providers!,
+                catalog,
+                config.CheapModel,
+                (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId));
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
                 new ToolRegistry(tools, secrets, paths.ToolOutputDirectory),
                 approvals,
-                folder => SystemPrompt.Build(paths, TimeProvider.System, folder));
+                folder => SystemPrompt.Build(paths, TimeProvider.System, folder),
+                compactor);
             var turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request);
             app = BuildApp(
@@ -146,7 +153,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 approvals,
                 catalog,
                 config.DefaultModel,
-                paths);
+                paths,
+                compactor);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -266,7 +274,8 @@ public sealed class EnkiduService : IAsyncDisposable
         ApprovalBroker approvals,
         ModelCatalog catalog,
         string defaultModel,
-        EnkiduPaths paths)
+        EnkiduPaths paths,
+        ContextCompactor compactor)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -298,7 +307,7 @@ public sealed class EnkiduService : IAsyncDisposable
         });
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor);
         return app;
     }
 }

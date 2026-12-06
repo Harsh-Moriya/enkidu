@@ -11,12 +11,14 @@ namespace Enkidu.Core.Conversations;
 /// <param name="tools">What the model may call.</param>
 /// <param name="approvals">Decides whether each call may go ahead.</param>
 /// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder.</param>
+/// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
     ToolRegistry tools,
     ApprovalBroker approvals,
-    Func<string?, string> instructions)
+    Func<string?, string> instructions,
+    ContextCompactor? compactor = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -27,14 +29,35 @@ public sealed class AgentLoop(
     {
         var prompt = instructions(turn.WorkingDirectory);
         var context = new ToolContext(turn.WorkingDirectory);
-        var messages = conversations.History(conversationId, turn.TurnId).ToList();
+        var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
+        var messages = history.ToList();
+        var window = 0;
+        var cannotShrink = compactor is null;
         for (var step = 1; ; step++)
         {
+            if (!cannotShrink)
+            {
+                window = window == 0 ? await compactor!.WindowAsync(modelId, cancellationToken) : window;
+                if (ContextCompactor.IsFull(ContextCompactor.Estimate(prompt, tools.Definitions, summary, messages), window))
+                {
+                    // Once nothing more can be folded, the turn goes on without asking again at every step.
+                    if (await compactor!.CompactAsync(conversationId, turn.TurnId, modelId, cancellationToken) is null)
+                    {
+                        cannotShrink = true;
+                    }
+                    else
+                    {
+                        (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
+                        messages = [.. history];
+                    }
+                }
+            }
+
             var messageId = Guid.CreateVersion7();
             var text = new StringBuilder();
             var calls = new List<ToolCall>();
             ReplyEnd? end = null;
-            var request = new ModelRequest(modelId, prompt, [.. messages], tools.Definitions) { Reasoning = turn.Reasoning };
+            var request = new ModelRequest(modelId, ContextCompactor.WithSummary(prompt, summary), [.. messages], tools.Definitions) { Reasoning = turn.Reasoning };
             await foreach (var output in model.ReplyAsync(request, cancellationToken))
             {
                 switch (output)

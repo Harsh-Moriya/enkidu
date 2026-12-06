@@ -22,6 +22,9 @@ public static class ErrorCodes
     /// <summary>The list of models could not be had from the provider that holds it.</summary>
     public const string ModelsUnavailable = "models_unavailable";
 
+    /// <summary>The earlier messages could not be summarized by the model that does it.</summary>
+    public const string CompactionFailed = "compaction_failed";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

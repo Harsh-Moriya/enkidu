@@ -26,7 +26,8 @@ internal static class ConversationEndpoints
         TurnRunner turns,
         ApprovalBroker approvals,
         ModelCatalog catalog,
-        string defaultModel)
+        string defaultModel,
+        ContextCompactor compactor)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -111,6 +112,36 @@ internal static class ConversationEndpoints
                 default:
                     app.Logger.LogInformation("Conversation {ConversationId} deleted", conversationId);
                     return TypedResults.NoContent();
+            }
+        });
+
+        app.MapPost(ApiV1.CompactRoute, async Task<IResult> (Guid conversationId, CancellationToken cancellationToken) =>
+        {
+            if (library.Detail(conversationId) is not { } detail)
+            {
+                return UnknownConversation(conversationId);
+            }
+
+            if (detail.Active is not null)
+            {
+                return ApiProblems.Result(
+                    StatusCodes.Status409Conflict,
+                    ErrorCodes.ConversationBusy,
+                    "The conversation has a reply waiting or being written. Cancel it first.");
+            }
+
+            try
+            {
+                var done = await compactor.CompactAsync(conversationId, null, detail.Summary.Model ?? defaultModel, cancellationToken);
+                app.Logger.LogInformation(
+                    "Conversation {ConversationId} compacted on request: {Turns} turns summarized", conversationId, done?.Turns ?? 0);
+                return TypedResults.Ok(done is null
+                    ? new CompactResult(false, 0, 0, 0)
+                    : new CompactResult(true, done.Turns, done.TokensBefore, done.TokensAfter));
+            }
+            catch (ModelException failure)
+            {
+                return ApiProblems.Result(StatusCodes.Status502BadGateway, ErrorCodes.CompactionFailed, failure.Message);
             }
         });
 

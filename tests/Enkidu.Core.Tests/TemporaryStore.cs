@@ -39,12 +39,16 @@ internal sealed class TemporaryStore : IDisposable
     public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(Conversations, tool => Rule(tool));
 
     /// <summary>A loop over this store whose system prompt names the working folder.</summary>
-    public AgentLoop Agent(IChatModel model, params Tool[] tools) => new(
+    public AgentLoop Agent(IChatModel model, params Tool[] tools) => Agent(model, null, tools);
+
+    /// <summary>The same, with summaries of earlier turns made when the prompt nears the model's window.</summary>
+    public AgentLoop Agent(IChatModel model, ContextCompactor? compactor, params Tool[] tools) => new(
         Conversations,
         model,
         new ToolRegistry(tools, new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory),
         Approvals,
-        folder => $"Working in {folder}.");
+        folder => $"Working in {folder}.",
+        compactor);
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 

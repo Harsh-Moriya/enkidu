@@ -3,6 +3,7 @@ using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
+using Microsoft.Data.Sqlite;
 
 namespace Enkidu.Core.Conversations;
 
@@ -89,17 +90,102 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     public IReadOnlyList<ModelMessage> History(Guid conversationId, Guid turnId)
     {
         using var connection = database.Open();
-        // By turn, because a message queued behind a reply is stored before that reply is.
-        var stored = connection.Query<(string Id, string Role, string Content, string? Data)>(
+        return Messages(connection, conversationId, turnId, afterRow: 0);
+    }
+
+    /// <summary>
+    /// What the model is given to answer a turn when earlier messages may be summarized: the newest summary, and the
+    /// messages of the turns after the ones it covers, up to and including the turn.
+    /// </summary>
+    public (string? Summary, IReadOnlyList<ModelMessage> Messages) Prompt(Guid conversationId, Guid turnId)
+    {
+        using var connection = database.Open();
+        var summary = LatestSummary(connection, conversationId);
+        return (summary?.Content, Messages(connection, conversationId, turnId, summary?.ThroughRow ?? 0));
+    }
+
+    /// <summary>
+    /// The turns that no summary covers yet and that come before <paramref name="beforeTurnId"/> (all of them when null),
+    /// each with its messages, oldest first, and the summary that comes before them.
+    /// </summary>
+    public (string? Summary, IReadOnlyList<(Guid TurnId, IReadOnlyList<ModelMessage> Messages)> Turns) UnsummarizedTurns(
+        Guid conversationId, Guid? beforeTurnId)
+    {
+        using var connection = database.Open();
+        var summary = LatestSummary(connection, conversationId);
+        var stored = connection.Query<(string TurnId, string Id, string Role, string Content, string? Data)>(
             """
-            SELECT m.id, m.role, m.content, m.data
+            SELECT t.id AS turn_id, m.id, m.role, m.content, m.data
             FROM messages m
             JOIN turns t ON t.id = m.turn_id
-            WHERE m.conversation_id = @conversationId AND t.rowid <= (SELECT rowid FROM turns WHERE id = @turnId)
+            WHERE m.conversation_id = @conversationId
+              AND t.rowid > @after
+              AND (@before IS NULL OR t.rowid < (SELECT rowid FROM turns WHERE id = @before))
             ORDER BY t.rowid, m.rowid
             """,
-            new { conversationId, turnId });
+            new { conversationId, after = summary?.ThroughRow ?? 0, before = beforeTurnId });
+        var turns = stored
+            .GroupBy(message => message.TurnId)
+            .Select(group => (
+                Guid.Parse(group.Key),
+                (IReadOnlyList<ModelMessage>)Convert(group.Select(message => (message.Id, message.Role, message.Content, message.Data)), closeOpenCalls: true)))
+            .ToList();
+        return (summary?.Content, turns);
+    }
 
+    /// <summary>Keeps a summary of the turns up to and including one. False when that turn is gone, and then nothing is kept.</summary>
+    public bool SaveSummary(Guid conversationId, Guid throughTurnId, string content, ContextCompactedData compacted) => events.Write(write =>
+    {
+        var saved = write.Execute(
+            """
+            INSERT INTO summaries (id, conversation_id, through_turn_id, content, created_at)
+            SELECT @id, @conversationId, @throughTurnId, @content, @now
+            WHERE EXISTS (SELECT 1 FROM turns WHERE id = @throughTurnId AND conversation_id = @conversationId)
+            """,
+            new { id = Guid.CreateVersion7(), conversationId, throughTurnId, content, now = write.Now });
+        if (saved == 0)
+        {
+            return false;
+        }
+
+        write.Append(conversationId, EventTypes.ContextCompacted, compacted, Json.ContextCompactedData);
+        return true;
+    });
+
+    private sealed record StoredSummary(string Content, long ThroughRow);
+
+    private static StoredSummary? LatestSummary(SqliteConnection connection, Guid conversationId) =>
+        connection.QueryFirstOrDefault<StoredSummary>(
+            """
+            SELECT s.content, t.rowid AS through_row
+            FROM summaries s
+            JOIN turns t ON t.id = s.through_turn_id
+            WHERE s.conversation_id = @conversationId
+            ORDER BY s.rowid DESC
+            LIMIT 1
+            """,
+            new { conversationId });
+
+    private static List<ModelMessage> Messages(
+        SqliteConnection connection, Guid conversationId, Guid turnId, long afterRow) =>
+        Convert(
+            // By turn, because a message queued behind a reply is stored before that reply is.
+            connection.Query<(string Id, string Role, string Content, string? Data)>(
+                """
+                SELECT m.id, m.role, m.content, m.data
+                FROM messages m
+                JOIN turns t ON t.id = m.turn_id
+                WHERE m.conversation_id = @conversationId
+                  AND t.rowid > @afterRow
+                  AND t.rowid <= (SELECT rowid FROM turns WHERE id = @turnId)
+                ORDER BY t.rowid, m.rowid
+                """,
+                new { conversationId, turnId, afterRow }),
+            closeOpenCalls: false);
+
+    /// <param name="closeOpenCalls">Whether calls that have no result by the end are given one; true for a turn that is over.</param>
+    private static List<ModelMessage> Convert(IEnumerable<(string Id, string Role, string Content, string? Data)> stored, bool closeOpenCalls)
+    {
         var history = new List<ModelMessage>();
         var unanswered = new List<string>();
         foreach (var message in stored)
@@ -120,6 +206,11 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             var calls = details.ToolCalls ?? [];
             history.Add(new ModelMessage(message.Role, message.Content) { ToolCalls = calls });
             unanswered.AddRange(calls.Select(call => call.Id));
+        }
+
+        if (closeOpenCalls)
+        {
+            history.AddRange(unanswered.Select(ToolMessage.Unfinished));
         }
 
         return history;

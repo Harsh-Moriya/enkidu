@@ -1,6 +1,7 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -140,17 +141,20 @@ public sealed class EnkiduService : IAsyncDisposable
                 catalog,
                 config.CheapModel,
                 (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId));
+            var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
+            Func<Guid?, AgentDefinition> agentFor = id => AgentLibrary.Resolve(paths, id);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
-                new ToolRegistry(tools, secrets, paths.ToolOutputDirectory),
+                registry,
                 approvals,
-                folder => SystemPrompt.Build(paths, TimeProvider.System, folder),
+                (folder, who) => SystemPrompt.Build(paths, TimeProvider.System, folder, who),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
-                async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }));
+                async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
+                agentFor);
             var turns = new TurnRunner(
-                conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request);
+                conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, agentFor);
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -166,7 +170,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 paths,
                 compactor,
                 images,
-                schemas);
+                schemas,
+                [.. registry.Definitions.Select(definition => definition.Name)]);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -303,7 +308,8 @@ public sealed class EnkiduService : IAsyncDisposable
         EnkiduPaths paths,
         ContextCompactor compactor,
         ImageFiles images,
-        ToolSchemas schemas)
+        ToolSchemas schemas,
+        IReadOnlyCollection<string> toolNames)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -342,7 +348,8 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapToolSchemas();
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images);
+        app.MapAgents(paths, toolNames);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;
     }
 }

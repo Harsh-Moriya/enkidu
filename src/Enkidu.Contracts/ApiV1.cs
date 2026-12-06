@@ -15,6 +15,9 @@ public static class ApiV1
     /// <summary>GET lists the skills in the home folder, and the skill folders left out with the reason.</summary>
     public const string Skills = "/v1/skills";
 
+    /// <summary>GET: the agents a chat can be had with, the lead agent first.</summary>
+    public const string Agents = "/v1/agents";
+
     public const string Conversations = "/v1/conversations";
 
     /// <summary>

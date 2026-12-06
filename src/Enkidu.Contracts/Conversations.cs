@@ -2,9 +2,11 @@ namespace Enkidu.Contracts;
 
 /// <param name="SpaceId">The permanent id of the space the conversation belongs to; null for the global layer.</param>
 /// <param name="WorkingDirectory">The full path, on the service's computer, of the folder tools work in.</param>
-public sealed record CreateConversationRequest(Guid? SpaceId, string? WorkingDirectory = null);
+/// <param name="AgentId">The permanent id of the agent the conversation is had with, for its whole life; null for the lead agent.</param>
+public sealed record CreateConversationRequest(Guid? SpaceId, string? WorkingDirectory = null, Guid? AgentId = null);
 
-public sealed record Conversation(Guid Id, Guid? SpaceId, DateTimeOffset CreatedAt, string? WorkingDirectory = null);
+public sealed record Conversation(
+    Guid Id, Guid? SpaceId, DateTimeOffset CreatedAt, string? WorkingDirectory = null, Guid? AgentId = null);
 
 /// <param name="Content">What the user says; may be empty when images are sent.</param>
 /// <param name="Images">Up to <see cref="ImageRules.MostPerMessage"/> images, for a model that accepts them.</param>
@@ -32,6 +34,7 @@ public static class ArchiveFilters
 /// <param name="Model">The chat's own model as <c>provider:model</c>; null when it uses the service's default.</param>
 /// <param name="Snippet">Where a search matched; null when the chat was not found by one, or by its title.</param>
 /// <param name="Reasoning">One of <see cref="ReasoningLevels"/>; null when the model's own default applies.</param>
+/// <param name="AgentId">The agent the chat is had with; null for the lead agent.</param>
 public sealed record ConversationSummary(
     Guid Id,
     string? Title,
@@ -42,7 +45,8 @@ public sealed record ConversationSummary(
     string? WorkingDirectory,
     string? Model,
     string? Snippet = null,
-    string? Reasoning = null);
+    string? Reasoning = null,
+    Guid? AgentId = null);
 
 public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);
 

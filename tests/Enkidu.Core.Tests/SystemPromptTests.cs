@@ -1,3 +1,4 @@
+using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 
 namespace Enkidu.Core.Tests;
@@ -28,6 +29,22 @@ public sealed class SystemPromptTests : IDisposable
             + "\n\n# About the user, from USER.md\n\nLives in Pune.\n\n# Where you are\n\n",
             filled);
         Assert.EndsWith("Today is 2026-03-04.", filled);
+    }
+
+    [Fact]
+    public void An_agents_instructions_follow_the_users_and_come_before_where_the_conversation_is()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.UserFile, "Lives in Pune.\n");
+        var writer = new AgentDefinition(Guid.CreateVersion7(), "writer", "Writes.", null, null, null, "Be brief.");
+        var silent = writer with { Body = "" };
+
+        var with = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, writer);
+        var without = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, silent);
+
+        Assert.Contains("Lives in Pune.\n\n# Your role as writer\n\nBe brief.\n\n# Where you are\n\n", with);
+        Assert.DoesNotContain("Your role", without);
+        Assert.Equal(without, Build(folder: null));
     }
 
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);

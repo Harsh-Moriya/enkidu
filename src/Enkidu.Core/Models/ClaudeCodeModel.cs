@@ -13,8 +13,15 @@ namespace Enkidu.Core.Models;
 /// </summary>
 /// <param name="executable">Gives the program's path, as it is now.</param>
 /// <param name="stateFolder">Holds the files made for a reply; the program runs in an empty folder inside it.</param>
+/// <param name="schemas">Where the tools of a reply are offered, for the program to show the model.</param>
+/// <param name="toolsAddress">Gives the address of the MCP endpoint that serves <paramref name="schemas"/>.</param>
 /// <param name="silenceLimit">How long to wait for the program's next line before giving a reply up.</param>
-public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder, TimeSpan? silenceLimit = null) : IChatModel
+public sealed class ClaudeCodeModel(
+    Func<string> executable,
+    string stateFolder,
+    ToolSchemas schemas,
+    Func<Uri> toolsAddress,
+    TimeSpan? silenceLimit = null) : IChatModel
 {
     public const string ProviderName = "claude";
 
@@ -32,8 +39,16 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
         OwnerOnlyDirectory.Create(work);
         var promptFile = Path.Combine(stateFolder, $"prompt-{Guid.NewGuid():N}.txt");
         // The prompt may quote the user's notes, so only the owner may read the file.
-        await File.WriteAllTextAsync(promptFile, SystemPrompt(request), new UTF8Encoding(false), cancellationToken);
-        using var process = new Process { StartInfo = StartInfo(program, work, promptFile, request.Model) };
+        await File.WriteAllTextAsync(promptFile, request.SystemPrompt ?? "", new UTF8Encoding(false), cancellationToken);
+        // The tools are offered under a token that only this reply knows, and the program is told where to ask for them.
+        using var offered = request.Tools.Count > 0 ? schemas.Offer(request.Tools) : null;
+        var toolsFile = offered is null ? null : Path.Combine(stateFolder, $"tools-{Guid.NewGuid():N}.json");
+        if (toolsFile is not null)
+        {
+            await File.WriteAllTextAsync(toolsFile, ToolsConfig(toolsAddress(), offered!.Token), new UTF8Encoding(false), cancellationToken);
+        }
+
+        using var process = new Process { StartInfo = StartInfo(program, work, promptFile, request.Model, toolsFile) };
         var errors = new StringBuilder();
         process.ErrorDataReceived += (_, line) =>
         {
@@ -52,11 +67,12 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
             Start(process, program);
             started = true;
             process.BeginErrorReadLine();
-            var writing = WriteFramesAsync(process, ClaudeFrames.Build(request.Messages));
+            var writing = WriteFramesAsync(process, ClaudeFrames.Build(request.Messages, withTools: toolsFile is not null));
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             string? stopReason = null;
             ModelUsage? usage = null;
             string? failureText = null;
+            var calls = new List<ToolCall>();
             var ended = false;
             while (!ended && await NextLineAsync(process.StandardOutput, silence, cancellationToken) is { } line)
             {
@@ -90,6 +106,17 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
                         failureText = frame["message"]?["content"] is JsonArray { Count: > 0 } content ? Str(content[0]?["text"]) ?? failureText : failureText;
                         break;
 
+                    case "assistant" when ContentOf(frame) is { } blocks:
+                        foreach (var block in blocks.OfType<JsonObject>().Where(block => Str(block["type"]) == "tool_use"))
+                        {
+                            if (Str(block["id"]) is { } id && Str(block["name"]) is { } name && calls.TrueForAll(call => call.Id != id))
+                            {
+                                calls.Add(new ToolCall(id, name.StartsWith(ClaudeFrames.ToolPrefix, StringComparison.Ordinal) ? name[ClaudeFrames.ToolPrefix.Length..] : name, (block["input"] ?? new JsonObject()).ToJsonString()));
+                            }
+                        }
+
+                        break;
+
                     case "result" when frame["is_error"] is JsonValue { } flag && flag.TryGetValue<bool>(out var isError) && isError:
                         throw Failure(Status(frame["api_error_status"]), failureText ?? Str(frame["result"]));
                 }
@@ -103,7 +130,12 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
             }
 
             await writing;
-            yield return new ReplyEnd(FinishReason(stopReason), usage);
+            foreach (var call in calls)
+            {
+                yield return new ReplyToolCall(call);
+            }
+
+            yield return new ReplyEnd(calls.Count > 0 ? "tool_calls" : FinishReason(stopReason), usage);
         }
         finally
         {
@@ -115,6 +147,10 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
             }
 
             File.Delete(promptFile);
+            if (toolsFile is not null)
+            {
+                File.Delete(toolsFile);
+            }
         }
     }
 
@@ -132,11 +168,20 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
         return new ModelException(code, message, Truncate(text));
     }
 
-    private static string SystemPrompt(ModelRequest request) => request.Tools.Count == 0
-        ? request.SystemPrompt ?? ""
-        : $"{request.SystemPrompt}\n\nNo tools are available in this chat, whatever is said above: answer from the conversation alone.";
+    private static string ToolsConfig(Uri address, string token) => new JsonObject
+    {
+        ["mcpServers"] = new JsonObject
+        {
+            ["enkidu"] = new JsonObject
+            {
+                ["type"] = "http",
+                ["url"] = new Uri(address, ToolSchemas.EndpointPath).AbsoluteUri,
+                ["headers"] = new JsonObject { ["Authorization"] = $"Bearer {token}" },
+            },
+        },
+    }.ToJsonString();
 
-    private static ProcessStartInfo StartInfo(string program, string work, string promptFile, string model)
+    private static ProcessStartInfo StartInfo(string program, string work, string promptFile, string model, string? toolsFile)
     {
         var info = new ProcessStartInfo(program)
         {
@@ -159,6 +204,12 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
         })
         {
             info.ArgumentList.Add(argument);
+        }
+
+        if (toolsFile is not null)
+        {
+            info.ArgumentList.Add("--mcp-config");
+            info.ArgumentList.Add(toolsFile);
         }
 
         ScrubEnvironment(info.Environment);
@@ -248,6 +299,8 @@ public sealed class ClaudeCodeModel(Func<string> executable, string stateFolder,
         : null;
 
     private static long Count(JsonObject counted, string name) => counted[name] is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0;
+
+    private static JsonArray? ContentOf(JsonObject frame) => frame["message"]?["content"] as JsonArray;
 
     private static string? Str(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 

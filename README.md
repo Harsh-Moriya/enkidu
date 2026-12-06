@@ -65,6 +65,8 @@ A line that begins with a slash and a command name is handled by the chat and no
 
 `/image <path>` attaches a picture to your next message; see [Images](#images).
 
+`/agent <name>` starts a new chat with one of your [agents](#agents).
+
 A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
 
 The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: leaving does not end it, and a reply still being written when the chat is closed, or ended by Ctrl+C while reading a pipe or a file, is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
@@ -277,6 +279,44 @@ Loading a skill is allowed without asking, as the [policy](#approvals) shows, an
 
 Running a skill by name sends the model a message such as `Use the skill weekly-report now: call load_skill with that name first, then follow it.`, with your note added. The message is kept with the chat like any other, and the loading shows as a tool call. A command of the chat, such as `/help`, comes before a skill of the same name, so ask for that skill in words. A skill folder that cannot be used is not listed, and `/skills` says why.
 
+## Agents
+
+An agent is a named helper with its own instructions and, if you like, its own model, reasoning level and tools. Each is a folder in your home folder, `agents/<name>/AGENT.md`, written like a skill: a block of front matter, then what the agent should do.
+
+```
+---
+name: researcher
+description: Finds sources on the web and summarizes them with links.
+model: openrouter:deepseek/deepseek-v4.1-flash
+reasoning: low
+tools: [web_search, web_fetch, read_file]
+---
+
+Search before you answer. Give every claim a link, and say so when you found none.
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a chat stays with its agent when you rename the folder. Leave it as it is. A folder copied with its `id` is given a new one |
+| `name` | Required, and the same as the folder's name: lowercase letters, digits and single hyphens, up to 64 characters |
+| `description` | Required, one line of up to 1024 characters |
+| `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
+| `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
+| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` besides, so a skill still works. `tools: []` leaves it with `load_skill` alone. Any other tool is refused as if it did not exist |
+
+Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals).
+
+The first run writes `agents/enkidu/AGENT.md`, the lead agent, which answers every chat that names no other agent. Edit it to give all those chats instructions, a model or a tool list. Delete it and a built-in lead agent with every tool takes over.
+
+```
+enkidu agents                  List the agents, the lead agent first, and any folders that were left out with the reason
+enkidu chat --agent researcher Start a new chat with an agent
+/agent                         In a chat: list the agents
+/agent researcher              In a chat: start a new chat with that agent
+```
+
+A chat keeps its agent for good, so its history stays with that agent. That is why `/agent` and `--agent` start a new chat, and why `--agent` cannot be combined with `--resume`. A resumed chat says which agent it has. If the agent's folder has been removed, the lead agent answers and the chat says so. The folders are read again for every message, so an edit to an agent applies to the next message of its chats, including the tools it may use.
+
 ## Models
 
 Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for OpenRouter and the host of the model.
@@ -368,6 +408,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
 | `~/.enkidu/skills/<name>/SKILL.md` | Your skills (see [Skills](#skills)) |
+| `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
@@ -414,7 +455,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version and process id |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
-| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>"}` |
+| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents`, else `400`; the lead agent's id records no agent |
+| `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/skills` | `200` with the skills in the home folder, and the folders left out with the reason |
@@ -455,7 +497,7 @@ curl -N -H "Authorization: Bearer $token" $url/$id/events
 Creating a conversation returns:
 
 ```json
-{"id":"01a246a9-c0ba-7dec-be53-69de78afbafa","spaceId":null,"createdAt":"2026-12-05T14:44:19.7700444+00:00","workingDirectory":null}
+{"id":"01a246a9-c0ba-7dec-be53-69de78afbafa","spaceId":null,"createdAt":"2026-12-05T14:44:19.7700444+00:00","workingDirectory":null,"agentId":null}
 ```
 
 Sending a message returns:
@@ -495,7 +537,7 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 `PATCH /v1/conversations/{id}` with a `model` and a `reasoning` level sets them for the chat's next turn. An empty string goes back to the default, and `null` or leaving it out keeps what is set, except that a new `model` clears the level unless one comes with it. The choice is checked against the list: a model that is not listed or cannot call tools, or a level the model does not allow, is refused with `400` and a message saying why. When the list cannot be fetched at all, a well formed choice is accepted as sent.
 
 ```json
-{"id":"01a24a17-55fe-7d54-bc8b-79b948cd802d","title":null,"preview":null,"createdAt":"2026-12-06T06:42:53.0547999+00:00","updatedAt":"2026-12-06T06:42:53.0547999+00:00","archivedAt":null,"workingDirectory":null,"model":"openrouter:deepseek/deepseek-v4.1-flash","snippet":null,"reasoning":"high"}
+{"id":"01a24a17-55fe-7d54-bc8b-79b948cd802d","title":null,"preview":null,"createdAt":"2026-12-06T06:42:53.0547999+00:00","updatedAt":"2026-12-06T06:42:53.0547999+00:00","archivedAt":null,"workingDirectory":null,"model":"openrouter:deepseek/deepseek-v4.1-flash","snippet":null,"reasoning":"high","agentId":null}
 ```
 
 ### Skills
@@ -504,6 +546,14 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"items":[{"name":"code-word","description":"Tells the secret code word. Use when asked for the code word."}],"problems":[{"folder":"broken","reason":"SKILL.md must start with a --- block holding name and description."}]}
+```
+
+### Agents
+
+`GET /v1/agents` reads the agents folder as it is now. `items` holds the usable agents, the lead agent first and the rest by name, and `problems` the folders that were left out and why, or an agent's `tools` entry that names no tool. `orchestrator` is true for the lead agent. A `null` model, reasoning or tools means the agent does not set it. A chat names its agent with `agentId` when it is created, and keeps it.
+
+```json
+{"items":[{"id":"01a24bb7-ea82-73bc-b0dc-614e60090661","name":"enkidu","description":"The lead agent, used when a chat names no other agent.","model":null,"reasoning":null,"tools":null,"orchestrator":true},{"id":"01a24bb7-eeac-7d11-9bd9-f5c8804ece18","name":"researcher","description":"Test agent that shouts a code word and has only read_file.","model":null,"reasoning":null,"tools":["read_file"],"orchestrator":false}],"problems":[]}
 ```
 
 ### Event stream

@@ -49,6 +49,12 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         return token;
     }
 
+    /// <summary>The names under which secrets may be found in the environment of a program.</summary>
+    public IReadOnlyList<string> Names() =>
+    [
+        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(OpenRouterModel.KeyName).Distinct(),
+    ];
+
     /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
     /// <remarks>Values on commented lines count too, as an old key left there is a secret still.</remarks>
     public string Redact(string text)

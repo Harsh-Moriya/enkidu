@@ -89,6 +89,7 @@ public sealed class EnkiduService : IAsyncDisposable
                         ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory),
                         WriteFileTool.Create(paths),
                         EditFileTool.Create(paths),
+                        ShellTool.Create(secrets),
                     ],
                     secrets,
                     paths.ToolOutputDirectory),

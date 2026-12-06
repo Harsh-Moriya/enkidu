@@ -124,6 +124,28 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Contains("Done.\n", _screen.Text);
     }
 
+    [Theory]
+    [InlineData("y\n", true)]
+    [InlineData("n\n", false)]
+    public async Task A_command_is_shown_whole_and_run_only_after_a_yes(string answer, bool runs)
+    {
+        var marker = Path.Combine(_host.Paths.Home, "marker.txt");
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "shell", JsonSerializer.Serialize(new { command = $"echo ran > '{marker}'; echo hello" })), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+
+        await ChatAsync(_host.Service.Address, $"run it\n{answer}");
+
+        Assert.Contains(
+            $"(shell asks for your approval:)\n  Run in {_host.Paths.Home}, and stop after 120 seconds:\n  echo ran > '{marker}'; echo hello\n",
+            _screen.Text);
+        var told = model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content;
+        Assert.Equal(runs, told.Contains("hello") && told.Contains("[Exit code 0]"));
+        Assert.Equal(runs, System.IO.File.Exists(marker));
+        Assert.Equal(!runs, told.Contains("declined"));
+    }
+
     [Fact]
     public async Task An_answer_that_cannot_be_sent_is_asked_for_again()
     {

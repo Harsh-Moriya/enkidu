@@ -250,7 +250,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -550,6 +550,64 @@ public sealed class ChatSessionTests : IAsyncLifetime
             "Type a message. /help lists the commands, and /exit leaves.\n(Model: openrouter:test/plain, reasoning: low. From the next message.)\n> hello\n",
             _screen.Text);
         Assert.Equal((CatalogModels.Plain, "low"), (_model.Requests.Single().Model, _model.Requests.Single().Reasoning));
+    }
+
+    [Fact]
+    public async Task Skills_are_listed_with_the_folders_that_were_left_out_and_say_how_to_add_one_when_there_are_none()
+    {
+        await ChatAsync(_host.Service.Address, "/skills\n/exit\n");
+        var none = _screen.Text;
+        AddSkill("tidy","---\nname: tidy\ndescription: Tidy up the folder.\n---\nSort the files.");
+        AddSkill("broken", "no front matter");
+        _screen.Clear();
+
+        await ChatAsync(_host.Service.Address, "/skills\n/exit\n");
+
+        Assert.Contains("> (There are no skills. A skill is a folder holding a SKILL.md", none);
+        Assert.Contains(
+            "> tidy  Tidy up the folder.\n(Left out: broken. SKILL.md must start with a --- block holding name and description.)\n/<skill-name> [arguments] runs one.\n",
+            _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_skill_typed_as_a_command_is_asked_for_in_a_message_and_loaded_by_the_model_without_a_question()
+    {
+        AddSkill("tidy", "---\nname: tidy\ndescription: Tidy up the folder.\n---\nSort the files by kind.");
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "load_skill", """{"name":"tidy"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Sorted."));
+        await _host.StartAsync(model);
+
+        await ChatAsync(_host.Service.Address, "/tidy the downloads folder\n/tidy\n/exit\n");
+
+        var asked = model.Requests.ToArray();
+        Assert.Equal(
+            "Use the skill tidy now: call load_skill with that name first, then follow it. What it is for this time: the downloads folder",
+            asked[0].Messages[^1].Content);
+        Assert.Contains("# Skills\n\nA skill holds", asked[0].SystemPrompt);
+        Assert.Contains("- tidy: Tidy up the folder.", asked[0].SystemPrompt);
+        Assert.Contains("Sort the files by kind.", asked[1].Messages[^1].Content);
+        Assert.Contains("> (load_skill {\"name\":\"tidy\"})\nSorted.\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_command_of_the_chat_comes_before_a_skill_of_the_same_name_and_an_unknown_one_is_still_not_sent()
+    {
+        AddSkill("help", "---\nname: help\ndescription: Not reachable by name.\n---\nBody");
+        _model.Answer("hi", "hello");
+
+        await ChatAsync(_host.Service.Address, "/help\n/nothing\nhi\n/exit\n");
+
+        Assert.Equal(["hi"], _model.Requests.Select(request => request.Messages[^1].Content));
+        Assert.Contains("> /help  List the commands.\n", _screen.Text);
+        Assert.Contains("(There is no command /nothing. /help lists the commands.)", _screen.Text);
+    }
+
+    private void AddSkill(string folder, string content)
+    {
+        var directory = Path.Combine(_host.Paths.SkillsDirectory, folder);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "SKILL.md"), content);
     }
 
     private IAnsiConsole ColorTerminal()

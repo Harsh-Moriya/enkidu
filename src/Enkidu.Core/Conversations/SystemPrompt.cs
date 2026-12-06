@@ -32,6 +32,7 @@ public static class SystemPrompt
             Section("Instructions from ENKIDU.md", paths.InstructionsFile),
             Section("About the user, from USER.md", paths.UserFile),
             agent is { Body.Length: > 0 } ? $"# Your role as {agent.Name}\n\n{agent.Body}" : null,
+            agent is null ? null : Section($"What you have learned as {agent.Name}, from MEMORY.md", paths.AgentMemoryFile(agent.Name)),
             // Last, so that the part that changes from day to day follows the parts that do not.
             $"# Where you are\n\nThe computer runs {system}. {folder} Today is {today}.",
         ];

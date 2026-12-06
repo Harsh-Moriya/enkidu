@@ -21,6 +21,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>One folder per agent, each holding an <c>AGENT.md</c>.</summary>
     public string AgentsDirectory => Path.Combine(Home, "agents");
 
+    /// <summary>What an agent has learned, in its own folder beside its <c>AGENT.md</c>.</summary>
+    public string AgentMemoryFile(string agent) => Path.Combine(AgentsDirectory, agent, "MEMORY.md");
+
     /// <summary>The lead agent's file, written when the home folder is first made.</summary>
     public string OrchestratorFile => Path.Combine(AgentsDirectory, "enkidu", "AGENT.md");
 

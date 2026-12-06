@@ -47,6 +47,27 @@ public sealed class SystemPromptTests : IDisposable
         Assert.Equal(without, Build(folder: null));
     }
 
+    [Fact]
+    public void An_agents_memory_follows_its_role_and_is_left_out_when_missing_or_blank_or_for_no_agent()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.AgentMemoryFile("writer"))!);
+        var writer = new AgentDefinition(Guid.CreateVersion7(), "writer", "Writes.", null, null, null, "Be brief.");
+
+        var missing = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, writer);
+        File.WriteAllText(_home.Paths.AgentMemoryFile("writer"), " \n");
+        var blank = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, writer);
+        File.WriteAllText(_home.Paths.AgentMemoryFile("writer"), "- Answers in French\n");
+        var filled = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, writer);
+        var noAgent = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null);
+
+        Assert.DoesNotContain("MEMORY.md", missing);
+        Assert.Equal(missing, blank);
+        Assert.Contains(
+            "# Your role as writer\n\nBe brief.\n\n# What you have learned as writer, from MEMORY.md\n\n- Answers in French\n\n# Where you are",
+            filled);
+        Assert.DoesNotContain("MEMORY.md", noAgent);
+    }
+
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);
 
     private sealed class FixedTime : TimeProvider

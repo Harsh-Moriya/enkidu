@@ -47,21 +47,36 @@ public sealed class AgentTurnTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_agent_with_a_tools_list_is_offered_those_and_load_skill_and_nothing_else_can_be_called()
+    public async Task An_agent_with_a_tools_list_is_offered_those_and_load_skill_and_memory_and_nothing_else_can_be_called()
     {
         Add("careful", "tools: [alpha]");
         var model = new ListedModel(
             [Calls("c1", "beta", "{}"), Calls("c2", "alpha", "{}"), new ReplyEnd("tool_calls", null)],
             Says("done"));
-        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths));
+        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths));
         var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("careful"));
 
         var events = await AnswerAsync(runner, chat.Id, "go");
 
-        Assert.Equal(["alpha", "load_skill"], model.Requests.First().Tools.Select(tool => tool.Name));
+        Assert.Equal(["alpha", "load_skill", "memory"], model.Requests.First().Tools.Select(tool => tool.Name));
         Assert.Equal(["alpha"], _ran);
         var refused = events.Where(entry => entry.Type == EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).First();
         Assert.Equal((true, "There is no tool named beta."), (refused.Failed, refused.Content));
+    }
+
+    [Fact]
+    public async Task A_restricted_agent_saves_what_it_learns_in_its_own_memory_file()
+    {
+        Add("careful", "tools: [alpha]");
+        var model = new ListedModel(
+            [Calls("c1", "memory", """{"target":"agent","action":"add","text":"Answers in French"}"""), new ReplyEnd("tool_calls", null)],
+            Says("saved"));
+        var runner = Runner(model, Tool("alpha"), MemoryTool.Create(_store.Paths));
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("careful"));
+
+        await AnswerAsync(runner, chat.Id, "remember it");
+
+        Assert.Equal("- Answers in French\n", File.ReadAllText(_store.Paths.AgentMemoryFile("careful")));
     }
 
     [Fact]

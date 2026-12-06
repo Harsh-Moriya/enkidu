@@ -30,9 +30,10 @@ public sealed class AgentLoop(
     public async Task AnswerAsync(Guid conversationId, QueuedTurn turn, string modelId, CancellationToken cancellationToken)
     {
         var prompt = instructions(turn.WorkingDirectory);
-        var context = new ToolContext(turn.WorkingDirectory);
+        // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
+        var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
+        var context = new ToolContext(turn.WorkingDirectory, sendsImages);
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
-        var sendsImages = acceptsImages is null || !history.Any(message => message.Images.Count > 0) || await acceptsImages(modelId, cancellationToken);
         var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;
         var cannotShrink = compactor is null;
@@ -114,8 +115,14 @@ public sealed class AgentLoop(
                     cancellationToken);
                 conversations.CompleteTool(
                     conversationId,
-                    new ToolCompletedData(resultId, turn.TurnId, call.Id, call.Name, result.Failed, result.Output));
-                messages.Add(ToolMessage.ForModel(resultId, call.Id, call.Name, result.Output));
+                    new ToolCompletedData(resultId, turn.TurnId, call.Id, call.Name, result.Failed, result.Output),
+                    result.Images);
+                messages.Add(ToolMessage.ForModel(
+                    resultId,
+                    call.Id,
+                    call.Name,
+                    result.Output,
+                    [.. (result.Images ?? []).Select(image => new ModelImage(image.MediaType, image.Data.Length, () => image.Data))]));
             }
         }
     }

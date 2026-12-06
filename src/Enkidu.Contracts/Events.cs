@@ -117,7 +117,9 @@ public sealed record ToolStartedData(Guid TurnId, string CallId, string Name, st
 /// <param name="Name">The tool.</param>
 /// <param name="Failed">Whether the call could not be done, and the content says why.</param>
 /// <param name="Content">What the tool returned, cut short when long.</param>
-public sealed record ToolCompletedData(Guid MessageId, Guid TurnId, string CallId, string Name, bool Failed, string Content);
+/// <param name="Images">The images the tool returned for the model to look at; null when it returned none.</param>
+public sealed record ToolCompletedData(
+    Guid MessageId, Guid TurnId, string CallId, string Name, bool Failed, string Content, IReadOnlyList<StoredImage>? Images = null);
 
 /// <param name="TurnId">The turn that needed the room; null when the user asked for it.</param>
 /// <param name="Turns">How many earlier turns were summarized now.</param>

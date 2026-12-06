@@ -42,7 +42,7 @@ public static class WebSearchTool
         (arguments, _) => new ToolIntent($"Search the web for \"{Plan(arguments).Query}\""),
         (arguments, _, cancellationToken) => RunAsync(arguments, search, cancellationToken));
 
-    private static async Task<string> RunAsync(
+    private static async Task<ToolOutput> RunAsync(
         JsonElement arguments,
         Func<string, int, CancellationToken, Task<IReadOnlyList<SearchResult>>> search,
         CancellationToken cancellationToken)

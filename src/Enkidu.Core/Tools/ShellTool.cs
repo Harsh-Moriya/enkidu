@@ -54,7 +54,7 @@ public static class ShellTool
         return new ToolIntent($"Run in {folder}, and stop after {Seconds(seconds)}:\n{command}");
     }
 
-    private static async Task<string> RunAsync(
+    private static async Task<ToolOutput> RunAsync(
         JsonElement arguments, ToolContext context, Secrets secrets, CancellationToken cancellationToken)
     {
         var (command, seconds, folder, shell) = Plan(arguments, context);

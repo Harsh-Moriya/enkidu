@@ -36,7 +36,7 @@ public static class EditFileTool
         return new ToolIntent($"Edit {edit.File}{edit.Note}\n{Diff.Of(edit.Before, edit.After)}", edit.MustAsk, edit.Guarded);
     }
 
-    private static async Task<string> RunAsync(
+    private static async Task<ToolOutput> RunAsync(
         JsonElement arguments, ToolContext context, EnkiduPaths paths, CancellationToken cancellationToken)
     {
         // Worked out again from the file as it is now, as it may have changed since the user was asked.

@@ -65,7 +65,8 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
 
             // A yes can arrive just as the turn is cancelled.
             cancellationToken.ThrowIfCancellationRequested();
-            return new ToolResult(await tool.RunAsync(arguments, context, cancellationToken), Failed: false);
+            var output = await tool.RunAsync(arguments, context, cancellationToken);
+            return new ToolResult(output.Text, Failed: false, output.Images);
         }
         catch (Exception exception) when (exception is ToolException or IOException or UnauthorizedAccessException)
         {

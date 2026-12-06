@@ -206,7 +206,7 @@ public sealed class ContextCompactor(
                     break;
 
                 case MessageRoles.Tool:
-                    text.Append("Tool result: ").AppendLine(Cut(message.Content, LongestToolOutput));
+                    text.Append("Tool result: ").AppendLine(Cut(message.WithImagesAsText().Content, LongestToolOutput));
                     break;
 
                 default:

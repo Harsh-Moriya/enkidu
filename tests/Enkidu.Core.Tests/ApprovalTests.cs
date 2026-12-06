@@ -240,7 +240,7 @@ public sealed class ApprovalTests : IAsyncLifetime
             (arguments, _, _) =>
             {
                 _ran.Enqueue(arguments.GetRawText());
-                return Task.FromResult("acted");
+                return Task.FromResult<ToolOutput>("acted");
             });
         var runner = new TurnRunner(Conversations, _store.Agent(model, act), "test:default", _ => { });
         _runners.Add(runner);

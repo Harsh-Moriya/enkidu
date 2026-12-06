@@ -10,10 +10,11 @@ internal static class ToolMessage
     /// Marks the output as data, between tags carrying the message's own id, which nothing the tool read can
     /// have foreseen and so cannot close early.
     /// </summary>
-    public static ModelMessage ForModel(Guid messageId, string callId, string tool, string output) =>
+    public static ModelMessage ForModel(Guid messageId, string callId, string tool, string output, IReadOnlyList<ModelImage>? shown = null) =>
         new(MessageRoles.Tool, $"<tool-output id=\"{messageId:N}\" tool=\"{tool}\">\n{output}\n</tool-output id=\"{messageId:N}\">")
         {
             ToolCallId = callId,
+            Images = shown ?? [],
         };
 
     /// <summary>Stands in for the result of a call whose turn ended before there was one.</summary>

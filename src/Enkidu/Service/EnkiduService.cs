@@ -107,13 +107,15 @@ public sealed class EnkiduService : IAsyncDisposable
                 tools.Add(WebSearchTool.Create(search.SearchAsync));
             }
 
-            var providers = model is null ? Providers(paths, config, secrets, openRouter) : null;
+            var claudeProgram = () => ClaudeCli.Find(config.ClaudePath, environment, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            var providers = model is null ? Providers(paths, config, secrets, openRouter, claudeProgram) : null;
             catalog ??= new ModelCatalog(
                 new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
                 {
                     [OpenRouterModel.ProviderName] = new OpenRouterCatalog(ProviderHttp, openRouter).FetchAsync,
+                    [ClaudeCodeModel.ProviderName] = cancellationToken => ClaudeCatalog.FetchAsync(config.ClaudeModels ?? [], cancellationToken),
                 },
-                _ => secrets.Find(OpenRouterModel.KeyName) is not null,
+                provider => provider == ClaudeCodeModel.ProviderName ? claudeProgram() is not null : secrets.Find(OpenRouterModel.KeyName) is not null,
                 TimeProvider.System,
                 (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);
@@ -226,12 +228,16 @@ public sealed class EnkiduService : IAsyncDisposable
         return address;
     }
 
-    private static ModelRouter Providers(EnkiduPaths paths, EnkiduConfig config, Secrets secrets, Uri address)
+    private static ModelRouter Providers(
+        EnkiduPaths paths, EnkiduConfig config, Secrets secrets, Uri address, Func<string?> claudeProgram)
     {
         var openRouter = new OpenRouterModel(
             ProviderHttp, address, () => secrets.Find(OpenRouterModel.KeyName), paths.SecretsFile, TimeProvider.System);
+        var claude = new ClaudeCodeModel(
+            () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"));
         return new ModelRouter(
-            new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter }, config.SkipsReasoning);
+            new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter, [ClaudeCodeModel.ProviderName] = claude },
+            config.SkipsReasoning);
     }
 
     private static Logger CreateLogger(EnkiduPaths paths) => new LoggerConfiguration()

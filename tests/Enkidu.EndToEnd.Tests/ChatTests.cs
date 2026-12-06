@@ -207,7 +207,9 @@ public sealed class ChatTests : IAsyncLifetime
     [Fact]
     public async Task Models_are_listed_and_a_chat_is_given_a_model_and_level_that_it_keeps_when_resumed()
     {
-        var listed = await RunAsync("", ["models"]);
+        // The models of the claude program are listed whether or not it is installed here.
+        Assert.Contains("claude:haiku", (await RunAsync("", ["models", "claude"])).Output);
+        var listed = await RunAsync("", ["models", "openrouter"]);
         Assert.Equal(0, listed.ExitCode);
         var lines = listed.Output.Replace("\r\n", "\n").TrimEnd().Split('\n');
         Assert.Equal(2, lines.Length);

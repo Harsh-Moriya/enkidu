@@ -127,6 +127,26 @@ public sealed class ClaudeCodeModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_program_that_could_not_reach_the_tools_endpoint_fails_the_reply_instead_of_answering_without_tools()
+    {
+        var failure = await Assert.ThrowsAsync<ModelException>(
+            () => ReplyAsync(Model(), Request("toolsunreachable") with { Tools = [Tool("read_file")] }));
+
+        Assert.Equal(TurnErrorCodes.ProviderError, failure.Code);
+        Assert.Contains("tools endpoint", failure.Message);
+        // Nothing of the failed offer is left behind.
+        Assert.Empty(Directory.GetFiles(_state, "tools-*"));
+    }
+
+    [Fact]
+    public async Task A_reply_without_tools_does_not_mind_a_program_that_reports_no_tools_server()
+    {
+        var outputs = await ReplyAsync(Model(), Request("toolsunreachable"));
+
+        Assert.Equal("I have no tools.", Assert.Single(outputs.OfType<ReplyText>()).Text);
+    }
+
+    [Fact]
     public async Task Earlier_calls_and_results_are_sent_as_tool_blocks_when_there_are_tools()
     {
         var request = Request("reply") with

@@ -101,6 +101,13 @@ public sealed class ClaudeCodeModel(
 
                         break;
 
+                    // A program that cannot reach the tools endpoint goes on without them, and the model would answer as if it had none.
+                    case "system" when request.Tools.Count > 0 && ToolsUnreachable(frame):
+                        throw new ModelException(
+                            TurnErrorCodes.ProviderError,
+                            "The claude program could not reach Enkidu's tools endpoint, so the model was not given the tools.",
+                            new Uri(toolsAddress(), ToolSchemas.EndpointPath).AbsoluteUri);
+
                     // The words of a failure come as an assistant message from no model, ahead of the result that says it failed.
                     case "assistant" when Str(frame["message"]?["model"]) == "<synthetic>":
                         failureText = frame["message"]?["content"] is JsonArray { Count: > 0 } content ? Str(content[0]?["text"]) ?? failureText : failureText;
@@ -153,6 +160,11 @@ public sealed class ClaudeCodeModel(
             }
         }
     }
+
+    private static bool ToolsUnreachable(JsonObject frame) =>
+        Str(frame["subtype"]) == "init"
+        && frame["mcp_servers"] is JsonArray servers
+        && servers.OfType<JsonObject>().Any(server => Str(server["name"]) == "enkidu" && Str(server["status"]) is "failed" or "needs-auth");
 
     internal static ModelException Failure(int? status, string? text)
     {

@@ -19,6 +19,9 @@ public static class ErrorCodes
     /// <summary>The conversation has a turn that is waiting or running.</summary>
     public const string ConversationBusy = "conversation_busy";
 
+    /// <summary>The list of models could not be had from the provider that holds it.</summary>
+    public const string ModelsUnavailable = "models_unavailable";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

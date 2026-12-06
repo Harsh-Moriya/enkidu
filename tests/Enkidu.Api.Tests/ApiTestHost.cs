@@ -27,10 +27,10 @@ internal sealed class ApiTestHost : IAsyncDisposable
     public static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     /// <summary>Starts a service over the home, stopping the one already running.</summary>
-    public async Task StartAsync(IChatModel? model = null, IChatModel? titleModel = null)
+    public async Task StartAsync(IChatModel? model = null, IChatModel? titleModel = null, ModelCatalog? catalog = null)
     {
         await StopAsync();
-        _service = await EnkiduService.StartAsync(Paths, _ => null, port: 0, model, titleModel, Cancellation);
+        _service = await EnkiduService.StartAsync(Paths, _ => null, port: 0, model, titleModel, catalog ?? CatalogModels.Standard(), Cancellation);
         _client = new HttpClient { BaseAddress = _service.Address };
         _client.DefaultRequestHeaders.Authorization = new("Bearer", Token);
     }

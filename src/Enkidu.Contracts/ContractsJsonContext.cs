@@ -24,4 +24,5 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(ConversationDetail))]
 [JsonSerializable(typeof(ConversationSummary))]
 [JsonSerializable(typeof(UpdateConversationRequest))]
+[JsonSerializable(typeof(ModelList))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;

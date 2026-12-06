@@ -60,6 +60,7 @@ public sealed class EnkiduService : IAsyncDisposable
         int? port = null,
         IChatModel? model = null,
         IChatModel? titleModel = null,
+        ModelCatalog? catalog = null,
         CancellationToken cancellationToken = default)
     {
         // The lock comes first: only its holder may create the token, migrate the database or write the log.
@@ -105,6 +106,14 @@ public sealed class EnkiduService : IAsyncDisposable
             }
 
             var providers = model is null ? Providers(paths, config, secrets, openRouter) : null;
+            catalog ??= new ModelCatalog(
+                new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
+                {
+                    [OpenRouterModel.ProviderName] = new OpenRouterCatalog(ProviderHttp, openRouter).FetchAsync,
+                },
+                _ => secrets.Find(OpenRouterModel.KeyName) is not null,
+                TimeProvider.System,
+                (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
             var namer = titleModel ?? providers;
@@ -133,7 +142,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 titles,
                 events,
                 turns,
-                approvals);
+                approvals,
+                catalog);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -250,7 +260,8 @@ public sealed class EnkiduService : IAsyncDisposable
         ConversationTitles? titles,
         EventLog events,
         TurnRunner turns,
-        ApprovalBroker approvals)
+        ApprovalBroker approvals,
+        ModelCatalog catalog)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -280,6 +291,7 @@ public sealed class EnkiduService : IAsyncDisposable
             });
             return TypedResults.Accepted((string?)null);
         });
+        app.MapModels(catalog);
         app.MapConversations(conversations, library, events, turns, approvals);
         return app;
     }

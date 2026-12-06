@@ -146,6 +146,25 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Usage_adds_up_the_calls_of_the_chats_had_so_far_and_refuses_what_it_cannot_read()
+    {
+        await RunAsync("one\n/exit\n", []);
+        await RunAsync("two\n/exit\n", []);
+
+        var byModel = await RunAsync("", ["usage", "--by", "model", "--since", "7d"]);
+        var byDay = await RunAsync("", ["usage"]);
+        var bad = await RunAsync("", ["usage", "--since", "lately"]);
+
+        Assert.Equal(0, byModel.ExitCode);
+        // Each chat is a reply and a title, and the stub reports 100 tokens in, 10 out and half a tenth of a cent for every call.
+        Assert.Matches(@"(?m)^total\s+4\s+400\s+40\s+0\s+\$0\.0020\r?$", byModel.Output);
+        Assert.Matches($@"(?m)^{DateTime.Now:yyyy-MM-dd}\s+4\s+400\s+40\s+0\s+\$0\.0020\r?$", byDay.Output);
+        Assert.Equal(1, bad.ExitCode);
+        Assert.Contains("--since must be", bad.Errors);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
+    [Fact]
     public async Task Earlier_chats_are_listed_found_renamed_exported_resumed_archived_and_deleted()
     {
         await RunAsync("pumpkin soup\n/exit\n", []);

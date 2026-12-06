@@ -42,7 +42,8 @@ internal sealed class StubOpenRouter : IDisposable
     private async Task ServeAsync(string reply)
     {
         var chunk = $$"""{"choices":[{"delta":{"content":{{JsonSerializer.Serialize(reply)}}},"finish_reason":"stop"}]}""";
-        var events = Encoding.UTF8.GetBytes($"data: {chunk}\n\ndata: [DONE]\n\n");
+        const string spent = """{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":10,"cost":0.0005}}""";
+        var events = Encoding.UTF8.GetBytes($"data: {chunk}\n\ndata: {spent}\n\ndata: [DONE]\n\n");
         try
         {
             while (true)

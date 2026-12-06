@@ -74,7 +74,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), background, stop, rootResume, rootModel, rootReasoning, rootAgent,
+            chat, Chats(installation), Models(installation), Agents(installation), Usage(installation), background, stop, rootResume, rootModel, rootReasoning, rootAgent,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent));
         root.Options.OfType<VersionOption>().Single().Action = new ShowVersion();
@@ -108,6 +108,40 @@ public static class CliApp
         });
         return agents;
     }
+
+    private static Command Usage(Installation installation)
+    {
+        var by = new Option<string>("--by") { Description = "What to add the calls up by.", DefaultValueFactory = _ => UsageDimensions.Day };
+        by.AcceptOnlyFromAmong([.. UsageDimensions.All]);
+        var since = new Option<string?>("--since")
+        {
+            Description = "The first day to count: 7d for the last seven days, today included, or a day written yyyy-MM-dd. Without it, the last 30 days.",
+        };
+        since.Validators.Add(result =>
+        {
+            if (result.GetValue(since) is { } text && UsageListing.Since(text, Today()) is null)
+            {
+                result.AddError("--since must be a number of days such as 7d, or a day written yyyy-MM-dd.");
+            }
+        });
+        var usage = new Command("usage", "Show what the model calls cost: replies, titles, summaries and searches, added up.") { by, since };
+        usage.SetAction(async (result, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var from = result.GetValue(since) is { } text ? UsageListing.Since(text, Today()) : null;
+            var report = await service.GetUsageAsync(result.GetValue(by)!, from, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in UsageListing.Lines(report))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return usage;
+    }
+
+    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);
 
     private static Option<string?> ModelOption() => new("--model")
     {

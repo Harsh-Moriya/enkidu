@@ -126,11 +126,13 @@ public sealed class ClaudeCodeModelTests : IDisposable
         Assert.Equal(new ModelUsage(60, 5, null), ((ReplyEnd)outputs[^1]).Usage);
     }
 
-    [Fact]
-    public async Task A_program_that_could_not_reach_the_tools_endpoint_fails_the_reply_instead_of_answering_without_tools()
+    [Theory]
+    [InlineData("toolsunreachable")]
+    [InlineData("toolsneedauth")]
+    public async Task A_program_that_could_not_reach_the_tools_endpoint_fails_the_reply_instead_of_answering_without_tools(string script)
     {
         var failure = await Assert.ThrowsAsync<ModelException>(
-            () => ReplyAsync(Model(), Request("toolsunreachable") with { Tools = [Tool("read_file")] }));
+            () => ReplyAsync(Model(), Request(script) with { Tools = [Tool("read_file")] }));
 
         Assert.Equal(TurnErrorCodes.ProviderError, failure.Code);
         Assert.Contains("tools endpoint", failure.Message);

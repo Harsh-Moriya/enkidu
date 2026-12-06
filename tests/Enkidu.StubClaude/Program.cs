@@ -161,7 +161,14 @@ switch (script)
         Thread.Sleep(TimeSpan.FromSeconds(60));
         break;
     case "toolsunreachable":
-        Send("""{"type":"system","subtype":"init","model":"stub","mcp_servers":[{"name":"enkidu","status":"failed"}]}""");
+    case "toolsneedauth":
+        Send(new JsonObject
+        {
+            ["type"] = "system",
+            ["subtype"] = "init",
+            ["model"] = "stub",
+            ["mcp_servers"] = new JsonArray(new JsonObject { ["name"] = "enkidu", ["status"] = script == "toolsneedauth" ? "needs-auth" : "failed" }),
+        }.ToJsonString());
         Delta("I have no tools.");
         Finish("end_turn");
         break;

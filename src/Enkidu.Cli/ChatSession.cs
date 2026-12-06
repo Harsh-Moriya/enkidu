@@ -10,12 +10,23 @@ namespace Enkidu.Cli;
 /// arrives, unless it is a slash command.
 /// </summary>
 /// <param name="resume">The conversation to carry on; null starts a new one.</param>
+/// <param name="choice">A model and reasoning level to give the conversation before anything is said in it.</param>
+/// <param name="choose">Picks from a list at a terminal; null where there is none, and then <c>/model</c> is typed out.</param>
 internal sealed class ChatSession(
-    ServiceClient service, string workingDirectory, ReadEntry read, ReadAnswer answer, ChatScreen screen, Guid? resume = null)
+    ServiceClient service,
+    string workingDirectory,
+    ReadEntry read,
+    ReadAnswer answer,
+    ChatScreen screen,
+    Guid? resume = null,
+    ChatChoice? choice = null,
+    ChooseEntry? choose = null)
 {
     private const int ShownArguments = 100;
 
     private const int RecentChats = 10;
+
+    private const int MostModelsShown = 15;
 
     private static readonly TimeSpan BeforeAskingAgain = TimeSpan.FromSeconds(1);
 
@@ -37,6 +48,11 @@ internal sealed class ChatSession(
         else
         {
             _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken)).Id;
+        }
+
+        if (choice is not null)
+        {
+            await ApplyAsync(choice.Model, choice.Reasoning, cancellationToken);
         }
 
         while (true)
@@ -100,6 +116,7 @@ internal sealed class ChatSession(
     [
         new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
+        new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
 
@@ -160,6 +177,108 @@ internal sealed class ChatSession(
         return true;
     }
 
+    private async Task<bool> ModelAsync(string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ChooseModelAsync(text, cancellationToken);
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    private async Task ChooseModelAsync(string text, CancellationToken cancellationToken)
+    {
+        var (words, level) = ModelListing.SplitLevel(text);
+        var list = await service.ListModelsAsync(query: null, 1000, cancellationToken);
+        var chat = (await service.GetConversationAsync(_conversationId, cancellationToken)).Summary;
+        var current = chat.Model ?? list.DefaultModel;
+        var matches = words.Length == 0 ? list.Items : ModelListing.Matching(list.Items, words);
+
+        string? model = null;
+        var picking = false;
+        if (words.Length > 0 && ModelListing.Exact(matches, words) is { } exact)
+        {
+            model = exact.Id;
+        }
+        else if (words.Length > 0 || (level is null && choose is not null))
+        {
+            if (matches.Count == 0)
+            {
+                await screen.NoticeAsync($"(No model matches \"{words}\". \"enkidu models\" lists them.)");
+                return;
+            }
+
+            if (choose is null)
+            {
+                await ShowMatchesAsync(matches, list.DefaultModel, current);
+                return;
+            }
+
+            picking = true;
+            var lines = ModelListing.Lines(matches, list.DefaultModel, current).ToArray();
+            var picked = await choose("Model for this chat (type to narrow the list)", ["(keep " + current + ")", .. lines], cancellationToken);
+            model = picked == 0 ? null : matches[picked - 1].Id;
+        }
+        else if (level is null)
+        {
+            await ShowChoiceAsync(chat, list.DefaultModel, cancellationToken);
+            return;
+        }
+
+        // The level is asked for after the model, from the levels that model allows.
+        if (picking && level is null && choose is not null && list.Items.FirstOrDefault(info => info.Id == (model ?? current)) is { Reasoning.Levels.Count: > 0 } info)
+        {
+            var labels = new[] { "(the model's own default)" }.Concat(info.Reasoning.Levels).ToArray();
+            var picked = await choose($"Reasoning for {info.Id}", labels, cancellationToken);
+            level = picked == 0 ? ModelListing.DefaultWord : info.Reasoning.Levels[picked - 1];
+        }
+
+        if (model is null && level is null)
+        {
+            await screen.HintAsync("(Nothing changed.)");
+            return;
+        }
+
+        await ApplyAsync(model, level is null ? null : ModelListing.ForService(level), cancellationToken);
+    }
+
+    private async Task ShowChoiceAsync(ConversationSummary chat, string defaultModel, CancellationToken cancellationToken)
+    {
+        await screen.LineAsync($"Model: {chat.Model ?? defaultModel}{(chat.Model is null ? " (the default)" : "")}");
+        await screen.LineAsync($"Reasoning: {chat.Reasoning ?? "the model's own default"}");
+        await screen.HintAsync("/model <words> lists the models that match. /model <id> chooses one, and /model <id> <level> a level too.");
+        await screen.HintAsync($"Levels: {string.Join(", ", ReasoningLevels.All)}, or {ModelListing.DefaultWord} for the model's own. /model <level> changes only that.");
+    }
+
+    private async Task ShowMatchesAsync(IReadOnlyList<ModelInfo> matches, string defaultModel, string current)
+    {
+        foreach (var line in ModelListing.Lines(matches.Take(MostModelsShown), defaultModel, current))
+        {
+            await screen.LineAsync(line);
+        }
+
+        if (matches.Count > MostModelsShown)
+        {
+            await screen.HintAsync($"({matches.Count - MostModelsShown} more. Add words to narrow the list.)");
+        }
+
+        await screen.HintAsync("/model <id> chooses one, with a level after it if you want one.");
+    }
+
+    // The model is used from the next message on.
+    private async Task ApplyAsync(string? model, string? reasoning, CancellationToken cancellationToken)
+    {
+        var chat = await service.UpdateConversationAsync(
+            _conversationId, new UpdateConversationRequest(Model: model, Reasoning: reasoning), cancellationToken);
+        await screen.HintAsync(
+            $"(Model: {chat.Model ?? "the default"}, reasoning: {chat.Reasoning ?? "the model's own default"}. From the next message.)");
+    }
+
     // Shows what was said, and the reply still being written if there is one, and carries on in that conversation.
     private async Task OpenAsync(Guid conversationId, CancellationToken cancellationToken)
     {
@@ -175,6 +294,12 @@ internal sealed class ChatSession(
         foreach (var message in chat.Messages.Where(message => message.TurnId != replayed || message.Role == MessageRoles.User))
         {
             await ShowStoredAsync(message, cancellationToken);
+        }
+
+        if (chat.Summary.Model is not null || chat.Summary.Reasoning is not null)
+        {
+            await screen.HintAsync(
+                $"(Model: {chat.Summary.Model ?? "the default"}, reasoning: {chat.Summary.Reasoning ?? "the model's own default"}.)");
         }
 
         _conversationId = conversationId;
@@ -416,3 +541,7 @@ internal sealed class ChatSession(
     /// <param name="RunAsync">Does it, given what was typed after the name, and answers whether the chat goes on.</param>
     private sealed record SlashCommand(string Name, string Description, Func<string, CancellationToken, Task<bool>> RunAsync);
 }
+
+/// <summary>The model and reasoning level a chat asked for on the command line; null leaves each as it is.</summary>
+/// <param name="Reasoning">One of the levels, or the empty text for the model's own default.</param>
+internal sealed record ChatChoice(string? Model, string? Reasoning);

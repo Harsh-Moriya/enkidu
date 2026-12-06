@@ -9,7 +9,7 @@ internal static class ModelEndpoints
 {
     private const int LongestList = 1000;
 
-    public static void MapModels(this WebApplication app, ModelCatalog catalog) =>
+    public static void MapModels(this WebApplication app, ModelCatalog catalog, string defaultModel) =>
         app.MapGet(ApiV1.Models, async Task<IResult> (string? query, int? limit, CancellationToken cancellationToken) =>
         {
             if (limit is < 1 or > LongestList)
@@ -32,6 +32,6 @@ internal static class ModelEndpoints
             var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var found = models.Where(model => words.All(word =>
                 model.Id.Contains(word, StringComparison.OrdinalIgnoreCase) || model.Name.Contains(word, StringComparison.OrdinalIgnoreCase)));
-            return TypedResults.Ok(new ModelList([.. found.Take(limit ?? LongestList)]));
+            return TypedResults.Ok(new ModelList([.. found.Take(limit ?? LongestList)], defaultModel));
         });
 }

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Dapper;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tests;
@@ -249,7 +250,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -432,6 +433,125 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(2, model.Requests.Last().Messages.Count(message => message.Content.Contains("heron")));
     }
 
+    [Fact]
+    public async Task A_model_and_level_typed_after_model_are_used_from_the_next_message()
+    {
+        _model.Answer("hi", "hello");
+
+        await ChatAsync(_host.Service.Address, "/model test/plain low\nhi\n/exit\n");
+
+        Assert.Contains("> (Model: openrouter:test/plain, reasoning: low. From the next message.)\n> hello\n", _screen.Text);
+        var asked = Assert.Single(_model.Requests);
+        Assert.Equal((CatalogModels.Plain, "low"), (asked.Model, asked.Reasoning));
+    }
+
+    [Fact]
+    public async Task A_level_alone_changes_only_the_level_and_default_goes_back_to_the_models_own()
+    {
+        await ChatAsync(_host.Service.Address, "/model high\n/model default\n/model low\n/exit\n");
+
+        Assert.Contains("> (Model: the default, reasoning: high. From the next message.)\n", _screen.Text);
+        Assert.Contains("> (Model: the default, reasoning: the model's own default. From the next message.)\n", _screen.Text);
+        Assert.Contains("> (Model: the default, reasoning: low. From the next message.)\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task Model_alone_says_what_the_chat_uses_and_how_to_change_it()
+    {
+        await ChatAsync(_host.Service.Address, "/model\n/model openrouter:test/thinker\n/model\n/exit\n");
+
+        Assert.Contains($"> Model: {EnkiduConfig.BuiltInDefaultModel} (the default)\nReasoning: the model's own default\n", _screen.Text);
+        Assert.Contains("Levels: off, low, medium, high, xhigh, max, or default for the model's own.", _screen.Text);
+        Assert.Contains("> Model: openrouter:test/thinker\nReasoning: the model's own default\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task Words_that_fit_several_models_list_them_and_change_nothing()
+    {
+        await ChatAsync(_host.Service.Address, "/model test\n/model zucchini\n/model\n/exit\n");
+
+        var lines = _screen.Text.Split('\n');
+        Assert.Equal(
+            ["openrouter:test/plain  100K  $1/$2  reasoning: off,low,high", "openrouter:test/silent  100K  $1/$2  reasoning: model's own", "openrouter:test/thinker  100K  $1/$2  reasoning: low,high (always on)"],
+            lines[1..4].Select(line => line.TrimStart('>', ' ')));
+        Assert.Contains("/model <id> chooses one, with a level after it if you want one.", _screen.Text);
+        Assert.Contains("(No model matches \"zucchini\". \"enkidu models\" lists them.)", _screen.Text);
+        Assert.Contains("(the default)", _screen.Text);
+    }
+
+    [Theory]
+    [InlineData("/model openrouter:test/thinker off", "accepts these reasoning levels: low, high.)")]
+    [InlineData("/model test/silent low", "does not say which reasoning levels it accepts, so only its own default can be used.)")]
+    [InlineData("/model test/no-tools", "(No model matches \"test/no-tools\".")]
+    public async Task A_choice_the_service_refuses_is_reported_and_the_chat_goes_on(string typed, string said)
+    {
+        _model.Answer("hi", "hello");
+
+        await ChatAsync(_host.Service.Address, $"{typed}\nhi\n/exit\n");
+
+        Assert.Contains(said, _screen.Text);
+        Assert.Contains("> hello\n", _screen.Text);
+        Assert.Equal(("openrouter:deepseek/deepseek-v4.1-flash", null), (_model.Requests.Single().Model, _model.Requests.Single().Reasoning));
+    }
+
+    [Fact]
+    public async Task At_a_terminal_the_model_and_then_its_level_are_picked_from_lists()
+    {
+        var shown = new List<(string Title, string[] Labels)>();
+        var picks = new Queue<int>([4, 2]);
+        ChooseEntry choose = (title, labels, _) =>
+        {
+            shown.Add((title, [.. labels]));
+            return Task.FromResult(picks.Dequeue());
+        };
+        _model.Answer("hi", "hello");
+
+        await ChatAsync(_host.Service.Address, "/model\nhi\n/exit\n", choose: choose);
+
+        Assert.Equal(2, shown.Count);
+        Assert.Equal($"(keep {EnkiduConfig.BuiltInDefaultModel})", shown[0].Labels[0]);
+        Assert.Equal(
+            [EnkiduConfig.BuiltInDefaultModel, CatalogModels.Plain, CatalogModels.Silent, CatalogModels.Thinker],
+            shown[0].Labels[1..].Select(label => label.Split(' ')[0]));
+        Assert.Contains("[default]", shown[0].Labels[1]);
+        Assert.Equal("Reasoning for openrouter:test/thinker", shown[1].Title);
+        Assert.Equal(["(the model's own default)", "low", "high"], shown[1].Labels);
+        var asked = Assert.Single(_model.Requests);
+        Assert.Equal((CatalogModels.Thinker, "high"), (asked.Model, asked.Reasoning));
+    }
+
+    [Fact]
+    public async Task Keeping_the_model_in_the_picker_still_offers_its_levels_and_a_model_with_none_gets_no_second_list()
+    {
+        var calls = 0;
+        var picks = new Queue<int>([0, 3, 1]);
+        ChooseEntry choose = (_, _, _) =>
+        {
+            calls++;
+            return Task.FromResult(picks.Dequeue());
+        };
+
+        await ChatAsync(_host.Service.Address, "/model\n/model silent\n/exit\n", choose: choose);
+
+        // The default model's levels are off, low and high, and the third entry is high. Silent has none to pick.
+        Assert.Equal(3, calls);
+        Assert.Contains("(Model: the default, reasoning: high. From the next message.)", _screen.Text);
+        Assert.Contains("(Model: openrouter:test/silent, reasoning: the model's own default. From the next message.)", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_model_asked_for_on_the_command_line_is_given_to_the_chat_before_it_starts()
+    {
+        _model.Answer("hi", "hello");
+
+        await ChatAsync(_host.Service.Address, "hi\n/exit\n", choice: new ChatChoice(CatalogModels.Plain, "low"));
+
+        Assert.StartsWith(
+            "Type a message. /help lists the commands, and /exit leaves.\n(Model: openrouter:test/plain, reasoning: low. From the next message.)\n> hello\n",
+            _screen.Text);
+        Assert.Equal((CatalogModels.Plain, "low"), (_model.Requests.Single().Model, _model.Requests.Single().Reasoning));
+    }
+
     private IAnsiConsole ColorTerminal()
     {
         var console = AnsiConsole.Create(new AnsiConsoleSettings
@@ -445,18 +565,26 @@ public sealed class ChatSessionTests : IAsyncLifetime
         return console;
     }
 
-    private async Task ChatAsync(Uri address, string typed, IAnsiConsole? colors = null, Guid? resume = null)
+    private async Task ChatAsync(
+        Uri address, string typed, IAnsiConsole? colors = null, Guid? resume = null, ChatChoice? choice = null, ChooseEntry? choose = null)
     {
         var screen = new ChatScreen(_screen, colors);
         var input = new StringReader(typed);
-        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume);
+        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose);
     }
 
-    private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen, ReadAnswer? answer = null, Guid? resume = null)
+    private async Task ChatAsync(
+        Uri address,
+        ReadEntry read,
+        ChatScreen screen,
+        ReadAnswer? answer = null,
+        Guid? resume = null,
+        ChatChoice? choice = null,
+        ChooseEntry? choose = null)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
         Directory.CreateDirectory(_host.Paths.Home);
-        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume).RunAsync(_deadline.Token);
+        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose).RunAsync(_deadline.Token);
     }
 
     private Guid ConversationWith(string text)

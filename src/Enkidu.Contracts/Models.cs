@@ -43,4 +43,5 @@ public sealed record ModelInfo(
     ReasoningSupport Reasoning,
     bool Available);
 
-public sealed record ModelList(IReadOnlyList<ModelInfo> Items);
+/// <param name="DefaultModel">The model a chat uses when it has none of its own, as <c>provider:model</c>.</param>
+public sealed record ModelList(IReadOnlyList<ModelInfo> Items, string DefaultModel);

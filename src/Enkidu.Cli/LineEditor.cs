@@ -1,6 +1,7 @@
 using System.Text;
 using PrettyPrompt;
 using PrettyPrompt.Consoles;
+using Spectre.Console;
 
 namespace Enkidu.Cli;
 
@@ -89,6 +90,30 @@ internal sealed class LineEditor : IAsyncDisposable
 
                 await Task.Delay(BetweenLooks, cancellationToken);
             }
+        }
+        finally
+        {
+            StartLooking();
+        }
+    }
+
+    /// <summary>
+    /// Picks one of the labels with the arrow keys, or by typing part of one, and returns its index. The keys are the
+    /// picker's alone while it is shown.
+    /// </summary>
+    public async Task<int> ChooseAsync(string title, IReadOnlyList<string> labels, CancellationToken cancellationToken)
+    {
+        await StopLookingAsync();
+        try
+        {
+            var prompt = new SelectionPrompt<int>()
+                .Title(Markup.Escape(title))
+                .PageSize(12)
+                .EnableSearch()
+                .SearchPlaceholderText("(type to narrow the list)")
+                .UseConverter(index => Markup.Escape(TerminalText.Clean(labels[index])))
+                .AddChoices(Enumerable.Range(0, labels.Count));
+            return await prompt.ShowAsync(AnsiConsole.Console, cancellationToken);
         }
         finally
         {

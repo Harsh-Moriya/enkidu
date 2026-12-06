@@ -14,6 +14,12 @@ internal delegate Task<ChatEntry?> ReadEntry(CancellationToken cancellationToken
 /// </summary>
 internal delegate Task<string?> ReadAnswer(CancellationToken cancellationToken);
 
+/// <summary>
+/// Lets the user pick one of the labels with the arrow keys, typing to narrow them down. Returns the index of the one
+/// picked. Only where there is a terminal to pick on.
+/// </summary>
+internal delegate Task<int> ChooseEntry(string title, IReadOnlyList<string> labels, CancellationToken cancellationToken);
+
 internal static class ChatInput
 {
     /// <summary>Input read line by line, for pipes, files and terminals whose output goes elsewhere.</summary>

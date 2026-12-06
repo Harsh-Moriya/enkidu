@@ -293,7 +293,7 @@ public sealed class EnkiduService : IAsyncDisposable
             });
             return TypedResults.Accepted((string?)null);
         });
-        app.MapModels(catalog);
+        app.MapModels(catalog, defaultModel);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel);
         return app;
     }

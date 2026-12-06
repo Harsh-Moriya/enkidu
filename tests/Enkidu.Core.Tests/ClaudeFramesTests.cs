@@ -17,6 +17,8 @@ public sealed class ClaudeFramesTests
         Assert.Equal(["user", "assistant", "user"], frames.Select(frame => (string)frame["type"]!));
         Assert.Equal([false, null, null], frames.Select(frame => frame["shouldQuery"]?.GetValue<bool>()));
         Assert.Equal("three", frames[2]["message"]!["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(["user", "assistant", "user"], frames.Select(frame => (string)frame["message"]!["role"]!));
+        Assert.Equal("text", frames[0]["message"]!["content"]![0]!["type"]!.GetValue<string>());
     }
 
     [Fact]
@@ -37,6 +39,17 @@ public sealed class ClaudeFramesTests
     }
 
     [Fact]
+    public void The_text_of_an_assistant_message_comes_before_its_tool_calls_on_a_line_of_their_own()
+    {
+        var frames = Frames(
+            new ModelMessage(MessageRoles.User, "look"),
+            new ModelMessage(MessageRoles.Assistant, "Checking") { ToolCalls = [new ToolCall("c1", "read_file", "{}")] },
+            new ModelMessage(MessageRoles.User, "and?"));
+
+        Assert.Equal("Checking\n[Asked for the tool read_file with {}]", frames[1]["message"]!["content"]![0]!["text"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void Images_go_as_base64_blocks_after_the_text_and_an_empty_text_is_left_out()
     {
         var png = TestImages.Png;
@@ -44,6 +57,7 @@ public sealed class ClaudeFramesTests
 
         var block = Assert.Single(frames[0]["message"]!["content"]!.AsArray())!;
         Assert.Equal("image", block["type"]!.GetValue<string>());
+        Assert.Equal("base64", block["source"]!["type"]!.GetValue<string>());
         Assert.Equal("image/png", block["source"]!["media_type"]!.GetValue<string>());
         Assert.Equal(png, Convert.FromBase64String(block["source"]!["data"]!.GetValue<string>()));
     }

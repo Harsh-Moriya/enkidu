@@ -17,6 +17,7 @@ public sealed class ClaudeCatalogTests
             Assert.Equal("claude", entry.Info.Provider);
             Assert.Null(entry.Info.ContextLength);
             Assert.Empty(entry.Info.Reasoning.Levels);
+            Assert.False(entry.Info.Reasoning.Mandatory);
         });
     }
 

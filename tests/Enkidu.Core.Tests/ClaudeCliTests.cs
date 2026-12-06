@@ -19,13 +19,24 @@ public sealed class ClaudeCliTests : IDisposable
         Assert.Equal(Path.Combine(folder, Name), ClaudeCli.Find(null, OnPath(folder), Home()));
     }
 
-    [Fact]
-    public void The_usual_install_folders_are_looked_in_when_the_path_does_not_hold_it()
+    [Theory]
+    [InlineData(".local", "bin")]
+    [InlineData(".claude", "local")]
+    public void The_usual_install_folders_are_looked_in_when_the_path_does_not_hold_it(string first, string second)
     {
         var home = Home();
-        var folder = Install(Path.Combine("home", ".local", "bin"));
+        var folder = Install(Path.Combine("home", first, second));
 
         Assert.Equal(Path.Combine(folder, Name), ClaudeCli.Find(null, OnPath(), home));
+    }
+
+    [Fact]
+    public void Blanks_and_spaces_in_the_path_are_ignored_and_an_empty_setting_counts_as_none()
+    {
+        var folder = Install("elsewhere");
+        var untidy = $";;  {folder}  ;";
+
+        Assert.Equal(Path.Combine(folder, Name), ClaudeCli.Find("", name => name == "PATH" ? untidy.Replace(';', Path.PathSeparator) : null, Home()));
     }
 
     [Fact]
@@ -53,6 +64,7 @@ public sealed class ClaudeCliTests : IDisposable
     {
         Assert.Equal(TurnErrorCodes.ProviderNotInstalled, ClaudeCli.NotInstalled(null).Code);
         Assert.Contains("claude.path", ClaudeCli.NotInstalled(null).Message);
+        Assert.Contains("claude.path", ClaudeCli.NotInstalled("").Message);
         Assert.Contains(@"C:\gone\claude.exe", ClaudeCli.NotInstalled(@"C:\gone\claude.exe").Message);
     }
 

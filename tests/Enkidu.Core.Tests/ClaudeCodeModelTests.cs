@@ -69,6 +69,34 @@ public sealed class ClaudeCodeModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_system_prompt_is_sent_as_it_is_when_there_are_no_tools()
+    {
+        await ReplyAsync(Model(), Request("reply"));
+
+        Assert.Equal("reply", Record()["prompt"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task What_a_running_claude_code_leaves_in_the_environment_does_not_reach_the_program_but_the_account_settings_do()
+    {
+        Environment.SetEnvironmentVariable("CLAUDE_CODE_ENKIDU_TEST_SESSION", "leak");
+        Environment.SetEnvironmentVariable("ANTHROPIC_ENKIDU_TEST_KEY", "kept");
+        try
+        {
+            await ReplyAsync(Model(), Request("reply"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("CLAUDE_CODE_ENKIDU_TEST_SESSION", null);
+            Environment.SetEnvironmentVariable("ANTHROPIC_ENKIDU_TEST_KEY", null);
+        }
+
+        var environment = Record()["environment"]!.AsObject();
+        Assert.False(environment.ContainsKey("CLAUDE_CODE_ENKIDU_TEST_SESSION"));
+        Assert.Equal("kept", environment["ANTHROPIC_ENKIDU_TEST_KEY"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task A_reply_cut_short_by_its_length_ends_as_length()
     {
         var outputs = await ReplyAsync(Model(), Request("maxtokens"));
@@ -193,6 +221,7 @@ public sealed class ClaudeCodeModelTests : IDisposable
         var failure = ClaudeCodeModel.Failure(500, new string('x', 1000));
 
         Assert.Equal(303, failure.ProviderMessage!.Length);
+        Assert.Equal(new string('x', 300), ClaudeCodeModel.Failure(500, new string('x', 300)).ProviderMessage);
     }
 
     private ClaudeCodeModel Model(TimeSpan? silenceLimit = null) => new(() => Stub, _state, silenceLimit);

@@ -126,6 +126,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 TimeProvider.System,
                 (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);
+            var usage = new UsageLog(database, TimeProvider.System);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
             var namer = titleModel ?? providers;
             var titles = namer is null
@@ -135,13 +136,15 @@ public sealed class EnkiduService : IAsyncDisposable
                     namer,
                     config.CheapModel,
                     (conversationId, error) => logger.Warning(
-                        error, "Could not title conversation {ConversationId}", conversationId));
+                        error, "Could not title conversation {ConversationId}", conversationId),
+                    usage);
             var compactor = new ContextCompactor(
                 conversations,
                 namer ?? model ?? providers!,
                 catalog,
                 config.CheapModel,
-                (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId));
+                (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId),
+                usage);
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
             Func<Guid?, AgentDefinition> agentFor = id => AgentLibrary.Resolve(paths, id);
             var agent = new AgentLoop(
@@ -153,7 +156,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
-                agentFor);
+                agentFor,
+                usage);
             var turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, agentFor);
             app = BuildApp(

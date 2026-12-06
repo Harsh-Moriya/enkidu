@@ -9,8 +9,9 @@ namespace Enkidu.Core.Conversations;
 /// <param name="model">Answers the requests for a title.</param>
 /// <param name="modelId">The cheap model, as <c>provider:model</c>.</param>
 /// <param name="failed">Told why a conversation could not be named; it stays unnamed and is tried again after its next reply.</param>
+/// <param name="usage">Counts what the requests use; null where nothing does.</param>
 public sealed class ConversationTitles(
-    ConversationLibrary library, IChatModel model, string modelId, Action<Guid, Exception> failed)
+    ConversationLibrary library, IChatModel model, string modelId, Action<Guid, Exception> failed, UsageLog? usage = null)
 {
     internal const int LongestTitle = 80;
 
@@ -98,6 +99,10 @@ public sealed class ConversationTitles(
                 if (output is ReplyText text)
                 {
                     answer.Append(text.Text);
+                }
+                else if (output is ReplyEnd { Usage: { } used })
+                {
+                    usage?.Record(conversationId, turnId: null, UsagePurposes.Title, modelId, used);
                 }
             }
 

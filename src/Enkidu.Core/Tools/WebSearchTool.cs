@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Enkidu.Contracts;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
@@ -37,21 +38,27 @@ public static class WebSearchTool
             """));
 
     /// <param name="search">Looks the query up.</param>
-    public static Tool Create(Func<string, int, CancellationToken, Task<IReadOnlyList<SearchResult>>> search) => new(
+    public static Tool Create(Func<string, int, CancellationToken, Task<SearchAnswer>> search) => new(
         Definition,
         (arguments, _) => new ToolIntent($"Search the web for \"{Plan(arguments).Query}\""),
-        (arguments, _, cancellationToken) => RunAsync(arguments, search, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, search, cancellationToken));
 
     private static async Task<ToolOutput> RunAsync(
         JsonElement arguments,
-        Func<string, int, CancellationToken, Task<IReadOnlyList<SearchResult>>> search,
+        ToolContext context,
+        Func<string, int, CancellationToken, Task<SearchAnswer>> search,
         CancellationToken cancellationToken)
     {
         var (query, count) = Plan(arguments);
         IReadOnlyList<SearchResult> found;
         try
         {
-            found = await search(query, count, cancellationToken);
+            var answer = await search(query, count, cancellationToken);
+            found = answer.Results;
+            if (answer.Usage is { } usage)
+            {
+                context.Spent?.Invoke(UsagePurposes.Search, answer.Model, usage);
+            }
         }
         catch (ModelException failure)
         {

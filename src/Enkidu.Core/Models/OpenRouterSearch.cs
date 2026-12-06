@@ -9,6 +9,11 @@ namespace Enkidu.Core.Models;
 /// <param name="Excerpt">The part of the page the search kept.</param>
 public sealed record SearchResult(string Title, string Url, string Excerpt);
 
+/// <summary>What a search found, and what the model that carried it used.</summary>
+/// <param name="Model">The model that carried the request, as <c>provider:model</c>.</param>
+/// <param name="Usage">Null when OpenRouter reported none.</param>
+public sealed record SearchAnswer(IReadOnlyList<SearchResult> Results, string Model, ModelUsage? Usage);
+
 /// <summary>Searches the web through OpenRouter's <c>web</c> plugin, which a cheap model's request carries.</summary>
 /// <param name="http">Sends the request.</param>
 /// <param name="address">The base address of the API.</param>
@@ -36,7 +41,7 @@ public sealed class OpenRouterSearch(
     private readonly Uri _completions = new(address.AbsoluteUri.TrimEnd('/') + "/chat/completions");
 
     /// <exception cref="ModelException">The search could not be made.</exception>
-    public async Task<IReadOnlyList<SearchResult>> SearchAsync(string query, int maxResults, CancellationToken cancellationToken)
+    public async Task<SearchAnswer> SearchAsync(string query, int maxResults, CancellationToken cancellationToken)
     {
         var key = OpenRouterModel.RequireKey(apiKey, secretsFile);
         var body = new SearchRequest(
@@ -68,7 +73,8 @@ public sealed class OpenRouterSearch(
                 throw OpenRouterModel.Failure(error.Code.ValueKind == JsonValueKind.Number ? error.Code.GetInt32() : 500, error.Message);
             }
 
-            return [.. FoundIn(answer).Take(maxResults)];
+            return new SearchAnswer(
+                [.. FoundIn(answer).Take(maxResults)], $"{OpenRouterModel.ProviderName}:{model}", answer.Usage?.ToModelUsage());
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {

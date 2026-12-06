@@ -87,6 +87,46 @@ public sealed class AgentLibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_line_of_the_instructions_that_looks_like_an_id_is_left_alone_when_the_front_matter_has_none()
+    {
+        var file = Agent("writer", "---\nname: writer\ndescription: Writes.\n---\nid:\nBe brief.");
+
+        var agent = AgentLibrary.Scan(_home.Paths).Agents.Single(listed => listed.Name == "writer");
+
+        Assert.Equal($"---\nid: {agent.Id}\nname: writer\ndescription: Writes.\n---\nid:\nBe brief.", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_given_an_id_is_left_out_with_the_reason()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "A read-only file stops the write only for an ordinary user on Windows.");
+        var file = Agent("writer", "---\nname: writer\ndescription: Writes.\n---\nBe brief.");
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+
+        var scan = AgentLibrary.Scan(_home.Paths);
+        File.SetAttributes(file, FileAttributes.Normal);
+
+        Assert.Equal(["enkidu"], scan.Agents.Select(agent => agent.Name));
+        var problem = Assert.Single(scan.Problems);
+        Assert.Equal("writer", problem.Folder);
+        Assert.Contains("could not be read or given an id", problem.Reason);
+    }
+
+    [Theory]
+    [InlineData(1024, true)]
+    [InlineData(1025, false)]
+    public void A_description_may_be_at_most_1024_characters(int length, bool usable)
+    {
+        Agent("writer", $"---\nname: writer\ndescription: {new string('d', length)}\n---\nBe brief.");
+
+        var scan = AgentLibrary.Scan(_home.Paths);
+
+        Assert.Equal(usable, scan.Agents.Any(agent => agent.Name == "writer"));
+        Assert.Equal(usable, scan.Problems.Count == 0);
+        Assert.All(scan.Problems, problem => Assert.Contains("longer than 1024 characters", problem.Reason));
+    }
+
+    [Fact]
     public void A_copied_folder_with_the_same_id_is_given_a_new_one_and_the_first_keeps_its_own()
     {
         var id = Guid.CreateVersion7();

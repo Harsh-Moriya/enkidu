@@ -44,6 +44,7 @@ public sealed class SkillTests : IDisposable
     [Theory]
     [InlineData("just words", "must start with a --- block")]
     [InlineData("---\nname: x\ndescription: d\n", "must start with a --- block")]
+    [InlineData("Intro\n---\nname: bad_Name\ndescription: d\n---\nBody", "must start with a --- block")]
     [InlineData("---\nname: [unclosed\n---\nBody", "not valid YAML")]
     [InlineData("---\ndescription: d\n---\nBody", "has no name")]
     [InlineData("---\nname: other\ndescription: d\n---\nBody", "The name \"other\" must be the same as the folder's, \"bad_Name\"")]
@@ -83,6 +84,7 @@ public sealed class SkillTests : IDisposable
 
         Assert.Equal(usable, scan.Skills.Count == 1);
         Assert.Equal(usable, scan.Problems.Count == 0);
+        Assert.All(scan.Problems, problem => Assert.Equal("The description is longer than 1024 characters.", problem.Reason));
     }
 
     [Theory]

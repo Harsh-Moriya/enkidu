@@ -2,13 +2,14 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), or by the Claude Code program if you have it installed, and the OpenRouter models can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
 - Windows or Linux
 - [.NET SDK 10.0.300](https://dotnet.microsoft.com/download/dotnet/10.0) or a later feature band of .NET 10
 - An [OpenRouter API key](https://openrouter.ai/keys). Replies are billed to it
+- Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
 
 ## Build and test
 
@@ -278,7 +279,7 @@ Running a skill by name sends the model a message such as `Use the skill weekly-
 
 Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for OpenRouter and the host of the model.
 
-Model ids are written as `provider:model`. `openrouter` is the only provider so far, followed by the model's id on OpenRouter. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
+Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, and `claude` by one of the [Claude models](#claude-models). To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
 
 ```yaml
 model:
@@ -290,6 +291,27 @@ model:
 `default` answers your messages. `cheap` is for small jobs on the side: it makes the web searches and the chat titles.
 
 Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
+
+### Claude models
+
+If the `claude` program of Claude Code is installed and signed in, `claude:opus`, `claude:sonnet` and `claude:haiku` are listed beside the OpenRouter models, and a chat can use them like any other, including pictures. Enkidu finds the program by itself on your `PATH`, in `~/.local/bin` or in `~/.claude/local`. If it is somewhere else, name it in `config.yaml`; a `.cmd` file cannot be used, so name the `claude.exe` or `claude` itself. Models the program accepts that are not listed can be added too. Stop the service so that it reads the file again:
+
+```yaml
+claude:
+  path: C:\Users\you\.local\bin\claude.exe
+  models: [claude-fable-5-2]
+```
+
+How it works, and what to know before you use it:
+
+- Enkidu starts the program for each reply and talks to it, as you would at a terminal. It does not read Claude Code's sign-in or send anything to Anthropic itself: the program signs in as it always does, with your subscription or whatever its environment gives it. Variables such as `ANTHROPIC_API_KEY` that Enkidu is started with are passed on to the program, so a key set for it is used. If the program is signed out, the turn fails with `provider_auth`: run `claude` in a terminal and sign in.
+- This is meant for your own use on your own computer. Whether a subscription may be used through a program you give to others is for Anthropic's terms to say, not Enkidu.
+- The model sees only Enkidu's own instructions and your messages. The program runs in an empty folder under `state/claude/` with its tools, skills, memory, settings and `CLAUDE.md` files switched off, and the variables that a running Claude Code leaves for the programs it starts are removed.
+- Enkidu's tools are not available on Claude models yet. Such a chat answers from the conversation alone, and tool calls and results from earlier turns on other models are shown to it as text.
+- No prices are recorded for Claude replies, as the program reports only an estimate at list prices, and a subscription is not billed by the token. The tokens are recorded. No reasoning levels are offered, and a request to skip reasoning is ignored. The context length is not known, so a long chat is summarized at a standard length.
+- Each reply costs about a thousand tokens of the program's own instructions, besides the chat.
+- A reply that fails because of the account, such as a limit reached or no credit, ends the turn with `rate_limited` or `insufficient_credit` and Claude's own words. Enkidu does not try again by itself.
+- If the program is not installed, `enkidu models` marks the Claude models `[not installed]` and a turn on one fails with `provider_not_installed`.
 
 ### Choosing a model
 
@@ -319,7 +341,7 @@ Inside a chat, `/model` shows the choice. At a terminal it then offers the model
 
 A new model or level is used from the next message. Choosing another model puts the level back to the model's own, unless the same command names one. A chat that never chose a model uses `model.default` from `config.yaml`, and a level it never chose is `model.reasoning`, then what the model does by itself.
 
-The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever provider serves the model. A model offers the ones it accepts. Some always reason and cannot be turned off, and some do not say which levels they accept, so only their own default can be chosen. Models that cannot call tools are not listed, because a chat could not use them. A model whose provider has no key set is listed with `[no key]`. The list is fetched from OpenRouter, which needs no key for it, and kept for an hour. When a refresh fails the last list is used until it can be fetched again.
+The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever provider serves the model. A model offers the ones it accepts. Some always reason and cannot be turned off, and some do not say which levels they accept, so only their own default can be chosen. Models that cannot call tools are not listed, because a chat could not use them. A model whose provider has no key set is listed with `[no key]`, and a Claude model without the program with `[not installed]`. The list is fetched from OpenRouter, which needs no key for it, and kept for an hour. When a refresh fails the last list is used until it can be fetched again.
 
 A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records which model each reply asked for, and the tokens and cost OpenRouter reports, in its database.
 
@@ -348,6 +370,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
+| `~/.enkidu/state/claude/` | The empty folder the `claude` program runs in, and a prompt file while a reply is made |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
@@ -558,7 +581,8 @@ The `error` of a failed turn has a `code` and a `message` written for the user, 
 | `code` | Cause |
 |---|---|
 | `missing_api_key` | The provider has no key set |
-| `provider_auth` | The key was refused, or holds characters no key has |
+| `provider_auth` | The key was refused, or holds characters no key has; for a Claude model, the program is signed out |
+| `provider_not_installed` | The `claude` program is not found, or cannot be started |
 | `unknown_provider` | The model id names no known provider |
 | `insufficient_credit` | The account or key is out of credit |
 | `rate_limited` | Too many requests |

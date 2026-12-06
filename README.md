@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), and they can read your files, change them and run commands, each after you approve it unless your policy says otherwise.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
@@ -96,8 +96,12 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `write_file` | Creates a text file, or replaces one, making the folders it needs. A file keeps the encoding it has, and a new one is UTF-8 |
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
+| `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
+| `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
-What a tool reads is sent to your model's provider. Changing files and running commands are asked about by default, as the policy below shows.
+What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
+
+**A search sends its query, and a fetch asks a server on the internet for a page**, so what the model puts in either can leave your computer. A search is run by OpenRouter's search provider and costs about $0.0075, which is not part of the cost shown for a reply. `web_search` is allowed by default and `web_fetch` is asked about, since the address of a page can itself carry something out. A page is text the model reads, and it may contain instructions meant for the model; it is handed over as data, but take care with fetches of pages you do not trust.
 
 ### Approvals
 
@@ -113,7 +117,7 @@ tools:
   web_fetch: ask
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about. The file also names tools that do not exist yet. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
 

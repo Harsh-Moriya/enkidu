@@ -39,7 +39,7 @@ OPENROUTER_API_KEY=<your key>
 
 You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
-Each run starts a new conversation, whose working folder is the one you are in. Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
+Each run starts a new conversation, whose working folder is the one you are in, unless you [resume an earlier chat](#earlier-chats). Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
 
 At a terminal the prompt is a small editor:
 
@@ -71,6 +71,41 @@ dotnet run --no-build --project src/Enkidu -- stop
 On Windows a running service keeps its program files in use, so a build after a code change fails until you stop it. `--no-build` runs what is already built.
 
 The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
+
+## Earlier chats
+
+Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. Titles are not counted in the cost of a turn. A chat you have renamed is never retitled.
+
+```
+enkidu chats list                       The chats, most recently active first
+enkidu chats list --archived            Only the archived chats
+enkidu chats list --all                 Archived chats too
+enkidu chats search pumpkin so          Chats whose messages or title match; the last word may be unfinished
+enkidu chats rename <id> New title
+enkidu chats archive <id>
+enkidu chats unarchive <id>
+enkidu chats delete <id>                Asks first; --yes skips the question
+enkidu chats export <id>                Markdown on the screen; --output <file> writes a file that must not exist yet
+enkidu chat --resume <id>               Show the chat and carry on in it; --resume alone picks the latest
+```
+
+A chat is named by the last eight characters of its id, which is the first thing on each line of `chats list`. Any four or more characters of the end work, as long as no other chat ends the same way, and so does the whole id. Inside a chat, `/resume` lists the ten latest chats and `/resume <id>` switches to one.
+
+```
+$ enkidu chats search pumpkin
+1e37ff69  2026-12-06 11:33  Pumpkin soup recipe idea
+          **Pumpkin soup:** Soften a chopped onion in butter, add cubed pumpkin, a carrot, and stock to ...
+```
+
+Resuming shows what was said, then carries on with the same history. A chat remembers the folder it started in, and tells you when you resume it from another one that its tools still work there. If a reply was still being written, or a question about [approval](#approvals) was waiting, when you left, you see the reply arrive and can answer the question.
+
+Things to know:
+
+- Searching reads what you and the model said, and the titles. Tool output is not searched. Words are matched whole, apart from the last, and without regard to case or accents.
+- A chat that was opened and never written in is not listed.
+- Renaming and archiving do not change when a chat was last active, so they leave its place in the list as it is.
+- A chat is not deleted while a reply to it is being written. Cancel the reply first. Deleting removes the messages, the stored output of long tool calls and every trace in search, and cannot be undone.
+- An export holds the title, the dates in UTC, the working folder and every message. Tool calls and their results appear as code blocks.
 
 ## Tools
 
@@ -173,7 +208,7 @@ model:
   reasoning: off
 ```
 
-`default` answers your messages. `cheap` is for small jobs on the side, and nothing uses it yet.
+`default` answers your messages. `cheap` is for small jobs on the side: it makes the web searches and the chat titles.
 
 Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
 
@@ -244,6 +279,11 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/status` | `200` with the version, API version and process id |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>"}` |
+| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for) and `limit` (1 to 1000, 50 by default) |
+| `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
+| `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true}`, with either or both |
+| `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
+| `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
 | `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
@@ -282,6 +322,20 @@ Sending a message returns:
 
 ```json
 {"messageId":"01a2463f-a03f-783e-bd00-935cb14a2fae","turnId":"01a2463f-a03f-7202-ac6c-50b752c8eb7e"}
+```
+
+### Saved chats
+
+A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` searches what was said and the titles; each result then carries a `snippet`, the best matching passage, which is `null` in a plain list. A query needs at least one word with a letter or digit in it, or the answer is `400`. The title of a chat is `null` until one is made, and `preview` is the start of what you first said. Renaming and archiving leave `updatedAt` as it was.
+
+```json
+{"items":[{"id":"01a249f3-8cbb-7566-8600-5a1ecdc93ad3","title":"Pumpkin soup recipe idea","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:03:47.7712239+00:00","updatedAt":"2026-12-06T06:03:49.8313886+00:00","archivedAt":null,"workingDirectory":"C:\\work\\soup","model":null,"snippet":"Give me a one-line recipe idea for pumpkin soup."}]}
+```
+
+`PATCH` takes a `title` of 1 to 200 characters on one line, and `archived`, which `true` sets and `false` clears. Reading one chat returns `summary`, `messages` in the order the model is given them (a message sent while a reply was running comes after that reply), and `lastEventSeq`, the number of the last event, which a client follows the stream after. `active` is `null` when no reply is being written. Otherwise it holds the `turnId` and `followAfter`: follow the stream after that number to see the reply as it arrives and any approval it asks for, after showing the stored messages of the other turns.
+
+```json
+{"summary":{"id":"01a249f4-9ada-714f-9192-4646ba7a069e","title":"Soup plans","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:56.9227145+00:00","updatedAt":"2026-12-06T06:04:58.9372236+00:00","archivedAt":"2026-12-06T06:05:07.0976892+00:00","workingDirectory":"C:/work/soup","model":null,"snippet":null},"messages":[{"id":"01a249f4-9b39-7395-91e0-9bf5fa6e1379","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"user","content":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:57.0161274+00:00","toolCalls":null,"tool":null,"failed":false},{"id":"01a249f4-9b85-799a-800d-56f6905652ca","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"assistant","content":"Roast the pumpkin with onion and garlic, simmer in stock with a pinch of nutmeg and a splash of cream, then blend smooth.","createdAt":"2026-12-06T06:04:58.9372236+00:00","toolCalls":null,"tool":null,"failed":false}],"lastEventSeq":23,"active":null}
 ```
 
 ### Event stream
@@ -379,12 +433,13 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, an unknown `answer`, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |
 | `404` | `turn_not_found` | No such turn in that conversation |
 | `404` | `approval_not_found` | No such approval in that conversation |
+| `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |
 | `500` | `internal_error` | The service failed; the log has the details |

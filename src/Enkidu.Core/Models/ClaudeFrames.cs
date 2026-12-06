@@ -88,7 +88,7 @@ internal static partial class ClaudeFrames
             return [Result(callId, content)];
         }
 
-        if (message.Role != MessageRoles.Assistant || message.ToolCalls.Count == 0)
+        if (message.ToolCalls.Count == 0)
         {
             // A result no call of this conversation asked for has no place in a tool block, and is told as text.
             return Blocks(message);

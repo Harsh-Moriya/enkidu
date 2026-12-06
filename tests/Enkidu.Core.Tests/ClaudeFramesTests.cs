@@ -84,6 +84,7 @@ public sealed class ClaudeFramesTests
         Assert.Equal(["user", "assistant", "user"], frames.Select(frame => (string)frame["type"]!));
         var assistant = frames[1]["message"]!["content"]!.AsArray();
         Assert.Equal(["text", "tool_use", "tool_use"], assistant.Select(block => (string)block!["type"]!));
+        Assert.Equal("On it", (string)assistant[0]!["text"]!);
         Assert.Equal(("a_1", "mcp__enkidu__read_file", "x"), ((string)assistant[1]!["id"]!, (string)assistant[1]!["name"]!, (string)assistant[1]!["input"]!["path"]!));
         // An argument text that is not JSON cannot be sent as the call's input, which must be an object.
         Assert.Empty(assistant[2]!["input"]!.AsObject());
@@ -91,6 +92,17 @@ public sealed class ClaudeFramesTests
         Assert.Equal(["tool_result", "tool_result", "text"], user.Select(block => (string)block!["type"]!));
         Assert.Equal(("a_1", "first"), ((string)user[0]!["tool_use_id"]!, (string)user[0]!["content"]!));
         Assert.Equal("b", (string)user[1]!["tool_use_id"]!);
+    }
+
+    [Fact]
+    public void A_result_with_no_words_says_so_as_the_api_wants_something_in_it()
+    {
+        var frames = Build(
+            new ModelMessage(MessageRoles.User, "look"),
+            new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [new ToolCall("c", "shell", "{}")] },
+            new ModelMessage(MessageRoles.Tool, "") { ToolCallId = "c" });
+
+        Assert.Equal("(no output)", (string)frames[2]["message"]!["content"]![0]!["content"]!);
     }
 
     [Fact]

@@ -310,7 +310,6 @@ public sealed class ClaudeCodeModel(
     {
         null or "end_turn" or "stop_sequence" => "stop",
         "max_tokens" => "length",
-        "tool_use" => "tool_calls",
         _ => stopReason,
     };
 

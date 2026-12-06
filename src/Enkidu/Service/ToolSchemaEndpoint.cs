@@ -21,8 +21,8 @@ internal static class ToolSchemaEndpoint
             options.Stateless = true;
             options.ConfigureSessionOptions = (context, server, _) =>
             {
-                var tools = schemas.Find(TokenOf(context.Request) ?? "") ?? [];
-                server.Capabilities = new ServerCapabilities { Tools = new ToolsCapability() };
+                // The token was checked on the way in; a reply that ended since has no tools to list.
+                var tools = schemas.Find(TokenOf(context.Request)!) ?? [];
                 server.Handlers.ListToolsHandler = (_, _) => ValueTask.FromResult(new ListToolsResult
                 {
                     Tools = [.. tools.Select(tool => new Tool { Name = tool.Name, Description = tool.Description, InputSchema = tool.Parameters })],

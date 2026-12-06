@@ -50,7 +50,7 @@ public sealed class OpenRouterModel(
         ModelRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var key = RequireKey();
+        var key = RequireKey(apiKey, secretsFile);
         var backOff = FirstWait;
         for (var attempt = 1; ; attempt++)
         {
@@ -82,7 +82,8 @@ public sealed class OpenRouterModel(
         }
     }
 
-    private string RequireKey()
+    /// <exception cref="ModelException">There is no key, or what is there is not one.</exception>
+    internal static string RequireKey(Func<string?> apiKey, string secretsFile)
     {
         var key = apiKey() ?? throw new ModelException(
             TurnErrorCodes.MissingApiKey,
@@ -269,7 +270,7 @@ public sealed class OpenRouterModel(
         }
     }
 
-    private static async Task<ModelException> RefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    internal static async Task<ModelException> RefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         ChunkError? error = null;
         try
@@ -287,7 +288,7 @@ public sealed class OpenRouterModel(
         return Failure(status, error?.Message, response.Headers.RetryAfter?.Delta);
     }
 
-    private static ModelException Failure(int status, string? providerMessage, TimeSpan? retryAfter = null)
+    internal static ModelException Failure(int status, string? providerMessage, TimeSpan? retryAfter = null)
     {
         var (code, message) = status switch
         {

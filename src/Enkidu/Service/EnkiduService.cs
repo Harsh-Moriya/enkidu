@@ -81,18 +81,32 @@ public sealed class EnkiduService : IAsyncDisposable
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
             var approvals = new ApprovalBroker(conversations, tool => Policy.RuleFor(paths, tool));
+            var openRouter = OpenRouterAddress(environment, logger);
+            List<Tool> tools =
+            [
+                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory),
+                WriteFileTool.Create(paths),
+                EditFileTool.Create(paths),
+                ShellTool.Create(secrets),
+                WebFetchTool.Create(),
+            ];
+            // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
+            if (config.CheapModel.StartsWith($"{OpenRouterModel.ProviderName}:", StringComparison.Ordinal))
+            {
+                var search = new OpenRouterSearch(
+                    ProviderHttp,
+                    openRouter,
+                    () => secrets.Find(OpenRouterModel.KeyName),
+                    paths.SecretsFile,
+                    config.CheapModel[(OpenRouterModel.ProviderName.Length + 1)..],
+                    config.SkipsReasoning(config.CheapModel));
+                tools.Add(WebSearchTool.Create(search.SearchAsync));
+            }
+
             var agent = new AgentLoop(
                 conversations,
-                model ?? Providers(paths, config, secrets, environment, logger),
-                new ToolRegistry(
-                    [
-                        ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory),
-                        WriteFileTool.Create(paths),
-                        EditFileTool.Create(paths),
-                        ShellTool.Create(secrets),
-                    ],
-                    secrets,
-                    paths.ToolOutputDirectory),
+                model ?? Providers(paths, config, secrets, openRouter),
+                new ToolRegistry(tools, secrets, paths.ToolOutputDirectory),
                 approvals,
                 folder => SystemPrompt.Build(paths, TimeProvider.System, folder));
             var turns = new TurnRunner(conversations, agent, config.DefaultModel, report => LogTurn(logger, report));
@@ -154,8 +168,7 @@ public sealed class EnkiduService : IAsyncDisposable
         instanceLock.Dispose();
     }
 
-    private static ModelRouter Providers(
-        EnkiduPaths paths, EnkiduConfig config, Secrets secrets, Func<string, string?> environment, Logger logger)
+    private static Uri OpenRouterAddress(Func<string, string?> environment, Logger logger)
     {
         var address = OpenRouterModel.DefaultAddress;
         if (environment(OpenRouterAddressVariable) is { Length: > 0 } replaced)
@@ -169,6 +182,11 @@ public sealed class EnkiduService : IAsyncDisposable
             logger.Information("OpenRouter requests go to {Server}", address.GetLeftPart(UriPartial.Authority));
         }
 
+        return address;
+    }
+
+    private static ModelRouter Providers(EnkiduPaths paths, EnkiduConfig config, Secrets secrets, Uri address)
+    {
         var openRouter = new OpenRouterModel(
             ProviderHttp, address, () => secrets.Find(OpenRouterModel.KeyName), paths.SecretsFile, TimeProvider.System);
         return new ModelRouter(

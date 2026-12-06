@@ -70,6 +70,29 @@ public sealed class ConversationApiTests : IAsyncLifetime
             ApiV1.Conversations, new CreateConversationRequest(SpaceId: null, folder), Cancellation);
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("model:\n  cheap: other:small\n", false)]
+    public async Task Web_search_is_offered_only_when_the_cheap_model_is_one_that_openrouter_serves(string? config, bool offered)
+    {
+        if (config is not null)
+        {
+            Directory.CreateDirectory(_host.Paths.Home);
+            File.WriteAllText(_host.Paths.ConfigFile, config);
+        }
+
+        var model = new ListedModel(ListedModel.Says("Hello."));
+        await _host.StartAsync(model);
+        var id = await _host.CreateConversationAsync();
+        await _host.PostAsync(id, "hi");
+        using var stream = await _host.FollowAsync(id);
+        await stream.UntilAsync(EventTypes.TurnCompleted);
+
+        var tools = model.Requests.First().Tools.Select(tool => tool.Name).ToList();
+        Assert.Equal(offered, tools.Contains("web_search"));
+        Assert.Contains("read_file", tools);
+    }
+
     [Fact]
     public async Task A_client_that_reconnects_finds_the_approval_still_waiting_and_answers_it_once()
     {

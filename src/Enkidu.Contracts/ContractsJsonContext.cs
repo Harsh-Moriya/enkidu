@@ -20,4 +20,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(ApprovalRequestedData))]
 [JsonSerializable(typeof(ApprovalResolvedData))]
 [JsonSerializable(typeof(AnswerApprovalRequest))]
+[JsonSerializable(typeof(ConversationList))]
+[JsonSerializable(typeof(ConversationDetail))]
+[JsonSerializable(typeof(ConversationSummary))]
+[JsonSerializable(typeof(UpdateConversationRequest))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;

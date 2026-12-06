@@ -20,6 +20,7 @@ internal sealed class TemporaryStore : IDisposable
         Database.Migrate();
         Events = new EventLog(Database, TimeProvider.System);
         Conversations = new ConversationStore(Database, Events, TimeProvider.System);
+        Library = new ConversationLibrary(Database, _home.Paths.ToolOutputDirectory, TimeProvider.System);
     }
 
     public Database Database { get; }
@@ -27,6 +28,10 @@ internal sealed class TemporaryStore : IDisposable
     public EventLog Events { get; }
 
     public ConversationStore Conversations { get; }
+
+    public ConversationLibrary Library { get; }
+
+    public string ToolOutputDirectory => _home.Paths.ToolOutputDirectory;
 
     /// <summary>What the policy says; every tool is allowed unless a test changes it.</summary>
     public Func<string, ToolRule> Rule { get; set; } = _ => ToolRule.Allow;

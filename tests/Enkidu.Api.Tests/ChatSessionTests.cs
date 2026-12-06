@@ -249,7 +249,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -350,6 +350,88 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Contains("answered 500", problem.Message);
     }
 
+    [Fact]
+    public async Task A_chat_resumed_shows_what_was_said_and_goes_on_with_it()
+    {
+        _model.Answer("first", "one");
+        _model.Answer("second", "two");
+        await ChatAsync(_host.Service.Address, "first\n");
+        var id = ConversationWith("first");
+        _screen.Clear();
+
+        await ChatAsync(_host.Service.Address, "second\n", resume: id);
+
+        Assert.Equal(
+            "Type a message. /help lists the commands, and /exit leaves.\nResuming: first\n> first\none\n> two\n> \n",
+            _screen.Text);
+        Assert.Equal(
+            ["first", "one", "second"],
+            _model.Requests.Last().Messages.Select(message => message.Content));
+    }
+
+    [Fact]
+    public async Task A_chat_resumed_from_another_folder_says_where_its_tools_work()
+    {
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var elsewhere = Path.Combine(Path.GetDirectoryName(_host.Paths.Home)!, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var chat = await service.CreateConversationAsync(elsewhere, _deadline.Token);
+
+        await ChatAsync(_host.Service.Address, "", resume: chat.Id);
+
+        Assert.Contains($"Resuming: an empty chat\n(Its tools work in {elsewhere}, not here.)\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task Resume_lists_recent_chats_and_switches_to_one_by_the_end_of_its_id_and_reports_one_it_cannot_find()
+    {
+        _model.Answer("soup", "Pumpkin.");
+        _model.Answer("bread", "Rye.");
+        await ChatAsync(_host.Service.Address, "soup\n");
+        await ChatAsync(_host.Service.Address, "bread\n");
+        var soup = ChatListing.ShortId(ConversationWith("soup"));
+        _screen.Clear();
+
+        await ChatAsync(_host.Service.Address, $"/resume\n/resume 0000\n/resume {soup}\n/exit\n");
+
+        var lines = _screen.Text.Split('\n');
+        Assert.Matches(@"^> [0-9a-f]{8}  \d{4}-\d\d-\d\d \d\d:\d\d  bread$", lines[1]);
+        Assert.Matches(@"^[0-9a-f]{8}  \d{4}-\d\d-\d\d \d\d:\d\d  soup$", lines[2]);
+        Assert.Equal("/resume <id> carries on with one of them.", lines[3]);
+        Assert.StartsWith("> (No chat has an id ending in 0000.", lines[4]);
+        Assert.Contains("Resuming: soup\n> soup\nPumpkin.\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task Resume_with_no_earlier_chat_says_so()
+    {
+        await ChatAsync(_host.Service.Address, "/resume\n");
+
+        Assert.Contains("(There are no earlier chats.)", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_chat_resumed_while_a_reply_is_being_written_shows_it_and_puts_its_question_to_the_user()
+    {
+        var (model, _) = await ReadingOutsideAsync();
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var chat = await service.CreateConversationAsync(_host.Paths.Home, _deadline.Token);
+        await service.PostMessageAsync(chat.Id, "which?", _deadline.Token);
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        while (connection.ExecuteScalar<long>("SELECT COUNT(*) FROM approvals WHERE status = 'pending'") == 0)
+        {
+            await Task.Delay(20, _deadline.Token);
+        }
+
+        await ChatAsync(_host.Service.Address, "y\ny\n", resume: chat.Id);
+
+        Assert.Contains("Resuming: which?\n> which?\n", _screen.Text);
+        Assert.Contains("asks for your approval", _screen.Text);
+        Assert.Contains("Done.", _screen.Text);
+        Assert.Equal(2, model.Requests.Last().Messages.Count(message => message.Content.Contains("heron")));
+    }
+
     private IAnsiConsole ColorTerminal()
     {
         var console = AnsiConsole.Create(new AnsiConsoleSettings
@@ -363,18 +445,26 @@ public sealed class ChatSessionTests : IAsyncLifetime
         return console;
     }
 
-    private async Task ChatAsync(Uri address, string typed, IAnsiConsole? colors = null)
+    private async Task ChatAsync(Uri address, string typed, IAnsiConsole? colors = null, Guid? resume = null)
     {
         var screen = new ChatScreen(_screen, colors);
         var input = new StringReader(typed);
-        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen));
+        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume);
     }
 
-    private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen, ReadAnswer? answer = null)
+    private async Task ChatAsync(Uri address, ReadEntry read, ChatScreen screen, ReadAnswer? answer = null, Guid? resume = null)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
         Directory.CreateDirectory(_host.Paths.Home);
-        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen).RunAsync(_deadline.Token);
+        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume).RunAsync(_deadline.Token);
+    }
+
+    private Guid ConversationWith(string text)
+    {
+        using var database = new Database(_host.Paths.DatabaseFile);
+        using var connection = database.Open();
+        return connection.ExecuteScalar<Guid>(
+            "SELECT conversation_id FROM messages WHERE content = @text AND role = 'user'", new { text });
     }
 
     private static Task<string?> NoQuestions(CancellationToken cancellationToken) =>
@@ -430,6 +520,14 @@ public sealed class ChatSessionTests : IAsyncLifetime
             lock (_text)
             {
                 _text.Append(value);
+            }
+        }
+
+        public void Clear()
+        {
+            lock (_text)
+            {
+                _text.Clear();
             }
         }
 

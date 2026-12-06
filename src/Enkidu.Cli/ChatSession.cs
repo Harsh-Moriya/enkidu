@@ -6,24 +6,39 @@ using Enkidu.Contracts;
 namespace Enkidu.Cli;
 
 /// <summary>
-/// A chat in a new conversation. What is typed is a message, whose reply is shown as it arrives, unless it is a
-/// slash command.
+/// A chat, in a new conversation or one that is resumed. What is typed is a message, whose reply is shown as it
+/// arrives, unless it is a slash command.
 /// </summary>
+/// <param name="resume">The conversation to carry on; null starts a new one.</param>
 internal sealed class ChatSession(
-    ServiceClient service, string workingDirectory, ReadEntry read, ReadAnswer answer, ChatScreen screen)
+    ServiceClient service, string workingDirectory, ReadEntry read, ReadAnswer answer, ChatScreen screen, Guid? resume = null)
 {
     private const int ShownArguments = 100;
 
+    private const int RecentChats = 10;
+
     private static readonly TimeSpan BeforeAskingAgain = TimeSpan.FromSeconds(1);
+
+    private Guid _conversationId;
+
+    // The number of the last event shown, which the next reply is followed from.
+    private long _seen;
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
     /// <summary>Runs until <c>/exit</c> or the end of the input.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        var conversation = await service.CreateConversationAsync(workingDirectory, cancellationToken);
         await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
-        long seen = 0;
+        if (resume is { } earlier)
+        {
+            await OpenAsync(earlier, cancellationToken);
+        }
+        else
+        {
+            _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken)).Id;
+        }
+
         while (true)
         {
             if (await read(cancellationToken) is not { } entry)
@@ -39,7 +54,7 @@ internal sealed class ChatSession(
 
             if (CommandName(line) is { } name)
             {
-                if (!await RunCommandAsync(name))
+                if (!await RunCommandAsync(name, line[name.Length..].Trim(), cancellationToken))
                 {
                     return;
                 }
@@ -47,21 +62,21 @@ internal sealed class ChatSession(
                 continue;
             }
 
-            var posted = await service.PostMessageAsync(conversation.Id, line, cancellationToken);
-            seen = await AwaitReplyAsync(posted.TurnId, entry.Interrupted);
+            var posted = await service.PostMessageAsync(_conversationId, line, cancellationToken);
+            _seen = await AwaitReplyAsync(posted.TurnId, entry.Interrupted);
         }
 
         // Shows the reply, and has the service stop writing it if the user interrupts.
         async Task<long> AwaitReplyAsync(Guid turnId, CancellationToken interrupted)
         {
-            var showing = ShowReplyAsync(conversation.Id, seen, cancellationToken);
+            var showing = ShowReplyAsync(_conversationId, _seen, cancellationToken);
             try
             {
                 return await showing.WaitAsync(interrupted);
             }
             catch (OperationCanceledException) when (interrupted.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
             {
-                await service.CancelTurnAsync(conversation.Id, turnId, cancellationToken);
+                await service.CancelTurnAsync(_conversationId, turnId, cancellationToken);
                 // The turn's end is shown like any other.
                 return await showing;
             }
@@ -83,16 +98,17 @@ internal sealed class ChatSession(
 
     private SlashCommand[] Commands() =>
     [
-        new("/help", "List the commands.", ShowHelpAsync),
-        new("/exit", "Leave the chat. The service keeps running.", () => Task.FromResult(false)),
+        new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
+        new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
+        new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
 
     /// <returns>Whether the chat goes on.</returns>
-    private async Task<bool> RunCommandAsync(string name)
+    private async Task<bool> RunCommandAsync(string name, string arguments, CancellationToken cancellationToken)
     {
         if (Commands().FirstOrDefault(command => command.Name == name) is { } known)
         {
-            return await known.RunAsync();
+            return await known.RunAsync(arguments, cancellationToken);
         }
 
         await screen.NoticeAsync($"(There is no command {name}. /help lists the commands.)");
@@ -110,6 +126,95 @@ internal sealed class ChatSession(
         await screen.HintAsync("There, Ctrl+C or Esc cancels a reply as it arrives.");
         await screen.HintAsync("Start a line with a space to send a message that begins with a slash.");
         return true;
+    }
+
+    private async Task<bool> ResumeAsync(string which, CancellationToken cancellationToken)
+    {
+        if (which.Length == 0)
+        {
+            var recent = await service.ListConversationsAsync(ArchiveFilters.Exclude, query: null, RecentChats, cancellationToken);
+            if (recent.Count == 0)
+            {
+                await screen.NoticeAsync("(There are no earlier chats.)");
+                return true;
+            }
+
+            foreach (var line in ChatListing.Lines(recent))
+            {
+                await screen.LineAsync(line);
+            }
+
+            await screen.HintAsync("/resume <id> carries on with one of them.");
+            return true;
+        }
+
+        try
+        {
+            await OpenAsync(await ChatListing.FindAsync(service, which, cancellationToken), cancellationToken);
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    // Shows what was said, and the reply still being written if there is one, and carries on in that conversation.
+    private async Task OpenAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        var chat = await service.GetConversationAsync(conversationId, cancellationToken);
+        await screen.HintAsync($"Resuming: {chat.Summary.Title ?? chat.Summary.Preview ?? "an empty chat"}");
+        if (chat.Summary.WorkingDirectory is { } folder && !string.Equals(folder, workingDirectory, StringComparison.OrdinalIgnoreCase))
+        {
+            await screen.HintAsync($"(Its tools work in {folder}, not here.)");
+        }
+
+        // The turn still being answered is shown as it is replayed, with what it asked and was asked.
+        var replayed = chat.Active?.TurnId;
+        foreach (var message in chat.Messages.Where(message => message.TurnId != replayed || message.Role == MessageRoles.User))
+        {
+            await ShowStoredAsync(message, cancellationToken);
+        }
+
+        _conversationId = conversationId;
+        _seen = chat.LastEventSeq;
+        if (chat.Active is { } active)
+        {
+            _seen = await ShowReplyAsync(conversationId, active.FollowAfter, cancellationToken);
+        }
+    }
+
+    private async Task ShowStoredAsync(StoredMessage message, CancellationToken cancellationToken)
+    {
+        switch (message.Role)
+        {
+            case MessageRoles.User:
+                await screen.WriteAsync("> ", cancellationToken);
+                await screen.LineAsync(message.Content);
+                break;
+
+            case MessageRoles.Assistant:
+                if (message.Content.Length > 0)
+                {
+                    await screen.LineAsync(message.Content.TrimEnd('\n'));
+                }
+
+                foreach (var call in message.ToolCalls ?? [])
+                {
+                    await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                }
+
+                break;
+
+            default:
+                if (message.Failed)
+                {
+                    await screen.NoticeAsync($"({message.Tool} failed: {OnOneLine(message.Content)})");
+                }
+
+                break;
+        }
     }
 
     /// <summary>
@@ -308,6 +413,6 @@ internal sealed class ChatSession(
 
     /// <param name="Name">What is typed, with its slash.</param>
     /// <param name="Description">What it does, as <c>/help</c> says it.</param>
-    /// <param name="RunAsync">Does it, and answers whether the chat goes on.</param>
-    private sealed record SlashCommand(string Name, string Description, Func<Task<bool>> RunAsync);
+    /// <param name="RunAsync">Does it, given what was typed after the name, and answers whether the chat goes on.</param>
+    private sealed record SlashCommand(string Name, string Description, Func<string, CancellationToken, Task<bool>> RunAsync);
 }

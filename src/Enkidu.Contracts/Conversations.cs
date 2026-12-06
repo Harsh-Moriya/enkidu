@@ -13,3 +13,60 @@ public sealed record AnswerApprovalRequest(string Answer);
 
 /// <summary>The stored message and the turn that will answer it.</summary>
 public sealed record PostMessageResponse(Guid MessageId, Guid TurnId);
+
+/// <summary>How listing treats archived chats.</summary>
+public static class ArchiveFilters
+{
+    /// <summary>Only chats that are not archived. The default.</summary>
+    public const string Exclude = "exclude";
+
+    public const string Only = "only";
+
+    public const string All = "all";
+}
+
+/// <param name="Title">Null until the cheap model or the user names the chat.</param>
+/// <param name="Preview">The start of the first message, for showing a chat that has no title.</param>
+/// <param name="Snippet">Where a search matched; null when the chat was not found by one, or by its title.</param>
+public sealed record ConversationSummary(
+    Guid Id,
+    string? Title,
+    string? Preview,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? ArchivedAt,
+    string? WorkingDirectory,
+    string? Model,
+    string? Snippet = null);
+
+public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);
+
+/// <param name="Title">The new title; null leaves it as it is.</param>
+/// <param name="Archived">True to archive, false to bring back; null leaves it as it is.</param>
+public sealed record UpdateConversationRequest(string? Title = null, bool? Archived = null);
+
+public sealed record StoredToolCall(string Id, string Name, string Arguments);
+
+/// <param name="Role">One of <see cref="MessageRoles"/>.</param>
+/// <param name="ToolCalls">The calls an assistant message asked for.</param>
+/// <param name="Tool">The tool a tool message comes from.</param>
+/// <param name="Failed">Whether the call a tool message answers could not be done.</param>
+public sealed record StoredMessage(
+    Guid Id,
+    Guid TurnId,
+    string Role,
+    string Content,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<StoredToolCall>? ToolCalls = null,
+    string? Tool = null,
+    bool Failed = false);
+
+/// <summary>A turn that has not ended, and where to follow its events from to see it all.</summary>
+/// <param name="FollowAfter">The event stream's <c>after</c> that replays the turn from its start.</param>
+public sealed record ActiveTurn(Guid TurnId, long FollowAfter);
+
+/// <param name="Messages">Everything said, oldest first, tool calls and results included.</param>
+/// <param name="LastEventSeq">The number of the newest event, where a client that shows the messages follows from.</param>
+/// <param name="Active">The oldest turn that is waiting or running, if any.</param>
+public sealed record ConversationDetail(
+    ConversationSummary Summary, IReadOnlyList<StoredMessage> Messages, long LastEventSeq, ActiveTurn? Active);

@@ -29,8 +29,22 @@ public sealed class DatabaseTests : IDisposable
 
         using var connection = _database.Open();
         var tables = connection.Query<string>("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name");
-        Assert.Equal(["approvals", "conversation_grants", "conversations", "events", "messages", "turns"], tables);
-        Assert.Equal(4, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(
+            [
+                "approvals",
+                "conversation_grants",
+                "conversations",
+                "events",
+                "messages",
+                "messages_fts",
+                "messages_fts_config",
+                "messages_fts_data",
+                "messages_fts_docsize",
+                "messages_fts_idx",
+                "turns",
+            ],
+            tables);
+        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 
@@ -74,6 +88,36 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(
             [(5L, "asked", null), (9L, "answered", null), (10L, "x", "{}")],
             connection.Query<(long, string, string?)>("SELECT rowid, content, data FROM messages ORDER BY rowid"));
+    }
+
+    [Fact]
+    public void Messages_stored_before_chats_could_be_searched_are_indexed_except_tool_output()
+    {
+        using var connection = _database.Open();
+        var assembly = typeof(Database).Assembly;
+        foreach (var script in assembly.GetManifestResourceNames().Where(name => name.StartsWith("Migrations/00")).Order().Take(4))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
+            connection.Execute(reader.ReadToEnd());
+        }
+
+        connection.Execute(
+            """
+            PRAGMA user_version = 4;
+            INSERT INTO conversations (id, created_at, updated_at) VALUES ('c', 'now', 'now');
+            INSERT INTO turns (id, conversation_id, status, created_at) VALUES ('t', 'c', 'completed', 'now');
+            INSERT INTO messages (id, conversation_id, turn_id, role, content, created_at)
+            VALUES ('u', 'c', 't', 'user', 'zebra question', 'now'), ('a', 'c', 't', 'assistant', 'giraffe answer', 'now'),
+                   ('o', 'c', 't', 'tool', 'okapi output', 'now');
+            """);
+
+        _database.Migrate();
+
+        string[] Find(string word) =>
+            [.. connection.Query<string>("SELECT m.id FROM messages_fts JOIN messages m ON m.rowid = messages_fts.rowid WHERE messages_fts MATCH @word", new { word })];
+        Assert.Equal(["u"], Find("zebra"));
+        Assert.Equal(["a"], Find("giraffe"));
+        Assert.Empty(Find("okapi"));
     }
 
     [Fact]

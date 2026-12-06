@@ -58,6 +58,8 @@ When input or output is a pipe or a file, each line is one message, and the chat
 
 A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
+`/compact` summarizes the earlier messages at once; see [Long chats](#long-chats).
+
 `/model` shows the model and reasoning level of the chat and changes them from the next message on; see [Choosing a model](#choosing-a-model).
 
 A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
@@ -108,6 +110,23 @@ Things to know:
 - Renaming and archiving do not change when a chat was last active, so they leave its place in the list as it is.
 - A chat is not deleted while a reply to it is being written. Cancel the reply first. Deleting removes the messages, the stored output of long tool calls and every trace in search, and cannot be undone.
 - An export holds the title, the dates in UTC, the working folder and every message. Tool calls and their results appear as code blocks.
+
+## Long chats
+
+A model can read only so much at once, which is its context window. Before each request Enkidu estimates the size of what it is about to send, at about 3.5 characters to a token, counting the instructions, the tool descriptions and every message. When that reaches three quarters of the model's window, the oldest turns are folded into a summary. The cheap model (see [Models](#models)) writes it, which costs one more small request, and a turn is never split, so a tool call is never parted from its result. The newest turns that fit in 30% of the window stay as they are, and so does the turn being answered. A model whose window is not known is taken to have 128,000 tokens.
+
+The summary is given to the model after your instructions, in place of the turns it covers. Nothing is deleted: every message stays in the chat, and in its search and export. When a summary is made while a reply is being written, the chat says so before the reply:
+
+```
+> (Summarized 2 earlier turns to make room: about 18499 tokens down to 6410.)
+OK
+```
+
+`/compact` makes a summary at once, of every turn so far, and the next reply is given only the summary. It tells you how much it shrank, or that there was nothing to summarize. It is refused while a reply is being written. Later summaries start from the one before, so a long chat keeps a single running summary, in at most 800 words, with older things in less detail than newer ones.
+
+If the summary cannot be made, the reply goes on without one, and the model may then refuse a prompt that is too long. A turn that is too large on its own cannot be shortened this way, and nor can a model with a window too small for the instructions and the tools.
+
+The summary is written by a model from what was said and what the tools returned, so it can be wrong or leave something out, and what a web page or file said may be passed on in it. The model is told that it is a record and not instructions.
 
 ## Tools
 
@@ -343,6 +362,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>"}` |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
+| `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/skills` | `200` with the skills in the home folder, and the folders left out with the reason |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for) and `limit` (1 to 1000, 50 by default) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
@@ -458,6 +478,7 @@ id: 4
 | `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do; for a change or a command, several lines separated by `\n`) |
 | `approval.resolved` | The wait is over | `approvalId`, `turnId`, `status`: `approved`, `denied` or `expired`; `forChat` |
 | `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content` |
+| `context.compacted` | Earlier turns were summarized | `turnId` (null when you asked for it), `turns`, `tokensBefore`, `tokensAfter`: estimates in tokens |
 | `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted`; a failed turn may carry `error` |
 
 A call and its result, from a turn that read a file:
@@ -526,9 +547,10 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `404` | `conversation_not_found` | No such conversation |
 | `404` | `turn_not_found` | No such turn in that conversation |
 | `404` | `approval_not_found` | No such approval in that conversation |
-| `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted under it |
+| `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |
+| `502` | `compaction_failed` | The summary could not be made by the cheap model |
 | `502` | `models_unavailable` | The list of models could not be fetched and none is kept |
 | `500` | `internal_error` | The service failed; the log has the details |
 

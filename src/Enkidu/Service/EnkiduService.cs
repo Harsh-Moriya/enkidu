@@ -176,7 +176,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 compactor,
                 images,
                 schemas,
-                [.. registry.Definitions.Select(definition => definition.Name)]);
+                [.. registry.Definitions.Select(definition => definition.Name)],
+                usage);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -314,7 +315,8 @@ public sealed class EnkiduService : IAsyncDisposable
         ContextCompactor compactor,
         ImageFiles images,
         ToolSchemas schemas,
-        IReadOnlyCollection<string> toolNames)
+        IReadOnlyCollection<string> toolNames,
+        UsageLog usage)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -354,6 +356,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
         app.MapAgents(paths, toolNames);
+        app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;
     }

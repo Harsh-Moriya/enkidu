@@ -68,7 +68,8 @@ public sealed class UsageLog(Database database, TimeProvider time)
         return (groups, total.ToGroup(null));
     }
 
-    internal static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    /// <summary>A day as the API writes it, <c>yyyy-MM-dd</c>.</summary>
+    public static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static string Select(string key, string label) =>
         $"""

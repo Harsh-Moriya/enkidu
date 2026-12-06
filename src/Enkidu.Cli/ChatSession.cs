@@ -125,6 +125,7 @@ internal sealed class ChatSession(
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
+        new("/compact", "Summarize the earlier messages now, to make room.", (_, token) => CompactAsync(token)),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
 
@@ -208,6 +209,24 @@ internal sealed class ChatSession(
     private static string SkillRequest(string skill, string arguments) =>
         $"Use the skill {skill} now: call load_skill with that name first, then follow it."
         + (arguments.Length == 0 ? "" : $" What it is for this time: {arguments}");
+
+    private async Task<bool> CompactAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var done = await service.CompactAsync(_conversationId, cancellationToken);
+            await screen.NoticeAsync(done.Compacted ? $"({Summarized(done.Turns, done.TokensBefore, done.TokensAfter, toMakeRoom: false)})" : "(There is nothing to summarize yet.)");
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    private static string Summarized(int turns, int before, int after, bool toMakeRoom) =>
+        $"Summarized {turns} earlier {(turns == 1 ? "turn" : "turns")}{(toMakeRoom ? " to make room" : "")}: about {before} tokens down to {after}.";
 
     private async Task<bool> SkillsAsync(CancellationToken cancellationToken)
     {
@@ -436,6 +455,16 @@ internal sealed class ChatSession(
                         if (result.Failed)
                         {
                             await screen.NoticeAsync($"({result.Name} failed: {OnOneLine(result.Content)})");
+                        }
+
+                        break;
+
+                    case EventTypes.ContextCompacted:
+                        // One the user asked for was already reported by the command.
+                        var compacted = entry.Data.Deserialize(Json.ContextCompactedData)!;
+                        if (compacted.TurnId is not null)
+                        {
+                            await screen.NoticeAsync($"({Summarized(compacted.Turns, compacted.TokensBefore, compacted.TokensAfter, toMakeRoom: true)})");
                         }
 
                         break;

@@ -24,10 +24,15 @@ public static class ApiV1
     /// </summary>
     public const string ConversationRoute = Conversations + "/{conversationId:guid}";
 
+    /// <summary>POST folds the earlier messages into a summary now. 200 with <see cref="CompactResult"/>; 409 while a reply is waiting or being written.</summary>
+    public const string CompactRoute = Conversations + "/{conversationId:guid}/compact";
+
     /// <summary>The conversation as Markdown.</summary>
     public const string ExportRoute = Conversations + "/{conversationId:guid}/export";
 
     public static string Conversation(Guid conversationId) => $"{Conversations}/{conversationId}";
+
+    public static string Compact(Guid conversationId) => $"{Conversations}/{conversationId}/compact";
 
     public static string Export(Guid conversationId) => $"{Conversations}/{conversationId}/export";
 

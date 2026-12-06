@@ -46,6 +46,12 @@ public static class EventTypes
 
     /// <summary>A turn is over. Payload: <see cref="TurnCompletedData"/>.</summary>
     public const string TurnCompleted = "turn.completed";
+
+    /// <summary>
+    /// Earlier messages were folded into a summary, so that the model is given the summary in their place. The
+    /// messages themselves are kept. Payload: <see cref="ContextCompactedData"/>.
+    /// </summary>
+    public const string ContextCompacted = "context.compacted";
 }
 
 public static class TurnStatuses
@@ -111,6 +117,15 @@ public sealed record ToolStartedData(Guid TurnId, string CallId, string Name, st
 /// <param name="Failed">Whether the call could not be done, and the content says why.</param>
 /// <param name="Content">What the tool returned, cut short when long.</param>
 public sealed record ToolCompletedData(Guid MessageId, Guid TurnId, string CallId, string Name, bool Failed, string Content);
+
+/// <param name="TurnId">The turn that needed the room; null when the user asked for it.</param>
+/// <param name="Turns">How many earlier turns were summarized now.</param>
+/// <param name="TokensBefore">An estimate of what the earlier messages and summary took, in tokens.</param>
+/// <param name="TokensAfter">An estimate of what the summary and the messages kept take.</param>
+public sealed record ContextCompactedData(Guid? TurnId, int Turns, int TokensBefore, int TokensAfter);
+
+/// <param name="Compacted">False when there was nothing to summarize.</param>
+public sealed record CompactResult(bool Compacted, int Turns, int TokensBefore, int TokensAfter);
 
 /// <param name="ApprovalId">What an answer names.</param>
 /// <param name="TurnId">The turn that waits.</param>

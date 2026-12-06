@@ -149,6 +149,24 @@ internal sealed class ServiceClient : IDisposable
         RequireChat(response, conversationId);
     }
 
+    /// <exception cref="ServiceException">A reply is being written, or the summary could not be made.</exception>
+    public async Task<CompactResult> CompactAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(ApiV1.Compact(conversationId), content: null, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            throw new ServiceException("A reply is still being written. Wait for it, or cancel it, first.");
+        }
+
+        if (response.StatusCode == HttpStatusCode.BadGateway)
+        {
+            throw new ServiceException($"The summary could not be made. {await ProblemOfAsync(response, cancellationToken)}");
+        }
+
+        RequireChat(response, conversationId);
+        return (await response.Content.ReadFromJsonAsync(Json.CompactResult, cancellationToken))!;
+    }
+
     public async Task<string> ExportConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Export(conversationId), cancellationToken);

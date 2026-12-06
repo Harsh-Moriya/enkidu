@@ -160,8 +160,20 @@ switch (script)
         Delta("Working");
         Thread.Sleep(TimeSpan.FromSeconds(60));
         break;
+    case "toolsunreachable":
+    case "toolsneedauth":
+        Send(new JsonObject
+        {
+            ["type"] = "system",
+            ["subtype"] = "init",
+            ["model"] = "stub",
+            ["mcp_servers"] = new JsonArray(new JsonObject { ["name"] = "enkidu", ["status"] = script == "toolsneedauth" ? "needs-auth" : "failed" }),
+        }.ToJsonString());
+        Delta("I have no tools.");
+        Finish("end_turn");
+        break;
     case "toolcall":
-        Send("""{"type":"system","subtype":"init","model":"stub"}""");
+        Send("""{"type":"system","subtype":"init","model":"stub","mcp_servers":[{"name":"enkidu","status":"connected"}]}""");
         Stream(new { type = "message_start", message = new { usage = new { input_tokens = 1 } } });
         Delta("Let me look.");
         ToolUse("toolu_01", "mcp__enkidu__read_file", """{"path":"a.txt"}""");

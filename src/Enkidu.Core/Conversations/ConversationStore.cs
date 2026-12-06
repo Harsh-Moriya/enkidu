@@ -308,7 +308,6 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
-    /// <summary>Stores what a tool returned.</summary>
     /// <summary>Stores what a tool returned, and the images it returned, whose files are written first.</summary>
     public void CompleteTool(Guid conversationId, ToolCompletedData result, IReadOnlyList<ToolImage>? shown = null)
     {

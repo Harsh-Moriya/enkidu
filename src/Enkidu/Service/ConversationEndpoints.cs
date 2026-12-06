@@ -27,7 +27,8 @@ internal static class ConversationEndpoints
         ApprovalBroker approvals,
         ModelCatalog catalog,
         string defaultModel,
-        ContextCompactor compactor)
+        ContextCompactor compactor,
+        ImageFiles imageFiles)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -150,22 +151,63 @@ internal static class ConversationEndpoints
                 ? TypedResults.Text(ConversationExport.ToMarkdown(detail), "text/markdown; charset=utf-8")
                 : UnknownConversation(conversationId));
 
-        app.MapPost(ApiV1.MessagesRoute, (Guid conversationId, PostMessageRequest request) =>
+        app.MapPost(ApiV1.MessagesRoute, async Task<IResult> (Guid conversationId, PostMessageRequest request, CancellationToken cancellationToken) =>
         {
-            if (string.IsNullOrWhiteSpace(request.Content))
+            var content = request.Content ?? "";
+            if (string.IsNullOrWhiteSpace(content) && request.Images is not { Count: > 0 })
             {
                 return Invalid("content must not be empty.");
             }
 
-            if (conversations.PostMessage(conversationId, request.Content) is not { } posted)
+            var (decoded, problem) = DecodeImages(request.Images ?? []);
+            if (problem is not null)
+            {
+                return Invalid(problem);
+            }
+
+            if (library.Summary(conversationId) is not { } current)
             {
                 return UnknownConversation(conversationId);
             }
 
-            app.Logger.LogInformation("Queued turn {TurnId} in conversation {ConversationId}", posted.TurnId, conversationId);
+            if (decoded.Count > 0 && await ImageRefusalAsync(current.Model ?? defaultModel, catalog, cancellationToken) is { } refusal)
+            {
+                return Invalid(refusal);
+            }
+
+            // The files come first, so that a message is never stored with images that are not there.
+            var saved = new List<StoredImage>();
+            PostMessageResponse? posted;
+            try
+            {
+                saved.AddRange(decoded.Select(image => imageFiles.Save(conversationId, image.MediaType, image.Data)));
+                posted = conversations.PostMessage(conversationId, content, saved);
+            }
+            catch
+            {
+                imageFiles.Remove(conversationId, saved);
+                throw;
+            }
+
+            if (posted is null)
+            {
+                imageFiles.Remove(conversationId, saved);
+                return UnknownConversation(conversationId);
+            }
+
+            app.Logger.LogInformation(
+                "Queued turn {TurnId} in conversation {ConversationId} with {Images} images", posted.TurnId, conversationId, saved.Count);
             turns.Wake(conversationId);
             return TypedResults.Accepted((string?)null, posted);
         });
+
+        app.MapGet(ApiV1.ImageRoute, IResult (Guid conversationId, Guid imageId) =>
+            library.Image(conversationId, imageId) is { } image && imageFiles.Open(conversationId, image) is { } file
+                ? TypedResults.Stream(file, image.MediaType)
+                : ApiProblems.Result(
+                    StatusCodes.Status404NotFound,
+                    ErrorCodes.ImageNotFound,
+                    $"There is no image {imageId} in conversation {conversationId}."));
 
         app.MapPost(ApiV1.CancelTurnRoute, async Task<IResult> (Guid conversationId, Guid turnId) =>
         {
@@ -248,6 +290,63 @@ internal static class ConversationEndpoints
             };
         }
     }
+
+    // Decodes what was sent, believing each file's own bytes over the type it was declared as.
+    private static (IReadOnlyList<(string MediaType, byte[] Data)> Images, string? Problem) DecodeImages(IReadOnlyList<ImageInput> sent)
+    {
+        if (sent.Count > ImageRules.MostPerMessage)
+        {
+            return ([], $"A message may carry at most {ImageRules.MostPerMessage} images.");
+        }
+
+        var decoded = new List<(string, byte[])>();
+        foreach (var (image, index) in sent.Select((image, index) => (image, index + 1)))
+        {
+            // Base64 of the largest image is a third longer, so a longer string cannot be one that is allowed.
+            if (image?.Data is not { } text)
+            {
+                return ([], $"Image {index} must have data.");
+            }
+
+            if (text.Length > ImageRules.MostBytes / 3 * 4 + 4)
+            {
+                return ([], $"Image {index} is larger than {ImageRules.MostBytes / (1024 * 1024)} MB.");
+            }
+
+            var bytes = new byte[text.Length / 4 * 3 + 3];
+            if (!Convert.TryFromBase64String(text, bytes, out var length) || length == 0)
+            {
+                return ([], $"Image {index} must be the base64 of a file that is not empty.");
+            }
+
+            if (length > ImageRules.MostBytes)
+            {
+                return ([], $"Image {index} is larger than {ImageRules.MostBytes / (1024 * 1024)} MB.");
+            }
+
+            var data = bytes[..length];
+            var type = ImageRules.MediaTypeOf(data);
+            if (type is null)
+            {
+                return ([], $"Image {index} is not a PNG, JPEG, GIF or WebP file.");
+            }
+
+            if (type != image.MediaType)
+            {
+                return ([], $"Image {index} is declared as {image.MediaType} but is {type}.");
+            }
+
+            decoded.Add((type, data));
+        }
+
+        return (decoded, null);
+    }
+
+    // Why a model cannot be sent images, if it cannot. A model the catalog does not know or cannot reach is given them.
+    private static async Task<string?> ImageRefusalAsync(string model, ModelCatalog catalog, CancellationToken cancellationToken) =>
+        await catalog.FindAsync(model, cancellationToken) is (ModelLookup.Found, { AcceptsImages: false })
+            ? $"{model} does not accept images. GET {ApiV1.Models} shows which models do."
+            : null;
 
     // What is wrong with the model or reasoning level asked for, if anything. A catalog that cannot be reached checks nothing.
     private static async Task<string?> ChoiceProblemAsync(

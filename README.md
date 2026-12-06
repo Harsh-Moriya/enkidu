@@ -118,8 +118,9 @@ A model can read only so much at once, which is its context window. Before each 
 The summary is given to the model after your instructions, in place of the turns it covers. Nothing is deleted: every message stays in the chat, and in its search and export. When a summary is made while a reply is being written, the chat says so before the reply:
 
 ```
-> (Summarized 2 earlier turns to make room: about 18499 tokens down to 6410.)
-OK
+> What were the code words again?
+(Summarized 2 earlier turns to make room: about 18499 tokens down to 6410.)
+WALNUT, HERON, CEDAR, MAPLE
 ```
 
 `/compact` makes a summary at once, of every turn so far, and the next reply is given only the summary. It tells you how much it shrank, or that there was nothing to summarize. It is refused while a reply is being written. Later summaries start from the one before, so a long chat keeps a single running summary, in at most 800 words, with older things in less detail than newer ones.

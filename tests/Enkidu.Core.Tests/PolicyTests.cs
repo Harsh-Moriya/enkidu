@@ -11,6 +11,7 @@ public sealed class PolicyTests : IDisposable
     [Theory]
     [InlineData("read_file", ToolRule.Allow)]
     [InlineData("web_search", ToolRule.Allow)]
+    [InlineData("load_skill", ToolRule.Allow)]
     [InlineData("write_file", ToolRule.Ask)]
     [InlineData("edit_file", ToolRule.Ask)]
     [InlineData("shell", ToolRule.Ask)]
@@ -29,6 +30,18 @@ public sealed class PolicyTests : IDisposable
         Write(content);
 
         Assert.Equal((shell, read), (Policy.RuleFor(_home.Paths, "shell"), Policy.RuleFor(_home.Paths, "read_file")));
+    }
+
+    [Theory]
+    [InlineData("tools:\n  read_file: allow\n", ToolRule.Allow)]
+    [InlineData("# nothing\n", ToolRule.Allow)]
+    [InlineData("tools:\n  load_skill: ask\n", ToolRule.Ask)]
+    [InlineData("tools:\n  load_skill: deny\n", ToolRule.Deny)]
+    public void Loading_a_skill_is_allowed_even_where_the_file_does_not_list_it_unless_the_file_says_otherwise(string content, ToolRule expected)
+    {
+        Write(content);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "load_skill"));
     }
 
     [Theory]

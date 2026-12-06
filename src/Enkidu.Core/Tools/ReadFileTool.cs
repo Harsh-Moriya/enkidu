@@ -27,17 +27,22 @@ public static class ReadFileTool
 
     /// <param name="ownDirectory">Read without asking, like the working folder: where long outputs are kept.</param>
     /// <param name="secretsDirectory">Where the secrets are kept: reading there is always asked about.</param>
-    public static Tool Create(string ownDirectory, string secretsDirectory) => new(
-        Definition,
-        (arguments, context) => Examine(arguments, context, ownDirectory, secretsDirectory),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, ownDirectory, cancellationToken));
+    /// <param name="skillsDirectory">Read without asking too, as skills refer to files beside them; null when there is none.</param>
+    public static Tool Create(string ownDirectory, string secretsDirectory, string? skillsDirectory = null)
+    {
+        string[] own = skillsDirectory is null ? [ownDirectory] : [ownDirectory, skillsDirectory];
+        return new(
+            Definition,
+            (arguments, context) => Examine(arguments, context, own, secretsDirectory),
+            (arguments, context, cancellationToken) => RunAsync(arguments, context, own, cancellationToken));
+    }
 
-    private static ToolIntent Examine(JsonElement arguments, ToolContext context, string ownDirectory, string secretsDirectory)
+    private static ToolIntent Examine(JsonElement arguments, ToolContext context, string[] ownDirectories, string secretsDirectory)
     {
         var file = ToolArguments.FilePath(arguments, context, "the file to read");
         // Checked here too, so that nobody is asked to allow a call that cannot work.
         _ = (ToolArguments.Count(arguments, "offset", 1), ToolArguments.Count(arguments, "limit", 1));
-        var (target, inside) = Reach(file, context, ownDirectory);
+        var (target, inside) = Reach(file, context, ownDirectories);
         var leads = target == file ? "" : $", which leads to {target}";
         if (FileReach.IsWithin(target, secretsDirectory))
         {
@@ -54,13 +59,13 @@ public static class ReadFileTool
     }
 
     private static async Task<string> RunAsync(
-        JsonElement arguments, ToolContext context, string ownDirectory, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, string[] ownDirectories, CancellationToken cancellationToken)
     {
         var file = ToolArguments.FilePath(arguments, context, "the file to read");
         var offset = ToolArguments.Count(arguments, "offset", 1);
         var limit = ToolArguments.Count(arguments, "limit", 1);
         // What is opened is where the links were followed to, so that it is what was examined.
-        var target = Reach(file, context, ownDirectory).Target;
+        var target = Reach(file, context, ownDirectories).Target;
         if (Directory.Exists(target))
         {
             throw new ToolException($"{file} is a folder, not a file.");
@@ -99,8 +104,8 @@ public static class ReadFileTool
         return $"(Lines {first} to {last} of {count}.)\n{string.Join('\n', lines[(first - 1)..last])}";
     }
 
-    private static (string Target, bool Inside) Reach(string file, ToolContext context, string ownDirectory) =>
-        FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, ownDirectory] : [ownDirectory]);
+    private static (string Target, bool Inside) Reach(string file, ToolContext context, string[] ownDirectories) =>
+        FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, .. ownDirectories] : ownDirectories);
 
     private static async Task<string> ReadAsync(string target, string file, CancellationToken cancellationToken)
     {

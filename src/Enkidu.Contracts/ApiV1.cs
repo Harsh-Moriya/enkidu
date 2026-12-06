@@ -12,6 +12,9 @@ public static class ApiV1
     /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
     public const string Models = "/v1/models";
 
+    /// <summary>GET lists the skills in the home folder, and the skill folders left out with the reason.</summary>
+    public const string Skills = "/v1/skills";
+
     public const string Conversations = "/v1/conversations";
 
     /// <summary>

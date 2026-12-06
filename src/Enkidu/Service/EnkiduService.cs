@@ -86,11 +86,12 @@ public sealed class EnkiduService : IAsyncDisposable
             var openRouter = OpenRouterAddress(environment, logger);
             List<Tool> tools =
             [
-                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory),
+                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectory),
                 WriteFileTool.Create(paths),
                 EditFileTool.Create(paths),
                 ShellTool.Create(secrets),
                 WebFetchTool.Create(),
+                LoadSkillTool.Create(paths),
             ];
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             if (config.CheapModel.StartsWith($"{OpenRouterModel.ProviderName}:", StringComparison.Ordinal))
@@ -144,7 +145,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns,
                 approvals,
                 catalog,
-                config.DefaultModel);
+                config.DefaultModel,
+                paths);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -263,7 +265,8 @@ public sealed class EnkiduService : IAsyncDisposable
         TurnRunner turns,
         ApprovalBroker approvals,
         ModelCatalog catalog,
-        string defaultModel)
+        string defaultModel,
+        EnkiduPaths paths)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -294,6 +297,7 @@ public sealed class EnkiduService : IAsyncDisposable
             return TypedResults.Accepted((string?)null);
         });
         app.MapModels(catalog, defaultModel);
+        app.MapSkills(paths);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel);
         return app;
     }

@@ -18,6 +18,12 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>One folder per skill, each holding a <c>SKILL.md</c>.</summary>
     public string SkillsDirectory => Path.Combine(Home, "skills");
 
+    /// <summary>One folder per agent, each holding an <c>AGENT.md</c>.</summary>
+    public string AgentsDirectory => Path.Combine(Home, "agents");
+
+    /// <summary>The lead agent's file, written when the home folder is first made.</summary>
+    public string OrchestratorFile => Path.Combine(AgentsDirectory, "enkidu", "AGENT.md");
+
     /// <summary>What tools may do without asking.</summary>
     public string PolicyFile => Path.Combine(Home, "policies", "default.yaml");
 

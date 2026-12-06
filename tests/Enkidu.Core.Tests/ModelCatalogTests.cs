@@ -56,6 +56,51 @@ public sealed class ModelCatalogTests
         Assert.Equal([true, true, true, true, false], entries.Select(entry => entry.SupportsTools));
     }
 
+    [Fact]
+    public async Task Fields_of_the_wrong_kind_are_read_as_missing_and_do_not_spoil_the_entry()
+    {
+        const string Odd =
+            """
+            {"data":[
+              {"id":"a/tools-text","supported_parameters":"tools","pricing":"free","context_length":"big","name":7,"reasoning":"yes"},
+              {"id":"a/tools-mixed","supported_parameters":[5,null,"tools"],"pricing":{"prompt":5,"completion":"0"},"context_length":1.5,
+               "reasoning":{"mandatory":"true","supported_efforts":"high","default_effort":"off"}},
+              {"id":"a/efforts-mixed","supported_parameters":["tools"],"context_length":99999999999,
+               "reasoning":{"mandatory":true,"supported_efforts":[1,"off","high",null],"default_effort":"huge"}}
+            ]}
+            """;
+        using var http = new HttpClient(new StubHttp().Answers(Odd));
+
+        var entries = await new OpenRouterCatalog(http, new Uri("https://stub.test/api/v1")).FetchAsync(Cancellation);
+
+        Assert.Equal([false, true, true], entries.Select(entry => entry.SupportsTools));
+        Assert.Equal(("a/tools-text", null, null, null), (entries[0].Info.Name, entries[0].Info.ContextLength, entries[0].Info.PromptPrice, entries[0].Info.CompletionPrice));
+        Assert.Equal((false, null), (entries[0].Info.Reasoning.Mandatory, entries[0].Info.Reasoning.DefaultLevel));
+        Assert.Equal((null, 0m, null), (entries[1].Info.PromptPrice, entries[1].Info.CompletionPrice, entries[1].Info.ContextLength));
+        // A level that is not the text "none" is not "off", and one with no name here is no level.
+        Assert.Equal((false, null), (entries[1].Info.Reasoning.Mandatory, entries[1].Info.Reasoning.DefaultLevel));
+        Assert.Empty(entries[1].Info.Reasoning.Levels);
+        Assert.Equal((true, null, null), (entries[2].Info.Reasoning.Mandatory, entries[2].Info.Reasoning.DefaultLevel, entries[2].Info.ContextLength));
+        Assert.Equal(["high"], entries[2].Info.Reasoning.Levels);
+    }
+
+    [Fact]
+    public async Task A_provider_that_does_not_answer_in_time_is_given_up_on()
+    {
+        using var http = new HttpClient(new Silent());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new OpenRouterCatalog(http, new Uri("https://stub.test/api/v1"), TimeSpan.FromMilliseconds(50)).FetchAsync(Cancellation));
+    }
+
+    [Fact]
+    public async Task An_answer_that_says_failure_is_an_error_even_when_it_holds_a_list()
+    {
+        using var http = new HttpClient(new StubHttp().Answers("""{"data":[{"id":"a/b"}]}""", HttpStatusCode.ServiceUnavailable));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => new OpenRouterCatalog(http, new Uri("https://stub.test/api/v1")).FetchAsync(Cancellation));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.InternalServerError, "{}")]
     [InlineData(HttpStatusCode.OK, "<html>")]
@@ -140,6 +185,39 @@ public sealed class ModelCatalogTests
     }
 
     [Fact]
+    public async Task A_list_an_hour_old_is_fetched_again_and_a_provider_that_timed_out_is_a_failure_of_the_provider()
+    {
+        var time = new ManualTime(Start);
+        var fetches = 0;
+        var timedOut = false;
+        var catalog = new ModelCatalog(
+            new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
+            {
+                ["p"] = _ =>
+                {
+                    fetches++;
+                    return timedOut
+                        ? throw new OperationCanceledException("the provider took too long")
+                        : Task.FromResult<IReadOnlyList<CatalogEntry>>([CatalogModels.Entry("p:m")]);
+                },
+            },
+            _ => true,
+            time,
+            (_, _) => { });
+
+        await catalog.ListAsync(Cancellation);
+        time.Advance(TimeSpan.FromHours(1));
+        await catalog.ListAsync(Cancellation);
+        Assert.Equal(2, fetches);
+
+        // The caller did not ask to stop, so the old list stands in for the one that did not come.
+        time.Advance(TimeSpan.FromHours(1));
+        timedOut = true;
+        Assert.Equal("p:m", Assert.Single(await catalog.ListAsync(Cancellation)).Id);
+        Assert.Equal(3, fetches);
+    }
+
+    [Fact]
     public async Task With_nothing_fetched_before_a_failure_is_reported_and_a_lookup_says_unavailable()
     {
         var catalog = new ModelCatalog(
@@ -192,6 +270,15 @@ public sealed class ModelCatalogTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => catalog.ListAsync(stop.Token));
         Assert.Equal(0, failures);
+    }
+
+    private sealed class Silent : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return new HttpResponseMessage();
+        }
     }
 
     private sealed class ManualTime(DateTimeOffset now) : TimeProvider

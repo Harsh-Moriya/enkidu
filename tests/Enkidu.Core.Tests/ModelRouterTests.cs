@@ -45,6 +45,8 @@ public sealed class ModelRouterTests
     [Theory]
     [InlineData("other:vendor/name")]
     [InlineData("vendor/name")]
+    [InlineData(":vendor/name")]
+    [InlineData("other:")]
     public void A_model_no_provider_serves_is_refused_by_name(string id)
     {
         var router = new ModelRouter(new Dictionary<string, IChatModel> { ["first"] = new ScriptedModel() });
@@ -54,6 +56,7 @@ public sealed class ModelRouterTests
         Assert.Equal(TurnErrorCodes.UnknownProvider, failure.Code);
         Assert.Contains(id, failure.Message);
         Assert.Contains("first", failure.Message);
+        Assert.EndsWith("with one of these providers: first.", failure.Message);
     }
 
     private static ModelRequest Request(string model) => new(model, null, [new ModelMessage(MessageRoles.User, "hi")], []);

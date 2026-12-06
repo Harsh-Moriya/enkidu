@@ -22,7 +22,7 @@ internal static class ModelListing
             + (model.Id == defaultModel ? "  [default]" : "")
             + (model.Id == current ? "  [this chat]" : "")
             + (model.AcceptsImages ? "  [images]" : "")
-            + (model.Available ? "" : "  [no key]"));
+            + (model.Available ? "" : model.Provider == "claude" ? "  [not installed]" : "  [no key]"));
 
     /// <summary>The model a person means by its whole id, or by its id without the provider when one provider has it.</summary>
     /// <exception cref="ServiceException">There is no such model, or the text fits several.</exception>

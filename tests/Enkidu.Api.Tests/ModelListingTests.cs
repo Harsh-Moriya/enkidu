@@ -41,12 +41,14 @@ public sealed class ModelListingTests : IAsyncLifetime
         var thinker = CatalogModels.Entry(CatalogModels.Thinker, [ReasoningLevels.Low, ReasoningLevels.High], mandatory: true).Info;
         var silent = CatalogModels.Entry(CatalogModels.Silent, context: null, promptPrice: null, completionPrice: 0.25m).Info;
         var always = CatalogModels.Entry("p:always", mandatory: true).Info with { Available = true };
+        var claude = CatalogModels.Entry("claude:haiku").Info with { Provider = "claude" };
 
-        var lines = ModelListing.Lines([thinker, silent, always], defaultModel: CatalogModels.Silent, current: CatalogModels.Thinker).ToArray();
+        var lines = ModelListing.Lines([thinker, silent, always, claude], defaultModel: CatalogModels.Silent, current: CatalogModels.Thinker).ToArray();
 
         Assert.Equal("openrouter:test/thinker  100K  $1/$2  reasoning: low,high (always on)  [this chat]  [no key]", lines[0]);
         Assert.Equal("openrouter:test/silent  -  -/$0.25  reasoning: model's own  [default]  [no key]", lines[1]);
         Assert.Equal("p:always  100K  $1/$2  reasons always", lines[2]);
+        Assert.EndsWith("  [not installed]", lines[3]);
     }
 
     [Fact]

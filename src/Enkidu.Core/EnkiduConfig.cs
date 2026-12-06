@@ -7,7 +7,15 @@ namespace Enkidu.Core;
 /// <param name="DefaultModel">Answers conversations that name no model of their own.</param>
 /// <param name="CheapModel">For small jobs done on the side.</param>
 /// <param name="Reasoning"><c>off</c> or <c>default</c> for every model; null when the file says neither.</param>
-public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string CheapModel, string? Reasoning)
+/// <param name="ClaudePath">Where the <c>claude</c> executable is, when it is not found on its own.</param>
+/// <param name="ClaudeModels">Names of Claude models to offer besides the built-in ones.</param>
+public sealed record EnkiduConfig(
+    int ServicePort,
+    string DefaultModel,
+    string CheapModel,
+    string? Reasoning,
+    string? ClaudePath = null,
+    IReadOnlyList<string>? ClaudeModels = null)
 {
     public const int DefaultServicePort = 47318;
 
@@ -35,13 +43,28 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
             port,
             ModelId("model.default", document?.Model?.Default ?? BuiltInDefaultModel, paths),
             ModelId("model.cheap", document?.Model?.Cheap ?? BuiltInCheapModel, paths),
-            reasoning);
+            reasoning,
+            document?.Claude?.Path,
+            ClaudeModelNames(document?.Claude?.Models, paths));
     }
 
     /// <summary>Whether a model is asked to answer without reasoning first.</summary>
     // Unless the file says, only the built-in model is, since some models refuse to answer that way.
     public bool SkipsReasoning(string modelId) =>
         Reasoning is null ? modelId == BuiltInDefaultModel || modelId == BuiltInCheapModel : Reasoning == "off";
+
+    private static List<string> ClaudeModelNames(List<string>? names, EnkiduPaths paths)
+    {
+        foreach (var name in names ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsWhiteSpace))
+            {
+                throw new InvalidDataException($"claude.models in {paths.ConfigFile} must be names without spaces, not \"{name}\".");
+            }
+        }
+
+        return names ?? [];
+    }
 
     private static string ModelId(string setting, string value, EnkiduPaths paths) =>
         ModelRouter.TrySplit(value, out _, out _)
@@ -54,6 +77,8 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
         public ServiceSection? Service { get; set; }
 
         public ModelSection? Model { get; set; }
+
+        public ClaudeSection? Claude { get; set; }
     }
 
     private sealed class ServiceSection
@@ -68,5 +93,12 @@ public sealed record EnkiduConfig(int ServicePort, string DefaultModel, string C
         public string? Cheap { get; set; }
 
         public string? Reasoning { get; set; }
+    }
+
+    private sealed class ClaudeSection
+    {
+        public string? Path { get; set; }
+
+        public List<string>? Models { get; set; }
     }
 }

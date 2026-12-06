@@ -12,6 +12,10 @@ public static class HomeBootstrap
         #   default: {EnkiduConfig.BuiltInDefaultModel}
         #   cheap: {EnkiduConfig.BuiltInCheapModel}
         #   reasoning: off  # or default; applies to every model
+        #
+        # claude:
+        #   path: /full/path/to/claude  # only when it is not found on its own
+        #   models: [claude-fable-5-2]  # offered besides opus, sonnet and haiku
 
         """;
 

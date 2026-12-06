@@ -180,6 +180,17 @@ public sealed class SavedChatsApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
     }
 
+    [Fact]
+    public async Task A_list_may_be_cut_to_one_chat_and_asked_for_up_to_a_thousand()
+    {
+        await _host.StartAsync(_model);
+        await ExchangeAsync(await _host.CreateConversationAsync(), "one", "reply one");
+        await ExchangeAsync(await _host.CreateConversationAsync(), "two", "reply two");
+
+        Assert.Single(await ListAsync("?limit=1"));
+        Assert.Equal(2, (await ListAsync("?limit=1000")).Count);
+    }
+
     [Theory]
     [InlineData("GET", "")]
     [InlineData("PATCH", "")]

@@ -122,6 +122,16 @@ public sealed class ConversationLibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_backslash_in_a_title_is_looked_for_as_written()
+    {
+        var chat = Said("nothing about it");
+        Library.Update(chat, @"Notes in work\notes", archived: null);
+
+        Assert.Equal([chat], Ids(@"work\notes"));
+        Assert.Empty(Ids(@"work\\notes"));
+    }
+
+    [Fact]
     public void A_search_respects_the_archive_filter()
     {
         var chat = Said("pumpkin");
@@ -235,6 +245,7 @@ public sealed class ConversationLibraryTests : IDisposable
             detail.Messages.Select(m => (m.Role, m.Content)));
         Assert.Equal(new StoredToolCall("c1", "read_file", """{"path":"a"}"""), Assert.Single(detail.Messages[1].ToolCalls!));
         Assert.Null(detail.Messages[0].ToolCalls);
+        Assert.False(detail.Messages[1].Failed);
         Assert.Equal(("read_file", true), (detail.Messages[2].Tool, detail.Messages[2].Failed));
         Assert.Equal(second.MessageId, detail.Messages[4].Id);
         Assert.Equal(_store.Events.Read(chat, 0).Max(e => e.Seq), detail.LastEventSeq);
@@ -346,6 +357,32 @@ public sealed class ConversationLibraryTests : IDisposable
 
         Assert.StartsWith("# What is the plan?\n", markdown);
         Assert.Contains("### Tool result: web_fetch (failed)\n\n```\nrefused\n```\n", markdown);
+    }
+
+    [Fact]
+    public void An_export_names_the_folder_and_model_and_heads_an_answer_that_also_calls_a_tool()
+    {
+        var at = new DateTimeOffset(2026, 3, 4, 12, 30, 0, TimeSpan.Zero);
+        var summary = new ConversationSummary(
+            Guid.CreateVersion7(), null, null, at, at, null, WorkingDirectory: "C:\\work", Model: "p:m");
+        var turn = Guid.CreateVersion7();
+        var calls = new[] { new StoredToolCall("c", "read_file", "{}") };
+        var detail = new ConversationDetail(
+            summary,
+            [
+                new StoredMessage(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "Looking.", at, calls, null, false),
+                new StoredMessage(Guid.CreateVersion7(), turn, MessageRoles.Tool, "text", at, null, null, false),
+            ],
+            LastEventSeq: 0,
+            Active: null);
+
+        Assert.Equal(
+            "# Untitled chat\n\n- Started: 2026-03-04 12:30 UTC\n- Last active: 2026-03-04 12:30 UTC\n"
+            + "- Working folder: C:\\work\n- Model: p:m\n"
+            + "\n## Enkidu\n\nLooking.\n"
+            + "\n### Tool call: read_file\n\n```\n{}\n```\n"
+            + "\n### Tool result: tool\n\n```\ntext\n```\n",
+            ConversationExport.ToMarkdown(detail));
     }
 
     private Guid[] Ids(string query) => [.. Library.List(ArchiveFilters.All, query, 10).Select(c => c.Id)];

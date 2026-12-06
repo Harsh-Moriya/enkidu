@@ -204,6 +204,41 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 
+    [Fact]
+    public async Task Models_are_listed_and_a_chat_is_given_a_model_and_level_that_it_keeps_when_resumed()
+    {
+        var listed = await RunAsync("", ["models"]);
+        Assert.Equal(0, listed.ExitCode);
+        var lines = listed.Output.Replace("\r\n", "\n").TrimEnd().Split('\n');
+        Assert.Equal(2, lines.Length);
+        Assert.Equal(
+            "openrouter:deepseek/deepseek-v4.1-flash  1M  $0.0503/$0.48  reasoning: off,low,high  [default]",
+            lines[0]);
+        Assert.Equal("openrouter:vendor/thinker  200K  $2/$10  reasoning: low,high (always on)", lines[1]);
+        Assert.Contains("vendor/thinker", (await RunAsync("", ["models", "THINK"])).Output);
+        Assert.Contains("No model matches.", (await RunAsync("", ["models", "talker"])).Output);
+
+        var chat = await RunAsync("hello\n/exit\n", ["chat", "--model", "vendor/thinker", "--reasoning", "high"]);
+        Assert.Equal(0, chat.ExitCode);
+        Assert.Contains("(Model: openrouter:vendor/thinker, reasoning: high. From the next message.)", chat.Output);
+        var sent = _openRouter.Requests.Last(request => !request.Body.Contains("You write titles", StringComparison.Ordinal)).Body;
+        using var asked = JsonDocument.Parse(sent);
+        Assert.Equal("vendor/thinker", asked.RootElement.GetProperty("model").GetString());
+        Assert.Equal("high", asked.RootElement.GetProperty("reasoning").GetProperty("effort").GetString());
+
+        var resumed = await RunAsync("/model\n/exit\n", ["--resume"]);
+        Assert.Contains("(Model: openrouter:vendor/thinker, reasoning: high.)", resumed.Output);
+        Assert.Contains("Model: openrouter:vendor/thinker\n", resumed.Output.Replace("\r\n", "\n"));
+
+        var unknown = await RunAsync("", ["chat", "--model", "vendor/nothing"]);
+        Assert.Equal(1, unknown.ExitCode);
+        Assert.Contains("There is no model \"vendor/nothing\".", unknown.Errors);
+        var refused = await RunAsync("", ["chat", "--model", "vendor/thinker", "--reasoning", "off"]);
+        Assert.Equal(1, refused.ExitCode);
+        Assert.Contains("accepts these reasoning levels: low, high", refused.Errors);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
         string typed, string[] arguments, ProcessStartInfo? startInfo = null)
     {

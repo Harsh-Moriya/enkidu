@@ -100,6 +100,21 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.ConversationList, cancellationToken))!.Items;
     }
 
+    /// <param name="query">Words to look for in the id and name; null lists the models without searching.</param>
+    /// <exception cref="ServiceException">The service could not have the list from the provider.</exception>
+    public async Task<ModelList> ListModelsAsync(string? query, int limit, CancellationToken cancellationToken)
+    {
+        var address = $"{ApiV1.Models}?limit={limit}" + (query is null ? "" : $"&query={Uri.EscapeDataString(query)}");
+        using var response = await _http.GetAsync(address, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.BadGateway)
+        {
+            throw new ServiceException("The list of models could not be fetched from the provider. Try again in a moment.");
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ModelList, cancellationToken))!;
+    }
+
     public async Task<ConversationDetail> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Conversation(conversationId), cancellationToken);
@@ -114,7 +129,7 @@ internal sealed class ServiceClient : IDisposable
             ApiV1.Conversation(conversationId), change, Json.UpdateConversationRequest, cancellationToken);
         if (response.StatusCode == HttpStatusCode.BadRequest)
         {
-            throw new ServiceException("A title is one line of text, up to 200 characters.");
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
         }
 
         RequireChat(response, conversationId);
@@ -279,6 +294,25 @@ internal sealed class ServiceClient : IDisposable
         }
 
         Require(response);
+    }
+
+    // The service says what was wrong with a request in the detail of its problem response.
+    private static async Task<string> ProblemOfAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var problem = await System.Text.Json.JsonDocument.ParseAsync(
+                await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+            if (problem.RootElement.TryGetProperty("detail", out var detail) && detail.GetString() is { Length: > 0 } text)
+            {
+                return text;
+            }
+        }
+        catch (System.Text.Json.JsonException)
+        {
+        }
+
+        return "The service refused the request.";
     }
 
     private void Require(HttpResponseMessage response)

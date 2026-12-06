@@ -34,7 +34,7 @@ public sealed class AgentLoop(
             var text = new StringBuilder();
             var calls = new List<ToolCall>();
             ReplyEnd? end = null;
-            var request = new ModelRequest(modelId, prompt, [.. messages], tools.Definitions);
+            var request = new ModelRequest(modelId, prompt, [.. messages], tools.Definitions) { Reasoning = turn.Reasoning };
             await foreach (var output in model.ReplyAsync(request, cancellationToken))
             {
                 switch (output)

@@ -252,7 +252,7 @@ public sealed class OpenRouterModel(
                 : [.. request.Tools.Select(tool => new WireTool("function", new WireFunction(tool.Name, tool.Description, tool.Parameters)))],
             Stream: true)
         {
-            Reasoning = request.SkipReasoning ? new WireReasoning("none") : null,
+            Reasoning = request.Reasoning is { } level ? new WireReasoning(level == ReasoningLevels.Off ? "none" : level) : null,
         };
     }
 

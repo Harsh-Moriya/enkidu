@@ -9,11 +9,14 @@ public static class ApiV1
 
     public const string StopService = "/v1/service/stop";
 
+    /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
+    public const string Models = "/v1/models";
+
     public const string Conversations = "/v1/conversations";
 
     /// <summary>
     /// GET lists conversations (<c>?archived=exclude|only|all</c>, <c>?query=</c> to search what was said and the titles,
-    /// <c>?limit=</c>), newest first. On one conversation, GET reads it with its messages, PATCH renames or archives it
+    /// <c>?limit=</c>), newest first. On one conversation, GET reads it with its messages, PATCH renames or archives it, or sets its model and reasoning level
     /// and DELETE removes it.
     /// </summary>
     public const string ConversationRoute = Conversations + "/{conversationId:guid}";

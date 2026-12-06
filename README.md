@@ -58,6 +58,8 @@ When input or output is a pipe or a file, each line is one message, and the chat
 
 A line that begins with a slash and a command name is handled by the chat and not sent. `/help` lists the commands. To send such a line as a message, start it with a space. A path such as `/etc/hosts` is sent as it is.
 
+`/model` shows the model and reasoning level of the chat and changes them from the next message on; see [Choosing a model](#choosing-a-model).
+
 A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
 
 The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: leaving does not end it, and a reply still being written when the chat is closed, or ended by Ctrl+C while reading a pipe or a file, is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
@@ -212,6 +214,36 @@ model:
 
 Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
 
+### Choosing a model
+
+Each chat can use its own model and reasoning level, and keeps them when you resume it. `enkidu models` lists what OpenRouter offers, with the context length, the prices in US dollars per million tokens sent and written, and the reasoning levels the model allows:
+
+```
+enkidu models                  The first 50 models
+enkidu models claude sonnet    Models whose id or name holds every one of the words
+enkidu models --limit 200      More than 50
+enkidu chat --model <id>       Start a chat on a model: the whole id, or its id without openrouter:
+enkidu chat --model <id> --reasoning high
+```
+
+```
+openrouter:deepseek/deepseek-v4.1-flash  1M  $0.0503/$0.48  reasoning: off,low,high,max  [default]
+```
+
+Inside a chat, `/model` shows the choice. At a terminal it then offers the models as a list you move through with the arrow keys and search by typing, followed by a list of the levels the model allows. Typed forms work everywhere, and are the only forms when input is a pipe:
+
+| Typed | Effect |
+|---|---|
+| `/model` | Show the model and level; at a terminal, pick them from lists |
+| `/model sonnet` | Choose the model if the words fit one, otherwise list the ones that fit (15 at most) |
+| `/model <id> high` | Choose a model and a level together |
+| `/model low` | Change only the level |
+| `/model default` | Go back to the model's own level |
+
+A new model or level is used from the next message. Choosing another model puts the level back to the model's own, unless the same command names one. A chat that never chose a model uses `model.default` from `config.yaml`, and a level it never chose is `model.reasoning`, then what the model does by itself.
+
+The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever provider serves the model. A model offers the ones it accepts. Some always reason and cannot be turned off, and some do not say which levels they accept, so only their own default can be chosen. Models that cannot call tools are not listed, because a chat could not use them. A model whose provider has no key set is listed with `[no key]`. The list is fetched from OpenRouter, which needs no key for it, and kept for an hour. When a refresh fails the last list is used until it can be fetched again.
+
 A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records which model each reply asked for, and the tokens and cost OpenRouter reports, in its database.
 
 To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address.
@@ -279,9 +311,10 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/status` | `200` with the version, API version and process id |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>"}` |
+| `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for) and `limit` (1 to 1000, 50 by default) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
-| `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true}`, with either or both |
+| `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
 | `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "..."}` |
@@ -326,16 +359,30 @@ Sending a message returns:
 
 ### Saved chats
 
-A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` searches what was said and the titles; each result then carries a `snippet`, the best matching passage, which is `null` in a plain list. A query needs at least one word with a letter or digit in it, or the answer is `400`. The title of a chat is `null` until one is made, and `preview` is the start of what you first said. Renaming and archiving leave `updatedAt` as it was.
+A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` searches what was said and the titles; each result then carries a `snippet`, the best matching passage, which is `null` in a plain list. A query needs at least one word with a letter or digit in it, or the answer is `400`. The title of a chat is `null` until one is made, and `preview` is the start of what you first said. Renaming, archiving and choosing a model leave `updatedAt` as it was. `model` and `reasoning` are `null` while a chat uses the defaults.
 
 ```json
-{"items":[{"id":"01a249f3-8cbb-7566-8600-5a1ecdc93ad3","title":"Pumpkin soup recipe idea","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:03:47.7712239+00:00","updatedAt":"2026-12-06T06:03:49.8313886+00:00","archivedAt":null,"workingDirectory":"C:\\work\\soup","model":null,"snippet":"Give me a one-line recipe idea for pumpkin soup."}]}
+{"items":[{"id":"01a249f3-8cbb-7566-8600-5a1ecdc93ad3","title":"Pumpkin soup recipe idea","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:03:47.7712239+00:00","updatedAt":"2026-12-06T06:03:49.8313886+00:00","archivedAt":null,"workingDirectory":"C:\\work\\soup","model":null,"snippet":"Give me a one-line recipe idea for pumpkin soup.","reasoning":null}]}
 ```
 
 `PATCH` takes a `title` of 1 to 200 characters on one line, and `archived`, which `true` sets and `false` clears. Reading one chat returns `summary`, `messages` in the order the model is given them (a message sent while a reply was running comes after that reply), and `lastEventSeq`, the number of the last event, which a client follows the stream after. `active` is `null` when no reply is being written. Otherwise it holds the `turnId` and `followAfter`: follow the stream after that number to see the reply as it arrives and any approval it asks for, after showing the stored messages of the other turns.
 
 ```json
-{"summary":{"id":"01a249f4-9ada-714f-9192-4646ba7a069e","title":"Soup plans","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:56.9227145+00:00","updatedAt":"2026-12-06T06:04:58.9372236+00:00","archivedAt":"2026-12-06T06:05:07.0976892+00:00","workingDirectory":"C:/work/soup","model":null,"snippet":null},"messages":[{"id":"01a249f4-9b39-7395-91e0-9bf5fa6e1379","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"user","content":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:57.0161274+00:00","toolCalls":null,"tool":null,"failed":false},{"id":"01a249f4-9b85-799a-800d-56f6905652ca","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"assistant","content":"Roast the pumpkin with onion and garlic, simmer in stock with a pinch of nutmeg and a splash of cream, then blend smooth.","createdAt":"2026-12-06T06:04:58.9372236+00:00","toolCalls":null,"tool":null,"failed":false}],"lastEventSeq":23,"active":null}
+{"summary":{"id":"01a249f4-9ada-714f-9192-4646ba7a069e","title":"Soup plans","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:56.9227145+00:00","updatedAt":"2026-12-06T06:04:58.9372236+00:00","archivedAt":"2026-12-06T06:05:07.0976892+00:00","workingDirectory":"C:/work/soup","model":null,"snippet":null,"reasoning":null},"messages":[{"id":"01a249f4-9b39-7395-91e0-9bf5fa6e1379","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"user","content":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:57.0161274+00:00","toolCalls":null,"tool":null,"failed":false},{"id":"01a249f4-9b85-799a-800d-56f6905652ca","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"assistant","content":"Roast the pumpkin with onion and garlic, simmer in stock with a pinch of nutmeg and a splash of cream, then blend smooth.","createdAt":"2026-12-06T06:04:58.9372236+00:00","toolCalls":null,"tool":null,"failed":false}],"lastEventSeq":23,"active":null}
+```
+
+### Models
+
+`GET /v1/models` lists each model with its provider, context length, prices in US dollars per million tokens, what it allows of reasoning, and whether its provider can be used now. Prices and context length are `null` when the provider does not say. An empty `levels` means the provider does not say which levels the model accepts.
+
+```json
+{"items":[{"id":"openrouter:deepseek/deepseek-v4.1-flash","provider":"openrouter","name":"DeepSeek: DeepSeek V4.1 Flash","contextLength":1048576,"promptPrice":0.0503000000,"completionPrice":0.48000000,"reasoning":{"mandatory":false,"levels":["off","low","high","max"],"defaultLevel":"high"},"available":true}],"defaultModel":"openrouter:deepseek/deepseek-v4.1-flash"}
+```
+
+`PATCH /v1/conversations/{id}` with a `model` and a `reasoning` level sets them for the chat's next turn. An empty string goes back to the default, and `null` or leaving it out keeps what is set, except that a new `model` clears the level unless one comes with it. The choice is checked against the list: a model that is not listed or cannot call tools, or a level the model does not allow, is refused with `400` and a message saying why. When the list cannot be fetched at all, a well formed choice is accepted as sent.
+
+```json
+{"id":"01a24a17-55fe-7d54-bc8b-79b948cd802d","title":null,"preview":null,"createdAt":"2026-12-06T06:42:53.0547999+00:00","updatedAt":"2026-12-06T06:42:53.0547999+00:00","archivedAt":null,"workingDirectory":null,"model":"openrouter:deepseek/deepseek-v4.1-flash","snippet":null,"reasoning":"high"}
 ```
 
 ### Event stream
@@ -433,7 +480,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A missing or empty `content`, a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |
@@ -442,6 +489,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |
+| `502` | `models_unavailable` | The list of models could not be fetched and none is kept |
 | `500` | `internal_error` | The service failed; the log has the details |
 
 This is the response to a request without a valid token:

@@ -8,8 +8,9 @@ namespace Enkidu.Core.Conversations;
 
 /// <param name="TurnId">The turn.</param>
 /// <param name="Model">The conversation's own model; null when it uses the configured default.</param>
+/// <param name="Reasoning">The conversation's own reasoning level; null leaves it to the configuration and the model.</param>
 /// <param name="WorkingDirectory">The conversation's folder; null when it has none.</param>
-public sealed record QueuedTurn(Guid TurnId, string? Model, string? WorkingDirectory);
+public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, string? WorkingDirectory);
 
 /// <summary>Conversations, their messages and turns. Every change a client can see is also appended as an event.</summary>
 public sealed class ConversationStore(Database database, EventLog events, TimeProvider time)
@@ -70,7 +71,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         // The row id gives the order of insertion, which the clock cannot disturb.
         return connection.QueryFirstOrDefault<QueuedTurn>(
             """
-            SELECT t.id AS turn_id, c.model, c.working_dir AS working_directory
+            SELECT t.id AS turn_id, c.model, c.reasoning, c.working_dir AS working_directory
             FROM turns t
             JOIN conversations c ON c.id = t.conversation_id
             WHERE t.conversation_id = @conversationId AND t.status = @status

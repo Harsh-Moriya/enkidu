@@ -49,21 +49,32 @@ public static class CliApp
     {
         var chatResume = ResumeOption();
         var rootResume = ResumeOption();
-        Task<int> Chat(ParseResult result, Option<string?> resume) =>
-            ChatAsync(installation, result.GetResult(resume) is null ? null : result.GetValue(resume) ?? "");
+        var (chatModel, chatReasoning) = (ModelOption(), ReasoningOption());
+        var (rootModel, rootReasoning) = (ModelOption(), ReasoningOption());
+        Task<int> Chat(ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning) =>
+            ChatAsync(
+                installation,
+                result.GetResult(resume) is null ? null : result.GetValue(resume) ?? "",
+                result.GetValue(model),
+                result.GetValue(reasoning));
 
         var chat = new Command("chat", "Chat in a new conversation, or carry on with an earlier one. This is what enkidu does by itself.")
         {
             chatResume,
+            chatModel,
+            chatReasoning,
         };
-        chat.SetAction((result, _) => Chat(result, chatResume));
+        chat.SetAction((result, _) => Chat(result, chatResume, chatModel, chatReasoning));
         var background = new Command("serve", "Run the service in the foreground.");
         background.SetAction((_, _) => serve());
         var stop = new Command("stop", "Stop the running service.");
         stop.SetAction((_, _) => StopAsync(installation));
 
-        var root = new RootCommand("A personal agent you run yourself.") { chat, Chats(installation), background, stop, rootResume };
-        root.SetAction((result, _) => Chat(result, rootResume));
+        var root = new RootCommand("A personal agent you run yourself.")
+        {
+            chat, Chats(installation), Models(installation), background, stop, rootResume, rootModel, rootReasoning,
+        };
+        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning));
         root.Options.OfType<VersionOption>().Single().Action = new ShowVersion();
         return root;
     }
@@ -73,6 +84,60 @@ public static class CliApp
         Description = "Carry on with an earlier chat: the id from \"enkidu chats list\", or the latest chat when none is given.",
         Arity = ArgumentArity.ZeroOrOne,
     };
+
+    private static Option<string?> ModelOption() => new("--model")
+    {
+        Description = "Use this model in the chat: an id from \"enkidu models\".",
+    };
+
+    private static Option<string?> ReasoningOption()
+    {
+        var option = new Option<string?>("--reasoning")
+        {
+            Description = $"How much the model reasons: {string.Join(", ", ModelListing.LevelWords)}. A level the model allows.",
+        };
+        option.AcceptOnlyFromAmong([.. ModelListing.LevelWords]);
+        return option;
+    }
+
+    private static Command Models(Installation installation)
+    {
+        var words = new Argument<string[]>("words") { Description = "Words to look for in the id and name.", Arity = ArgumentArity.ZeroOrMore };
+        var limit = new Option<int>("--limit") { Description = "The most models to show.", DefaultValueFactory = _ => 50 };
+        limit.Validators.Add(result =>
+        {
+            if (result.GetValue(limit) is < 1 or > 1000)
+            {
+                result.AddError("--limit must be from 1 to 1000.");
+            }
+        });
+        var models = new Command("models", "List the models a chat can use, with context length, prices per million tokens and reasoning levels.")
+        {
+            words,
+            limit,
+        };
+        models.SetAction((result, _) => ListModelsAsync(installation, string.Join(' ', result.GetValue(words)!), result.GetValue(limit)));
+        return models;
+    }
+
+    private static async Task<int> ListModelsAsync(Installation installation, string words, int limit)
+    {
+        using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+        var found = await service.ListModelsAsync(words.Length == 0 ? null : words, limit, CancellationToken.None);
+        var output = OpenOutput();
+        if (found.Items.Count == 0)
+        {
+            await output.WriteLineAsync("No model matches.");
+            return 0;
+        }
+
+        foreach (var line in ModelListing.Lines(found.Items, found.DefaultModel))
+        {
+            await output.WriteLineAsync(line);
+        }
+
+        return 0;
+    }
 
     private static Command Chats(Installation installation)
     {
@@ -230,10 +295,16 @@ public static class CliApp
         return 0;
     }
 
-    private static async Task<int> ChatAsync(Installation installation, string? resume)
+    private static async Task<int> ChatAsync(Installation installation, string? resume, string? model, string? reasoning)
     {
         using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
         var earlier = resume is null ? (Guid?)null : await ResumedChatAsync(service, resume);
+        // Said before the chat starts, so that a model that does not exist stops it there.
+        var choice = model is null && reasoning is null
+            ? null
+            : new ChatChoice(
+                model is null ? null : (await ModelListing.FindAsync(service, model, CancellationToken.None)).Id,
+                reasoning is null ? null : ModelListing.ForService(reasoning));
         var input = OpenInput();
         var output = OpenOutput();
         // Set up after the output, whose encoding it takes over.
@@ -241,17 +312,17 @@ public static class CliApp
         // The line editor needs a terminal on both sides.
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
-            await ChatSessionAsync(ChatInput.Lines(input, screen), ChatInput.Answers(input, screen));
+            await ChatSessionAsync(ChatInput.Lines(input, screen), ChatInput.Answers(input, screen), choose: null);
         }
         else
         {
             await using var editor = new LineEditor();
-            await ChatSessionAsync(editor.ReadAsync, editor.AnswerAsync);
+            await ChatSessionAsync(editor.ReadAsync, editor.AnswerAsync, editor.ChooseAsync);
         }
         return 0;
 
-        Task ChatSessionAsync(ReadEntry read, ReadAnswer answer) =>
-            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier).RunAsync(CancellationToken.None);
+        Task ChatSessionAsync(ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
+            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose).RunAsync(CancellationToken.None);
     }
 
     // No id means the chat that was last active.

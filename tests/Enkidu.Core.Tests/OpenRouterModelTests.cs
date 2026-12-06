@@ -43,18 +43,21 @@ public sealed class OpenRouterModelTests : IDisposable
             body);
     }
 
-    [Fact]
-    public async Task A_request_to_skip_reasoning_says_so()
+    [Theory]
+    [InlineData("off", "none")]
+    [InlineData("low", "low")]
+    [InlineData("xhigh", "xhigh")]
+    public async Task A_level_of_reasoning_is_sent_as_the_effort_OpenRouter_names_it(string level, string effort)
     {
         _stub.Streams("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""", "[DONE]");
 
         await ReplyAsync(new ModelRequest("vendor/name", null, [new ModelMessage(MessageRoles.User, "hi")], [])
         {
-            SkipReasoning = true,
+            Reasoning = level,
         });
 
         AssertJson(
-            """{"model":"vendor/name","messages":[{"role":"user","content":"hi"}],"stream":true,"reasoning":{"effort":"none"}}""",
+            $$$"""{"model":"vendor/name","messages":[{"role":"user","content":"hi"}],"stream":true,"reasoning":{"effort":"{{{effort}}}"}}""",
             Assert.Single(_stub.Requests).Body);
     }
 

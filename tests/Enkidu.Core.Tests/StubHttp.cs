@@ -46,7 +46,7 @@ internal sealed class StubHttp : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Requests.Add((request, await request.Content!.ReadAsStringAsync(cancellationToken)));
+        Requests.Add((request, request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken)));
         if (_responses.Dequeue() is { } response)
         {
             return response();

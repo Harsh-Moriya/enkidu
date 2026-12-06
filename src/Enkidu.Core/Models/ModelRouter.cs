@@ -4,7 +4,7 @@ namespace Enkidu.Core.Models;
 
 /// <summary>Sends each request to the provider its model id names: <c>provider:model</c>.</summary>
 /// <param name="providers">Each provider by its name.</param>
-/// <param name="skipsReasoning">Says by id which models are asked to answer without reasoning; none when null.</param>
+/// <param name="skipsReasoning">Says by id which models are asked to answer without reasoning when a request names no level; none when null.</param>
 public sealed class ModelRouter(
     IReadOnlyDictionary<string, IChatModel> providers, Func<string, bool>? skipsReasoning = null) : IChatModel
 {
@@ -27,7 +27,7 @@ public sealed class ModelRouter(
                 + $"with one of these providers: {string.Join(", ", providers.Keys)}.");
         }
 
-        var asked = request with { Model = model, SkipReasoning = skipsReasoning?.Invoke(request.Model) ?? false };
+        var asked = request with { Model = model, Reasoning = request.Reasoning ?? (skipsReasoning?.Invoke(request.Model) == true ? ReasoningLevels.Off : null) };
         return chosen.ReplyAsync(asked, cancellationToken);
     }
 }

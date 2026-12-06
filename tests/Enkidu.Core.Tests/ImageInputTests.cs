@@ -43,6 +43,7 @@ public sealed class ImageInputTests : IDisposable
         // A RIFF file that is not WebP, and one that is cut off before it says what it holds.
         { [.. "RIFF"u8, 4, 0, 0, 0, .. "WAVE"u8], null },
         { [.. "RIFF"u8, 4, 0, 0, 0, .. "WEB"u8], null },
+        { [.. "RIFF"u8, 4, 0, 0, 0, .. "WEBP"u8], ImageRules.Webp },
         { [0x89, 0x50, 0x4E, 0x47], null },
     };
 
@@ -147,6 +148,7 @@ public sealed class ImageInputTests : IDisposable
         }
 
         _store.Images.Remove(id, [image]);
+        Assert.Null(_store.Images.Open(id, image));
         _store.Images.Remove(id, [image]);
         _store.Images.RemoveAll(id);
         _store.Images.RemoveAll(id);
@@ -171,6 +173,40 @@ public sealed class ImageInputTests : IDisposable
 
         var sent = Assert.Single(Assert.Single(model.Requests).Messages);
         Assert.Equal((content, images), (sent.Content, sent.Images.Count));
+    }
+
+    [Fact]
+    public void A_message_of_only_images_becomes_only_their_markers()
+    {
+        var image = new ModelImage(ImageRules.Png, TestImages.Png.Length, () => TestImages.Png);
+
+        var words = new ModelMessage(MessageRoles.User, "") { Images = [image, image] }.WithImagesAsText();
+
+        Assert.Equal("[image: image/png]\n[image: image/png]", words.Content);
+    }
+
+    [Fact]
+    public async Task Images_sent_earlier_in_a_longer_chat_are_words_too_for_a_model_that_cannot_see_them()
+    {
+        _store.AcceptsImages = (_, _) => Task.FromResult(false);
+        var model = new ListedModel(Says("A cat."), Says("Still a cat."), Says("Yes."));
+        var runner = Runner(model);
+        var id = _store.Conversations.Create(spaceId: null).Id;
+        var first = _store.Conversations.PostMessage(id, "look", [_store.Images.Save(id, ImageRules.Png, TestImages.Png)])!.TurnId;
+        runner.Wake(id);
+        await _store.UntilEndOfAsync(id, first);
+        var second = _store.Conversations.PostMessage(id, "again")!.TurnId;
+        runner.Wake(id);
+        await _store.UntilEndOfAsync(id, second);
+        var third = _store.Conversations.PostMessage(id, "", [_store.Images.Save(id, ImageRules.Png, TestImages.Png)])!.TurnId;
+        runner.Wake(id);
+        await _store.UntilEndOfAsync(id, third);
+
+        var requests = model.Requests.ToArray();
+        var asked = requests[1].Messages;
+        Assert.Equal(["look\n[image: image/png]", "A cat.", "again"], asked.Select(message => message.Content));
+        Assert.All(requests[2].Messages, message => Assert.Empty(message.Images));
+        Assert.Equal("[image: image/png]", requests[2].Messages[^1].Content);
     }
 
     [Fact]

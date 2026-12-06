@@ -131,6 +131,43 @@ public sealed class ImageApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Exactly_as_many_images_as_a_message_may_carry_are_accepted()
+    {
+        _model.Answer("look", "Eight.");
+        var chat = await VisionChatAsync();
+        var images = Enumerable.Repeat(TestImages.Input(TestImages.Png), ImageRules.MostPerMessage).ToArray();
+
+        using var posted = await SendRawAsync(chat, "look", images);
+        await UntilIdleAsync(chat);
+
+        Assert.Equal(HttpStatusCode.Accepted, posted.StatusCode);
+        Assert.Equal(ImageRules.MostPerMessage, (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation))!.Messages[0].Images!.Count);
+    }
+
+    [Fact]
+    public async Task A_refused_image_is_named_by_its_place_in_the_message()
+    {
+        var chat = await VisionChatAsync();
+
+        using var posted = await SendRawAsync(chat, "look", TestImages.Input(TestImages.Png), new ImageInput(ImageRules.Png, "aGVsbG8gd29ybGQ="));
+
+        await AssertInvalidAsync(posted, "Image 2 is not a PNG");
+        await AssertNothingKeptAsync(chat);
+    }
+
+    [Fact]
+    public async Task An_image_without_data_is_refused()
+    {
+        var chat = await VisionChatAsync();
+        using var body = new StringContent("""{"content":"look","images":[{"mediaType":"image/png"}]}""", System.Text.Encoding.UTF8, "application/json");
+
+        using var posted = await _host.Client.PostAsync(ApiV1.Messages(chat), body, Cancellation);
+
+        await AssertInvalidAsync(posted, "Image 1 must have data");
+        await AssertNothingKeptAsync(chat);
+    }
+
+    [Fact]
     public async Task An_image_over_the_size_limit_is_refused_and_one_at_the_limit_is_not()
     {
         _model.Answer("look", "Big.");

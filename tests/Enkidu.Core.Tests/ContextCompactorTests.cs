@@ -61,6 +61,26 @@ public sealed class ContextCompactorTests : IDisposable
         Assert.Equal(1, Count("SELECT COUNT(*) FROM summaries"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_image_of_the_turn_being_answered_is_still_words_or_still_an_image_after_a_summary(bool modelSeesImages)
+    {
+        var conversation = Conversations.Create(null).Id;
+        Enumerable.Range(1, 5).ToList().ForEach(n => Exchange(conversation, n));
+        _store.AcceptsImages = (_, _) => Task.FromResult(modelSeesImages);
+        var runner = new TurnRunner(Conversations, _store.Agent(_model, Compactor()), Small, _ => { });
+        _runners.Add(runner);
+        var turn = Conversations.PostMessage(conversation, "now", [_store.Images.Save(conversation, ImageRules.Png, TestImages.Png)])!.TurnId;
+
+        runner.Wake(conversation);
+        await _store.UntilEndOfAsync(conversation, turn);
+
+        Assert.Single(_model.Summaries);
+        var kept = _model.Answers.Single().Messages;
+        Assert.Equal(modelSeesImages ? ("now", 1) : ("now\n[image: image/png]", 0), (kept[^1].Content, kept[^1].Images.Count));
+    }
+
     [Fact]
     public async Task A_later_summary_carries_the_earlier_one_forward_and_covers_only_what_came_after()
     {

@@ -9,11 +9,12 @@ internal static class FileChange
 
     /// <summary>Where a change to the file would land, and whether the user must be asked whatever their policy says.</summary>
     /// <returns>
-    /// The file as the links on its way lead, what to add to the line the user reads, and whether to ask. The user
-    /// is asked about anything outside the working folder and about Enkidu's own folders, where a change could
-    /// loosen the policy, take the secrets or alter the database.
+    /// The file as the links on its way lead, what to add to the line the user reads, whether to ask, and whether
+    /// to ask even if the user has said not to about the tool. The user is asked about anything outside the working
+    /// folder, and always about Enkidu's own folders, where a change could loosen the policy, take the secrets or
+    /// alter the database.
     /// </returns>
-    public static (string Target, string Note, bool MustAsk) Reach(string file, ToolContext context, EnkiduPaths paths)
+    public static (string Target, string Note, bool MustAsk, bool Guarded) Reach(string file, ToolContext context, EnkiduPaths paths)
     {
         string[] own = [paths.Home, paths.ConfigDirectory];
         string[] folders = context.WorkingDirectory is { } working ? [working, .. own] : own;
@@ -23,15 +24,15 @@ internal static class FileChange
         var leads = target == file ? "" : $", which leads to {target}";
         if (own.Any(folder => FileReach.IsWithin(target, folder)))
         {
-            return (target, $"{leads}, in Enkidu's own folders", true);
+            return (target, $"{leads}, in Enkidu's own folders, which are always asked about", true, true);
         }
 
         if (context.WorkingDirectory is { } folder && FileReach.IsWithin(target, folder))
         {
-            return (target, leads, false);
+            return (target, leads, false, false);
         }
 
-        return (target, $"{leads}{(context.WorkingDirectory is null ? "" : ", outside the working folder")}", true);
+        return (target, $"{leads}{(context.WorkingDirectory is null ? "" : ", outside the working folder")}", true, false);
     }
 
     /// <summary>The text of a file, and how to write it back so that it is no different but for the change.</summary>

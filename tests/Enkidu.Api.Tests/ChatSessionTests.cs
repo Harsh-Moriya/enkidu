@@ -117,7 +117,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         // Each line as it is, with tabs widened and what could hide the rest written as its code.
         Assert.Contains(
-            $"(edit_file asks for your approval:)\n  Edit {file}, in Enkidu's own folders\n  @@ line 2 @@\n"
+            $"(edit_file asks for your approval:)\n  Edit {file}, in Enkidu's own folders, which are always asked about\n  @@ line 2 @@\n"
             + "    one\n  - two\n  + 2\\u{202E}\n        three\ny = yes, n = no, a = yes, and do not ask about edit_file again in this chat\n",
             _screen.Text);
         Assert.Equal("one\n2‮\n\tthree\n", System.IO.File.ReadAllText(file));

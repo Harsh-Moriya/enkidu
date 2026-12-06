@@ -31,7 +31,7 @@ public static class WriteFileTool
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths)
     {
         var (file, content) = Read(arguments, context);
-        var (target, note, mustAsk) = FileChange.Reach(file, context, paths);
+        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths);
         if (Directory.Exists(target))
         {
             throw new ToolException($"{file} is a folder, not a file.");
@@ -41,7 +41,7 @@ public static class WriteFileTool
         var summary = File.Exists(target)
             ? $"Replace {file}{note}, with {lines}\n{Diff.Of(FileChange.Read(target, file, strict: false).Text, content)}"
             : $"Create {file}{note}, with {lines}\n{Diff.Of(content)}";
-        return new ToolIntent(summary, mustAsk);
+        return new ToolIntent(summary, mustAsk, guarded);
     }
 
     private static async Task<string> RunAsync(

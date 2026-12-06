@@ -41,7 +41,7 @@ public static class ReadFileTool
         var leads = target == file ? "" : $", which leads to {target}";
         if (FileReach.IsWithin(target, secretsDirectory))
         {
-            return new ToolIntent($"Read {file}{leads}, in the folder that holds Enkidu's secrets", MustAsk: true);
+            return new ToolIntent($"Read {file}{leads}, in the folder that holds Enkidu's secrets, which is always asked about", MustAsk: true, AskEvenIfGranted: true);
         }
 
         if (inside)

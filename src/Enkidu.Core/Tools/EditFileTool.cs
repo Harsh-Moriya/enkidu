@@ -33,7 +33,7 @@ public static class EditFileTool
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths)
     {
         var edit = Plan(arguments, context, paths);
-        return new ToolIntent($"Edit {edit.File}{edit.Note}\n{Diff.Of(edit.Before, edit.After)}", edit.MustAsk);
+        return new ToolIntent($"Edit {edit.File}{edit.Note}\n{Diff.Of(edit.Before, edit.After)}", edit.MustAsk, edit.Guarded);
     }
 
     private static async Task<string> RunAsync(
@@ -46,7 +46,7 @@ public static class EditFileTool
     }
 
     private sealed record Change(
-        string File, string Target, string Note, bool MustAsk, string Before, string After, Encoding Encoding);
+        string File, string Target, string Note, bool MustAsk, bool Guarded, string Before, string After, Encoding Encoding);
 
     private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths)
     {
@@ -63,7 +63,7 @@ public static class EditFileTool
             throw new ToolException("old_text and new_text are the same, so nothing would change.");
         }
 
-        var (target, note, mustAsk) = FileChange.Reach(file, context, paths);
+        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths);
         var (before, encoding) = FileChange.Read(target, file, strict: true);
         // Models write line breaks as \n, whatever the file uses.
         if (before.Contains("\r\n") && !oldText.Contains('\r'))
@@ -85,6 +85,6 @@ public static class EditFileTool
         }
 
         var after = string.Concat(before.AsSpan(0, at), newText, before.AsSpan(at + oldText.Length));
-        return new Change(file, target, note, mustAsk, before, after, encoding);
+        return new Change(file, target, note, mustAsk, guarded, before, after, encoding);
     }
 }

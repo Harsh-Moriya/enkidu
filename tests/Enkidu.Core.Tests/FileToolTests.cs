@@ -178,12 +178,21 @@ public sealed class FileToolTests : IDisposable
     public async Task A_change_outside_the_working_folder_is_asked_about_whatever_the_policy_says(
         string path, bool mustAsk, string note)
     {
-        await WriteAsync(new { path, content = "x" });
+        var file = Path.GetFullPath(path, _folder);
+        // A file outside the working folder is not cleaned up with it, so it may be left by an earlier run.
+        File.Delete(file);
+        try
+        {
+            await WriteAsync(new { path, content = "x" });
 
-        var intent = Assert.Single(_asked);
-        Assert.Equal(mustAsk, intent.MustAsk);
-        Assert.StartsWith($"Create {Path.GetFullPath(path, _folder)}{note}, with 1 line\n", intent.Summary);
-        File.Delete(Path.GetFullPath(path, _folder));
+            var intent = Assert.Single(_asked);
+            Assert.Equal(mustAsk, intent.MustAsk);
+            Assert.StartsWith($"Create {file}{note}, with 1 line\n", intent.Summary);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Fact]
@@ -217,7 +226,9 @@ public sealed class FileToolTests : IDisposable
         await WriteInAsync(root, new { path = "plain.txt", content = "x" });
 
         Assert.Equal([true, true, true, true, false], _asked.Select(intent => intent.MustAsk));
-        Assert.All(_asked.Take(4), intent => Assert.Contains(", in Enkidu's own folders", intent.Summary));
+        // A chat that was told not to ask about the tool is asked about these all the same.
+        Assert.Equal([true, true, true, true, false], _asked.Select(intent => intent.AskEvenIfGranted));
+        Assert.All(_asked.Take(4), intent => Assert.Contains(", in Enkidu's own folders, which are always asked about", intent.Summary));
         File.Delete(plain);
     }
 
@@ -237,9 +248,12 @@ public sealed class FileToolTests : IDisposable
 
             var policy = _asked[0];
             Assert.True(policy.MustAsk);
+            Assert.True(policy.AskEvenIfGranted);
             Assert.Contains($", which leads to {_home.Paths.PolicyFile}, in Enkidu's own folders", policy.Summary);
             var out_ = _asked[1];
             Assert.True(out_.MustAsk);
+            // Anywhere else outside the working folder is covered by what the user allowed for the chat.
+            Assert.False(out_.AskEvenIfGranted);
             Assert.Contains($", which leads to {Path.Combine(elsewhere, "out.txt")}, outside the working folder", out_.Summary);
             // What was written is what was shown.
             Assert.Equal("tools: {}\n", File.ReadAllText(_home.Paths.PolicyFile));
@@ -276,6 +290,76 @@ public sealed class FileToolTests : IDisposable
     [InlineData("a\r\nb\r\n", "a\r\nB\r\n", "@@ line 2 @@\n  a\n- b\n+ B")]
     public void A_diff_names_the_lines_that_differ_with_a_little_around_them(string before, string after, string expected) =>
         Assert.Equal(expected, Diff.Of(before, after));
+
+    [Theory]
+    [InlineData("a\nb\nb", "a\nb", "@@ line 3 @@\n  a\n  b\n- b")]
+    [InlineData("b\nb", "b\nb\nb", "@@ line 3 @@\n  b\n  b\n+ b")]
+    [InlineData("a\nb", "a", "@@ line 2 @@\n  a\n- b")]
+    [InlineData("a", "a\nb", "@@ line 2 @@\n  a\n+ b")]
+    [InlineData("x\nx", "x", "@@ line 2 @@\n  x\n- x")]
+    public void A_diff_does_not_count_a_line_on_both_sides(string before, string after, string expected) =>
+        Assert.Equal(expected, Diff.Of(before, after));
+
+    [Theory]
+    [InlineData("a", "@@ new file @@\n+ a")]
+    [InlineData("a\n", "@@ new file @@\n+ a")]
+    [InlineData("", "@@ new file @@\n+ ")]
+    [InlineData("a\n\n", "@@ new file @@\n+ a\n+ ")]
+    public void A_new_file_is_shown_without_the_line_that_follows_its_last_line_break(string content, string expected) =>
+        Assert.Equal(expected, Diff.Of(content));
+
+    [Fact]
+    public void One_line_left_out_is_said_in_the_singular()
+    {
+        var shown = Diff.Of(string.Join('\n', Enumerable.Range(1, 31).Select(n => $"old {n}")), "").Split('\n');
+
+        Assert.Contains("- (1 more line not shown)", shown);
+    }
+
+    [Fact]
+    public void A_line_is_not_cut_inside_a_character()
+    {
+        var shown = Diff.Of("", new string('x', 159) + "\U0001F600" + "tail").Split('\n')[^1];
+
+        Assert.Equal($"+ {new string('x', 159)} (the line goes on for 6 more characters)", shown);
+    }
+
+    [Fact]
+    public async Task A_file_in_another_encoding_is_replaced_by_write_file_but_not_edited()
+    {
+        var latin = Path.Combine(_folder, "latin.txt");
+        File.WriteAllBytes(latin, [0x61, 0xE9, 0x62]);
+        var wide = Path.Combine(_folder, "big-endian.txt");
+        File.WriteAllText(wide, "héllo", new UnicodeEncoding(true, true));
+        var utf32 = Path.Combine(_folder, "utf32.txt");
+        File.WriteAllText(utf32, "hello", Encoding.UTF32);
+
+        var replaced = await WriteAsync(new { path = "latin.txt", content = "new" });
+        await EditAsync("big-endian.txt", "héllo", "wörld");
+        var refused = await EditAsync("utf32.txt", "hello", "world");
+
+        Assert.False(replaced.Failed);
+        Assert.Equal("new", File.ReadAllText(latin));
+        Assert.Equal([0xFE, 0xFF, 0, (byte)'w'], File.ReadAllBytes(wide)[..4]);
+        Assert.Equal("wörld", File.ReadAllText(wide));
+        Assert.Contains("UTF-32", refused.Output);
+    }
+
+    [Fact]
+    public async Task A_file_or_text_larger_than_ten_megabytes_is_not_changed()
+    {
+        using (var file = File.Create(Path.Combine(_folder, "huge.txt")))
+        {
+            file.SetLength((10 * 1024 * 1024) + 1);
+        }
+
+        var edit = await EditAsync("huge.txt", "a", "b");
+        var write = await WriteAsync(new { path = "huge-new.txt", content = new string('x', (10 * 1024 * 1024) + 1) });
+
+        Assert.Contains("larger than 10 MB", edit.Output);
+        Assert.Contains("larger than 10 MB", write.Output);
+        Assert.Empty(_asked);
+    }
 
     [Fact]
     public void A_very_long_line_is_cut_and_the_cut_is_said()

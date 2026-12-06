@@ -21,7 +21,10 @@ public sealed record Tool(
 /// <summary>What a call is about to do, for deciding whether it may.</summary>
 /// <param name="Summary">What the user is asked to allow.</param>
 /// <param name="MustAsk">Whether the user is asked even though their policy allows the tool.</param>
-public sealed record ToolIntent(string Summary, bool MustAsk = false);
+/// <param name="AskEvenIfGranted">
+/// Whether the user is asked even though they said not to be asked about the tool again in this conversation.
+/// </param>
+public sealed record ToolIntent(string Summary, bool MustAsk = false, bool AskEvenIfGranted = false);
 
 /// <summary>Says whether a call may go ahead: null when it may, otherwise why not, written for the model.</summary>
 public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancellationToken);

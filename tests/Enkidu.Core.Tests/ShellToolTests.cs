@@ -180,6 +180,15 @@ public sealed class ShellToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_command_of_exactly_the_longest_length_is_run()
+    {
+        var result = await RunAsync("echo " + new string('x', 7995));
+
+        Assert.False(result.Failed);
+        Assert.EndsWith("[Exit code 0]", result.Output);
+    }
+
+    [Fact]
     public async Task Without_a_working_folder_there_is_nowhere_to_run()
     {
         var result = await Registry.RunAsync(
@@ -267,6 +276,24 @@ public sealed class ShellToolTests : IDisposable
         Assert.EndsWith("3200 " + new string('x', 995) + "\n", kept);
         Assert.Matches(@"\[\d+ characters are left out here\.\]\n", kept);
         Assert.InRange(kept.Length, 2_000_000, 2_100_000);
+    }
+
+    [Fact]
+    public void Output_is_never_cut_inside_a_character()
+    {
+        var text = new CappedText();
+        // The start fills up one character short of full, so the cut falls inside the first pair.
+        text.AddLine(new string('x', 999_998));
+        text.AddLine(string.Concat(Enumerable.Repeat("\U0001F600", 10)));
+        for (var n = 0; n < 2_100; n++)
+        {
+            text.AddLine(string.Concat(Enumerable.Repeat("\U0001F600", 500)));
+        }
+
+        // Throws on a half of a pair.
+        var bytes = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true).GetBytes(text.ToString());
+
+        Assert.NotEmpty(bytes);
     }
 
     [Fact]

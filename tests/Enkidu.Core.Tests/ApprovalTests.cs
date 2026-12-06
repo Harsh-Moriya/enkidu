@@ -85,6 +85,27 @@ public sealed class ApprovalTests : IAsyncLifetime
         Assert.False(Conversations.HasGrant(id, "other"));
     }
 
+    [Fact]
+    public async Task A_call_that_is_always_asked_about_is_asked_even_where_the_tool_is_allowed_for_the_chat()
+    {
+        var model = new ListedModel([Act("call-1"), Act("call-2"), End], Says("Done."));
+        var runner = Runner(model, mustAsk: true, askEvenIfGranted: true);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Post(runner, id);
+        var first = await UntilAskedAsync(id);
+
+        Approvals.Answer(id, first.ApprovalId, ApprovalAnswers.YesForChat);
+        var requests = 0;
+        var asked = await _store.UntilAsync(id, e => e.Type == EventTypes.ApprovalRequested && ++requests == 2);
+        var second = TemporaryStore.Data<ApprovalRequestedData>(asked[^1]);
+        Approvals.Answer(id, second.ApprovalId, ApprovalAnswers.Yes);
+        await _store.UntilEndOfAsync(id, turn);
+
+        Assert.True(Conversations.HasGrant(id, "act"));
+        Assert.Equal("call-2", second.CallId);
+        Assert.Equal(2, _ran.Count);
+    }
+
     [Theory]
     [InlineData(ToolRule.Allow, false, false, true)]
     [InlineData(ToolRule.Allow, true, true, false)]
@@ -211,11 +232,11 @@ public sealed class ApprovalTests : IAsyncLifetime
         return TemporaryStore.Data<ApprovalRequestedData>(events[^1]);
     }
 
-    private TurnRunner Runner(IChatModel model, bool mustAsk = false)
+    private TurnRunner Runner(IChatModel model, bool mustAsk = false, bool askEvenIfGranted = false)
     {
         var act = new Tool(
             new ToolDefinition("act", "Acts.", JsonElement.Parse("""{"type":"object"}""")),
-            (arguments, _) => new ToolIntent($"Act on {arguments.GetProperty("on").GetString()}", mustAsk),
+            (arguments, _) => new ToolIntent($"Act on {arguments.GetProperty("on").GetString()}", mustAsk, askEvenIfGranted),
             (arguments, _, _) =>
             {
                 _ran.Enqueue(arguments.GetRawText());

@@ -177,8 +177,11 @@ public sealed class ToolTests : IDisposable
         await RunAsync(Call("""{"path":"plain.txt"}"""), root);
 
         Assert.Equal(
-            [(true, $"Read {_home.Paths.SecretsFile}, in the folder that holds Enkidu's secrets"), (false, $"Read {Path.Combine(root, "plain.txt")}")],
-            _asked.Select(intent => (intent.MustAsk, intent.Summary)));
+            [
+                (true, true, $"Read {_home.Paths.SecretsFile}, in the folder that holds Enkidu's secrets, which is always asked about"),
+                (false, false, $"Read {Path.Combine(root, "plain.txt")}"),
+            ],
+            _asked.Select(intent => (intent.MustAsk, intent.AskEvenIfGranted, intent.Summary)));
     }
 
     [Fact]

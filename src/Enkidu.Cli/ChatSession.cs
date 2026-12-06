@@ -30,6 +30,8 @@ internal sealed class ChatSession(
 
     private static readonly TimeSpan BeforeAskingAgain = TimeSpan.FromSeconds(1);
 
+    private readonly List<(string Name, ImageInput Input)> _images = [];
+
     private Guid _conversationId;
 
     // The number of the last event shown, which the next reply is followed from.
@@ -85,7 +87,20 @@ internal sealed class ChatSession(
                 line = SkillRequest(skill.Name, arguments);
             }
 
-            var posted = await service.PostMessageAsync(_conversationId, line, cancellationToken);
+            PostMessageResponse posted;
+            try
+            {
+                posted = await service.PostMessageAsync(
+                    _conversationId, line, cancellationToken, _images.Count == 0 ? null : [.. _images.Select(image => image.Input)]);
+            }
+            catch (ServiceException problem) when (_images.Count > 0)
+            {
+                // The images stay attached, so that the message can be sent again, or after another model is chosen.
+                await screen.NoticeAsync($"({problem.Message} Your message was not sent.)");
+                continue;
+            }
+
+            _images.Clear();
             _seen = await AwaitReplyAsync(posted.TurnId, entry.Interrupted);
         }
 
@@ -124,6 +139,7 @@ internal sealed class ChatSession(
         new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
+        new("/image", "Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.", ImageAsync),
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
         new("/compact", "Summarize the earlier messages now, to make room.", (_, token) => CompactAsync(token)),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
@@ -184,6 +200,68 @@ internal sealed class ChatSession(
         }
 
         return true;
+    }
+
+    // Attaches the image to the next message. A file called clear is attached as ./clear.
+    private async Task<bool> ImageAsync(string arguments, CancellationToken cancellationToken)
+    {
+        var path = arguments.Trim().Trim('"');
+        if (path == "clear")
+        {
+            _images.Clear();
+            await screen.HintAsync("(No images are attached.)");
+        }
+        else if (path.Length == 0)
+        {
+            await screen.HintAsync(_images.Count == 0
+                ? "(No images are attached. /image <path> attaches one to your next message.)"
+                : $"(Attached to your next message: {string.Join(", ", _images.Select(image => image.Name))}.)");
+        }
+        else if (_images.Count == ImageRules.MostPerMessage)
+        {
+            await screen.NoticeAsync($"(A message may carry at most {ImageRules.MostPerMessage} images.)");
+        }
+        else if (await ReadImageAsync(path, cancellationToken) is { } image)
+        {
+            _images.Add(image);
+            await screen.HintAsync($"(Attached {image.Name}. {_images.Count} of {ImageRules.MostPerMessage} will go with your next message.)");
+        }
+
+        return true;
+    }
+
+    // The file as an image to send, or a notice of why it cannot be.
+    private async Task<(string Name, ImageInput Input)?> ReadImageAsync(string path, CancellationToken cancellationToken)
+    {
+        var full = Path.GetFullPath(path, workingDirectory);
+        try
+        {
+            if (new FileInfo(full) is not { Exists: true } file)
+            {
+                await screen.NoticeAsync($"(There is no file {full}.)");
+                return null;
+            }
+
+            if (file.Length > ImageRules.MostBytes)
+            {
+                await screen.NoticeAsync($"({file.Name} is larger than {ImageRules.MostBytes / (1024 * 1024)} MB.)");
+                return null;
+            }
+
+            var bytes = await File.ReadAllBytesAsync(full, cancellationToken);
+            if (ImageRules.MediaTypeOf(bytes) is not { } type)
+            {
+                await screen.NoticeAsync($"({file.Name} is not a PNG, JPEG, GIF or WebP file.)");
+                return null;
+            }
+
+            return (file.Name, new ImageInput(type, Convert.ToBase64String(bytes)));
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            await screen.NoticeAsync($"(Could not read {full}: {problem.Message})");
+            return null;
+        }
     }
 
     // A command of the chat comes before a skill of the same name.
@@ -391,6 +469,11 @@ internal sealed class ChatSession(
             case MessageRoles.User:
                 await screen.WriteAsync("> ", cancellationToken);
                 await screen.LineAsync(message.Content);
+                foreach (var image in message.Images ?? [])
+                {
+                    await screen.HintAsync($"[image: {image.MediaType}]");
+                }
+
                 break;
 
             case MessageRoles.Assistant:

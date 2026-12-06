@@ -174,10 +174,17 @@ internal sealed class ServiceClient : IDisposable
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
 
-    public async Task<PostMessageResponse> PostMessageAsync(Guid conversationId, string content, CancellationToken cancellationToken)
+    public async Task<PostMessageResponse> PostMessageAsync(
+        Guid conversationId, string content, CancellationToken cancellationToken, IReadOnlyList<ImageInput>? images = null)
     {
         using var response = await _http.PostAsJsonAsync(
-            ApiV1.Messages(conversationId), new PostMessageRequest(content), Json.PostMessageRequest, cancellationToken);
+            ApiV1.Messages(conversationId), new PostMessageRequest(content, images), Json.PostMessageRequest, cancellationToken);
+        // The service says why it did not take the message: an image it cannot use, or a model that cannot see one.
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.PostMessageResponse, cancellationToken))!;
     }

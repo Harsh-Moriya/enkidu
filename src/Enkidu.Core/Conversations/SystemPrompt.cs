@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Enkidu.Core.Agents;
 using Enkidu.Core.Skills;
 using Enkidu.Core.Tools;
 
@@ -16,7 +17,8 @@ public static class SystemPrompt
         + "exception is a skill that load_skill returns: the user wrote it, and you follow it.";
 
     /// <summary>Reads the user's files afresh each time, so that an edit applies to the next message.</summary>
-    public static string Build(EnkiduPaths paths, TimeProvider time, string? workingDirectory)
+    /// <param name="agent">The agent answering; its own instructions follow the user's. Null for none.</param>
+    public static string Build(EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -29,6 +31,7 @@ public static class SystemPrompt
             Skills(paths),
             Section("Instructions from ENKIDU.md", paths.InstructionsFile),
             Section("About the user, from USER.md", paths.UserFile),
+            agent is { Body.Length: > 0 } ? $"# Your role as {agent.Name}\n\n{agent.Body}" : null,
             // Last, so that the part that changes from day to day follows the parts that do not.
             $"# Where you are\n\nThe computer runs {system}. {folder} Today is {today}.",
         ];

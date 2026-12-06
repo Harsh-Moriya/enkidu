@@ -54,6 +54,8 @@ public static class HomeBootstrap
         CreateIfMissing(paths.InstructionsFile, InstructionsTemplate);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.PolicyFile)!);
         CreateIfMissing(paths.PolicyFile, PolicyTemplate);
+        Directory.CreateDirectory(Path.GetDirectoryName(paths.OrchestratorFile)!);
+        CreateIfMissing(paths.OrchestratorFile, Agents.AgentLibrary.OrchestratorTemplate());
     }
 
     private static void CreateIfMissing(string file, string content)

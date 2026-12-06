@@ -1,5 +1,6 @@
 using System.Text;
 using Enkidu.Contracts;
+using Enkidu.Core.Agents;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 
@@ -10,17 +11,19 @@ namespace Enkidu.Core.Conversations;
 /// <param name="model">Writes the replies.</param>
 /// <param name="tools">What the model may call.</param>
 /// <param name="approvals">Decides whether each call may go ahead.</param>
-/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder.</param>
+/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder and the agent answering.</param>
 /// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
 /// <param name="acceptsImages">Says whether a model, by id, can be sent images; null sends them to every model. A model that cannot is given each image as a line of text.</param>
+/// <param name="agents">Gives the agent a conversation records, whose tools, reasoning and instructions apply to its turns; null gives the lead agent with every tool.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
     ToolRegistry tools,
     ApprovalBroker approvals,
-    Func<string?, string> instructions,
+    Func<string?, AgentDefinition, string> instructions,
     ContextCompactor? compactor = null,
-    Func<string, CancellationToken, Task<bool>>? acceptsImages = null)
+    Func<string, CancellationToken, Task<bool>>? acceptsImages = null,
+    Func<Guid?, AgentDefinition>? agents = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -29,10 +32,14 @@ public sealed class AgentLoop(
     /// <exception cref="ModelException">No answer could be had.</exception>
     public async Task AnswerAsync(Guid conversationId, QueuedTurn turn, string modelId, CancellationToken cancellationToken)
     {
-        var prompt = instructions(turn.WorkingDirectory);
+        var agent = agents?.Invoke(turn.AgentId) ?? AgentDefinition.BuiltIn;
+        var prompt = instructions(turn.WorkingDirectory, agent);
+        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them.
+        HashSet<string>? offered = agent.Tools is null ? null : [.. agent.Tools, LoadSkillTool.Name];
+        var definitions = tools.DefinitionsFor(offered);
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
-        var context = new ToolContext(turn.WorkingDirectory, sendsImages);
+        var context = new ToolContext(turn.WorkingDirectory, sendsImages, offered);
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
         var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;
@@ -42,7 +49,7 @@ public sealed class AgentLoop(
             if (!cannotShrink)
             {
                 window = window == 0 ? await compactor!.WindowAsync(modelId, cancellationToken) : window;
-                if (ContextCompactor.IsFull(ContextCompactor.Estimate(prompt, tools.Definitions, summary, messages), window))
+                if (ContextCompactor.IsFull(ContextCompactor.Estimate(prompt, definitions, summary, messages), window))
                 {
                     // Once nothing more can be folded, the turn goes on without asking again at every step.
                     if (await compactor!.CompactAsync(conversationId, turn.TurnId, modelId, cancellationToken) is null)
@@ -61,7 +68,7 @@ public sealed class AgentLoop(
             var text = new StringBuilder();
             var calls = new List<ToolCall>();
             ReplyEnd? end = null;
-            var request = new ModelRequest(modelId, ContextCompactor.WithSummary(prompt, summary), [.. messages], tools.Definitions) { Reasoning = turn.Reasoning };
+            var request = new ModelRequest(modelId, ContextCompactor.WithSummary(prompt, summary), [.. messages], definitions) { Reasoning = turn.Reasoning ?? agent.Reasoning };
             await foreach (var output in model.ReplyAsync(request, cancellationToken))
             {
                 switch (output)

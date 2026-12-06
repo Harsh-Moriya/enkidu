@@ -71,11 +71,12 @@ internal sealed class ServiceClient : IDisposable
         }
     }
 
-    public async Task<Conversation> CreateConversationAsync(string workingDirectory, CancellationToken cancellationToken)
+    /// <param name="agentId">The agent the chat is had with, for its whole life; null for the lead agent.</param>
+    public async Task<Conversation> CreateConversationAsync(string workingDirectory, CancellationToken cancellationToken, Guid? agentId = null)
     {
         using var response = await _http.PostAsJsonAsync(
             ApiV1.Conversations,
-            new CreateConversationRequest(SpaceId: null, workingDirectory),
+            new CreateConversationRequest(SpaceId: null, workingDirectory, agentId),
             Json.CreateConversationRequest,
             cancellationToken);
         Require(response);
@@ -113,6 +114,13 @@ internal sealed class ServiceClient : IDisposable
 
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.ModelList, cancellationToken))!;
+    }
+
+    public async Task<AgentList> ListAgentsAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Agents, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.AgentList, cancellationToken))!;
     }
 
     public async Task<SkillList> ListSkillsAsync(CancellationToken cancellationToken)

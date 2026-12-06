@@ -250,7 +250,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/agent  List the agents, or start a new chat with one: /agent <name>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -629,6 +629,101 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(EnkiduConfig.BuiltInCheapModel, model.Requests.ElementAt(1).Model);
     }
 
+    [Fact]
+    public async Task A_new_chat_with_an_agent_says_so_and_the_conversation_records_the_agent()
+    {
+        var writer = AddAgent("writer");
+        _model.Answer("hello", "Hi.");
+
+        await ChatAsync(_host.Service.Address, "hello\n", agent: writer);
+
+        Assert.Contains("(Chatting with the agent writer.)\n> Hi.\n", _screen.Text);
+        Assert.Equal(writer.Id, await AgentOfAsync(ConversationWith("hello")));
+    }
+
+    [Fact]
+    public async Task A_chat_with_the_lead_agent_says_nothing_of_it_and_records_none()
+    {
+        var lead = (await ListAgentsAsync()).Items[0];
+        _model.Answer("hello", "Hi.");
+
+        await ChatAsync(_host.Service.Address, "hello\n", agent: lead);
+
+        Assert.DoesNotContain("Chatting with", _screen.Text);
+        Assert.Null(await AgentOfAsync(ConversationWith("hello")));
+    }
+
+    [Fact]
+    public async Task Agent_lists_the_agents_and_with_a_name_starts_a_new_chat_that_keeps_that_agent()
+    {
+        var writer = AddAgent("writer");
+        _model.Answer("before", "One.");
+        _model.Answer("after", "Two.");
+
+        await ChatAsync(_host.Service.Address, "before\n/agent\n/agent writer\nafter\n");
+
+        Assert.Contains("enkidu (lead)  The lead agent, used when a chat names no other agent.\nwriter  Test agent.\n", _screen.Text);
+        Assert.Contains("/agent <name> starts a new chat with that agent.", _screen.Text);
+        Assert.Contains("(A new chat with the agent writer.)", _screen.Text);
+        var (before, after) = (ConversationWith("before"), ConversationWith("after"));
+        Assert.NotEqual(before, after);
+        Assert.Null(await AgentOfAsync(before));
+        Assert.Equal(writer.Id, await AgentOfAsync(after));
+        // The new chat starts clean: the model is not given what was said in the old one.
+        Assert.Equal(["after"], _model.Requests.Last().Messages.Select(message => message.Content));
+    }
+
+    [Fact]
+    public async Task An_agent_that_does_not_exist_is_reported_with_the_names_there_are_and_the_chat_goes_on()
+    {
+        AddAgent("writer");
+        _model.Answer("still here", "Yes.");
+
+        await ChatAsync(_host.Service.Address, "/agent nobody\nstill here\n");
+
+        Assert.Contains("(There is no agent named nobody. The agents are: enkidu, writer.)", _screen.Text);
+        Assert.Contains("> Yes.", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_resumed_chat_names_its_agent_or_says_the_lead_agent_answers_when_it_is_gone()
+    {
+        var writer = AddAgent("writer");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var chat = await service.CreateConversationAsync(_host.Paths.Home, _deadline.Token, writer.Id);
+        _model.Answer("hello", "Hi.");
+        await service.PostMessageAsync(chat.Id, "hello", _deadline.Token);
+
+        await ChatAsync(_host.Service.Address, "", resume: chat.Id);
+        var named = _screen.Text;
+        Directory.Delete(Path.Combine(_host.Paths.AgentsDirectory, "writer"), recursive: true);
+        _screen.Clear();
+        await ChatAsync(_host.Service.Address, "", resume: chat.Id);
+
+        Assert.Contains("(Agent: writer.)", named);
+        Assert.Contains("(Its agent is no longer in the agents folder, so the lead agent answers.)", _screen.Text);
+    }
+
+    private AgentInfo AddAgent(string name)
+    {
+        var directory = Path.Combine(_host.Paths.AgentsDirectory, name);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "AGENT.md"), $"---\nname: {name}\ndescription: Test agent.\n---\nWork.");
+        return ListAgentsAsync().GetAwaiter().GetResult().Items.Single(agent => agent.Name == name);
+    }
+
+    private async Task<AgentList> ListAgentsAsync()
+    {
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        return await service.ListAgentsAsync(_deadline.Token);
+    }
+
+    private async Task<Guid?> AgentOfAsync(Guid conversationId)
+    {
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        return (await service.GetConversationAsync(conversationId, _deadline.Token)).Summary.AgentId;
+    }
+
     private void AddSkill(string folder, string content)
     {
         var directory = Path.Combine(_host.Paths.SkillsDirectory, folder);
@@ -650,11 +745,17 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     private async Task ChatAsync(
-        Uri address, string typed, IAnsiConsole? colors = null, Guid? resume = null, ChatChoice? choice = null, ChooseEntry? choose = null)
+        Uri address,
+        string typed,
+        IAnsiConsole? colors = null,
+        Guid? resume = null,
+        ChatChoice? choice = null,
+        ChooseEntry? choose = null,
+        AgentInfo? agent = null)
     {
         var screen = new ChatScreen(_screen, colors);
         var input = new StringReader(typed);
-        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose);
+        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose, agent);
     }
 
     private async Task ChatAsync(
@@ -664,11 +765,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         ReadAnswer? answer = null,
         Guid? resume = null,
         ChatChoice? choice = null,
-        ChooseEntry? choose = null)
+        ChooseEntry? choose = null,
+        AgentInfo? agent = null)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
         Directory.CreateDirectory(_host.Paths.Home);
-        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose).RunAsync(_deadline.Token);
+        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose, agent).RunAsync(_deadline.Token);
     }
 
     private Guid ConversationWith(string text)

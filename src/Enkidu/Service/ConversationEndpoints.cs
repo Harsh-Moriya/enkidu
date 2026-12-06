@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net.ServerSentEvents;
 using Enkidu.Contracts;
+using Enkidu.Core;
+using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Microsoft.AspNetCore.Builder;
@@ -28,7 +30,8 @@ internal static class ConversationEndpoints
         ModelCatalog catalog,
         string defaultModel,
         ContextCompactor compactor,
-        ImageFiles imageFiles)
+        ImageFiles imageFiles,
+        EnkiduPaths paths)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -38,8 +41,17 @@ internal static class ConversationEndpoints
                 return Invalid("workingDirectory must be the full path of a folder on the service's computer.");
             }
 
+            // The lead agent is recorded as none, so that its file can be replaced without leaving chats behind.
+            var agent = request?.AgentId is { } wanted ? AgentLibrary.Scan(paths).Agents.FirstOrDefault(listed => listed.Id == wanted) : null;
+            if (request?.AgentId is not null && agent is null)
+            {
+                return Invalid("agentId is not the id of an agent. GET /v1/agents lists them.");
+            }
+
             return TypedResults.Created(
-                (string?)null, conversations.Create(request?.SpaceId, folder is null ? null : Path.GetFullPath(folder)));
+                (string?)null,
+                conversations.Create(
+                    request?.SpaceId, folder is null ? null : Path.GetFullPath(folder), agent is { IsOrchestrator: false } ? agent.Id : null));
         });
 
         app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit) =>

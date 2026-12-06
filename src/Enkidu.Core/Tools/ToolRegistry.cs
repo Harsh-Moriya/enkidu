@@ -17,6 +17,10 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
 
     public IReadOnlyList<ToolDefinition> Definitions { get; } = [.. tools.Select(tool => tool.Definition)];
 
+    /// <summary>The tools of the given names, in the order they are listed. All of them when no names are given.</summary>
+    public IReadOnlyList<ToolDefinition> DefinitionsFor(IReadOnlyCollection<string>? names) =>
+        names is null ? Definitions : [.. Definitions.Where(definition => names.Contains(definition.Name))];
+
     /// <summary>Runs a call, if it is permitted. Whatever keeps it from being done becomes a result the model is told.</summary>
     /// <param name="call">What the model asked for.</param>
     /// <param name="context">Where it is asked from.</param>
@@ -35,7 +39,9 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
     private async Task<ToolResult> AttemptAsync(
         ToolCall call, ToolContext context, Permit permit, CancellationToken cancellationToken)
     {
-        if (tools.FirstOrDefault(tool => tool.Definition.Name == call.Name) is not { } tool)
+        // A tool the agent is not offered is refused as an unknown one: the model was never told it exists.
+        if (context.Offered?.Contains(call.Name) == false
+            || tools.FirstOrDefault(tool => tool.Definition.Name == call.Name) is not { } tool)
         {
             return Failure($"There is no tool named {call.Name}.");
         }

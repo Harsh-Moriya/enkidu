@@ -1,0 +1,31 @@
+using Enkidu.Contracts;
+
+namespace Enkidu.Cli;
+
+/// <summary>How the agents are shown and found.</summary>
+internal static class AgentListing
+{
+    public static IEnumerable<string> Lines(AgentList agents)
+    {
+        foreach (var agent in agents.Items)
+        {
+            var model = agent.Model is null ? "" : $" [{agent.Model}]";
+            yield return $"{agent.Name}{(agent.Orchestrator ? " (lead)" : "")}  {agent.Description}{model}";
+        }
+
+        foreach (var problem in agents.Problems)
+        {
+            yield return $"(Problem: {problem.Folder}. {problem.Reason})";
+        }
+    }
+
+    /// <summary>The agent of that name.</summary>
+    /// <exception cref="ServiceException">There is none.</exception>
+    public static async Task<AgentInfo> FindAsync(ServiceClient service, string name, CancellationToken cancellationToken)
+    {
+        var agents = await service.ListAgentsAsync(cancellationToken);
+        return agents.Items.FirstOrDefault(agent => agent.Name == name)
+            ?? throw new ServiceException(
+                $"There is no agent named {name}. The agents are: {string.Join(", ", agents.Items.Select(agent => agent.Name))}.");
+    }
+}

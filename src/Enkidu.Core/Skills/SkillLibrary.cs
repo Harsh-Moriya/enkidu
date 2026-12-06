@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Enkidu.Contracts;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
@@ -18,15 +17,11 @@ public sealed record SkillScan(IReadOnlyList<Skill> Skills, IReadOnlyList<SkillP
 /// The skills in the home folder: <c>skills/&lt;name&gt;/SKILL.md</c>, a front matter block holding <c>name</c> and
 /// <c>description</c> and then the instructions. Other front matter fields, such as those other tools add, are ignored.
 /// </summary>
-public static partial class SkillLibrary
+public static class SkillLibrary
 {
     public const string FileName = "SKILL.md";
 
-    private const int LongestName = 64;
-
     private const int LongestDescription = 1024;
-
-    private const string Fence = "---";
 
     /// <summary>Reads the skills afresh, so that an edit applies to the next message. A folder without a <c>SKILL.md</c> is not a skill and is left alone.</summary>
     public static SkillScan Scan(EnkiduPaths paths)
@@ -68,15 +63,12 @@ public static partial class SkillLibrary
         return new SkillScan(skills, problems);
     }
 
-    [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
-    private static partial Regex NamePattern();
-
     // The skill, or what is wrong with the file.
     private static (Skill? Skill, string? Problem) Load(string name, string folder, string text)
     {
-        if (Split(text) is not { } parts)
+        if (FrontMatter.Split(text) is not { } parts)
         {
-            return (null, $"{FileName} must start with a {Fence} block holding name and description.");
+            return (null, $"{FileName} must start with a {FrontMatter.Fence} block holding name and description.");
         }
 
         SkillFront? front;
@@ -100,9 +92,9 @@ public static partial class SkillLibrary
             return (null, $"The name \"{front.Name}\" must be the same as the folder's, \"{name}\".");
         }
 
-        if (name.Length > LongestName || !NamePattern().IsMatch(name))
+        if (!FrontMatter.IsName(name))
         {
-            return (null, $"A skill's name has lowercase letters, digits and single hyphens only, and is at most {LongestName} characters.");
+            return (null, $"A skill's name has lowercase letters, digits and single hyphens only, and is at most {FrontMatter.LongestName} characters.");
         }
 
         if (string.IsNullOrWhiteSpace(front.Description))
@@ -110,7 +102,7 @@ public static partial class SkillLibrary
             return (null, "The front matter has no description.");
         }
 
-        var description = OneLine(front.Description);
+        var description = FrontMatter.OneLine(front.Description);
         if (description.Length > LongestDescription)
         {
             return (null, $"The description is longer than {LongestDescription} characters.");
@@ -120,23 +112,6 @@ public static partial class SkillLibrary
             ? (null, $"{FileName} holds no instructions after the front matter.")
             : (new Skill(name, description, folder, parts.Body), null);
     }
-
-    // The block between the first two fence lines, and the rest; null when the text does not start with one.
-    private static (string Front, string Body)? Split(string text)
-    {
-        var lines = text.ReplaceLineEndings("\n").Split('\n');
-        if (lines[0].TrimEnd() != Fence)
-        {
-            return null;
-        }
-
-        var end = Array.FindIndex(lines, 1, line => line.TrimEnd() == Fence);
-        return end < 0
-            ? null
-            : (string.Join('\n', lines[1..end]), string.Join('\n', lines[(end + 1)..]).Trim());
-    }
-
-    private static string OneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private sealed class SkillFront
     {

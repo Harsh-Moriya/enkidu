@@ -12,6 +12,7 @@ namespace Enkidu.Cli;
 /// <param name="resume">The conversation to carry on; null starts a new one.</param>
 /// <param name="choice">A model and reasoning level to give the conversation before anything is said in it.</param>
 /// <param name="choose">Picks from a list at a terminal; null where there is none, and then <c>/model</c> is typed out.</param>
+/// <param name="agent">The agent a new conversation is had with; null for the lead agent. Not used when resuming.</param>
 internal sealed class ChatSession(
     ServiceClient service,
     string workingDirectory,
@@ -20,7 +21,8 @@ internal sealed class ChatSession(
     ChatScreen screen,
     Guid? resume = null,
     ChatChoice? choice = null,
-    ChooseEntry? choose = null)
+    ChooseEntry? choose = null,
+    AgentInfo? agent = null)
 {
     private const int ShownArguments = 100;
 
@@ -49,7 +51,11 @@ internal sealed class ChatSession(
         }
         else
         {
-            _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken)).Id;
+            _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken, agent?.Id)).Id;
+            if (agent is { Orchestrator: false })
+            {
+                await screen.HintAsync($"(Chatting with the agent {agent.Name}.)");
+            }
         }
 
         if (choice is not null)
@@ -139,6 +145,7 @@ internal sealed class ChatSession(
     [
         new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
+        new("/agent", "List the agents, or start a new chat with one: /agent <name>.", AgentAsync),
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
         new("/image", "Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.", ImageAsync),
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
@@ -194,6 +201,35 @@ internal sealed class ChatSession(
         try
         {
             await OpenAsync(await ChatListing.FindAsync(service, which, cancellationToken), cancellationToken);
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    // A chat keeps its agent for good, so another agent means another chat.
+    private async Task<bool> AgentAsync(string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (name.Length == 0)
+            {
+                foreach (var line in AgentListing.Lines(await service.ListAgentsAsync(cancellationToken)))
+                {
+                    await screen.LineAsync(line);
+                }
+
+                await screen.HintAsync("/agent <name> starts a new chat with that agent.");
+                return true;
+            }
+
+            var chosen = await AgentListing.FindAsync(service, name, cancellationToken);
+            _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken, chosen.Id)).Id;
+            _seen = 0;
+            await screen.NoticeAsync($"(A new chat with the agent {chosen.Name}.)");
         }
         catch (ServiceException problem)
         {
@@ -447,6 +483,14 @@ internal sealed class ChatSession(
         foreach (var message in chat.Messages.Where(message => message.TurnId != replayed || message.Role == MessageRoles.User))
         {
             await ShowStoredAsync(message, cancellationToken);
+        }
+
+        if (chat.Summary.AgentId is { } agentId)
+        {
+            var known = (await service.ListAgentsAsync(cancellationToken)).Items.FirstOrDefault(listed => listed.Id == agentId);
+            await screen.HintAsync(known is null
+                ? "(Its agent is no longer in the agents folder, so the lead agent answers.)"
+                : $"(Agent: {known.Name}.)");
         }
 
         if (chat.Summary.Model is not null || chat.Summary.Reasoning is not null)

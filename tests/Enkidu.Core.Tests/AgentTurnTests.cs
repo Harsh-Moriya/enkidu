@@ -1,0 +1,189 @@
+using System.Text.Json;
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core.Agents;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tools;
+using static Enkidu.Core.Tests.ListedModel;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class AgentTurnTests : IAsyncLifetime
+{
+    private readonly TemporaryStore _store = new();
+    private readonly List<TurnRunner> _runners = [];
+    private readonly List<string> _ran = [];
+
+    private ConversationStore Conversations => _store.Conversations;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var runner in _runners)
+        {
+            await runner.StopAsync();
+        }
+
+        _store.Dispose();
+    }
+
+    [Fact]
+    public async Task A_conversation_records_its_agent_and_each_turn_is_queued_with_it()
+    {
+        var agent = Guid.CreateVersion7();
+
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, agent);
+        Conversations.PostMessage(chat.Id, "hello");
+        var lead = Conversations.Create(spaceId: null);
+        Conversations.PostMessage(lead.Id, "hello");
+
+        Assert.Equal(agent, Conversations.NextQueuedTurn(chat.Id)!.AgentId);
+        Assert.Null(Conversations.NextQueuedTurn(lead.Id)!.AgentId);
+        Assert.Equal(agent, _store.Library.Summary(chat.Id)!.AgentId);
+        Assert.Null(_store.Library.Summary(lead.Id)!.AgentId);
+        Assert.Equal(agent, _store.Library.Detail(chat.Id)!.Summary.AgentId);
+    }
+
+    [Fact]
+    public async Task An_agent_with_a_tools_list_is_offered_those_and_load_skill_and_nothing_else_can_be_called()
+    {
+        Add("careful", "tools: [alpha]");
+        var model = new ListedModel(
+            [Calls("c1", "beta", "{}"), Calls("c2", "alpha", "{}"), new ReplyEnd("tool_calls", null)],
+            Says("done"));
+        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths));
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("careful"));
+
+        var events = await AnswerAsync(runner, chat.Id, "go");
+
+        Assert.Equal(["alpha", "load_skill"], model.Requests.First().Tools.Select(tool => tool.Name));
+        Assert.Equal(["alpha"], _ran);
+        var refused = events.Where(entry => entry.Type == EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).First();
+        Assert.Equal((true, "There is no tool named beta."), (refused.Failed, refused.Content));
+    }
+
+    [Fact]
+    public async Task An_agent_without_a_tools_list_and_the_lead_agent_are_offered_every_tool()
+    {
+        Add("open", "");
+        var model = new ListedModel(Says("one"), Says("two"));
+        var runner = Runner(model, Tool("alpha"), Tool("beta"));
+        var named = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("open"));
+        var lead = Conversations.Create(spaceId: null);
+
+        await AnswerAsync(runner, named.Id, "go");
+        await AnswerAsync(runner, lead.Id, "go");
+
+        Assert.All(model.Requests, request => Assert.Equal(["alpha", "beta"], request.Tools.Select(tool => tool.Name)));
+    }
+
+    [Fact]
+    public async Task A_conversation_whose_agent_is_gone_is_answered_by_the_lead_agent_with_every_tool()
+    {
+        var model = new ListedModel(Says("one"));
+        var runner = Runner(model, Tool("alpha"));
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, Guid.CreateVersion7());
+
+        await AnswerAsync(runner, chat.Id, "go");
+
+        Assert.Equal(["alpha"], model.Requests.Single().Tools.Select(tool => tool.Name));
+    }
+
+    [Theory]
+    [InlineData(null, null, "test:default")]
+    [InlineData(null, "p:agents", "p:agents")]
+    [InlineData("p:chosen", "p:agents", "p:chosen")]
+    public async Task A_turn_uses_the_chats_model_then_the_agents_then_the_default(string? chosen, string? agentModel, string expected)
+    {
+        Add("model-agent", agentModel is null ? "" : $"model: {agentModel}");
+        var model = new ListedModel(Says("ok"));
+        var runner = Runner(model);
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("model-agent"));
+        if (chosen is not null)
+        {
+            _store.Library.Update(chat.Id, title: null, archived: null, model: chosen, reasoning: null);
+        }
+
+        await AnswerAsync(runner, chat.Id, "go");
+
+        Assert.Equal(expected, model.Requests.Single().Model);
+        using var connection = _store.Database.Open();
+        Assert.Equal(expected, connection.ExecuteScalar<string>("SELECT model FROM turns"));
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData(null, "low", "low")]
+    [InlineData("high", "low", "high")]
+    public async Task A_turn_uses_the_chats_reasoning_level_then_the_agents(string? chosen, string? agentLevel, string? expected)
+    {
+        Add("level-agent", agentLevel is null ? "" : $"reasoning: {agentLevel}");
+        var model = new ListedModel(Says("ok"));
+        var runner = Runner(model);
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("level-agent"));
+        if (chosen is not null)
+        {
+            _store.Library.Update(chat.Id, title: null, archived: null, model: "p:chosen", reasoning: chosen);
+        }
+
+        await AnswerAsync(runner, chat.Id, "go");
+
+        Assert.Equal(expected, model.Requests.Single().Reasoning);
+    }
+
+    [Fact]
+    public async Task An_edit_to_an_agents_file_applies_to_the_chats_next_turn()
+    {
+        var file = Add("editable", "tools: [alpha]");
+        var model = new ListedModel(Says("one"), Says("two"));
+        var runner = Runner(model, Tool("alpha"), Tool("beta"));
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("editable"));
+
+        await AnswerAsync(runner, chat.Id, "first");
+        File.WriteAllText(file, File.ReadAllText(file).Replace("tools: [alpha]", "tools: [alpha, beta]"));
+        await AnswerAsync(runner, chat.Id, "second");
+
+        Assert.Equal(["alpha"], model.Requests.First().Tools.Select(tool => tool.Name));
+        Assert.Equal(["alpha", "beta"], model.Requests.Last().Tools.Select(tool => tool.Name));
+    }
+
+    private string Add(string name, string extraFront)
+    {
+        var directory = Path.Combine(_store.Paths.AgentsDirectory, name);
+        Directory.CreateDirectory(directory);
+        var file = Path.Combine(directory, AgentLibrary.FileName);
+        File.WriteAllText(file, $"---\nname: {name}\ndescription: Test agent.\n{(extraFront.Length == 0 ? "" : extraFront + "\n")}---\nWork.");
+        return file;
+    }
+
+    private Guid IdOf(string name) => AgentLibrary.Scan(_store.Paths).Agents.Single(agent => agent.Name == name).Id;
+
+    private Tool Tool(string name) => new(
+        new ToolDefinition(name, "Does " + name + ".", JsonElement.Parse("""{"type":"object"}""")),
+        (_, _) => new ToolIntent(name),
+        (_, _, _) =>
+        {
+            _ran.Add(name);
+            return Task.FromResult<ToolOutput>("ran " + name);
+        });
+
+    private TurnRunner Runner(IChatModel model, params Tool[] tools)
+    {
+        _store.AgentFor = id => AgentLibrary.Resolve(_store.Paths, id);
+        var runner = new TurnRunner(
+            Conversations, _store.Agent(model, tools), "test:default", _ => { }, agents: _store.AgentFor);
+        _runners.Add(runner);
+        return runner;
+    }
+
+    private async Task<List<ConversationEvent>> AnswerAsync(TurnRunner runner, Guid conversationId, string message)
+    {
+        var turn = Conversations.PostMessage(conversationId, message)!.TurnId;
+        runner.Wake(conversationId);
+        var events = await _store.UntilEndOfAsync(conversationId, turn);
+        Assert.Equal(TurnStatuses.Completed, TemporaryStore.Data<TurnCompletedData>(events[^1]).Status);
+        return events;
+    }
+}

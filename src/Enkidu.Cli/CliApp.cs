@@ -49,22 +49,24 @@ public static class CliApp
     {
         var chatResume = ResumeOption();
         var rootResume = ResumeOption();
-        var (chatModel, chatReasoning) = (ModelOption(), ReasoningOption());
-        var (rootModel, rootReasoning) = (ModelOption(), ReasoningOption());
-        Task<int> Chat(ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning) =>
+        var (chatModel, chatReasoning, chatAgent) = (ModelOption(), ReasoningOption(), AgentOption());
+        var (rootModel, rootReasoning, rootAgent) = (ModelOption(), ReasoningOption(), AgentOption());
+        Task<int> Chat(ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning, Option<string?> agent) =>
             ChatAsync(
                 installation,
                 result.GetResult(resume) is null ? null : result.GetValue(resume) ?? "",
                 result.GetValue(model),
-                result.GetValue(reasoning));
+                result.GetValue(reasoning),
+                result.GetValue(agent));
 
         var chat = new Command("chat", "Chat in a new conversation, or carry on with an earlier one. This is what enkidu does by itself.")
         {
             chatResume,
             chatModel,
             chatReasoning,
+            chatAgent,
         };
-        chat.SetAction((result, _) => Chat(result, chatResume, chatModel, chatReasoning));
+        chat.SetAction((result, _) => Chat(result, chatResume, chatModel, chatReasoning, chatAgent));
         var background = new Command("serve", "Run the service in the foreground.");
         background.SetAction((_, _) => serve());
         var stop = new Command("stop", "Stop the running service.");
@@ -72,9 +74,9 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), background, stop, rootResume, rootModel, rootReasoning,
+            chat, Chats(installation), Models(installation), Agents(installation), background, stop, rootResume, rootModel, rootReasoning, rootAgent,
         };
-        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning));
+        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent));
         root.Options.OfType<VersionOption>().Single().Action = new ShowVersion();
         return root;
     }
@@ -84,6 +86,28 @@ public static class CliApp
         Description = "Carry on with an earlier chat: the id from \"enkidu chats list\", or the latest chat when none is given.",
         Arity = ArgumentArity.ZeroOrOne,
     };
+
+    private static Option<string?> AgentOption() => new("--agent")
+    {
+        Description = "Start a new chat with this agent: a name from \"enkidu agents\". A chat keeps its agent, so it cannot be combined with --resume.",
+    };
+
+    private static Command Agents(Installation installation)
+    {
+        var agents = new Command("agents", "List the agents a chat can be had with.");
+        agents.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in AgentListing.Lines(await service.ListAgentsAsync(CancellationToken.None)))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return agents;
+    }
 
     private static Option<string?> ModelOption() => new("--model")
     {
@@ -295,9 +319,15 @@ public static class CliApp
         return 0;
     }
 
-    private static async Task<int> ChatAsync(Installation installation, string? resume, string? model, string? reasoning)
+    private static async Task<int> ChatAsync(Installation installation, string? resume, string? model, string? reasoning, string? agentName)
     {
+        if (resume is not null && agentName is not null)
+        {
+            throw new ServiceException("A chat keeps its agent for good, so --agent starts a new chat. Use it without --resume.");
+        }
+
         using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+        var agent = agentName is null ? null : await AgentListing.FindAsync(service, agentName, CancellationToken.None);
         var earlier = resume is null ? (Guid?)null : await ResumedChatAsync(service, resume);
         // Said before the chat starts, so that a model that does not exist stops it there.
         var choice = model is null && reasoning is null
@@ -322,7 +352,7 @@ public static class CliApp
         return 0;
 
         Task ChatSessionAsync(ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
-            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose).RunAsync(CancellationToken.None);
+            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent).RunAsync(CancellationToken.None);
     }
 
     // No id means the chat that was last active.

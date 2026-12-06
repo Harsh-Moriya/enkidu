@@ -1,0 +1,156 @@
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class UsageLogTests : IDisposable
+{
+    private readonly TemporaryStore _store = new();
+    private readonly ManualTime _time = new(new DateTimeOffset(2026, 3, 4, 12, 0, 0, TimeSpan.Zero));
+
+    private UsageLog Log => new(_store.Database, _time);
+
+    public void Dispose() => _store.Dispose();
+
+    [Fact]
+    public void A_call_is_recorded_with_its_chats_agent_and_what_the_provider_reported()
+    {
+        var agent = Guid.CreateVersion7();
+        var chat = _store.Conversations.Create(spaceId: null, workingDirectory: null, agent);
+
+        Log.Record(chat.Id, turnId: null, UsagePurposes.Title, "p:cheap", new ModelUsage(100, 8, 0.0002, CachedTokens: 40));
+
+        using var connection = _store.Database.Open();
+        var row = connection.QuerySingle<(string Agent, string Purpose, string Model, long In, long Out, long Cached, double Cost)>(
+            "SELECT agent_id, purpose, model, input_tokens, output_tokens, cached_tokens, cost_usd FROM usage");
+        Assert.Equal((agent, UsagePurposes.Title, "p:cheap", 100L, 8L, 40L, 0.0002), (Guid.Parse(row.Agent), row.Purpose, row.Model, row.In, row.Out, row.Cached, row.Cost));
+    }
+
+    [Fact]
+    public void A_reply_step_is_recorded_with_the_turns_model_in_the_same_write_as_the_reply()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        var turn = _store.Conversations.PostMessage(chat.Id, "hello")!.TurnId;
+        using (var connection = _store.Database.Open())
+        {
+            connection.Execute("UPDATE turns SET model = 'p:chosen' WHERE id = @turn", new { turn });
+        }
+
+        _store.Conversations.CompleteTurn(
+            chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "Hi."), new ModelUsage(10, 2, null));
+
+        var (groups, total) = Log.Summarize(UsageDimensions.Model, RealToday, RealToday);
+        var group = Assert.Single(groups);
+        Assert.Equal(("p:chosen", 1L, 10L, 2L, 1L), (group.Key, group.Calls, group.InputTokens, group.OutputTokens, group.UnpricedCalls));
+        Assert.Equal(1, total.Calls);
+    }
+
+    [Fact]
+    public void A_reply_the_provider_gives_no_usage_for_leaves_no_row()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        var turn = _store.Conversations.PostMessage(chat.Id, "hello")!.TurnId;
+
+        _store.Conversations.CompleteTurn(chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "Hi."), usage: null);
+
+        Assert.Equal(0, Log.Summarize(UsageDimensions.Day, RealToday, RealToday).Total.Calls);
+    }
+
+    [Fact]
+    public void Calls_are_added_up_by_each_thing_they_can_be_grouped_by()
+    {
+        var writer = Guid.CreateVersion7();
+        var lead = _store.Conversations.Create(spaceId: null);
+        var named = _store.Conversations.Create(spaceId: null, workingDirectory: null, writer);
+        _store.Library.NameIfUnnamed(lead.Id, "Planning");
+        Log.Record(lead.Id, null, UsagePurposes.Reply, "p:big", new ModelUsage(1000, 100, 0.01, 200));
+        Log.Record(lead.Id, null, UsagePurposes.Title, "p:small", new ModelUsage(50, 5, 0.0001));
+        Log.Record(named.Id, null, UsagePurposes.Reply, "p:big", new ModelUsage(300, 30, 0.003));
+
+        var day = Log.Summarize(UsageDimensions.Day, Today, Today);
+        var agent = Log.Summarize(UsageDimensions.Agent, Today, Today).Groups;
+        var model = Log.Summarize(UsageDimensions.Model, Today, Today).Groups;
+        var chat = Log.Summarize(UsageDimensions.Chat, Today, Today).Groups;
+        var purpose = Log.Summarize(UsageDimensions.Purpose, Today, Today).Groups;
+
+        Assert.Equal(Today.ToString("yyyy-MM-dd"), Assert.Single(day.Groups).Key);
+        Assert.Equal((3L, 1350L, 135L, 200L, 0.0131), (day.Total.Calls, day.Total.InputTokens, day.Total.OutputTokens, day.Total.CachedTokens, Math.Round(day.Total.CostUsd!.Value, 6)));
+        Assert.Equal([("", 2L), (writer.ToString(), 1L)], agent.Select(group => (group.Key, group.Calls)));
+        Assert.Equal([("p:big", 2L), ("p:small", 1L)], model.Select(group => (group.Key, group.Calls)));
+        Assert.Equal([(lead.Id.ToString(), "Planning", 2L), (named.Id.ToString(), null, 1L)], chat.Select(group => (group.Key, group.Label, group.Calls)));
+        Assert.Equal([("reply", 2L), ("title", 1L)], purpose.Select(group => (group.Key, group.Calls)));
+    }
+
+    [Fact]
+    public void A_group_with_an_unpriced_call_has_no_cost_rather_than_a_partial_sum_and_says_how_many()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        Log.Record(chat.Id, null, UsagePurposes.Reply, "p:priced", new ModelUsage(10, 1, 0.5));
+        Log.Record(chat.Id, null, UsagePurposes.Reply, "p:free", new ModelUsage(10, 1, null));
+        Log.Record(chat.Id, null, UsagePurposes.Reply, "p:free", new ModelUsage(10, 1, null));
+
+        var (groups, total) = Log.Summarize(UsageDimensions.Model, Today, Today);
+
+        Assert.Equal(("p:free", null, 2L), (groups[0].Key, groups[0].CostUsd, groups[0].UnpricedCalls));
+        Assert.Equal(("p:priced", 0.5, 0L), (groups[1].Key, groups[1].CostUsd, groups[1].UnpricedCalls));
+        Assert.Equal((null, 2L), (total.CostUsd, total.UnpricedCalls));
+    }
+
+    [Fact]
+    public void Days_are_those_of_the_computers_local_time_and_the_range_includes_both_ends()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        var instants = new[] { new DateTimeOffset(2026, 3, 1, 23, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 3, 3, 0, 30, 0, TimeSpan.Zero), new DateTimeOffset(2026, 3, 6, 12, 0, 0, TimeSpan.Zero) };
+        foreach (var instant in instants)
+        {
+            _time.Set(instant);
+            Log.Record(chat.Id, null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, 0.1));
+        }
+
+        var local = instants.Select(instant => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZoneInfo.Local).DateTime)).ToArray();
+        var all = Log.Summarize(UsageDimensions.Day, local[0], local[2]).Groups;
+        var middle = Log.Summarize(UsageDimensions.Day, local[1], local[1]);
+        var none = Log.Summarize(UsageDimensions.Day, local[2].AddDays(1), local[2].AddDays(5));
+
+        Assert.Equal(local.Select(day => day.ToString("yyyy-MM-dd")), all.Select(group => group.Key));
+        Assert.Equal(1, middle.Total.Calls);
+        Assert.Equal((0L, 0.0), (none.Total.Calls, none.Total.CostUsd));
+        Assert.Empty(none.Groups);
+    }
+
+    [Fact]
+    public void What_was_spent_stays_counted_when_the_chat_is_deleted_though_its_title_is_gone()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        _store.Library.NameIfUnnamed(chat.Id, "Gone soon");
+        Log.Record(chat.Id, null, UsagePurposes.Reply, "p:m", new ModelUsage(10, 1, 0.1));
+
+        Assert.Equal(DeleteOutcome.Deleted, _store.Library.Delete(chat.Id));
+
+        var (groups, total) = Log.Summarize(UsageDimensions.Chat, Today, Today);
+        Assert.Equal(1, total.Calls);
+        Assert.Equal((chat.Id.ToString(), null), (groups.Single().Key, groups.Single().Label));
+    }
+
+    [Fact]
+    public void Something_that_calls_calls_are_not_grouped_by_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => Log.Summarize("colour", Today, Today));
+    }
+
+    // A reply is stamped by the store, which keeps real time.
+    private static DateOnly RealToday => DateOnly.FromDateTime(DateTime.Now);
+
+    private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(_time.GetUtcNow(), TimeZoneInfo.Local).DateTime);
+
+    private sealed class ManualTime(DateTimeOffset now) : TimeProvider
+    {
+        private DateTimeOffset _now = now;
+
+        public void Set(DateTimeOffset value) => _now = value;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+    }
+}

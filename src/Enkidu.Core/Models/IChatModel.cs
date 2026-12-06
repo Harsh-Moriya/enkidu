@@ -81,4 +81,5 @@ public sealed record ReplyToolCall(ToolCall Call) : ModelOutput;
 public sealed record ReplyEnd(string FinishReason, ModelUsage? Usage) : ModelOutput;
 
 /// <param name="CostUsd">Null when the provider reports no price.</param>
-public sealed record ModelUsage(long InputTokens, long OutputTokens, double? CostUsd);
+/// <param name="CachedTokens">How many of the input tokens the provider served from its cache; null when it reports none.</param>
+public sealed record ModelUsage(long InputTokens, long OutputTokens, double? CostUsd, long? CachedTokens = null);

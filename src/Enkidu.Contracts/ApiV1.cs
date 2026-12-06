@@ -18,6 +18,9 @@ public static class ApiV1
     /// <summary>GET: the agents a chat can be had with, the lead agent first.</summary>
     public const string Agents = "/v1/agents";
 
+    /// <summary>GET: what the model calls cost, grouped by <c>by</c> (see <see cref="UsageDimensions"/>) between <c>from</c> and <c>to</c>.</summary>
+    public const string Usage = "/v1/usage";
+
     public const string Conversations = "/v1/conversations";
 
     /// <summary>

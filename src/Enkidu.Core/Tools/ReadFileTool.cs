@@ -26,23 +26,29 @@ public static class ReadFileTool
             """));
 
     /// <param name="ownDirectory">Read without asking, like the working folder: where long outputs are kept.</param>
-    public static Tool Create(string ownDirectory) => new(
+    /// <param name="secretsDirectory">Where the secrets are kept: reading there is always asked about.</param>
+    public static Tool Create(string ownDirectory, string secretsDirectory) => new(
         Definition,
-        (arguments, context) => Examine(arguments, context, ownDirectory),
+        (arguments, context) => Examine(arguments, context, ownDirectory, secretsDirectory),
         (arguments, context, cancellationToken) => RunAsync(arguments, context, ownDirectory, cancellationToken));
 
-    private static ToolIntent Examine(JsonElement arguments, ToolContext context, string ownDirectory)
+    private static ToolIntent Examine(JsonElement arguments, ToolContext context, string ownDirectory, string secretsDirectory)
     {
-        var file = Resolve(arguments, context);
+        var file = ToolArguments.FilePath(arguments, context, "the file to read");
         // Checked here too, so that nobody is asked to allow a call that cannot work.
-        _ = (Count(arguments, "offset"), Count(arguments, "limit"));
+        _ = (ToolArguments.Count(arguments, "offset", 1), ToolArguments.Count(arguments, "limit", 1));
         var (target, inside) = Reach(file, context, ownDirectory);
+        var leads = target == file ? "" : $", which leads to {target}";
+        if (FileReach.IsWithin(target, secretsDirectory))
+        {
+            return new ToolIntent($"Read {file}{leads}, in the folder that holds Enkidu's secrets, which is always asked about", MustAsk: true, AskEvenIfGranted: true);
+        }
+
         if (inside)
         {
             return new ToolIntent($"Read {file}");
         }
 
-        var leads = target == file ? "" : $", which leads to {target}";
         var outside = context.WorkingDirectory is null ? "" : ", outside the working folder";
         return new ToolIntent($"Read {file}{leads}{outside}", MustAsk: true);
     }
@@ -50,9 +56,9 @@ public static class ReadFileTool
     private static async Task<string> RunAsync(
         JsonElement arguments, ToolContext context, string ownDirectory, CancellationToken cancellationToken)
     {
-        var file = Resolve(arguments, context);
-        var offset = Count(arguments, "offset");
-        var limit = Count(arguments, "limit");
+        var file = ToolArguments.FilePath(arguments, context, "the file to read");
+        var offset = ToolArguments.Count(arguments, "offset", 1);
+        var limit = ToolArguments.Count(arguments, "limit", 1);
         // What is opened is where the links were followed to, so that it is what was examined.
         var target = Reach(file, context, ownDirectory).Target;
         if (Directory.Exists(target))
@@ -95,35 +101,6 @@ public static class ReadFileTool
 
     private static (string Target, bool Inside) Reach(string file, ToolContext context, string ownDirectory) =>
         FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, ownDirectory] : [ownDirectory]);
-
-    /// <summary>The full path asked for, worked out from the text alone.</summary>
-    private static string Resolve(JsonElement arguments, ToolContext context)
-    {
-        if (!arguments.TryGetProperty("path", out var value) || value.ValueKind != JsonValueKind.String
-            || value.GetString() is not { } path || string.IsNullOrWhiteSpace(path) || path.Contains('\0'))
-        {
-            throw new ToolException("path is required: the file to read.");
-        }
-
-        if (!Path.IsPathFullyQualified(path) && context.WorkingDirectory is null)
-        {
-            throw new ToolException("This conversation has no working folder, so path must be a full path.");
-        }
-
-        return context.WorkingDirectory is { } folder ? Path.GetFullPath(path, folder) : Path.GetFullPath(path);
-    }
-
-    private static int? Count(JsonElement arguments, string name)
-    {
-        if (!arguments.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var count) && count > 0
-            ? count
-            : throw new ToolException($"{name} must be a whole number, 1 or more.");
-    }
 
     private static async Task<string> ReadAsync(string target, string file, CancellationToken cancellationToken)
     {

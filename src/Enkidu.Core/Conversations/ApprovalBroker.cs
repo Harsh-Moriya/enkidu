@@ -36,7 +36,8 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
             return $"The user's policy does not allow {call.Name}.";
         }
 
-        if ((rule == ToolRule.Allow && !intent.MustAsk) || conversations.HasGrant(conversationId, call.Name))
+        if ((rule == ToolRule.Allow && !intent.MustAsk)
+            || (!intent.AskEvenIfGranted && conversations.HasGrant(conversationId, call.Name)))
         {
             return null;
         }

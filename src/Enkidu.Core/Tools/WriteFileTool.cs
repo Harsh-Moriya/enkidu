@@ -1,0 +1,73 @@
+using System.Text;
+using System.Text.Json;
+using Enkidu.Core.Models;
+
+namespace Enkidu.Core.Tools;
+
+/// <summary>The tool <c>write_file</c>: a whole file, new or replaced.</summary>
+public static class WriteFileTool
+{
+    private static readonly ToolDefinition Definition = new(
+        "write_file",
+        "Writes a text file, replacing it if it exists and making the folders it needs. A relative path is taken from "
+        + "the conversation's working folder. To change part of a file, use edit_file instead.",
+        JsonElement.Parse(
+            """
+            {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string", "description": "The file to write." },
+                "content": { "type": "string", "description": "The whole text of the file." }
+              },
+              "required": ["path", "content"]
+            }
+            """));
+
+    public static Tool Create(EnkiduPaths paths) => new(
+        Definition,
+        (arguments, context) => Examine(arguments, context, paths),
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, cancellationToken));
+
+    private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths)
+    {
+        var (file, content) = Read(arguments, context);
+        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths);
+        if (Directory.Exists(target))
+        {
+            throw new ToolException($"{file} is a folder, not a file.");
+        }
+
+        var lines = FileChange.Lines(content);
+        var summary = File.Exists(target)
+            ? $"Replace {file}{note}, with {lines}\n{Diff.Of(FileChange.Read(target, file, strict: false).Text, content)}"
+            : $"Create {file}{note}, with {lines}\n{Diff.Of(content)}";
+        return new ToolIntent(summary, mustAsk, guarded);
+    }
+
+    private static async Task<string> RunAsync(
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, CancellationToken cancellationToken)
+    {
+        var (file, content) = Read(arguments, context);
+        // What is written is where the links were followed to, so that it is what was examined.
+        var target = FileChange.Reach(file, context, paths).Target;
+        // A file that is replaced keeps the way it is encoded.
+        var existed = File.Exists(target);
+        var encoding = existed ? FileChange.Read(target, file, strict: false).Encoding : new UTF8Encoding(false);
+        await FileChange.WriteAsync(target, content, encoding, cancellationToken);
+        return $"{(existed ? "Replaced" : "Created")} {file}, {FileChange.Lines(content)}.";
+    }
+
+    private static (string File, string Content) Read(JsonElement arguments, ToolContext context)
+    {
+        var file = ToolArguments.FilePath(arguments, context, "the file to write");
+        var content = ToolArguments.Text(arguments, "content", "the whole text of the file");
+        if (content.Contains('\0'))
+        {
+            throw new ToolException("content is not text: it holds a null character.");
+        }
+
+        return content.Length > FileChange.LargestFile
+            ? throw new ToolException($"content is larger than {FileChange.LargestFile / (1024 * 1024)} MB.")
+            : (file, content);
+    }
+}

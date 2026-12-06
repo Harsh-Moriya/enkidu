@@ -103,6 +103,50 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_change_is_shown_line_by_line_before_the_user_answers_and_is_made_only_after_a_yes()
+    {
+        var file = Path.Combine(_host.Paths.Home, "plan.txt");
+        var arguments = JsonSerializer.Serialize(new { path = file, old_text = "two", new_text = "2‮" });
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "edit_file", arguments), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+        System.IO.File.WriteAllText(file, "one\ntwo\n\tthree\n");
+
+        await ChatAsync(_host.Service.Address, "edit it\ny\n");
+
+        // Each line as it is, with tabs widened and what could hide the rest written as its code.
+        Assert.Contains(
+            $"(edit_file asks for your approval:)\n  Edit {file}, in Enkidu's own folders, which are always asked about\n  @@ line 2 @@\n"
+            + "    one\n  - two\n  + 2\\u{202E}\n        three\ny = yes, n = no, a = yes, and do not ask about edit_file again in this chat\n",
+            _screen.Text);
+        Assert.Equal("one\n2‮\n\tthree\n", System.IO.File.ReadAllText(file));
+        Assert.Contains("Done.\n", _screen.Text);
+    }
+
+    [Theory]
+    [InlineData("y\n", true)]
+    [InlineData("n\n", false)]
+    public async Task A_command_is_shown_whole_and_run_only_after_a_yes(string answer, bool runs)
+    {
+        var marker = Path.Combine(_host.Paths.Home, "marker.txt");
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "shell", JsonSerializer.Serialize(new { command = $"echo ran > '{marker}'; echo hello" })), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+
+        await ChatAsync(_host.Service.Address, $"run it\n{answer}");
+
+        Assert.Contains(
+            $"(shell asks for your approval:)\n  Run in {_host.Paths.Home}, and stop after 120 seconds:\n  echo ran > '{marker}'; echo hello\n",
+            _screen.Text);
+        var told = model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content;
+        Assert.Equal(runs, told.Contains("hello") && told.Contains("[Exit code 0]"));
+        Assert.Equal(runs, System.IO.File.Exists(marker));
+        Assert.Equal(!runs, told.Contains("declined"));
+    }
+
+    [Fact]
     public async Task An_answer_that_cannot_be_sent_is_asked_for_again()
     {
         var (model, _) = await ReadingOutsideAsync();
@@ -339,7 +383,8 @@ public sealed class ChatSessionTests : IAsyncLifetime
     /// <summary>A model that reads a file outside the chat's folder twice, and then answers.</summary>
     private async Task<(ListedModel Model, string File)> ReadingOutsideAsync()
     {
-        var file = Path.Combine(_host.Paths.ConfigDirectory, "other\u202Ecodename.txt");
+        // Beside the home and config folders, so that it is outside the working folder and not one of Enkidu's own.
+        var file = Path.Combine(Path.GetDirectoryName(_host.Paths.Home)!, "other\u202Ecodename.txt");
         var arguments = JsonSerializer.Serialize(new { path = file });
         var model = new ListedModel(
             [ListedModel.Calls("1", "read_file", arguments), new ReplyEnd("tool_calls", null)],

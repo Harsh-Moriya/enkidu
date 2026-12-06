@@ -17,7 +17,7 @@ public sealed class ToolTests : IDisposable
     private readonly List<ToolIntent> _asked = [];
 
     private ToolRegistry Registry => new(
-        [ReadFileTool.Create(_home.Paths.ToolOutputDirectory)],
+        [ReadFileTool.Create(_home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory)],
         new Secrets(_home.Paths, _ => null),
         _home.Paths.ToolOutputDirectory);
 
@@ -163,6 +163,25 @@ public sealed class ToolTests : IDisposable
 
             Directory.Delete(elsewhere, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task The_secrets_are_asked_about_even_when_the_working_folder_holds_them()
+    {
+        var root = Directory.GetParent(_home.Paths.ConfigDirectory)!.FullName;
+        Directory.CreateDirectory(_home.Paths.ConfigDirectory);
+        File.WriteAllText(_home.Paths.SecretsFile, "FLAG=on\n");
+        File.WriteAllText(Path.Combine(root, "plain.txt"), "plain");
+
+        await RunAsync(Call("""{"path":"config/secrets.env"}"""), root);
+        await RunAsync(Call("""{"path":"plain.txt"}"""), root);
+
+        Assert.Equal(
+            [
+                (true, true, $"Read {_home.Paths.SecretsFile}, in the folder that holds Enkidu's secrets, which is always asked about"),
+                (false, false, $"Read {Path.Combine(root, "plain.txt")}"),
+            ],
+            _asked.Select(intent => (intent.MustAsk, intent.AskEvenIfGranted, intent.Summary)));
     }
 
     [Fact]

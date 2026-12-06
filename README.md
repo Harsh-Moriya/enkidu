@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), and they can read your files. They cannot yet change files or run commands.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), and they can read your files, change them and run commands, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
@@ -90,13 +90,14 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 >
 ```
 
-There is one tool so far.
-
 | Tool | What it does |
 |---|---|
 | `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder |
+| `write_file` | Creates a text file, or replaces one, making the folders it needs. A file keeps the encoding it has, and a new one is UTF-8 |
+| `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
+| `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 
-What a tool reads is sent to your model's provider.
+What a tool reads is sent to your model's provider. Changing files and running commands are asked about by default, as the policy below shows.
 
 ### Approvals
 
@@ -128,11 +129,27 @@ y = yes, n = no, a = yes, and do not ask about read_file again in this chat
 ? y
 ```
 
+A question about a change or a command shows it in full. A file change comes as the lines that would be removed (`-`) and added (`+`) with a little around them, and long changes are cut with a count of what is not shown. A command is shown as it will run, and one longer than 8,000 characters is refused, as you could not read it all. Characters that could hide or reorder text are written as their codes.
+
+```
+(edit_file asks for your approval:)
+  Edit C:\Users\you\project\notes.txt
+  @@ line 2 @@
+    title: report
+  - status: draft
+  + status: final
+    owner: build team
+y = yes, n = no, a = yes, and do not ask about edit_file again in this chat
+? y
+```
+
 Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it, and wait for the next prompt. Esc or Ctrl+C cancels the reply instead.
 
-`a` stops all questions about that tool in that conversation, wherever the files are. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
+`a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-Tools run with your account's rights. Approvals decide what runs, and do not confine it.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), and reading `secrets.env`. This holds even if you start a chat in a folder that contains them, and for links that lead there. For the last two, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
+
+Tools run with your account's rights. Approvals decide what runs, and do not confine it. **A `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. To make that harder to misuse, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. It can still find them in the files. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running.
 
 - The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
@@ -293,7 +310,7 @@ id: 4
 | `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
 | `message.completed` | A finished reply, in full. A turn has one for each step; a step that only calls tools has no text | `messageId`, `turnId`, `role`, `content` |
 | `tool.started` | A tool the model called is being dealt with | `turnId`, `callId`, `name`, `arguments` (JSON text as the model wrote it) |
-| `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do) |
+| `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do; for a change or a command, several lines separated by `\n`) |
 | `approval.resolved` | The wait is over | `approvalId`, `turnId`, `status`: `approved`, `denied` or `expired`; `forChat` |
 | `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content` |
 | `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted`; a failed turn may carry `error` |

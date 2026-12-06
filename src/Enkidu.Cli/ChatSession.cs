@@ -225,11 +225,28 @@ internal sealed class ChatSession(
         }
     }
 
+    // A diff or a command takes several lines, each shown as it is with only what could hide the rest made visible.
+    private async Task ShowRequestAsync(ApprovalRequestedData request)
+    {
+        var lines = request.Summary.Split('\n');
+        if (lines.Length == 1)
+        {
+            await screen.NoticeAsync($"({request.Tool} asks for your approval: {TerminalText.Reveal(request.Summary)})");
+            return;
+        }
+
+        await screen.NoticeAsync($"({request.Tool} asks for your approval:)");
+        foreach (var line in lines)
+        {
+            await screen.LineAsync($"  {TerminalText.Reveal(line.Replace("\t", "    "))}");
+        }
+    }
+
     /// <returns>Whether the user's answer was taken.</returns>
     private async Task<bool> AskAsync(
         Guid conversationId, ApprovalRequestedData request, CancellationToken settled, CancellationToken cancellationToken)
     {
-        await screen.NoticeAsync($"({request.Tool} asks for your approval: {TerminalText.Reveal(request.Summary)})");
+        await ShowRequestAsync(request);
         await screen.HintAsync($"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this chat");
         while (true)
         {

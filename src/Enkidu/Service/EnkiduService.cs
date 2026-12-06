@@ -84,7 +84,14 @@ public sealed class EnkiduService : IAsyncDisposable
             var agent = new AgentLoop(
                 conversations,
                 model ?? Providers(paths, config, secrets, environment, logger),
-                new ToolRegistry([ReadFileTool.Create(paths.ToolOutputDirectory)], secrets, paths.ToolOutputDirectory),
+                new ToolRegistry(
+                    [
+                        ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory),
+                        WriteFileTool.Create(paths),
+                        EditFileTool.Create(paths),
+                    ],
+                    secrets,
+                    paths.ToolOutputDirectory),
                 approvals,
                 folder => SystemPrompt.Build(paths, TimeProvider.System, folder));
             var turns = new TurnRunner(conversations, agent, config.DefaultModel, report => LogTurn(logger, report));

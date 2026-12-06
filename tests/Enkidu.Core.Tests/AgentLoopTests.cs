@@ -42,7 +42,7 @@ public sealed class AgentLoopTests : IAsyncLifetime
             ],
             Says("It is heron.", new ModelUsage(20, 7, CostUsd: null)),
             Says("Yes."));
-        var runner = Runner(model, ReadFileTool.Create(_folder));
+        var runner = Runner(model, ReadFileTool.Create(_folder, _folder + "-secrets"));
         var id = Conversations.Create(spaceId: null, _folder).Id;
 
         var turn = await AnswerAsync(runner, id, "What is the codename?");

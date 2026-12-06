@@ -34,7 +34,8 @@ internal static class FileReach
         throw new ToolException($"{file} passes through too many links.");
     }
 
-    private static bool IsWithin(string path, string folder)
+    /// <summary>Whether the path is the folder or below it, judged by the text of the two.</summary>
+    public static bool IsWithin(string path, string folder)
     {
         // Compares as the system compares paths. Another drive comes back as a full path.
         var rest = Path.GetRelativePath(folder, path);

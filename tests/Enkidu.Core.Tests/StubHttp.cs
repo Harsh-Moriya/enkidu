@@ -19,6 +19,12 @@ internal sealed class StubHttp : HttpMessageHandler
         Content = new StreamContent(body) { Headers = { ContentType = new("text/event-stream") } },
     });
 
+    /// <summary>A reply made in one piece, as JSON.</summary>
+    public StubHttp Answers(string json, HttpStatusCode status = HttpStatusCode.OK) => Responds(() => new HttpResponseMessage(status)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json"),
+    });
+
     public StubHttp Refuses(HttpStatusCode status, string body, TimeSpan? retryAfter = null) => Responds(() =>
     {
         var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

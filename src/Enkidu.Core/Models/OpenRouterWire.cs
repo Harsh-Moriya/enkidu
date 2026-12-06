@@ -23,6 +23,26 @@ internal sealed record WireTool(string Type, WireFunction Function);
 
 internal sealed record WireFunction(string Name, string Description, JsonElement Parameters);
 
+/// <summary>A request answered in one piece, with the web plugin adding what a search found to the prompt.</summary>
+internal sealed record SearchRequest(
+    string Model, IReadOnlyList<WireMessage> Messages, IReadOnlyList<WirePlugin> Plugins, int MaxTokens)
+{
+    public WireReasoning? Reasoning { get; init; }
+}
+
+internal sealed record WirePlugin(string Id, int MaxResults);
+
+/// <summary>What of the answer to a <see cref="SearchRequest"/> is used: the pages the search found.</summary>
+internal sealed record SearchResponse(IReadOnlyList<SearchChoice>? Choices, ChunkError? Error);
+
+internal sealed record SearchChoice(SearchMessage? Message);
+
+internal sealed record SearchMessage(IReadOnlyList<Annotation>? Annotations);
+
+internal sealed record Annotation(string? Type, UrlCitation? UrlCitation);
+
+internal sealed record UrlCitation(string? Url, string? Title, string? Content);
+
 /// <summary>One event of a streamed reply, or the body of a refused request.</summary>
 internal sealed record CompletionChunk(IReadOnlyList<ChunkChoice>? Choices, ChunkUsage? Usage, ChunkError? Error);
 
@@ -45,4 +65,6 @@ internal sealed record ChunkError(JsonElement Code, string? Message);
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(CompletionRequest))]
 [JsonSerializable(typeof(CompletionChunk))]
+[JsonSerializable(typeof(SearchRequest))]
+[JsonSerializable(typeof(SearchResponse))]
 internal sealed partial class OpenRouterJson : JsonSerializerContext;

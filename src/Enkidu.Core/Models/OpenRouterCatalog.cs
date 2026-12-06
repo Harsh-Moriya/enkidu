@@ -51,9 +51,17 @@ public sealed class OpenRouterCatalog(HttpClient http, Uri address, TimeSpan? ti
             Price(pricing, "prompt"),
             Price(pricing, "completion"),
             Reasoning(model),
-            Available: false);
+            Available: false,
+            AcceptsImages: AcceptsImages(model));
         return new CatalogEntry(info, tools);
     }
+
+    private static bool AcceptsImages(JsonElement model) =>
+        model.TryGetProperty("architecture", out var architecture)
+        && architecture.ValueKind == JsonValueKind.Object
+        && architecture.TryGetProperty("input_modalities", out var inputs)
+        && inputs.ValueKind == JsonValueKind.Array
+        && inputs.EnumerateArray().Any(input => input.ValueKind == JsonValueKind.String && input.GetString() == "image");
 
     private static ReasoningSupport Reasoning(JsonElement model)
     {

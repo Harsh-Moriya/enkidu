@@ -6,7 +6,9 @@ public sealed record CreateConversationRequest(Guid? SpaceId, string? WorkingDir
 
 public sealed record Conversation(Guid Id, Guid? SpaceId, DateTimeOffset CreatedAt, string? WorkingDirectory = null);
 
-public sealed record PostMessageRequest(string Content);
+/// <param name="Content">What the user says; may be empty when images are sent.</param>
+/// <param name="Images">Up to <see cref="ImageRules.MostPerMessage"/> images, for a model that accepts them.</param>
+public sealed record PostMessageRequest(string Content, IReadOnlyList<ImageInput>? Images = null);
 
 /// <param name="Answer">One of <see cref="ApprovalAnswers"/>.</param>
 public sealed record AnswerApprovalRequest(string Answer);
@@ -57,6 +59,7 @@ public sealed record StoredToolCall(string Id, string Name, string Arguments);
 /// <param name="ToolCalls">The calls an assistant message asked for.</param>
 /// <param name="Tool">The tool a tool message comes from.</param>
 /// <param name="Failed">Whether the call a tool message answers could not be done.</param>
+/// <param name="Images">The images a user message was sent with.</param>
 public sealed record StoredMessage(
     Guid Id,
     Guid TurnId,
@@ -65,7 +68,8 @@ public sealed record StoredMessage(
     DateTimeOffset CreatedAt,
     IReadOnlyList<StoredToolCall>? ToolCalls = null,
     string? Tool = null,
-    bool Failed = false);
+    bool Failed = false,
+    IReadOnlyList<StoredImage>? Images = null);
 
 /// <summary>A turn that has not ended, and where to follow its events from to see it all.</summary>
 /// <param name="FollowAfter">The event stream's <c>after</c> that replays the turn from its start.</param>

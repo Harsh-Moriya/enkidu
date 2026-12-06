@@ -19,12 +19,14 @@ public enum DeleteOutcome
 
 /// <summary>Finding, reading, naming, archiving and deleting the conversations that were had.</summary>
 /// <param name="toolOutputDirectory">Where the whole of long tool output is kept, which goes with its conversation.</param>
-public sealed class ConversationLibrary(Database database, string toolOutputDirectory, TimeProvider time)
+/// <param name="images">Where the images sent with messages are kept, which go with their conversation; null where none can have been sent.</param>
+public sealed class ConversationLibrary(Database database, string toolOutputDirectory, TimeProvider time, ImageFiles? images = null)
 {
+    // A message sent with only images has no words to show, so it is shown as what it was.
     private const string Columns =
         """
         c.id, c.title, c.created_at, c.updated_at, c.archived_at, c.working_dir AS working_directory, c.model, c.reasoning,
-        (SELECT substr(content, 1, 200) FROM messages WHERE conversation_id = c.id AND role = 'user'
+        (SELECT IIF(content = '', '[image]', substr(content, 1, 200)) FROM messages WHERE conversation_id = c.id AND role = 'user'
          ORDER BY rowid LIMIT 1) AS preview
         """;
 
@@ -118,6 +120,27 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
         }
 
         return new ConversationDetail(summary, messages, last, active);
+    }
+
+    /// <summary>An image sent with a message of the conversation. Null when there is none by that id.</summary>
+    public StoredImage? Image(Guid conversationId, Guid imageId)
+    {
+        using var connection = database.Open();
+        var found = connection.QueryFirstOrDefault<ImageRow>(
+            """
+            SELECT image.value ->> 'mediaType' AS media_type, image.value ->> 'bytes' AS bytes
+            FROM messages m, json_each(m.data, '$.images') image
+            WHERE m.conversation_id = @conversationId AND image.value ->> 'id' = @imageId
+            """,
+            new { conversationId, imageId });
+        return found is null ? null : new StoredImage(imageId, found.MediaType, found.Bytes);
+    }
+
+    private sealed class ImageRow
+    {
+        public string MediaType { get; set; } = "";
+
+        public int Bytes { get; set; }
     }
 
     /// <summary>The conversation as listed. Null when there is none.</summary>
@@ -214,6 +237,7 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             RemoveKept(id);
         }
 
+        images?.RemoveAll(conversationId);
         return DeleteOutcome.Deleted;
     }
 
@@ -235,7 +259,8 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             message.CreatedAt,
             details.ToolCalls is { Count: > 0 } calls ? [.. calls.Select(call => new StoredToolCall(call.Id, call.Name, call.Arguments))] : null,
             details.Tool,
-            details.Failed ?? false);
+            details.Failed ?? false,
+            details.Images is { Count: > 0 } sent ? sent : null);
     }
 
     // The words are taken as written, never as the search syntax: each is quoted, and the last may be unfinished.

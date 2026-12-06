@@ -29,7 +29,7 @@ public static class ConversationExport
             switch (message.Role)
             {
                 case MessageRoles.User:
-                    Section(document, "You", message.Content);
+                    Section(document, "You", WithImageMarkers(message));
                     break;
 
                 case MessageRoles.Assistant:
@@ -55,6 +55,11 @@ public static class ConversationExport
 
         return document.ToString();
     }
+
+    // The images themselves are not in the document, so each is named where it was sent.
+    private static string WithImageMarkers(StoredMessage message) => message.Images is null
+        ? message.Content
+        : string.Join("\n\n", message.Images.Select(image => $"[image: {image.MediaType}]").Prepend(message.Content).Where(part => part.Length > 0));
 
     private static void Section(StringBuilder document, string speaker, string text) =>
         document.Append("\n## ").Append(speaker).Append("\n\n").Append(text.TrimEnd()).Append('\n');

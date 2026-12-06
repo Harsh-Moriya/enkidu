@@ -39,7 +39,24 @@ public sealed record ModelMessage(string Role, string Content)
 
     /// <summary>The call a tool message answers.</summary>
     public string? ToolCallId { get; init; }
+
+    /// <summary>The images sent with a user message.</summary>
+    public IReadOnlyList<ModelImage> Images { get; init; } = [];
+
+    /// <summary>The message for a model that cannot see images: each image is named in the text instead.</summary>
+    public ModelMessage WithImagesAsText() => Images.Count == 0
+        ? this
+        : this with
+        {
+            Content = string.Join('\n', Images.Select(image => $"[image: {image.MediaType}]").Prepend(Content).Where(line => line.Length > 0)),
+            Images = [],
+        };
 }
+
+/// <param name="MediaType">One of <see cref="Contracts.ImageRules.MediaTypes"/>.</param>
+/// <param name="Bytes">The size of the file.</param>
+/// <param name="Read">Gives the file's bytes, which are not held until a provider asks for them.</param>
+public sealed record ModelImage(string MediaType, int Bytes, Func<byte[]> Read);
 
 /// <param name="Name">What the model calls the tool by.</param>
 /// <param name="Description">What the tool does, for the model.</param>

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Enkidu.Contracts;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Conversations;
@@ -8,8 +9,13 @@ namespace Enkidu.Core.Conversations;
 /// <param name="CallId">The call a tool message answers.</param>
 /// <param name="Tool">The tool a tool message comes from.</param>
 /// <param name="Failed">Whether the call a tool message answers could not be done.</param>
+/// <param name="Images">The images a user message was sent with; their files are kept by <see cref="ImageFiles"/>.</param>
 internal sealed record MessageDetails(
-    IReadOnlyList<ToolCall>? ToolCalls = null, string? CallId = null, string? Tool = null, bool? Failed = null);
+    IReadOnlyList<ToolCall>? ToolCalls = null,
+    string? CallId = null,
+    string? Tool = null,
+    bool? Failed = null,
+    IReadOnlyList<StoredImage>? Images = null);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

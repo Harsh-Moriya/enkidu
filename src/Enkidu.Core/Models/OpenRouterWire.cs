@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Enkidu.Core.Models;
@@ -13,7 +14,8 @@ internal sealed record CompletionRequest(
 
 internal sealed record WireReasoning(string Effort);
 
-internal sealed record WireMessage(string Role, string Content, IReadOnlyList<WireToolCall>? ToolCalls, string? ToolCallId);
+/// <param name="Content">Text, or a list of text and image parts when a message carries images.</param>
+internal sealed record WireMessage(string Role, JsonNode Content, IReadOnlyList<WireToolCall>? ToolCalls, string? ToolCallId);
 
 internal sealed record WireToolCall(string Id, string Type, WireCall Function);
 

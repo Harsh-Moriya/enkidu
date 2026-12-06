@@ -14,7 +14,8 @@ namespace Enkidu.Core.Conversations;
 public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, string? WorkingDirectory);
 
 /// <summary>Conversations, their messages and turns. Every change a client can see is also appended as an event.</summary>
-public sealed class ConversationStore(Database database, EventLog events, TimeProvider time)
+/// <param name="images">Reads the files of images kept with messages; null where none can have been sent.</param>
+public sealed class ConversationStore(Database database, EventLog events, TimeProvider time, ImageFiles? images = null)
 {
     private const string InsertMessage =
         """
@@ -47,7 +48,10 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     }
 
     /// <summary>Stores a user message and queues a turn to answer it. Null when there is no such conversation.</summary>
-    public PostMessageResponse? PostMessage(Guid conversationId, string content) => events.Write(write =>
+    /// <param name="conversationId">The conversation.</param>
+    /// <param name="content">What the user said.</param>
+    /// <param name="sent">The images sent with it, whose files are already written.</param>
+    public PostMessageResponse? PostMessage(Guid conversationId, string content, IReadOnlyList<StoredImage>? sent = null) => events.Write(write =>
     {
         var now = write.Now;
         if (write.Execute(TouchConversation, new { now, conversationId }) == 0)
@@ -55,11 +59,12 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             return null;
         }
 
-        var message = new MessageData(Guid.CreateVersion7(), Guid.CreateVersion7(), MessageRoles.User, content);
+        var attached = sent is { Count: > 0 } ? sent : null;
+        var message = new MessageData(Guid.CreateVersion7(), Guid.CreateVersion7(), MessageRoles.User, content, attached);
         write.Execute(
             "INSERT INTO turns (id, conversation_id, status, created_at) VALUES (@TurnId, @conversationId, @status, @now)",
             new { message.TurnId, conversationId, status = TurnStatuses.Queued, now });
-        Insert(write, conversationId, message);
+        Insert(write, conversationId, message, attached is null ? null : new MessageDetails(Images: attached));
         write.Append(conversationId, EventTypes.MessageCreated, message, Json.MessageData);
         write.Append(conversationId, EventTypes.TurnQueued, new TurnData(message.TurnId), Json.TurnData);
         return new PostMessageResponse(message.MessageId, message.TurnId);
@@ -92,6 +97,10 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         using var connection = database.Open();
         return Messages(connection, conversationId, turnId, afterRow: 0);
     }
+
+    // The files of a message's images are read only when a provider asks, and the message names them as it was stored.
+    private IReadOnlyList<ModelImage> ImagesOf(Guid conversationId, MessageDetails details) =>
+        [.. (details.Images ?? []).Select(image => new ModelImage(image.MediaType, image.Bytes, () => images!.Read(conversationId, image)))];
 
     /// <summary>
     /// What the model is given to answer a turn when earlier messages may be summarized: the newest summary, and the
@@ -132,7 +141,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             .GroupBy(message => message.TurnId)
             .Select(group => (
                 Guid.Parse(group.Key),
-                (IReadOnlyList<ModelMessage>)Convert(group.Select(message => (message.Id, message.Role, message.Content, message.Data)), closeOpenCalls: true)))
+                (IReadOnlyList<ModelMessage>)Convert(
+                    conversationId, group.Select(message => (message.Id, message.Role, message.Content, message.Data)), closeOpenCalls: true)))
             .ToList();
         return (summary?.Content, turns);
     }
@@ -170,9 +180,10 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             """,
             new { conversationId });
 
-    private static List<ModelMessage> Messages(
+    private List<ModelMessage> Messages(
         SqliteConnection connection, Guid conversationId, Guid turnId, long afterRow) =>
         Convert(
+            conversationId,
             // By turn, because a message queued behind a reply is stored before that reply is.
             connection.Query<(string Id, string Role, string Content, string? Data)>(
                 """
@@ -188,7 +199,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             closeOpenCalls: false);
 
     /// <param name="closeOpenCalls">Whether calls that have no result by the end are given one; true for a turn that is over.</param>
-    private static List<ModelMessage> Convert(IEnumerable<(string Id, string Role, string Content, string? Data)> stored, bool closeOpenCalls)
+    private List<ModelMessage> Convert(
+        Guid conversationId, IEnumerable<(string Id, string Role, string Content, string? Data)> stored, bool closeOpenCalls)
     {
         var history = new List<ModelMessage>();
         var unanswered = new List<string>();
@@ -208,7 +220,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             history.AddRange(unanswered.Select(ToolMessage.Unfinished));
             unanswered.Clear();
             var calls = details.ToolCalls ?? [];
-            history.Add(new ModelMessage(message.Role, message.Content) { ToolCalls = calls });
+            history.Add(new ModelMessage(message.Role, message.Content) { ToolCalls = calls, Images = ImagesOf(conversationId, details) });
             unanswered.AddRange(calls.Select(call => call.Id));
         }
 

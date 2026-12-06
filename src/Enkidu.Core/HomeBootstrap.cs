@@ -22,6 +22,7 @@ public static class HomeBootstrap
         # and changing anything in Enkidu's own folders, this file included. A change applies from the next tool call.
         tools:
           read_file: allow
+          load_skill: allow
           web_search: allow
           write_file: ask
           edit_file: ask

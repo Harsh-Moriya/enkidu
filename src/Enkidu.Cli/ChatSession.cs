@@ -70,12 +70,19 @@ internal sealed class ChatSession(
 
             if (CommandName(line) is { } name)
             {
-                if (!await RunCommandAsync(name, line[name.Length..].Trim(), cancellationToken))
+                var arguments = line[name.Length..].Trim();
+                var skill = await FindSkillAsync(name, cancellationToken);
+                if (skill is null)
                 {
-                    return;
+                    if (!await RunCommandAsync(name, arguments, cancellationToken))
+                    {
+                        return;
+                    }
+
+                    continue;
                 }
 
-                continue;
+                line = SkillRequest(skill.Name, arguments);
             }
 
             var posted = await service.PostMessageAsync(_conversationId, line, cancellationToken);
@@ -117,6 +124,7 @@ internal sealed class ChatSession(
         new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
+        new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
 
@@ -168,6 +176,53 @@ internal sealed class ChatSession(
         try
         {
             await OpenAsync(await ChatListing.FindAsync(service, which, cancellationToken), cancellationToken);
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    // A command of the chat comes before a skill of the same name.
+    private async Task<SkillInfo?> FindSkillAsync(string name, CancellationToken cancellationToken)
+    {
+        if (Commands().Any(command => command.Name == name))
+        {
+            return null;
+        }
+
+        try
+        {
+            return (await service.ListSkillsAsync(cancellationToken)).Items.FirstOrDefault(skill => skill.Name == name[1..]);
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+            return null;
+        }
+    }
+
+    // Said to the model as a message, so that what was asked is what the chat keeps, and the skill is loaded as a tool call.
+    private static string SkillRequest(string skill, string arguments) =>
+        $"Use the skill {skill} now: call load_skill with that name first, then follow it."
+        + (arguments.Length == 0 ? "" : $" What it is for this time: {arguments}");
+
+    private async Task<bool> SkillsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var skills = await service.ListSkillsAsync(cancellationToken);
+            foreach (var line in SkillListing.Lines(skills))
+            {
+                await screen.LineAsync(line);
+            }
+
+            if (skills.Items.Count > 0)
+            {
+                await screen.HintAsync("/<skill-name> [arguments] runs one.");
+            }
         }
         catch (ServiceException problem)
         {

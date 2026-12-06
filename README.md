@@ -133,6 +133,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `write_file` | Creates a text file, or replaces one, making the folders it needs. A file keeps the encoding it has, and a new one is UTF-8 |
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
+| `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
@@ -147,6 +148,7 @@ Before a tool runs, your policy decides. It is the file `policies/default.yaml` 
 ```yaml
 tools:
   read_file: allow
+  load_skill: allow
   web_search: allow
   write_file: ask
   edit_file: ask
@@ -154,7 +156,7 @@ tools:
   web_fetch: ask
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about, except `load_skill`, which is allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
 
@@ -196,6 +198,34 @@ Tools run with your account's rights. Approvals decide what runs, and do not con
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
 - Output longer than 30,000 characters is cut to its start and end. The whole of it is kept in `state/tool-output/` in the home folder, where the model can read the rest.
 - A reply that is still calling tools after 25 steps is ended.
+
+## Skills
+
+A skill is a set of instructions for one kind of task, in your home folder as `skills/<name>/SKILL.md`. The file starts with a block of front matter holding the skill's `name` and `description`, and the rest is what the model should do:
+
+```
+---
+name: weekly-report
+description: Writes the weekly status report from the notes folder. Use when asked for the weekly report.
+---
+
+Read the files in notes/ from the last seven days, then write report.md in the working folder
+with three sections: done, next and blocked. Keep each item to one line.
+```
+
+The name must be the same as the folder's and holds lowercase letters, digits and single hyphens, up to 64 characters. The description is up to 1024 characters. Other front matter fields, such as those that Claude Code skills have, are ignored, so a skill written for it can usually be put in the folder as it is. Its substitutions, such as `$ARGUMENTS`, are not applied. A skill can keep other files, such as scripts and notes, beside its `SKILL.md`.
+
+Each message is sent with a list of the skills' names and descriptions, and nothing more. When a request fits one, the model calls `load_skill` and only then gets the instructions, so a long skill costs nothing until it is used. The folders are read again for every message, so an edit, a new skill or a removed one applies to the next message. The instructions that `load_skill` returns are followed as if you had written them in the chat, unlike other tool output, which the model is told to treat as data.
+
+Loading a skill is allowed without asking, as the [policy](#approvals) shows, and the model can read the files in a skill's folder without asking too. Whatever else a skill makes the model do is asked about as usual.
+
+```
+/skills                    List the skills, and any folders that were left out with the reason
+/weekly-report             Run a skill
+/weekly-report for Q3      Run it with a note on what it is for this time
+```
+
+Running a skill by name sends the model a message such as `Use the skill weekly-report now: call load_skill with that name first, then follow it.`, with your note added. The message is kept with the chat like any other, and the loading shows as a tool call. A command of the chat, such as `/help`, comes before a skill of the same name, so ask for that skill in words. A skill folder that cannot be used is not listed, and `/skills` says why.
 
 ## Models
 
@@ -266,6 +296,7 @@ The first run creates what is missing and never overwrites your edits.
 |---|---|
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
+| `~/.enkidu/skills/<name>/SKILL.md` | Your skills (see [Skills](#skills)) |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
@@ -312,6 +343,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>"}` |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
+| `GET /v1/skills` | `200` with the skills in the home folder, and the folders left out with the reason |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for) and `limit` (1 to 1000, 50 by default) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
@@ -383,6 +415,14 @@ A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` 
 
 ```json
 {"id":"01a24a17-55fe-7d54-bc8b-79b948cd802d","title":null,"preview":null,"createdAt":"2026-12-06T06:42:53.0547999+00:00","updatedAt":"2026-12-06T06:42:53.0547999+00:00","archivedAt":null,"workingDirectory":null,"model":"openrouter:deepseek/deepseek-v4.1-flash","snippet":null,"reasoning":"high"}
+```
+
+### Skills
+
+`GET /v1/skills` reads the skills folder as it is now. `items` holds the usable skills, by name, and `problems` the folders that were left out and why. A folder without a `SKILL.md` is not a skill and is not reported.
+
+```json
+{"items":[{"name":"code-word","description":"Tells the secret code word. Use when asked for the code word."}],"problems":[{"folder":"broken","reason":"SKILL.md must start with a --- block holding name and description."}]}
 ```
 
 ### Event stream

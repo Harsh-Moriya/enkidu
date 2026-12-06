@@ -115,6 +115,13 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.ModelList, cancellationToken))!;
     }
 
+    public async Task<SkillList> ListSkillsAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Skills, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.SkillList, cancellationToken))!;
+    }
+
     public async Task<ConversationDetail> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Conversation(conversationId), cancellationToken);

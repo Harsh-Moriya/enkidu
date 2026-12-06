@@ -106,7 +106,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
 
     /// <summary>
     /// The turns that no summary covers yet and that come before <paramref name="beforeTurnId"/> (all of them when null),
-    /// each with its messages, oldest first, and the summary that comes before them.
+    /// each with its messages, oldest first, and the summary that comes before them. A turn that is queued or running,
+    /// and every turn after it, is left out: its messages are still needed as they are.
     /// </summary>
     public (string? Summary, IReadOnlyList<(Guid TurnId, IReadOnlyList<ModelMessage> Messages)> Turns) UnsummarizedTurns(
         Guid conversationId, Guid? beforeTurnId)
@@ -121,9 +122,12 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             WHERE m.conversation_id = @conversationId
               AND t.rowid > @after
               AND (@before IS NULL OR t.rowid < (SELECT rowid FROM turns WHERE id = @before))
+              AND NOT EXISTS (
+                SELECT 1 FROM turns active
+                WHERE active.conversation_id = @conversationId AND active.status IN (@queued, @running) AND active.rowid <= t.rowid)
             ORDER BY t.rowid, m.rowid
             """,
-            new { conversationId, after = summary?.ThroughRow ?? 0, before = beforeTurnId });
+            new { conversationId, after = summary?.ThroughRow ?? 0, before = beforeTurnId, queued = TurnStatuses.Queued, running = TurnStatuses.Running });
         var turns = stored
             .GroupBy(message => message.TurnId)
             .Select(group => (

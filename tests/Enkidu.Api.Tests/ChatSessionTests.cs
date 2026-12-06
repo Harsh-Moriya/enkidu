@@ -250,7 +250,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -601,6 +601,32 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(["hi"], _model.Requests.Select(request => request.Messages[^1].Content));
         Assert.Contains("> /help  List the commands.\n", _screen.Text);
         Assert.Contains("(There is no command /nothing. /help lists the commands.)", _screen.Text);
+    }
+
+    [Fact]
+    public async Task Compact_summarizes_what_was_said_and_says_when_there_is_nothing_more_to_summarize()
+    {
+        var model = new ListedModel(ListedModel.Says("hello"), ListedModel.Says("They greeted each other."));
+        await _host.StartAsync(model);
+
+        await ChatAsync(_host.Service.Address, "/compact\nhi\n/compact\n/compact\n/exit\n");
+
+        Assert.Contains("> (There is nothing to summarize yet.)\n> hello\n> (Summarized 1 earlier turn: about 2 tokens down to 7.)\n> (There is nothing to summarize yet.)\n", _screen.Text);
+    }
+
+    [Fact]
+    public async Task A_summary_made_to_make_room_is_reported_before_the_reply()
+    {
+        var long1 = new string('a', 20_000);
+        var model = new ListedModel(ListedModel.Says(long1), ListedModel.Says("SUMMARY"), ListedModel.Says("done"));
+        await _host.StartAsync(
+            model,
+            catalog: CatalogModels.Of(CatalogModels.Entry(EnkiduConfig.BuiltInDefaultModel, context: 20_000), CatalogModels.Entry(EnkiduConfig.BuiltInCheapModel)));
+
+        await ChatAsync(_host.Service.Address, $"{long1}\n{long1}\n/exit\n");
+
+        Assert.Contains("(Summarized 1 earlier turn to make room: about 11429 tokens down to 2.)\ndone\n", _screen.Text);
+        Assert.Equal(EnkiduConfig.BuiltInCheapModel, model.Requests.ElementAt(1).Model);
     }
 
     private void AddSkill(string folder, string content)

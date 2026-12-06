@@ -16,6 +16,9 @@ public static class ErrorCodes
     /// <summary>The approval was already answered, or its turn is over.</summary>
     public const string ApprovalResolved = "approval_resolved";
 
+    /// <summary>The conversation has a turn that is waiting or running.</summary>
+    public const string ConversationBusy = "conversation_busy";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

@@ -16,8 +16,13 @@ public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status
 /// <param name="agent">Answers each turn.</param>
 /// <param name="defaultModel">Answers conversations that name no model of their own.</param>
 /// <param name="report">Told how each turn ended, for the log.</param>
+/// <param name="answered">Told of a conversation whenever a turn in it has been answered.</param>
 public sealed class TurnRunner(
-    ConversationStore conversations, AgentLoop agent, string defaultModel, Action<TurnReport> report)
+    ConversationStore conversations,
+    AgentLoop agent,
+    string defaultModel,
+    Action<TurnReport> report,
+    Action<Guid>? answered = null)
 {
     private static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestRetry = TimeSpan.FromSeconds(30);
@@ -160,6 +165,7 @@ public sealed class TurnRunner(
 
             await agent.AnswerAsync(conversationId, turn, modelId, cancel.Token);
             report(new TurnReport(conversationId, turn.TurnId, TurnStatuses.Completed, null));
+            answered?.Invoke(conversationId);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {

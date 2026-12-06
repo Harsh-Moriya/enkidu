@@ -11,6 +11,20 @@ public static class ApiV1
 
     public const string Conversations = "/v1/conversations";
 
+    /// <summary>
+    /// GET lists conversations (<c>?archived=exclude|only|all</c>, <c>?query=</c> to search what was said and the titles,
+    /// <c>?limit=</c>), newest first. On one conversation, GET reads it with its messages, PATCH renames or archives it
+    /// and DELETE removes it.
+    /// </summary>
+    public const string ConversationRoute = Conversations + "/{conversationId:guid}";
+
+    /// <summary>The conversation as Markdown.</summary>
+    public const string ExportRoute = Conversations + "/{conversationId:guid}/export";
+
+    public static string Conversation(Guid conversationId) => $"{Conversations}/{conversationId}";
+
+    public static string Export(Guid conversationId) => $"{Conversations}/{conversationId}/export";
+
     public const string MessagesRoute = Conversations + "/{conversationId:guid}/messages";
 
     /// <summary>A server-sent event stream. <c>Last-Event-ID</c>, or else <c>?after=</c>, names the last event already seen.</summary>

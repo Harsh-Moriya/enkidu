@@ -59,6 +59,7 @@ public sealed class EnkiduService : IAsyncDisposable
         Func<string, string?> environment,
         int? port = null,
         IChatModel? model = null,
+        IChatModel? titleModel = null,
         CancellationToken cancellationToken = default)
     {
         // The lock comes first: only its holder may create the token, migrate the database or write the log.
@@ -103,18 +104,33 @@ public sealed class EnkiduService : IAsyncDisposable
                 tools.Add(WebSearchTool.Create(search.SearchAsync));
             }
 
+            var providers = model is null ? Providers(paths, config, secrets, openRouter) : null;
+            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System);
+            // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
+            var namer = titleModel ?? providers;
+            var titles = namer is null
+                ? null
+                : new ConversationTitles(
+                    library,
+                    namer,
+                    config.CheapModel,
+                    (conversationId, error) => logger.Warning(
+                        error, "Could not title conversation {ConversationId}", conversationId));
             var agent = new AgentLoop(
                 conversations,
-                model ?? Providers(paths, config, secrets, openRouter),
+                model ?? providers!,
                 new ToolRegistry(tools, secrets, paths.ToolOutputDirectory),
                 approvals,
                 folder => SystemPrompt.Build(paths, TimeProvider.System, folder));
-            var turns = new TurnRunner(conversations, agent, config.DefaultModel, report => LogTurn(logger, report));
+            var turns = new TurnRunner(
+                conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request);
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
                 port ?? config.ServicePort,
                 conversations,
+                library,
+                titles,
                 events,
                 turns,
                 approvals);
@@ -230,6 +246,8 @@ public sealed class EnkiduService : IAsyncDisposable
         Func<string> token,
         int port,
         ConversationStore conversations,
+        ConversationLibrary library,
+        ConversationTitles? titles,
         EventLog events,
         TurnRunner turns,
         ApprovalBroker approvals)
@@ -243,7 +261,7 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.Services.ConfigureHttpJsonOptions(
             options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ContractsJsonContext.Default));
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
-        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, events));
+        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, events, titles));
 
         var app = builder.Build();
         app.UseExceptionHandler();
@@ -262,7 +280,7 @@ public sealed class EnkiduService : IAsyncDisposable
             });
             return TypedResults.Accepted((string?)null);
         });
-        app.MapConversations(conversations, events, turns, approvals);
+        app.MapConversations(conversations, library, events, turns, approvals);
         return app;
     }
 }

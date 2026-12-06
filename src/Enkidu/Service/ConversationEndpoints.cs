@@ -11,8 +11,19 @@ namespace Enkidu.Service;
 
 internal static class ConversationEndpoints
 {
+    private const int DefaultListLength = 50;
+
+    private const int LongestList = 1000;
+
+    private const int LongestTitle = 200;
+
     public static void MapConversations(
-        this WebApplication app, ConversationStore conversations, EventLog events, TurnRunner turns, ApprovalBroker approvals)
+        this WebApplication app,
+        ConversationStore conversations,
+        ConversationLibrary library,
+        EventLog events,
+        TurnRunner turns,
+        ApprovalBroker approvals)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -25,6 +36,74 @@ internal static class ConversationEndpoints
             return TypedResults.Created(
                 (string?)null, conversations.Create(request?.SpaceId, folder is null ? null : Path.GetFullPath(folder)));
         });
+
+        app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit) =>
+        {
+            var filter = archived ?? ArchiveFilters.Exclude;
+            if (filter is not (ArchiveFilters.Exclude or ArchiveFilters.Only or ArchiveFilters.All))
+            {
+                return Invalid("archived must be exclude, only or all.");
+            }
+
+            var most = limit ?? DefaultListLength;
+            if (most is < 1 or > LongestList)
+            {
+                return Invalid($"limit must be from 1 to {LongestList}.");
+            }
+
+            try
+            {
+                return TypedResults.Ok(new ConversationList(library.List(filter, query, most)));
+            }
+            catch (ArgumentException)
+            {
+                return Invalid("query must hold a word to look for.");
+            }
+        });
+
+        app.MapGet(ApiV1.ConversationRoute, IResult (Guid conversationId) =>
+            library.Detail(conversationId) is { } detail ? TypedResults.Ok(detail) : UnknownConversation(conversationId));
+
+        app.MapPatch(ApiV1.ConversationRoute, IResult (Guid conversationId, UpdateConversationRequest request) =>
+        {
+            var title = request.Title?.Trim();
+            if (title is not null && (title.Length is 0 or > LongestTitle || title.Any(char.IsControl)))
+            {
+                return Invalid($"title must be one line of text, from 1 to {LongestTitle} characters.");
+            }
+
+            if (library.Update(conversationId, title, request.Archived) is not { } changed)
+            {
+                return UnknownConversation(conversationId);
+            }
+
+            app.Logger.LogInformation("Conversation {ConversationId} updated", conversationId);
+            return TypedResults.Ok(changed);
+        });
+
+        app.MapDelete(ApiV1.ConversationRoute, IResult (Guid conversationId) =>
+        {
+            switch (library.Delete(conversationId))
+            {
+                case DeleteOutcome.Unknown:
+                    return UnknownConversation(conversationId);
+
+                case DeleteOutcome.Busy:
+                    return ApiProblems.Result(
+                        StatusCodes.Status409Conflict,
+                        ErrorCodes.ConversationBusy,
+                        "The conversation has a reply waiting or being written. Cancel it first.");
+
+                default:
+                    app.Logger.LogInformation("Conversation {ConversationId} deleted", conversationId);
+                    return TypedResults.NoContent();
+            }
+        });
+
+        app.MapGet(ApiV1.ExportRoute, IResult (Guid conversationId) =>
+            library.Detail(conversationId) is { } detail
+                ? TypedResults.Text(ConversationExport.ToMarkdown(detail), "text/markdown; charset=utf-8")
+                : UnknownConversation(conversationId));
 
         app.MapPost(ApiV1.MessagesRoute, (Guid conversationId, PostMessageRequest request) =>
         {

@@ -27,7 +27,7 @@ public static class LoadSkillTool
     public static Tool Create(EnkiduPaths paths) => new(
         Definition,
         (arguments, _) => new ToolIntent($"Load the skill {Requested(arguments)}"),
-        (arguments, _, _) => Task.FromResult(Load(paths, Requested(arguments))));
+        (arguments, _, _) => Task.FromResult<ToolOutput>(Load(paths, Requested(arguments))));
 
     private static string Requested(JsonElement arguments) => ToolArguments.Text(arguments, "name", "the skill to load").Trim();
 

@@ -3,6 +3,7 @@ using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Tools;
 using Microsoft.Data.Sqlite;
 
 namespace Enkidu.Core.Conversations;
@@ -212,7 +213,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             if (message.Role == MessageRoles.Tool)
             {
                 unanswered.Remove(details.CallId!);
-                history.Add(ToolMessage.ForModel(Guid.Parse(message.Id), details.CallId!, details.Tool!, message.Content));
+                history.Add(ToolMessage.ForModel(
+                    Guid.Parse(message.Id), details.CallId!, details.Tool!, message.Content, ImagesOf(conversationId, details)));
                 continue;
             }
 
@@ -307,17 +309,37 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     });
 
     /// <summary>Stores what a tool returned.</summary>
-    public void CompleteTool(Guid conversationId, ToolCompletedData result) => events.Write(write =>
+    /// <summary>Stores what a tool returned, and the images it returned, whose files are written first.</summary>
+    public void CompleteTool(Guid conversationId, ToolCompletedData result, IReadOnlyList<ToolImage>? shown = null)
     {
-        Insert(
-            write,
-            conversationId,
-            new MessageData(result.MessageId, result.TurnId, MessageRoles.Tool, result.Content),
-            new MessageDetails(CallId: result.CallId, Tool: result.Name, Failed: result.Failed));
-        write.Execute(TouchConversation, new { now = write.Now, conversationId });
-        write.Append(conversationId, EventTypes.ToolCompleted, result, Json.ToolCompletedData);
-        return true;
-    });
+        IReadOnlyList<StoredImage>? saved = shown is { Count: > 0 }
+            ? [.. shown.Select(image => images!.Save(conversationId, image.MediaType, image.Data))]
+            : null;
+        var done = result with { Images = saved };
+        try
+        {
+            events.Write(write =>
+            {
+                Insert(
+                    write,
+                    conversationId,
+                    new MessageData(done.MessageId, done.TurnId, MessageRoles.Tool, done.Content),
+                    new MessageDetails(CallId: done.CallId, Tool: done.Name, Failed: done.Failed, Images: saved));
+                write.Execute(TouchConversation, new { now = write.Now, conversationId });
+                write.Append(conversationId, EventTypes.ToolCompleted, done, Json.ToolCompletedData);
+                return true;
+            });
+        }
+        catch
+        {
+            if (saved is not null)
+            {
+                images!.Remove(conversationId, saved);
+            }
+
+            throw;
+        }
+    }
 
     /// <summary>Whether the user has allowed a tool for the rest of the conversation.</summary>
     public bool HasGrant(Guid conversationId, string tool)

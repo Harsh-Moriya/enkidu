@@ -48,7 +48,7 @@ public static class ConversationExport
 
                 default:
                     document.Append("\n### Tool result: ").Append(OneLine(message.Tool ?? "tool")).Append(message.Failed ? " (failed)" : "").Append("\n\n");
-                    Fenced(document, message.Content);
+                    Fenced(document, WithImageMarkers(message, "\n"));
                     break;
             }
         }
@@ -57,9 +57,9 @@ public static class ConversationExport
     }
 
     // The images themselves are not in the document, so each is named where it was sent.
-    private static string WithImageMarkers(StoredMessage message) => message.Images is null
+    private static string WithImageMarkers(StoredMessage message, string separator = "\n\n") => message.Images is null
         ? message.Content
-        : string.Join("\n\n", message.Images.Select(image => $"[image: {image.MediaType}]").Prepend(message.Content).Where(part => part.Length > 0));
+        : string.Join(separator, message.Images.Select(image => $"[image: {image.MediaType}]").Prepend(message.Content).Where(part => part.Length > 0));
 
     private static void Section(StringBuilder document, string speaker, string text) =>
         document.Append("\n## ").Append(speaker).Append("\n\n").Append(text.TrimEnd()).Append('\n');

@@ -1,9 +1,10 @@
 using System.Text.Json;
+using Enkidu.Contracts;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
 
-/// <summary>The tool <c>read_file</c>: a text file, or a range of its lines.</summary>
+/// <summary>The tool <c>read_file</c>: a text file, or a range of its lines, or an image for a model that can see.</summary>
 public static class ReadFileTool
 {
     private const int LargestFile = 10 * 1024 * 1024;
@@ -11,7 +12,8 @@ public static class ReadFileTool
     private static readonly ToolDefinition Definition = new(
         "read_file",
         "Reads a text file. A relative path is taken from the conversation's working folder. Without offset and "
-        + "limit the whole file is read, and a long one is cut in the middle.",
+        + "limit the whole file is read, and a long one is cut in the middle. A PNG, JPEG, GIF or WebP file is shown "
+        + "to you as an image, when you can be shown images.",
         JsonElement.Parse(
             """
             {
@@ -58,7 +60,7 @@ public static class ReadFileTool
         return new ToolIntent($"Read {file}{leads}{outside}", MustAsk: true);
     }
 
-    private static async Task<string> RunAsync(
+    private static async Task<ToolOutput> RunAsync(
         JsonElement arguments, ToolContext context, string[] ownDirectories, CancellationToken cancellationToken)
     {
         var file = ToolArguments.FilePath(arguments, context, "the file to read");
@@ -76,7 +78,15 @@ public static class ReadFileTool
             throw new ToolException($"There is no file {file}.");
         }
 
-        var text = await ReadAsync(target, file, cancellationToken);
+        var content = await ReadAsync(target, file, cancellationToken);
+        if (ImageRules.MediaTypeOf(content) is { } mediaType)
+        {
+            return Image(file, mediaType, content, context);
+        }
+
+        // Takes the encoding from a byte order mark, as Windows tools often write UTF-16; otherwise UTF-8.
+        using var reader = new StreamReader(new MemoryStream(content));
+        var text = await reader.ReadToEndAsync(cancellationToken);
         if (text.Contains('\0'))
         {
             throw new ToolException($"{file} is not a text file.");
@@ -107,7 +117,22 @@ public static class ReadFileTool
     private static (string Target, bool Inside) Reach(string file, ToolContext context, string[] ownDirectories) =>
         FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, .. ownDirectories] : ownDirectories);
 
-    private static async Task<string> ReadAsync(string target, string file, CancellationToken cancellationToken)
+    private static ToolOutput Image(string file, string mediaType, byte[] content, ToolContext context)
+    {
+        if (!context.AcceptsImages)
+        {
+            throw new ToolException($"{file} is an image, and the model answering cannot be shown images. Choose a model that can with /model, or ask the user.");
+        }
+
+        if (content.Length > ImageRules.MostBytes)
+        {
+            throw new ToolException($"{file} is an image larger than {ImageRules.MostBytes / (1024 * 1024)} MB, too large to show.");
+        }
+
+        return new ToolOutput($"{file} is an image ({mediaType}, {content.Length} bytes), shown to you with this result.", [new ToolImage(mediaType, content)]);
+    }
+
+    private static async Task<byte[]> ReadAsync(string target, string file, CancellationToken cancellationToken)
     {
         await using var source = SharedFile.OpenRead(target);
         using var content = new MemoryStream();
@@ -123,9 +148,6 @@ public static class ReadFileTool
             }
         }
 
-        content.Position = 0;
-        // Takes the encoding from a byte order mark, as Windows tools often write UTF-16; otherwise UTF-8.
-        using var reader = new StreamReader(content);
-        return await reader.ReadToEndAsync(cancellationToken);
+        return content.ToArray();
     }
 }

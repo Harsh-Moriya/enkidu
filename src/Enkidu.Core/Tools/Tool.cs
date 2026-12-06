@@ -10,13 +10,13 @@ namespace Enkidu.Core.Tools;
 /// <see cref="ToolException"/> when they make no sense.
 /// </param>
 /// <param name="RunAsync">
-/// Does it, with arguments that are a JSON object, and returns what the model is told. Throws
+/// Does it, with arguments that are a JSON object, and returns what the model is told, in words and sometimes images. Throws
 /// <see cref="ToolException"/> when it cannot.
 /// </param>
 public sealed record Tool(
     ToolDefinition Definition,
     Func<JsonElement, ToolContext, ToolIntent> Examine,
-    Func<JsonElement, ToolContext, CancellationToken, Task<string>> RunAsync);
+    Func<JsonElement, ToolContext, CancellationToken, Task<ToolOutput>> RunAsync);
 
 /// <summary>What a call is about to do, for deciding whether it may.</summary>
 /// <param name="Summary">What the user is asked to allow.</param>
@@ -30,11 +30,25 @@ public sealed record ToolIntent(string Summary, bool MustAsk = false, bool AskEv
 public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancellationToken);
 
 /// <param name="WorkingDirectory">The conversation's folder, as a full path; null when it has none.</param>
-public sealed record ToolContext(string? WorkingDirectory);
+/// <param name="AcceptsImages">Whether the model answering can be shown images, so that a tool may return them.</param>
+public sealed record ToolContext(string? WorkingDirectory, bool AcceptsImages = false);
+
+/// <summary>What a tool tells the model: words, and images it can look at.</summary>
+/// <param name="Text">The words.</param>
+/// <param name="Images">The images shown with them; none for most tools.</param>
+public sealed record ToolOutput(string Text, IReadOnlyList<ToolImage>? Images = null)
+{
+    public static implicit operator ToolOutput(string text) => new(text);
+}
+
+/// <param name="MediaType">One of <see cref="Contracts.ImageRules.MediaTypes"/>.</param>
+/// <param name="Data">The whole file.</param>
+public sealed record ToolImage(string MediaType, byte[] Data);
 
 /// <param name="Output">What the model is told.</param>
 /// <param name="Failed">Whether the call could not be done, and the output says why.</param>
-public sealed record ToolResult(string Output, bool Failed);
+/// <param name="Images">The images the model is shown with the output.</param>
+public sealed record ToolResult(string Output, bool Failed, IReadOnlyList<ToolImage>? Images = null);
 
 /// <summary>Why a tool could not do what was asked, written for the model.</summary>
 public sealed class ToolException(string message) : Exception(message);

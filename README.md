@@ -153,6 +153,7 @@ Things to know:
 - Pictures go with one message. Later messages do not carry them again, but the model still has them in the chat's history, and they count about 1,500 tokens each towards [the size of a long chat](#long-chats).
 - `enkidu models` and the lists `/model` shows mark the models that take images with `[images]`. If the chat's model does not, the message is refused: nothing is sent, the picture stays attached, and you can change the model with `/model` and send again. If the list of models cannot be fetched, the picture is sent on and the provider decides.
 - After you switch a chat to a model that takes no images, earlier pictures reach it as `[image: image/png]` in place of the picture.
+- A tool can return a picture too. When the model asks `read_file` for an image file, the picture goes to the model with the result, and is kept in the chat like one you sent: it is in the message's `images`, can be fetched from the same address, and is removed with the chat. OpenRouter is given it in a message of its own after the tool results, as many models refuse pictures inside a tool result.
 - Pictures are kept as files in `state/attachments/` of the home folder, one folder per chat, and are removed with the chat. Summaries, search and exports show `[image: image/png]`, not the picture. A chat that is resumed shows the same marker after the message that carried one.
 
 ## Tools
@@ -175,7 +176,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 
 | Tool | What it does |
 |---|---|
-| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder |
+| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder. A PNG, JPEG, GIF or WebP file of up to 5 MB is shown to the model as an image, if the model takes images, and is otherwise refused with a note saying so; see [Images](#images) |
 | `write_file` | Creates a text file, or replaces one, making the folders it needs. A file keeps the encoding it has, and a new one is UTF-8 |
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
@@ -460,7 +461,7 @@ A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` 
 
 A message may carry up to 8 pictures of PNG, JPEG, GIF or WebP, up to 5 MB each before base64, and the whole request is limited to 64 MiB. `mediaType` must be the type the bytes really are, as their first bytes show. The picture is refused with `400 invalid_request`, and nothing is stored, when `data` is not base64 or is empty, when the file is of another kind or larger than the limit, when `mediaType` says another type than the file is, when there are more than 8, or when the chat's model does not take images (`GET /v1/models` shows which do). If the list of models cannot be had, the pictures are sent on.
 
-The message in `GET /v1/conversations/{id}` and in the `message.created` event then has `images`, each with `id`, `mediaType` and `bytes` (the size). The picture itself is at `GET /v1/conversations/{id}/images/{imageId}`, with its own type as `Content-Type`.
+The message in `GET /v1/conversations/{id}` and in the `message.created` event then has `images` (a tool message and `tool.completed` have them too, for pictures a tool returned), each with `id`, `mediaType` and `bytes` (the size). The picture itself is at `GET /v1/conversations/{id}/images/{imageId}`, with its own type as `Content-Type`.
 
 ```json
 {"items":[{"id":"openrouter:deepseek/deepseek-v4.1-flash","provider":"openrouter","name":"DeepSeek: DeepSeek V4.1 Flash","contextLength":1048576,"promptPrice":0.0503000000,"completionPrice":0.48000000,"reasoning":{"mandatory":false,"levels":["off","low","high","max"],"defaultLevel":"high"},"available":true,"acceptsImages":true}],"defaultModel":"openrouter:deepseek/deepseek-v4.1-flash"}
@@ -512,7 +513,7 @@ id: 4
 | `tool.started` | A tool the model called is being dealt with | `turnId`, `callId`, `name`, `arguments` (JSON text as the model wrote it) |
 | `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do; for a change or a command, several lines separated by `\n`) |
 | `approval.resolved` | The wait is over | `approvalId`, `turnId`, `status`: `approved`, `denied` or `expired`; `forChat` |
-| `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content` |
+| `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content`, and `images` when the tool returned pictures |
 | `context.compacted` | Earlier turns were summarized | `turnId` (null when you asked for it), `turns`, `tokensBefore`, `tokensAfter`: estimates in tokens |
 | `turn.completed` | The turn is over | `turnId`, `status`: `completed`, `failed` or `interrupted`; a failed turn may carry `error` |
 

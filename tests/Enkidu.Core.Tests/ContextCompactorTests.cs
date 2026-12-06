@@ -122,7 +122,7 @@ public sealed class ContextCompactorTests : IDisposable
         var big = new Tool(
             new ToolDefinition("big", "Returns a lot.", JsonElement.Parse("""{"type":"object"}""")),
             (_, _) => new ToolIntent("Big"),
-            (_, _, _) => Task.FromResult(new string('x', 3000)));
+            (_, _, _) => Task.FromResult<ToolOutput>(new string('x', 3000)));
         _model.Script = [[Calls("1", "big", ""), new ReplyEnd("tool_calls", null)], [Calls("2", "big", ""), new ReplyEnd("tool_calls", null)], Says("done")];
 
         await AnswerAsync(conversation, "now", big);

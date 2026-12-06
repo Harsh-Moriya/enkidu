@@ -53,7 +53,7 @@ public static partial class WebFetchTool
         return new ToolIntent($"Fetch {shown}");
     }
 
-    private static async Task<string> RunAsync(
+    private static async Task<ToolOutput> RunAsync(
         JsonElement arguments, HttpClient http, TimeSpan timeLimit, Func<IPAddress, bool> allowed, CancellationToken cancellationToken)
     {
         var uri = Address(arguments, allowed);

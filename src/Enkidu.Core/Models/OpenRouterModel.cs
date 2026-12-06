@@ -237,13 +237,32 @@ public sealed class OpenRouterModel(
             messages.Add(new WireMessage("system", prompt, null, null));
         }
 
-        messages.AddRange(request.Messages.Select(message => new WireMessage(
-            message.Role,
-            ContentOf(message),
-            message.ToolCalls.Count == 0
-                ? null
-                : [.. message.ToolCalls.Select(call => new WireToolCall(call.Id, "function", new WireCall(call.Name, call.Arguments)))],
-            message.ToolCallId)));
+        // Many models refuse images inside a tool message, so what tools returned follows the run of tool messages as one user message.
+        var shown = new List<ModelImage>();
+        foreach (var message in request.Messages)
+        {
+            if (message.Role != MessageRoles.Tool && shown.Count > 0)
+            {
+                messages.Add(ShownByTools(shown));
+            }
+
+            messages.Add(new WireMessage(
+                message.Role,
+                message.Role == MessageRoles.Tool ? message.Content : ContentOf(message),
+                message.ToolCalls.Count == 0
+                    ? null
+                    : [.. message.ToolCalls.Select(call => new WireToolCall(call.Id, "function", new WireCall(call.Name, call.Arguments)))],
+                message.ToolCallId));
+            if (message.Role == MessageRoles.Tool)
+            {
+                shown.AddRange(message.Images);
+            }
+        }
+
+        if (shown.Count > 0)
+        {
+            messages.Add(ShownByTools(shown));
+        }
 
         return new CompletionRequest(
             request.Model,
@@ -257,21 +276,31 @@ public sealed class OpenRouterModel(
         };
     }
 
-    // Text goes as it is. A message with images is a list of parts, the words first, with each image as a data URL.
-    private static JsonNode ContentOf(ModelMessage message)
+    private static WireMessage ShownByTools(List<ModelImage> shown)
     {
-        if (message.Images.Count == 0)
+        var message = new WireMessage(
+            MessageRoles.User, ContentOf("The images returned by the tool calls above, in order.", shown), null, null);
+        shown.Clear();
+        return message;
+    }
+
+    // Text goes as it is. A message with images is a list of parts, the words first, with each image as a data URL.
+    private static JsonNode ContentOf(ModelMessage message) => ContentOf(message.Content, message.Images);
+
+    private static JsonNode ContentOf(string text, IReadOnlyList<ModelImage> images)
+    {
+        if (images.Count == 0)
         {
-            return message.Content;
+            return text;
         }
 
         var parts = new JsonArray();
-        if (message.Content.Length > 0)
+        if (text.Length > 0)
         {
-            parts.Add(new JsonObject { ["type"] = "text", ["text"] = message.Content });
+            parts.Add(new JsonObject { ["type"] = "text", ["text"] = text });
         }
 
-        foreach (var image in message.Images)
+        foreach (var image in images)
         {
             parts.Add(new JsonObject
             {

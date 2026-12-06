@@ -209,7 +209,7 @@ public sealed class ToolTests : IDisposable
             (_, _, _) =>
             {
                 ran = true;
-                return Task.FromResult("done");
+                return Task.FromResult<ToolOutput>("done");
             });
         var registry = new ToolRegistry([tool], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
 

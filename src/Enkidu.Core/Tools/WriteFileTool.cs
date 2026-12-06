@@ -44,7 +44,7 @@ public static class WriteFileTool
         return new ToolIntent(summary, mustAsk, guarded);
     }
 
-    private static async Task<string> RunAsync(
+    private static async Task<ToolOutput> RunAsync(
         JsonElement arguments, ToolContext context, EnkiduPaths paths, CancellationToken cancellationToken)
     {
         var (file, content) = Read(arguments, context);

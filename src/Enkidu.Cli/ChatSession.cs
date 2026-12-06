@@ -65,7 +65,8 @@ internal sealed class ChatSession(
             }
 
             var line = entry.Text;
-            if (string.IsNullOrWhiteSpace(line))
+            // Attached images may go alone, as the service takes a message of only images.
+            if (string.IsNullOrWhiteSpace(line) && _images.Count == 0)
             {
                 continue;
             }

@@ -45,6 +45,19 @@ public sealed class ChatImageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_empty_line_sends_the_attached_images_alone_and_without_images_it_sends_nothing()
+    {
+        File.WriteAllBytes(Path.Combine(_host.Paths.Home, "cat.png"), TestImages.Png);
+        _model.Answer("", "A cat.");
+
+        await ChatAsync("\n/image cat.png\n\n\n", new ChatChoice(CatalogModels.Vision, null));
+
+        var asked = Assert.Single(_model.Requests);
+        Assert.Equal("", asked.Messages[^1].Content);
+        Assert.Single(asked.Messages[^1].Images);
+    }
+
+    [Fact]
     public async Task Attached_images_are_listed_and_can_be_dropped_before_they_are_sent()
     {
         File.WriteAllBytes(Path.Combine(_host.Paths.Home, "a.png"), TestImages.Png);

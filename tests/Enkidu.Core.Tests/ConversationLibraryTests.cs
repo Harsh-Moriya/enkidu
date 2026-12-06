@@ -132,6 +132,38 @@ public sealed class ConversationLibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_chats_model_and_reasoning_are_set_kept_and_reset_and_a_new_model_clears_the_level()
+    {
+        var chat = Said("hello");
+        var before = Library.Summary(chat)!;
+        Assert.Equal((null, null), (before.Model, before.Reasoning));
+
+        var set = Library.Update(chat, title: null, archived: null, model: "p:one", reasoning: "high")!;
+        Assert.Equal(("p:one", "high"), (set.Model, set.Reasoning));
+
+        var level = Library.Update(chat, title: null, archived: null, reasoning: "low")!;
+        Assert.Equal(("p:one", "low"), (level.Model, level.Reasoning));
+
+        var renamed = Library.Update(chat, "Kept", archived: null)!;
+        Assert.Equal(("p:one", "low"), (renamed.Model, renamed.Reasoning));
+
+        var switched = Library.Update(chat, title: null, archived: null, model: "p:two")!;
+        Assert.Equal(("p:two", null), (switched.Model, switched.Reasoning));
+
+        var both = Library.Update(chat, title: null, archived: null, model: "p:three", reasoning: "medium")!;
+        Assert.Equal(("p:three", "medium"), (both.Model, both.Reasoning));
+
+        var unleveled = Library.Update(chat, title: null, archived: null, reasoning: "")!;
+        Assert.Equal(("p:three", null), (unleveled.Model, unleveled.Reasoning));
+
+        Library.Update(chat, title: null, archived: null, reasoning: "low");
+        var reset = Library.Update(chat, title: null, archived: null, model: "")!;
+        Assert.Equal((null, null), (reset.Model, reset.Reasoning));
+        // Choosing a model is not activity, so the chat keeps its place in the list.
+        Assert.Equal(before.UpdatedAt, reset.UpdatedAt);
+    }
+
+    [Fact]
     public void A_search_respects_the_archive_filter()
     {
         var chat = Said("pumpkin");

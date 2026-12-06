@@ -81,6 +81,23 @@ public sealed class AgentLoopTests : IAsyncLifetime
             connection.QueryFirst<(long, long, double)>("SELECT input_tokens, output_tokens, cost_usd FROM turns ORDER BY rowid"));
     }
 
+    [Fact]
+    public async Task A_chats_own_model_and_reasoning_level_go_with_every_step_of_its_turns()
+    {
+        File.WriteAllText(Path.Combine(_folder, "notes.txt"), "codename: heron");
+        var model = new ListedModel(
+            [Calls("call-1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
+            Says("It is heron."));
+        var runner = Runner(model, ReadFileTool.Create(_folder, _folder + "-secrets"));
+        var id = Conversations.Create(spaceId: null, _folder).Id;
+        _store.Library.Update(id, title: null, archived: null, model: "p:chosen", reasoning: "high");
+
+        await AnswerAsync(runner, id, "What is the codename?");
+
+        Assert.Equal(2, model.Requests.Count);
+        Assert.All(model.Requests, request => Assert.Equal(("p:chosen", "high"), (request.Model, request.Reasoning)));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

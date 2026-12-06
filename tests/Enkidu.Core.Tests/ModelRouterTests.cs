@@ -20,8 +20,26 @@ public sealed class ModelRouterTests
         }
 
         var asked = Assert.Single(second.Requests);
-        Assert.Equal(("vendor/name:free", true), (asked.Model, asked.SkipReasoning));
+        Assert.Equal(("vendor/name:free", "off"), (asked.Model, asked.Reasoning));
         Assert.Empty(first.Requests);
+    }
+
+    [Theory]
+    [InlineData(null, true, "off")]
+    [InlineData(null, false, null)]
+    [InlineData("high", true, "high")]
+    [InlineData("off", false, "off")]
+    public async Task A_level_the_request_names_wins_over_the_setting_that_skips_reasoning(string? asked, bool skips, string? sent)
+    {
+        var provider = new ScriptedModel();
+        provider.Answer("hi", "ok");
+        var router = new ModelRouter(new Dictionary<string, IChatModel> { ["p"] = provider }, _ => skips);
+
+        await foreach (var _ in router.ReplyAsync(Request("p:m") with { Reasoning = asked }, TestContext.Current.CancellationToken))
+        {
+        }
+
+        Assert.Equal(sent, Assert.Single(provider.Requests).Reasoning);
     }
 
     [Theory]

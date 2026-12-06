@@ -27,7 +27,9 @@ public static class ArchiveFilters
 
 /// <param name="Title">Null until the cheap model or the user names the chat.</param>
 /// <param name="Preview">The start of the first message, for showing a chat that has no title.</param>
+/// <param name="Model">The chat's own model as <c>provider:model</c>; null when it uses the service's default.</param>
 /// <param name="Snippet">Where a search matched; null when the chat was not found by one, or by its title.</param>
+/// <param name="Reasoning">One of <see cref="ReasoningLevels"/>; null when the model's own default applies.</param>
 public sealed record ConversationSummary(
     Guid Id,
     string? Title,
@@ -37,13 +39,17 @@ public sealed record ConversationSummary(
     DateTimeOffset? ArchivedAt,
     string? WorkingDirectory,
     string? Model,
-    string? Snippet = null);
+    string? Snippet = null,
+    string? Reasoning = null);
 
 public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);
 
 /// <param name="Title">The new title; null leaves it as it is.</param>
 /// <param name="Archived">True to archive, false to bring back; null leaves it as it is.</param>
-public sealed record UpdateConversationRequest(string? Title = null, bool? Archived = null);
+/// <param name="Model">The chat's model as <c>provider:model</c>, used from its next turn; empty goes back to the default; null leaves it. A new model starts with the reasoning default unless <paramref name="Reasoning"/> says otherwise.</param>
+/// <param name="Reasoning">One of <see cref="ReasoningLevels"/>, which the chat's model must allow; empty goes back to the default; null leaves it, unless the model changes.</param>
+public sealed record UpdateConversationRequest(
+    string? Title = null, bool? Archived = null, string? Model = null, string? Reasoning = null);
 
 public sealed record StoredToolCall(string Id, string Name, string Arguments);
 

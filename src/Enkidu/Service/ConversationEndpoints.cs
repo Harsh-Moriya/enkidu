@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net.ServerSentEvents;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -23,7 +24,9 @@ internal static class ConversationEndpoints
         ConversationLibrary library,
         EventLog events,
         TurnRunner turns,
-        ApprovalBroker approvals)
+        ApprovalBroker approvals,
+        ModelCatalog catalog,
+        string defaultModel)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -64,7 +67,8 @@ internal static class ConversationEndpoints
         app.MapGet(ApiV1.ConversationRoute, IResult (Guid conversationId) =>
             library.Detail(conversationId) is { } detail ? TypedResults.Ok(detail) : UnknownConversation(conversationId));
 
-        app.MapPatch(ApiV1.ConversationRoute, IResult (Guid conversationId, UpdateConversationRequest request) =>
+        app.MapPatch(ApiV1.ConversationRoute, async Task<IResult> (
+            Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken) =>
         {
             var title = request.Title?.Trim();
             if (title is not null && (title.Length is 0 or > LongestTitle || title.Any(char.IsControl)))
@@ -72,7 +76,17 @@ internal static class ConversationEndpoints
                 return Invalid($"title must be one line of text, from 1 to {LongestTitle} characters.");
             }
 
-            if (library.Update(conversationId, title, request.Archived) is not { } changed)
+            if (library.Summary(conversationId) is not { } current)
+            {
+                return UnknownConversation(conversationId);
+            }
+
+            if (await ChoiceProblemAsync(request, current, catalog, defaultModel, cancellationToken) is { } problem)
+            {
+                return Invalid(problem);
+            }
+
+            if (library.Update(conversationId, title, request.Archived, request.Model, request.Reasoning) is not { } changed)
             {
                 return UnknownConversation(conversationId);
             }
@@ -202,6 +216,56 @@ internal static class ConversationEndpoints
                 EventId = entry.Seq.ToString(CultureInfo.InvariantCulture),
             };
         }
+    }
+
+    // What is wrong with the model or reasoning level asked for, if anything. A catalog that cannot be reached checks nothing.
+    private static async Task<string?> ChoiceProblemAsync(
+        UpdateConversationRequest request,
+        ConversationSummary current,
+        ModelCatalog catalog,
+        string defaultModel,
+        CancellationToken cancellationToken)
+    {
+        if (request.Model is { Length: > 0 } model)
+        {
+            if (!ModelRouter.TrySplit(model, out _, out _))
+            {
+                return "model must be provider:model, such as openrouter:vendor/name.";
+            }
+
+            switch ((await catalog.FindAsync(model, cancellationToken)).Result)
+            {
+                case ModelLookup.NoTools:
+                    return $"{model} cannot call tools, which Enkidu needs.";
+                case ModelLookup.Unknown:
+                    return $"No model {model} is listed. GET {ApiV1.Models} lists them.";
+            }
+        }
+
+        if (request.Reasoning is not { Length: > 0 } level)
+        {
+            return null;
+        }
+
+        if (!ReasoningLevels.All.Contains(level))
+        {
+            return $"reasoning must be one of {string.Join(", ", ReasoningLevels.All)}.";
+        }
+
+        var effective = request.Model switch
+        {
+            null => current.Model ?? defaultModel,
+            "" => defaultModel,
+            var named => named,
+        };
+        if (await catalog.FindAsync(effective, cancellationToken) is (ModelLookup.Found, { } info) && !info.Reasoning.Levels.Contains(level))
+        {
+            return info.Reasoning.Levels.Count == 0
+                ? $"{effective} does not say which reasoning levels it accepts, so only its own default can be used."
+                : $"{effective} accepts these reasoning levels: {string.Join(", ", info.Reasoning.Levels)}.";
+        }
+
+        return null;
     }
 
     private static IResult Invalid(string detail) =>

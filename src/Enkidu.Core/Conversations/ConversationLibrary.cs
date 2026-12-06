@@ -23,7 +23,7 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
 {
     private const string Columns =
         """
-        c.id, c.title, c.created_at, c.updated_at, c.archived_at, c.working_dir AS working_directory, c.model,
+        c.id, c.title, c.created_at, c.updated_at, c.archived_at, c.working_dir AS working_directory, c.model, c.reasoning,
         (SELECT substr(content, 1, 200) FROM messages WHERE conversation_id = c.id AND role = 'user'
          ORDER BY rowid LIMIT 1) AS preview
         """;
@@ -120,11 +120,21 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
         return new ConversationDetail(summary, messages, last, active);
     }
 
-    /// <summary>Changes the title or whether the conversation is archived. Null when there is no such conversation.</summary>
+    /// <summary>The conversation as listed. Null when there is none.</summary>
+    public ConversationSummary? Summary(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return Summary(connection, conversationId);
+    }
+
+    /// <summary>Changes the title, whether the conversation is archived, its model or its reasoning level. Null when there is no such conversation.</summary>
     /// <param name="conversationId">The conversation.</param>
     /// <param name="title">The new title, already checked; null keeps it.</param>
     /// <param name="archived">Whether it is archived; null keeps it as it is.</param>
-    public ConversationSummary? Update(Guid conversationId, string? title, bool? archived)
+    /// <param name="model">The model, already checked; empty returns to the default and null keeps it. Changing it clears the reasoning level.</param>
+    /// <param name="reasoning">The level, already checked; empty returns to the default, null keeps it unless the model changes.</param>
+    public ConversationSummary? Update(
+        Guid conversationId, string? title, bool? archived, string? model = null, string? reasoning = null)
     {
         using var connection = database.Open();
         // Neither change counts as activity, so the conversation keeps its place in the list.
@@ -132,10 +142,12 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             """
             UPDATE conversations SET
               title = IFNULL(@title, title),
-              archived_at = CASE WHEN @archived IS NULL THEN archived_at WHEN @archived THEN IFNULL(archived_at, @now) END
+              archived_at = CASE WHEN @archived IS NULL THEN archived_at WHEN @archived THEN IFNULL(archived_at, @now) END,
+              model = CASE WHEN @model IS NULL THEN model ELSE NULLIF(@model, '') END,
+              reasoning = CASE WHEN @reasoning IS NOT NULL THEN NULLIF(@reasoning, '') WHEN @model IS NOT NULL THEN NULL ELSE reasoning END
             WHERE id = @conversationId
             """,
-            new { title, archived, now = time.GetUtcNow(), conversationId });
+            new { title, archived, model, reasoning, now = time.GetUtcNow(), conversationId });
         return changed == 0 ? null : Summary(connection, conversationId);
     }
 
@@ -284,7 +296,9 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
 
         public string? Snippet { get; set; }
 
+        public string? Reasoning { get; set; }
+
         public ConversationSummary ToSummary() =>
-            new(Id, Title, Preview, CreatedAt, UpdatedAt, ArchivedAt, WorkingDirectory, Model, Snippet);
+            new(Id, Title, Preview, CreatedAt, UpdatedAt, ArchivedAt, WorkingDirectory, Model, Snippet, Reasoning);
     }
 }

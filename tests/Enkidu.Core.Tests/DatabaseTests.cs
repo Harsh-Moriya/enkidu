@@ -44,7 +44,7 @@ public sealed class DatabaseTests : IDisposable
                 "turns",
             ],
             tables);
-        Assert.Equal(5, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(6, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 

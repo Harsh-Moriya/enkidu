@@ -23,8 +23,11 @@ public sealed record ModelRequest(
     IReadOnlyList<ModelMessage> Messages,
     IReadOnlyList<ToolDefinition> Tools)
 {
-    /// <summary>Asks the model to answer without reasoning first, which costs less. Some models refuse.</summary>
-    public bool SkipReasoning { get; init; }
+    /// <summary>
+    /// How much the model is asked to reason before it answers, one of <see cref="Contracts.ReasoningLevels"/>; null leaves it
+    /// to the model. <c>off</c> costs least, and some models refuse it.
+    /// </summary>
+    public string? Reasoning { get; init; }
 }
 
 /// <param name="Role">One of <see cref="Contracts.MessageRoles"/>.</param>

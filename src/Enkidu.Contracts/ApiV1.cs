@@ -16,7 +16,7 @@ public static class ApiV1
 
     /// <summary>
     /// GET lists conversations (<c>?archived=exclude|only|all</c>, <c>?query=</c> to search what was said and the titles,
-    /// <c>?limit=</c>), newest first. On one conversation, GET reads it with its messages, PATCH renames or archives it
+    /// <c>?limit=</c>), newest first. On one conversation, GET reads it with its messages, PATCH renames or archives it, or sets its model and reasoning level
     /// and DELETE removes it.
     /// </summary>
     public const string ConversationRoute = Conversations + "/{conversationId:guid}";

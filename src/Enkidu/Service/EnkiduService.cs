@@ -143,7 +143,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 events,
                 turns,
                 approvals,
-                catalog);
+                catalog,
+                config.DefaultModel);
             await app.StartAsync(cancellationToken);
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
@@ -261,7 +262,8 @@ public sealed class EnkiduService : IAsyncDisposable
         EventLog events,
         TurnRunner turns,
         ApprovalBroker approvals,
-        ModelCatalog catalog)
+        ModelCatalog catalog,
+        string defaultModel)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -292,7 +294,7 @@ public sealed class EnkiduService : IAsyncDisposable
             return TypedResults.Accepted((string?)null);
         });
         app.MapModels(catalog);
-        app.MapConversations(conversations, library, events, turns, approvals);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel);
         return app;
     }
 }

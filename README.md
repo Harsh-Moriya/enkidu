@@ -142,6 +142,8 @@ Some models can look at pictures. In a chat, `/image <path>` attaches a PNG, JPE
 | `/image` | List what is attached |
 | `/image clear` | Drop everything attached |
 
+An empty line sends what is attached with no words.
+
 ```
 > /image cat.png
 (Attached cat.png. 1 of 8 will go with your next message.)
@@ -307,7 +309,7 @@ How it works, and what to know before you use it:
 - Enkidu starts the program for each reply and talks to it, as you would at a terminal. It does not read Claude Code's sign-in or send anything to Anthropic itself: the program signs in as it always does, with your subscription or whatever its environment gives it. Variables such as `ANTHROPIC_API_KEY` that Enkidu is started with are passed on to the program, so a key set for it is used. If the program is signed out, the turn fails with `provider_auth`: run `claude` in a terminal and sign in.
 - This is meant for your own use on your own computer. Whether a subscription may be used through a program you give to others is for Anthropic's terms to say, not Enkidu.
 - The model sees only Enkidu's own instructions and your messages. The program runs in an empty folder under `state/claude/` with its tools, skills, memory, settings and `CLAUDE.md` files switched off, and the variables that a running Claude Code leaves for the programs it starts are removed.
-- Enkidu's tools work on Claude models as on any other, with the same approvals and policy, and a picture a tool returns reaches the model too. The program is shown the tools' schemas by a local MCP endpoint of the service at `/mcp`, which lists them and runs none: when the model calls one, Enkidu ends the program, runs the call itself and starts it again with the result. The endpoint takes only a token made for the reply being made, which stops working when the reply ends. The API's token does not open it, and its token does not open the API. The program's own tools stay switched off.
+- Enkidu's tools work on Claude models as on any other, with the same approvals and policy, and a picture a tool returns reaches the model too. The program is shown the tools' schemas by a local MCP endpoint of the service at `/mcp`, which lists them and runs none: when the model calls one, Enkidu ends the program, runs the call itself and starts it again with the result. The endpoint takes only a token made for the reply being made, which stops working when the reply ends. The API's token does not open it, and its token does not open the API. The program's own tools stay switched off. If the program cannot reach the endpoint, the reply fails with `provider_error` instead of the model answering as if it had no tools.
 - No prices are recorded for Claude replies, as the program reports only an estimate at list prices, and a subscription is not billed by the token. The tokens are recorded. No reasoning levels are offered, and a request to skip reasoning is ignored. The context length is not known, so a long chat is summarized at a standard length.
 - Each reply costs about a thousand tokens of the program's own instructions, and the tools' schemas, besides the chat.
 - A reply that fails because of the account, such as a limit reached or no credit, ends the turn with `rate_limited` or `insufficient_credit` and Claude's own words. Enkidu does not try again by itself.

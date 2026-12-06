@@ -186,6 +186,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
+| `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
@@ -201,6 +202,7 @@ Before a tool runs, your policy decides. It is the file `policies/default.yaml` 
 tools:
   read_file: allow
   load_skill: allow
+  memory: ask
   web_search: allow
   write_file: ask
   edit_file: ask
@@ -208,7 +210,7 @@ tools:
   web_fetch: ask
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about, except `load_skill`, which is allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, which is allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
 
@@ -302,7 +304,7 @@ Search before you answer. Give every claim a link, and say so when you found non
 | `description` | Required, one line of up to 1024 characters |
 | `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
 | `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
-| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` besides, so a skill still works. `tools: []` leaves it with `load_skill` alone. Any other tool is refused as if it did not exist |
+| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` and `memory` besides, so a skill still works and the agent can still learn. `tools: []` leaves it with `load_skill` and `memory` alone. Any other tool is refused as if it did not exist |
 
 Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals).
 
@@ -316,6 +318,23 @@ enkidu chat --agent researcher Start a new chat with an agent
 ```
 
 A chat keeps its agent for good, so its history stays with that agent. That is why `/agent` and `--agent` start a new chat, and why `--agent` cannot be combined with `--resume`. A resumed chat says which agent it has. If the agent's folder has been removed, the lead agent answers and the chat says so. The folders are read again for every message, so an edit to an agent applies to the next message of its chats, including the tools it may use.
+
+## Memory
+
+An agent can keep what is worth knowing in later chats. The `memory` tool saves one line at a time in one of two places: your `USER.md`, for facts about you that any agent should know, and the answering agent's own `agents/<name>/MEMORY.md`, for how that agent should work. Both are sent to the model with every message, `USER.md` after `ENKIDU.md` and the agent's memory after its instructions, so a line saved now is known from the next message on.
+
+The tool asks you first, whatever the chat. The question shows the change as lines removed and added:
+
+```
+Add to the memory of the agent writer, in agents/writer/MEMORY.md:
++ - Answers in French
+```
+
+Answer for the rest of the chat to stop being asked, or set `memory: allow` in the [policy](#approvals) to stop for good. `memory: deny` turns it off.
+
+Memory is kept as one line each, starting with `- `. Saving adds one at the end. The model can change or drop a line by naming part of it, which must fit exactly one line. Only lines that start with `- ` can be changed or dropped, so what you wrote in `USER.md` by hand, such as a heading or a paragraph, is never touched. A line already saved is not added again. Edit the files yourself whenever you like; they are plain text.
+
+Each file may hold up to 6000 characters, about 1500 tokens, since all of it goes with every message. A save that would pass that is refused and the model is told to replace or drop older lines first. A file that is over the limit because you wrote it so can still be shortened.
 
 ## Models
 
@@ -409,6 +428,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
 | `~/.enkidu/skills/<name>/SKILL.md` | Your skills (see [Skills](#skills)) |
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
+| `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |

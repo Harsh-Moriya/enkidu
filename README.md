@@ -463,7 +463,7 @@ A message may carry up to 8 pictures of PNG, JPEG, GIF or WebP, up to 5 MB each 
 The message in `GET /v1/conversations/{id}` and in the `message.created` event then has `images`, each with `id`, `mediaType` and `bytes` (the size). The picture itself is at `GET /v1/conversations/{id}/images/{imageId}`, with its own type as `Content-Type`.
 
 ```json
-{"items":[{"id":"openrouter:deepseek/deepseek-v4.1-flash","provider":"openrouter","name":"DeepSeek: DeepSeek V4.1 Flash","contextLength":1048576,"promptPrice":0.0503000000,"completionPrice":0.48000000,"reasoning":{"mandatory":false,"levels":["off","low","high","max"],"defaultLevel":"high"},"available":true}],"defaultModel":"openrouter:deepseek/deepseek-v4.1-flash"}
+{"items":[{"id":"openrouter:deepseek/deepseek-v4.1-flash","provider":"openrouter","name":"DeepSeek: DeepSeek V4.1 Flash","contextLength":1048576,"promptPrice":0.0503000000,"completionPrice":0.48000000,"reasoning":{"mandatory":false,"levels":["off","low","high","max"],"defaultLevel":"high"},"available":true,"acceptsImages":true}],"defaultModel":"openrouter:deepseek/deepseek-v4.1-flash"}
 ```
 
 `PATCH /v1/conversations/{id}` with a `model` and a `reasoning` level sets them for the chat's next turn. An empty string goes back to the default, and `null` or leaving it out keeps what is set, except that a new `model` clears the level unless one comes with it. The choice is checked against the list: a model that is not listed or cannot call tools, or a level the model does not allow, is refused with `400` and a message saying why. When the list cannot be fetched at all, a well formed choice is accepted as sent.

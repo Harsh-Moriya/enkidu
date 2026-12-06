@@ -59,7 +59,7 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Equal(0, first.ExitCode);
         Assert.Contains($"> {Reply}", first.Output);
         // The service was given the key and the address, and sends what was said before with each message.
-        var (authorization, body) = _openRouter.Requests.Last();
+        var (authorization, body) = _openRouter.Requests.Last(request => !request.Body.Contains("You write titles", StringComparison.Ordinal));
         Assert.Equal("Bearer test-key", authorization);
         using var asked = JsonDocument.Parse(body);
         // The built-in model is asked not to reason, which the service reads from its settings.
@@ -143,6 +143,65 @@ public sealed class ChatTests : IAsyncLifetime
 
         Assert.Equal(1, chat.ExitCode);
         Assert.Contains("enkidu: The service did not start. enkidu could not run:", chat.Errors);
+    }
+
+    [Fact]
+    public async Task Earlier_chats_are_listed_found_renamed_exported_resumed_archived_and_deleted()
+    {
+        await RunAsync("pumpkin soup\n/exit\n", []);
+
+        var listed = await RunAsync("", ["chats", "list"]);
+        var id = listed.Output.Split("  ")[0];
+        Assert.Equal(0, listed.ExitCode);
+        Assert.Matches("^[0-9a-f]{8}$", id);
+        Assert.Contains("pumpkin soup", (await RunAsync("", ["chats", "search", "PUMPKIN", "sou"])).Output);
+        Assert.Contains("No chat matches.", (await RunAsync("", ["chats", "search", "zucchini"])).Output);
+        var noWords = await RunAsync("", ["chats", "search", "--", "--"]);
+        Assert.Equal(1, noWords.ExitCode);
+        Assert.Contains("at least one word", noWords.Errors);
+
+        var renamed = await RunAsync("", ["chats", "rename", id, "Soup", "notes"]);
+        Assert.Contains("Renamed to \"Soup notes\".", renamed.Output);
+        var file = Path.Combine(Root, "soup.md");
+        var exported = await RunAsync("", ["chats", "export", id, "--output", file]);
+        Assert.Equal(0, exported.ExitCode);
+        var markdown = File.ReadAllText(file);
+        Assert.StartsWith("# Soup notes\n", markdown);
+        Assert.Contains($"## You\n\npumpkin soup\n\n## Enkidu\n\n{Reply}\n", markdown);
+        var again = await RunAsync("", ["chats", "export", id, "--output", file]);
+        Assert.Equal(1, again.ExitCode);
+        Assert.Contains("already exists", again.Errors);
+        Assert.Contains("# Soup notes", (await RunAsync("", ["chats", "export", id])).Output);
+
+        var resumed = await RunAsync("more soup\n/exit\n", ["chat", "--resume", id]);
+        Assert.Equal(0, resumed.ExitCode);
+        Assert.StartsWith(
+            $"Type a message. /help lists the commands, and /exit leaves.\nResuming: Soup notes\n> pumpkin soup\n{Reply}\n> {Reply}\n",
+            resumed.Output.Replace("\r\n", "\n"));
+        var asked = _openRouter.Requests.Last(request => !request.Body.Contains("You write titles", StringComparison.Ordinal)).Body;
+        Assert.Contains("pumpkin soup", asked);
+        Assert.Contains("more soup", asked);
+        var latest = await RunAsync("/exit\n", ["--resume"]);
+        Assert.Contains("Resuming: Soup notes", latest.Output);
+
+        Assert.Contains("Archived", (await RunAsync("", ["chats", "archive", id])).Output);
+        Assert.Contains("There are no chats.", (await RunAsync("", ["chats", "list"])).Output);
+        Assert.Contains("[archived]", (await RunAsync("", ["chats", "list", "--archived"])).Output);
+        var both = await RunAsync("", ["chats", "list", "--archived", "--all"]);
+        Assert.Equal(1, both.ExitCode);
+        Assert.Contains("not both", both.Errors);
+        await RunAsync("", ["chats", "unarchive", id]);
+        Assert.Contains("Soup notes", (await RunAsync("", ["chats", "list"])).Output);
+
+        var asking = await RunAsync("", ["chats", "delete", id]);
+        Assert.Equal(1, asking.ExitCode);
+        Assert.Contains("--yes", asking.Errors);
+        Assert.Contains("Deleted", (await RunAsync("", ["chats", "delete", id, "--yes"])).Output);
+        Assert.Contains("There are no chats.", (await RunAsync("", ["chats", "list", "--all"])).Output);
+        var gone = await RunAsync("", ["chats", "rename", id, "x"]);
+        Assert.Equal(1, gone.ExitCode);
+        Assert.Contains("No chat has an id ending in", gone.Errors);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(

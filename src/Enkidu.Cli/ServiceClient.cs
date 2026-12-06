@@ -82,6 +82,58 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.Conversation, cancellationToken))!;
     }
 
+    /// <param name="archived">One of <see cref="ArchiveFilters"/>.</param>
+    /// <param name="query">Words to look for; null lists the chats without searching.</param>
+    /// <exception cref="ServiceException">The query holds no word, or the service refused the request.</exception>
+    public async Task<IReadOnlyList<ConversationSummary>> ListConversationsAsync(
+        string archived, string? query, int limit, CancellationToken cancellationToken)
+    {
+        var address = $"{ApiV1.Conversations}?archived={archived}&limit={limit}"
+            + (query is null ? "" : $"&query={Uri.EscapeDataString(query)}");
+        using var response = await _http.GetAsync(address, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.BadRequest && query is not null)
+        {
+            throw new ServiceException("A search needs at least one word to look for.");
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ConversationList, cancellationToken))!.Items;
+    }
+
+    public async Task<ConversationDetail> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Conversation(conversationId), cancellationToken);
+        RequireChat(response, conversationId);
+        return (await response.Content.ReadFromJsonAsync(Json.ConversationDetail, cancellationToken))!;
+    }
+
+    public async Task<ConversationSummary> UpdateConversationAsync(
+        Guid conversationId, UpdateConversationRequest change, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PatchAsJsonAsync(
+            ApiV1.Conversation(conversationId), change, Json.UpdateConversationRequest, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            throw new ServiceException("A title is one line of text, up to 200 characters.");
+        }
+
+        RequireChat(response, conversationId);
+        return (await response.Content.ReadFromJsonAsync(Json.ConversationSummary, cancellationToken))!;
+    }
+
+    public async Task DeleteConversationAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.DeleteAsync(ApiV1.Conversation(conversationId), cancellationToken);
+        RequireChat(response, conversationId);
+    }
+
+    public async Task<string> ExportConversationAsync(Guid conversationId, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Export(conversationId), cancellationToken);
+        RequireChat(response, conversationId);
+        return await response.Content.ReadAsStringAsync(cancellationToken);
+    }
+
     public async Task<PostMessageResponse> PostMessageAsync(Guid conversationId, string content, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsJsonAsync(
@@ -209,6 +261,24 @@ internal sealed class ServiceClient : IDisposable
         {
             return false;
         }
+    }
+
+    // A chat that is not there, or that is busy, is explained in the user's terms.
+    private void RequireChat(HttpResponseMessage response, Guid conversationId)
+    {
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            response.Dispose();
+            throw new ServiceException($"There is no chat {conversationId}.");
+        }
+
+        if (response.StatusCode == HttpStatusCode.Conflict)
+        {
+            response.Dispose();
+            throw new ServiceException("That chat has a reply in progress. Cancel it first.");
+        }
+
+        Require(response);
     }
 
     private void Require(HttpResponseMessage response)

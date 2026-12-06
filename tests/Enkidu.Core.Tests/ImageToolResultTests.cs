@@ -166,6 +166,35 @@ public sealed class ImageToolResultTests : IDisposable
     }
 
     [Fact]
+    public void A_tool_result_without_pictures_keeps_the_data_it_always_had()
+    {
+        var id = _store.Conversations.Create(spaceId: null).Id;
+        var turn = _store.Conversations.PostMessage(id, "hi")!.TurnId;
+        var message = Guid.NewGuid();
+
+        _store.Conversations.CompleteTool(id, new ToolCompletedData(message, turn, "call-1", "read_file", false, "words"), []);
+
+        using var connection = _store.Database.Open();
+        Assert.Equal(
+            """{"callId":"call-1","tool":"read_file","failed":false}""",
+            connection.ExecuteScalar<string>("SELECT data FROM messages WHERE id = @message", new { message }));
+    }
+
+    [Fact]
+    public void Pictures_whose_result_could_not_be_stored_are_not_left_behind()
+    {
+        var id = _store.Conversations.Create(spaceId: null).Id;
+        var result = new ToolCompletedData(Guid.NewGuid(), _store.Conversations.PostMessage(id, "hi")!.TurnId, "call-1", "read_file", false, "words");
+        _store.Conversations.CompleteTool(id, result, [new ToolImage(ImageRules.Png, TestImages.Png)]);
+        var kept = Directory.GetFiles(_store.AttachmentsDirectory, "*", SearchOption.AllDirectories);
+
+        // The same message id cannot be stored twice.
+        Assert.ThrowsAny<Exception>(() => _store.Conversations.CompleteTool(id, result, [new ToolImage(ImageRules.Jpeg, TestImages.Jpeg)]));
+
+        Assert.Equal(kept, Directory.GetFiles(_store.AttachmentsDirectory, "*", SearchOption.AllDirectories));
+    }
+
+    [Fact]
     public async Task Deleting_the_conversation_deletes_the_pictures_its_tools_returned()
     {
         await File.WriteAllBytesAsync(Path.Combine(_folder, "pic.png"), TestImages.Png, Cancellation);

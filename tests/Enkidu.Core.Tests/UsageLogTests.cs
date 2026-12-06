@@ -65,9 +65,9 @@ public sealed class UsageLogTests : IDisposable
         var lead = _store.Conversations.Create(spaceId: null);
         var named = _store.Conversations.Create(spaceId: null, workingDirectory: null, writer);
         _store.Library.NameIfUnnamed(lead.Id, "Planning");
-        Log.Record(lead.Id, null, UsagePurposes.Reply, "p:big", new ModelUsage(1000, 100, 0.01, 200));
+        Log.Record(lead.Id, null, UsagePurposes.Reply, "p:z-big", new ModelUsage(1000, 100, 0.01, 200));
         Log.Record(lead.Id, null, UsagePurposes.Title, "p:small", new ModelUsage(50, 5, 0.0001));
-        Log.Record(named.Id, null, UsagePurposes.Reply, "p:big", new ModelUsage(300, 30, 0.003));
+        Log.Record(named.Id, null, UsagePurposes.Reply, "p:z-big", new ModelUsage(300, 30, 0.003));
 
         var day = Log.Summarize(UsageDimensions.Day, Today, Today);
         var agent = Log.Summarize(UsageDimensions.Agent, Today, Today).Groups;
@@ -78,7 +78,7 @@ public sealed class UsageLogTests : IDisposable
         Assert.Equal(Today.ToString("yyyy-MM-dd"), Assert.Single(day.Groups).Key);
         Assert.Equal((3L, 1350L, 135L, 200L, 0.0131), (day.Total.Calls, day.Total.InputTokens, day.Total.OutputTokens, day.Total.CachedTokens, Math.Round(day.Total.CostUsd!.Value, 6)));
         Assert.Equal([("", 2L), (writer.ToString(), 1L)], agent.Select(group => (group.Key, group.Calls)));
-        Assert.Equal([("p:big", 2L), ("p:small", 1L)], model.Select(group => (group.Key, group.Calls)));
+        Assert.Equal([("p:z-big", 2L), ("p:small", 1L)], model.Select(group => (group.Key, group.Calls)));
         Assert.Equal([(lead.Id.ToString(), "Planning", 2L), (named.Id.ToString(), null, 1L)], chat.Select(group => (group.Key, group.Label, group.Calls)));
         Assert.Equal([("reply", 2L), ("title", 1L)], purpose.Select(group => (group.Key, group.Calls)));
     }
@@ -106,7 +106,7 @@ public sealed class UsageLogTests : IDisposable
         foreach (var instant in instants)
         {
             _time.Set(instant);
-            Log.Record(chat.Id, null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, 0.1));
+            Log.Record(chat.Id, null, UsagePurposes.Reply, "p:m", new ModelUsage(instant.Day == 6 ? 500 : 1, 1, 0.1));
         }
 
         var local = instants.Select(instant => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZoneInfo.Local).DateTime)).ToArray();

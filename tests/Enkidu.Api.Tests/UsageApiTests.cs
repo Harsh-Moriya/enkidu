@@ -59,6 +59,16 @@ public sealed class UsageApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_range_of_a_single_day_is_allowed()
+    {
+        var today = $"{DateOnly.FromDateTime(DateTime.Now):yyyy-MM-dd}";
+
+        var report = await ReportAsync($"?from={today}&to={today}");
+
+        Assert.Equal((today, today), (report.From, report.To));
+    }
+
+    [Fact]
     public async Task What_an_agent_that_has_since_been_removed_spent_is_still_listed_under_its_id()
     {
         var writer = await AgentAsync("writer");

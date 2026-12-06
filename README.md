@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), or by the Claude Code program if you have it installed, and the OpenRouter models can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), or by the Claude Code program if you have it installed, and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
@@ -307,9 +307,9 @@ How it works, and what to know before you use it:
 - Enkidu starts the program for each reply and talks to it, as you would at a terminal. It does not read Claude Code's sign-in or send anything to Anthropic itself: the program signs in as it always does, with your subscription or whatever its environment gives it. Variables such as `ANTHROPIC_API_KEY` that Enkidu is started with are passed on to the program, so a key set for it is used. If the program is signed out, the turn fails with `provider_auth`: run `claude` in a terminal and sign in.
 - This is meant for your own use on your own computer. Whether a subscription may be used through a program you give to others is for Anthropic's terms to say, not Enkidu.
 - The model sees only Enkidu's own instructions and your messages. The program runs in an empty folder under `state/claude/` with its tools, skills, memory, settings and `CLAUDE.md` files switched off, and the variables that a running Claude Code leaves for the programs it starts are removed.
-- Enkidu's tools are not available on Claude models yet. Such a chat answers from the conversation alone, and tool calls and results from earlier turns on other models are shown to it as text.
+- Enkidu's tools work on Claude models as on any other, with the same approvals and policy, and a picture a tool returns reaches the model too. The program is shown the tools' schemas by a local MCP endpoint of the service at `/mcp`, which lists them and runs none: when the model calls one, Enkidu ends the program, runs the call itself and starts it again with the result. The endpoint takes only a token made for the reply being made, which stops working when the reply ends. The API's token does not open it, and its token does not open the API. The program's own tools stay switched off.
 - No prices are recorded for Claude replies, as the program reports only an estimate at list prices, and a subscription is not billed by the token. The tokens are recorded. No reasoning levels are offered, and a request to skip reasoning is ignored. The context length is not known, so a long chat is summarized at a standard length.
-- Each reply costs about a thousand tokens of the program's own instructions, besides the chat.
+- Each reply costs about a thousand tokens of the program's own instructions, and the tools' schemas, besides the chat.
 - A reply that fails because of the account, such as a limit reached or no credit, ends the turn with `rate_limited` or `insufficient_credit` and Claude's own words. Enkidu does not try again by itself.
 - If the program is not installed, `enkidu models` marks the Claude models `[not installed]` and a turn on one fails with `provider_not_installed`.
 

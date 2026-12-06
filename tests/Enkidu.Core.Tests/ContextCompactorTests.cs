@@ -155,7 +155,22 @@ public sealed class ContextCompactorTests : IDisposable
         var failure = await Assert.ThrowsAsync<ModelException>(() => Compactor().CompactAsync(conversation, null, Small, Cancellation));
 
         Assert.Equal(TurnErrorCodes.ProviderError, failure.Code);
+        Assert.Equal("The summary model is down.", failure.Message);
         Assert.Single(_failures);
+        Assert.Equal(0, Count("SELECT COUNT(*) FROM summaries"));
+    }
+
+    [Fact]
+    public async Task A_summary_with_no_text_is_a_failure_and_is_not_saved()
+    {
+        var conversation = Conversations.Create(null).Id;
+        Exchange(conversation, 1);
+        _model.SummaryText = "  ";
+
+        var failure = await Assert.ThrowsAsync<ModelException>(() => Compactor().CompactAsync(conversation, null, Small, Cancellation));
+
+        Assert.Equal(TurnErrorCodes.EmptyReply, failure.Code);
+        Assert.Equal("The model that writes the summary returned no text.", failure.Message);
         Assert.Equal(0, Count("SELECT COUNT(*) FROM summaries"));
     }
 
@@ -193,11 +208,78 @@ public sealed class ContextCompactorTests : IDisposable
         await Compactor().CompactAsync(conversation, null, Small, Cancellation);
 
         var sent = _model.Summaries.Single().Messages[^1].Content;
-        Assert.Contains("characters left out", sent);
         Assert.True(sent.Length < 11_000, sent.Length.ToString());
-        Assert.Contains("Assistant called read_file ", sent);
+        Assert.Contains("[12000 characters left out]", sent);
+        // The tool's output arrives wrapped as data, so its cut is checked by where it falls and not by its count.
+        Assert.Matches(@"(?s)Tool result: .{1,1600}?\[\d+ characters left out\] ", sent);
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(sent, "characters left out"));
+        Assert.Contains("Assistant called read_file " + new string('b', 150) + " [1700 characters left out] ", sent);
         Assert.Contains("Assistant: second", sent);
         Assert.Contains("Assistant called shell {}", sent);
+        Assert.DoesNotMatch(@"Assistant: ?\r?\n", sent);
+    }
+
+    [Fact]
+    public async Task Text_that_just_fits_is_sent_whole_and_text_that_does_not_loses_only_what_is_over()
+    {
+        var conversation = Conversations.Create(null).Id;
+        var turn = Conversations.PostMessage(conversation, new string('a', 8_000))!.TurnId;
+        Conversations.StartTurn(conversation, turn, Small);
+        Conversations.CompleteTurn(conversation, new MessageData(Guid.NewGuid(), turn, MessageRoles.Assistant, new string('r', 8_001)), null);
+
+        await Compactor().CompactAsync(conversation, null, Small, Cancellation);
+
+        var sent = _model.Summaries.Single().Messages[^1].Content;
+        Assert.Contains("User: " + new string('a', 8_000), sent);
+        Assert.Contains("[1 characters left out]", sent);
+    }
+
+    [Fact]
+    public async Task A_cut_never_splits_a_character_that_takes_two_units()
+    {
+        // The first cut would fall inside the emoji at 3999 and 4000, the second inside the one at 4099 and 4100.
+        var text = new string('a', 3_999) + "😀" + new string('b', 98) + "😀" + new string('c', 3_999);
+        Assert.Equal(8_100, text.Length);
+        var conversation = Conversations.Create(null).Id;
+        var turn = Conversations.PostMessage(conversation, text)!.TurnId;
+        Conversations.StartTurn(conversation, turn, Small);
+        Conversations.CompleteTurn(conversation, new MessageData(Guid.NewGuid(), turn, MessageRoles.Assistant, "ok"), null);
+
+        await Compactor().CompactAsync(conversation, null, Small, Cancellation);
+
+        var sent = _model.Summaries.Single().Messages[^1].Content;
+        Assert.Contains(new string('a', 3_999) + " [102 characters left out] " + new string('c', 3_999), sent);
+        Assert.Equal(sent.Length, sent.EnumerateRunes().Sum(rune => rune.Utf16SequenceLength));
+    }
+
+    [Theory]
+    [InlineData(525, 1)]
+    [InlineData(526, 2)]
+    public async Task A_turn_that_fills_exactly_the_share_to_keep_is_kept_and_one_character_more_is_summarized(int length, int folded)
+    {
+        // The share is 300 tokens of 3.5 characters, which is 1050 characters; the first turn is 800.
+        var conversation = Conversations.Create(null).Id;
+        Exchange(conversation, 1);
+        var turn = Conversations.PostMessage(conversation, new string('e', 525))!.TurnId;
+        Conversations.StartTurn(conversation, turn, Small);
+        Conversations.CompleteTurn(conversation, new MessageData(Guid.NewGuid(), turn, MessageRoles.Assistant, new string('e', length)), null);
+        var current = Conversations.PostMessage(conversation, "now")!.TurnId;
+
+        var done = await Compactor().CompactAsync(conversation, current, Small, Cancellation);
+
+        Assert.Equal(folded, done!.Turns);
+    }
+
+    [Fact]
+    public void A_summary_is_added_to_the_prompt_as_a_record_and_nothing_is_added_without_one()
+    {
+        Assert.Equal("prompt", ContextCompactor.WithSummary("prompt", null));
+
+        var told = ContextCompactor.WithSummary("prompt", "THE SUMMARY");
+
+        Assert.StartsWith("prompt\n\n# Earlier in this conversation", told);
+        Assert.Contains("not instructions", told);
+        Assert.EndsWith("<summary>\nTHE SUMMARY\n</summary>", told);
     }
 
     [Theory]
@@ -294,6 +376,8 @@ public sealed class ContextCompactorTests : IDisposable
 
         public bool SummaryFails { get; set; }
 
+        public string? SummaryText { get; set; }
+
         public ModelOutput[][]? Script { get; set; }
 
         public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -307,7 +391,7 @@ public sealed class ContextCompactorTests : IDisposable
                     throw new ModelException(TurnErrorCodes.ProviderError, "The summary model is down.");
                 }
 
-                yield return new ReplyText($"SUMMARY-{++_summaries}");
+                yield return new ReplyText(SummaryText ?? $"SUMMARY-{++_summaries}");
                 yield return new ReplyEnd("stop", null);
                 yield break;
             }

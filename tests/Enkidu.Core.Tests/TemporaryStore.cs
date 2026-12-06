@@ -64,7 +64,8 @@ internal sealed class TemporaryStore : IDisposable
         (folder, _) => $"Working in {folder}.",
         compactor,
         AcceptsImages,
-        AgentFor);
+        AgentFor,
+        new UsageLog(Database, TimeProvider.System));
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 

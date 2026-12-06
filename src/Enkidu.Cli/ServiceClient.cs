@@ -123,6 +123,16 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.AgentList, cancellationToken))!;
     }
 
+    /// <param name="by">One of <see cref="UsageDimensions"/>.</param>
+    /// <param name="from">The first day of the range; the service takes the last thirty days when null.</param>
+    public async Task<UsageReport> GetUsageAsync(string by, DateOnly? from, CancellationToken cancellationToken)
+    {
+        var address = $"{ApiV1.Usage}?by={by}" + (from is null ? "" : $"&from={from.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)}");
+        using var response = await _http.GetAsync(address, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.UsageReport, cancellationToken))!;
+    }
+
     public async Task<SkillList> ListSkillsAsync(CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Skills, cancellationToken);

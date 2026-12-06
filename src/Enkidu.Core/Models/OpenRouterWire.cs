@@ -35,7 +35,7 @@ internal sealed record SearchRequest(
 internal sealed record WirePlugin(string Id, int MaxResults);
 
 /// <summary>What of the answer to a <see cref="SearchRequest"/> is used: the pages the search found.</summary>
-internal sealed record SearchResponse(IReadOnlyList<SearchChoice>? Choices, ChunkError? Error);
+internal sealed record SearchResponse(IReadOnlyList<SearchChoice>? Choices, ChunkError? Error, ChunkUsage? Usage = null);
 
 internal sealed record SearchChoice(SearchMessage? Message);
 
@@ -56,7 +56,13 @@ internal sealed record ToolCallDelta(int Index, string? Id, FunctionDelta? Funct
 
 internal sealed record FunctionDelta(string? Name, string? Arguments);
 
-internal sealed record ChunkUsage(long PromptTokens, long CompletionTokens, double? Cost);
+internal sealed record ChunkUsage(long PromptTokens, long CompletionTokens, double? Cost, PromptDetails? PromptTokensDetails = null)
+{
+    public ModelUsage ToModelUsage() => new(PromptTokens, CompletionTokens, Cost, PromptTokensDetails?.CachedTokens);
+}
+
+/// <param name="CachedTokens">How many prompt tokens the provider read from its cache; absent when it does not say.</param>
+internal sealed record PromptDetails(long? CachedTokens);
 
 /// <param name="Code">Usually an HTTP status number.</param>
 /// <param name="Message">OpenRouter's explanation.</param>

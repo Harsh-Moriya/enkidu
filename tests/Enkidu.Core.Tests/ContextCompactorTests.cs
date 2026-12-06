@@ -195,6 +195,25 @@ public sealed class ContextCompactorTests : IDisposable
     }
 
     [Fact]
+    public async Task Each_request_for_a_summary_is_counted_as_a_call_of_the_conversation_with_the_summary_model()
+    {
+        var conversation = Conversations.Create(null).Id;
+        for (var n = 1; n <= 8; n++)
+        {
+            Exchange(conversation, n, new string('y', 20_000));
+        }
+
+        _model.SummaryUsage = new ModelUsage(500, 40, 0.002);
+        await Compactor(new UsageLog(_store.Database, TimeProvider.System)).CompactAsync(conversation, null, Small, Cancellation);
+
+        using var connection = _store.Database.Open();
+        var rows = connection.Query<(string Purpose, string Model, long Input, Guid? Turn)>(
+            "SELECT purpose, model, input_tokens, turn_id FROM usage WHERE conversation_id = @conversation", new { conversation }).ToList();
+        Assert.Equal(_model.Summaries.Count, rows.Count);
+        Assert.All(rows, row => Assert.Equal(("summary", Cheap, 500L, (Guid?)null), (row.Purpose, row.Model, row.Input, row.Turn)));
+    }
+
+    [Fact]
     public async Task A_long_chat_is_summarized_in_batches_each_starting_from_the_summary_before_it()
     {
         var conversation = Conversations.Create(null).Id;
@@ -396,12 +415,13 @@ public sealed class ContextCompactorTests : IDisposable
         return turn;
     }
 
-    private ContextCompactor Compactor() => new(
+    private ContextCompactor Compactor(UsageLog? usage = null) => new(
         Conversations,
         _model,
         CatalogModels.Of(CatalogModels.Entry(Small, context: 1_000), CatalogModels.Entry(Cheap), CatalogModels.Entry(CatalogModels.Silent, context: null)),
         Cheap,
-        (_, error) => _failures.Add(error));
+        (_, error) => _failures.Add(error),
+        usage);
 
     private int Count(string sql) => Count<int>(sql, null);
 
@@ -425,6 +445,8 @@ public sealed class ContextCompactorTests : IDisposable
 
         public string? SummaryText { get; set; }
 
+        public ModelUsage? SummaryUsage { get; set; }
+
         public ModelOutput[][]? Script { get; set; }
 
         public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -439,7 +461,7 @@ public sealed class ContextCompactorTests : IDisposable
                 }
 
                 yield return new ReplyText(SummaryText ?? $"SUMMARY-{++_summaries}");
-                yield return new ReplyEnd("stop", null);
+                yield return new ReplyEnd("stop", SummaryUsage);
                 yield break;
             }
 

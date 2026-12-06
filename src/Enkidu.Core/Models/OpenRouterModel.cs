@@ -130,7 +130,7 @@ public sealed class OpenRouterModel(
 
             if (chunk.Usage is { } counted)
             {
-                usage = new ModelUsage(counted.PromptTokens, counted.CompletionTokens, counted.Cost);
+                usage = counted.ToModelUsage();
             }
 
             if (choice?.Delta?.Content is { Length: > 0 } text)

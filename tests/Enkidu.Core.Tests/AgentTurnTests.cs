@@ -47,6 +47,31 @@ public sealed class AgentTurnTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_a_tool_spends_on_a_model_is_counted_with_the_turn_and_the_agent_of_the_chat()
+    {
+        Add("searcher", "");
+        var searching = new Tool(
+            new ToolDefinition("search", "Searches.", JsonElement.Parse("""{"type":"object"}""")),
+            (_, _) => new ToolIntent("search"),
+            (_, context, _) =>
+            {
+                context.Spent!(UsagePurposes.Search, "p:search", new ModelUsage(40, 2, 0.0085));
+                return Task.FromResult<ToolOutput>("found");
+            });
+        var model = new ListedModel([Calls("c1", "search", "{}"), new ReplyEnd("tool_calls", null)], Says("done"));
+        var runner = Runner(model, searching);
+        var agent = IdOf("searcher");
+        var chat = Conversations.Create(spaceId: null, workingDirectory: null, agent);
+
+        await AnswerAsync(runner, chat.Id, "go");
+
+        using var connection = _store.Database.Open();
+        var row = connection.QuerySingle<(string Purpose, string Model, string Agent, string Turn)>("SELECT purpose, model, agent_id, turn_id FROM usage");
+        Assert.Equal((UsagePurposes.Search, "p:search", agent), (row.Purpose, row.Model, Guid.Parse(row.Agent)));
+        Assert.Equal(connection.ExecuteScalar<string>("SELECT id FROM turns"), row.Turn);
+    }
+
+    [Fact]
     public async Task An_agent_with_a_tools_list_is_offered_those_and_load_skill_and_memory_and_nothing_else_can_be_called()
     {
         Add("careful", "tools: [alpha]");

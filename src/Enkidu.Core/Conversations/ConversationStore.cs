@@ -450,6 +450,9 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
                 WHERE id = @TurnId
                 """,
                 new { usage.InputTokens, usage.OutputTokens, usage.CostUsd, reply.TurnId });
+            write.Execute(
+                UsageLog.InsertSql,
+                UsageLog.Parameters(conversationId, reply.TurnId, UsagePurposes.Reply, model: null, usage, write.Now));
         }
     }
 

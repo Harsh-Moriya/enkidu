@@ -140,6 +140,19 @@ public sealed class OpenRouterModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_tokens_the_provider_read_from_its_cache_are_reported_with_the_usage()
+    {
+        _stub.Streams(
+            """{"choices":[{"delta":{"content":"Hi"},"finish_reason":"stop"}]}""",
+            """{"choices":[],"usage":{"prompt_tokens":30,"completion_tokens":1,"cost":0.001,"prompt_tokens_details":{"cached_tokens":24}}}""",
+            "[DONE]");
+
+        var outputs = await ReplyAsync(Question);
+
+        Assert.Equal([new ReplyText("Hi"), new ReplyEnd("stop", new ModelUsage(30, 1, 0.001, 24))], outputs);
+    }
+
+    [Fact]
     public async Task A_failure_that_keeps_happening_is_reported_after_four_attempts()
     {
         for (var attempt = 0; attempt < 4; attempt++)

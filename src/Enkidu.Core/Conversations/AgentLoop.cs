@@ -23,7 +23,8 @@ public sealed class AgentLoop(
     Func<string?, AgentDefinition, string> instructions,
     ContextCompactor? compactor = null,
     Func<string, CancellationToken, Task<bool>>? acceptsImages = null,
-    Func<Guid?, AgentDefinition>? agents = null)
+    Func<Guid?, AgentDefinition>? agents = null,
+    UsageLog? usage = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -40,7 +41,12 @@ public sealed class AgentLoop(
         var definitions = tools.DefinitionsFor(offered);
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
-        var context = new ToolContext(turn.WorkingDirectory, sendsImages, offered, agent.Name);
+        var context = new ToolContext(
+            turn.WorkingDirectory,
+            sendsImages,
+            offered,
+            agent.Name,
+            usage is null ? null : (purpose, model, spent) => usage.Record(conversationId, turn.TurnId, purpose, model, spent));
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
         var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;

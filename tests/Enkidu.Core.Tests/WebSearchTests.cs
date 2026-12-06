@@ -30,7 +30,7 @@ public sealed class WebSearchTests : IDisposable
     {
         _stub.Answers(Found(("First", "https://a.test/1", "about one"), ("Second", "https://b.test/2", "about two")));
 
-        var found = await Search().SearchAsync("dotnet versions", 3, Cancellation);
+        var found = (await Search().SearchAsync("dotnet versions", 3, Cancellation)).Results;
 
         Assert.Equal(
             [new SearchResult("First", "https://a.test/1", "about one"), new SearchResult("Second", "https://b.test/2", "about two")],
@@ -44,6 +44,52 @@ public sealed class WebSearchTests : IDisposable
             {"role":"user","content":"dotnet versions"}],"plugins":[{"id":"web","max_results":3}],"max_tokens":16}
             """,
             body);
+    }
+
+    [Fact]
+    public async Task What_the_carrying_model_used_is_reported_with_what_was_found_and_the_tool_tells_the_caller()
+    {
+        const string Answer =
+            """
+            {"choices":[{"message":{"content":"OK","annotations":[{"type":"url_citation","url_citation":{"url":"https://a.test/1","title":"One","content":"x"}}]}}],
+            "usage":{"prompt_tokens":40,"completion_tokens":2,"cost":0.0085,"prompt_tokens_details":{"cached_tokens":8}}}
+            """;
+        _stub.Answers(Answer);
+        _stub.Answers(Answer);
+        var spent = new List<(string Purpose, string Model, ModelUsage Usage)>();
+
+        var answer = await Search().SearchAsync("q", 1, Cancellation);
+        var result = await new ToolRegistry(
+                [WebSearchTool.Create(Search().SearchAsync)], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory)
+            .RunAsync(
+                new ToolCall("1", "web_search", """{"query":"q"}"""),
+                new ToolContext(null, Spent: (purpose, model, usage) => spent.Add((purpose, model, usage))),
+                Guid.NewGuid(),
+                (_, _) => Task.FromResult<string?>(null),
+                Cancellation);
+
+        var expected = new ModelUsage(40, 2, 0.0085, 8);
+        Assert.Equal(("openrouter:vendor/cheap", expected), (answer.Model, answer.Usage));
+        Assert.False(result.Failed, result.Output);
+        Assert.Equal([(UsagePurposes.Search, "openrouter:vendor/cheap", expected)], spent);
+    }
+
+    [Fact]
+    public async Task A_search_whose_answer_has_no_usage_tells_the_caller_of_none()
+    {
+        _stub.Answers(Found(("T", "https://a.test/1", "x")));
+        var spent = new List<string>();
+
+        await new ToolRegistry(
+                [WebSearchTool.Create(Search().SearchAsync)], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory)
+            .RunAsync(
+                new ToolCall("1", "web_search", """{"query":"q"}"""),
+                new ToolContext(null, Spent: (purpose, _, _) => spent.Add(purpose)),
+                Guid.NewGuid(),
+                (_, _) => Task.FromResult<string?>(null),
+                Cancellation);
+
+        Assert.Empty(spent);
     }
 
     [Fact]
@@ -70,7 +116,7 @@ public sealed class WebSearchTests : IDisposable
             {"type":"url_citation","url_citation":{"url":"https://d.test/4","title":"Four","content":"z"}}]}}]}
             """);
 
-        var found = await Search().SearchAsync("q", 2, Cancellation);
+        var found = (await Search().SearchAsync("q", 2, Cancellation)).Results;
 
         Assert.Equal([new SearchResult("One", "https://a.test/1", "x"), new SearchResult("", "https://c.test/3", "")], found);
     }
@@ -143,7 +189,7 @@ public sealed class WebSearchTests : IDisposable
     {
         _stub.Answers(answer);
 
-        Assert.Empty(await Search().SearchAsync("q", 1, Cancellation));
+        Assert.Empty((await Search().SearchAsync("q", 1, Cancellation)).Results);
     }
 
     [Fact]

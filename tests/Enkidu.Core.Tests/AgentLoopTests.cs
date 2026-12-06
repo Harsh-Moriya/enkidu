@@ -79,6 +79,10 @@ public sealed class AgentLoopTests : IAsyncLifetime
         Assert.Equal(
             (30L, 12L, 0.001),
             connection.QueryFirst<(long, long, double)>("SELECT input_tokens, output_tokens, cost_usd FROM turns ORDER BY rowid"));
+        // Each step of the turn is a call of its own.
+        Assert.Equal(
+            [(10L, 5L, 0.001), (20L, 7L, (double?)null)],
+            connection.Query<(long, long, double?)>("SELECT input_tokens, output_tokens, cost_usd FROM usage WHERE purpose = 'reply' ORDER BY rowid"));
     }
 
     [Fact]

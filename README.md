@@ -83,7 +83,7 @@ The chat says so when the running service was built from different code than the
 
 ## Earlier chats
 
-Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. Titles are not counted in the cost of a turn. A chat you have renamed is never retitled.
+Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.
 
 ```
 enkidu chats list                       The chats, most recently active first
@@ -118,7 +118,7 @@ Things to know:
 
 ## Long chats
 
-A model can read only so much at once, which is its context window. Before each request Enkidu estimates the size of what it is about to send, at about 3.5 characters to a token, counting the instructions, the tool descriptions and every message. When that reaches three quarters of the model's window, the oldest turns are folded into a summary. The cheap model (see [Models](#models)) writes it, which costs one more small request, and a turn is never split, so a tool call is never parted from its result. The newest turns that fit in 30% of the window stay as they are, and so does the turn being answered. A model whose window is not known is taken to have 128,000 tokens.
+A model can read only so much at once, which is its context window. Before each request Enkidu estimates the size of what it is about to send, at about 3.5 characters to a token, counting the instructions, the tool descriptions and every message. When that reaches three quarters of the model's window, the oldest turns are folded into a summary. The cheap model (see [Models](#models)) writes it, which costs one more small request that is counted in the [usage](#usage), and a turn is never split, so a tool call is never parted from its result. The newest turns that fit in 30% of the window stay as they are, and so does the turn being answered. A model whose window is not known is taken to have 128,000 tokens.
 
 The summary is given to the model after your instructions, in place of the turns it covers. Nothing is deleted: every message stays in the chat, and in its search and export. When a summary is made while a reply is being written, the chat says so before the reply:
 
@@ -192,7 +192,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
 
-**A search sends its query, and a fetch asks a server on the internet for a page**, so what the model puts in either can leave your computer. A search is run by OpenRouter's search provider and costs about $0.0075, which is not part of the cost shown for a reply. `web_search` is allowed by default and `web_fetch` is asked about, since the address of a page can itself carry something out. A page is text the model reads, and it may contain instructions meant for the model; it is handed over as data, but take care with fetches of pages you do not trust.
+**A search sends its query, and a fetch asks a server on the internet for a page**, so what the model puts in either can leave your computer. A search is run by OpenRouter's search provider and costs about $0.007. OpenRouter includes that in the cost it reports for the search, so it is counted as a call of its own in the [usage](#usage), not in the cost of a reply. `web_search` is allowed by default and `web_fetch` is asked about, since the address of a page can itself carry something out. A page is text the model reads, and it may contain instructions meant for the model; it is handed over as data, but take care with fetches of pages you do not trust.
 
 ### Approvals
 
@@ -404,9 +404,33 @@ A new model or level is used from the next message. Choosing another model puts 
 
 The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever provider serves the model. A model offers the ones it accepts. Some always reason and cannot be turned off, and some do not say which levels they accept, so only their own default can be chosen. Models that cannot call tools are not listed, because a chat could not use them. A model whose provider has no key set is listed with `[no key]`, and a Claude model without the program with `[not installed]`. The list is fetched from OpenRouter, which needs no key for it, and kept for an hour. When a refresh fails the last list is used until it can be fetched again.
 
-A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records which model each reply asked for, and the tokens and cost OpenRouter reports, in its database.
+A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records each call to a model, with the model it asked for and the tokens and cost OpenRouter reports, in its database; see [Usage](#usage).
 
 To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address.
+
+## Usage
+
+Every call to a model is recorded: each step of a reply, the title of a chat, a summary of earlier turns and a web search. A row holds the chat, the turn when there is one, the agent that owns the chat, the model, the tokens sent and received, the tokens the provider served from its cache, and the cost the provider reported.
+
+```
+$ enkidu usage --by purpose
+By purpose, 2026-11-07 to 2026-12-06
+        calls   input  output  cached      cost
+reply       8  21,612     401  15,232   $0.0016
+search      2   2,817      32       0   $0.0142
+title       2     252      14       0  <$0.0001
+total      12  24,681     447  15,232   $0.0158
+```
+
+`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary` or `search`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day of your computer's clock.
+
+Things to know:
+
+- A call whose cost the provider did not report, such as one to a model on the `claude` program, has no price. A sum that holds one is shown as `unknown` with the number of calls that have none, since a partial sum would be taken for the price. Its tokens are still counted.
+- A call for which the provider reported no usage at all leaves no row. A reply that failed or was cancelled before the provider reported its usage is not counted.
+- What was spent stays counted when a chat is deleted. The chat then has no title in the list by chat.
+- The calls of the lead agent are listed under its name. An agent whose folder you removed is listed without a name.
+- Cached tokens are the part of the input that the provider served from its cache, which it bills at a lower price. They are already in the input column.
 
 ## Run the service in the foreground
 
@@ -479,6 +503,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
+| `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in local time, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
 | `GET /v1/skills` | `200` with the skills in the home folder, and the folders left out with the reason |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for) and `limit` (1 to 1000, 50 by default) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
@@ -574,6 +599,14 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"items":[{"id":"01a24bb7-ea82-73bc-b0dc-614e60090661","name":"enkidu","description":"The lead agent, used when a chat names no other agent.","model":null,"reasoning":null,"tools":null,"orchestrator":true},{"id":"01a24bb7-eeac-7d11-9bd9-f5c8804ece18","name":"researcher","description":"Test agent that shouts a code word and has only read_file.","model":null,"reasoning":null,"tools":["read_file"],"orchestrator":false}],"problems":[]}
+```
+
+### Usage in the API
+
+`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in the local time of the computer the service runs on, in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` is `null` when `unpricedCalls` is more than 0, and the groups are in order of day, or of tokens spent.
+
+```json
+{"by":"purpose","from":"2026-11-07","to":"2026-12-06","groups":[{"key":"reply","label":null,"calls":8,"inputTokens":21612,"outputTokens":401,"cachedTokens":15232,"costUsd":0.0015542579,"unpricedCalls":0},{"key":"search","label":null,"calls":2,"inputTokens":2817,"outputTokens":32,"cachedTokens":0,"costUsd":0.014198522,"unpricedCalls":0},{"key":"title","label":null,"calls":2,"inputTokens":252,"outputTokens":14,"cachedTokens":0,"costUsd":5.7675E-05,"unpricedCalls":0}],"total":{"key":"total","label":null,"calls":12,"inputTokens":24681,"outputTokens":447,"cachedTokens":15232,"costUsd":0.0158104549,"unpricedCalls":0}}
 ```
 
 ### Event stream
@@ -673,7 +706,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |

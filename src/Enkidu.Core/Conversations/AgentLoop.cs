@@ -34,12 +34,13 @@ public sealed class AgentLoop(
     {
         var agent = agents?.Invoke(turn.AgentId) ?? AgentDefinition.BuiltIn;
         var prompt = instructions(turn.WorkingDirectory, agent);
-        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them.
-        HashSet<string>? offered = agent.Tools is null ? null : [.. agent.Tools, LoadSkillTool.Name];
+        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, and
+        // memory, which asks the user before it saves anything.
+        HashSet<string>? offered = agent.Tools is null ? null : [.. agent.Tools, LoadSkillTool.Name, MemoryTool.Name];
         var definitions = tools.DefinitionsFor(offered);
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
-        var context = new ToolContext(turn.WorkingDirectory, sendsImages, offered);
+        var context = new ToolContext(turn.WorkingDirectory, sendsImages, offered, agent.Name);
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
         var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;

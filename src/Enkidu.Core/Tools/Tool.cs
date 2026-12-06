@@ -32,7 +32,9 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// <param name="WorkingDirectory">The conversation's folder, as a full path; null when it has none.</param>
 /// <param name="AcceptsImages">Whether the model answering can be shown images, so that a tool may return them.</param>
 /// <param name="Offered">The names of the tools the agent is given; others are refused as if they did not exist. Null offers them all.</param>
-public sealed record ToolContext(string? WorkingDirectory, bool AcceptsImages = false, IReadOnlyCollection<string>? Offered = null);
+/// <param name="Agent">The name of the agent answering; null when no agent is, which is taken as the lead agent.</param>
+public sealed record ToolContext(
+    string? WorkingDirectory, bool AcceptsImages = false, IReadOnlyCollection<string>? Offered = null, string? Agent = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

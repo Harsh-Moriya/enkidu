@@ -27,6 +27,7 @@ public static class HomeBootstrap
         tools:
           read_file: allow
           load_skill: allow
+          memory: ask
           web_search: allow
           write_file: ask
           edit_file: ask

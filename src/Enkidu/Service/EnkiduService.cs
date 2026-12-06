@@ -108,7 +108,12 @@ public sealed class EnkiduService : IAsyncDisposable
             }
 
             var claudeProgram = () => ClaudeCli.Find(config.ClaudePath, environment, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-            var providers = model is null ? Providers(paths, config, secrets, openRouter, claudeProgram) : null;
+            var schemas = new ToolSchemas();
+            // Known once the API is listening, and asked for only when a reply is made.
+            Uri? listening = null;
+            var providers = model is null
+                ? Providers(paths, config, secrets, openRouter, claudeProgram, schemas, () => listening!)
+                : null;
             catalog ??= new ModelCatalog(
                 new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
                 {
@@ -160,8 +165,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 config.DefaultModel,
                 paths,
                 compactor,
-                images);
+                images,
+                schemas);
             await app.StartAsync(cancellationToken);
+            listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
             {
@@ -229,12 +236,18 @@ public sealed class EnkiduService : IAsyncDisposable
     }
 
     private static ModelRouter Providers(
-        EnkiduPaths paths, EnkiduConfig config, Secrets secrets, Uri address, Func<string?> claudeProgram)
+        EnkiduPaths paths,
+        EnkiduConfig config,
+        Secrets secrets,
+        Uri address,
+        Func<string?> claudeProgram,
+        ToolSchemas schemas,
+        Func<Uri> toolsAddress)
     {
         var openRouter = new OpenRouterModel(
             ProviderHttp, address, () => secrets.Find(OpenRouterModel.KeyName), paths.SecretsFile, TimeProvider.System);
         var claude = new ClaudeCodeModel(
-            () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"));
+            () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"), schemas, toolsAddress);
         return new ModelRouter(
             new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter, [ClaudeCodeModel.ProviderName] = claude },
             config.SkipsReasoning);
@@ -289,7 +302,8 @@ public sealed class EnkiduService : IAsyncDisposable
         string defaultModel,
         EnkiduPaths paths,
         ContextCompactor compactor,
-        ImageFiles images)
+        ImageFiles images,
+        ToolSchemas schemas)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -306,11 +320,12 @@ public sealed class EnkiduService : IAsyncDisposable
             options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ContractsJsonContext.Default));
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
         builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, events, titles));
+        builder.Services.AddToolSchemas(schemas);
 
         var app = builder.Build();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
-        app.RequireBearerToken(token);
+        app.RequireBearerToken(token, schemas);
 
         app.MapGet(ApiV1.Status, () => new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId));
         app.MapPost(ApiV1.StopService, (HttpResponse response, IHostApplicationLifetime lifetime) =>
@@ -324,6 +339,7 @@ public sealed class EnkiduService : IAsyncDisposable
             });
             return TypedResults.Accepted((string?)null);
         });
+        app.MapToolSchemas();
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images);

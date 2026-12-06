@@ -71,6 +71,57 @@ public sealed class ClaudeFramesTests
         Assert.Null(frames[0]["shouldQuery"]);
     }
 
+    [Fact]
+    public void With_tools_a_call_is_a_tool_use_block_and_its_result_the_tool_result_block_that_the_next_user_turn_starts_with()
+    {
+        var frames = Build(
+            new ModelMessage(MessageRoles.User, "look"),
+            new ModelMessage(MessageRoles.Assistant, "On it") { ToolCalls = [new ToolCall("a.1", "read_file", "{\"path\":\"x\"}"), new ToolCall("b", "web_fetch", "not json")] },
+            new ModelMessage(MessageRoles.Tool, "first") { ToolCallId = "a.1" },
+            new ModelMessage(MessageRoles.Tool, "second") { ToolCallId = "b" },
+            new ModelMessage(MessageRoles.User, "thanks"));
+
+        Assert.Equal(["user", "assistant", "user"], frames.Select(frame => (string)frame["type"]!));
+        var assistant = frames[1]["message"]!["content"]!.AsArray();
+        Assert.Equal(["text", "tool_use", "tool_use"], assistant.Select(block => (string)block!["type"]!));
+        Assert.Equal(("a_1", "mcp__enkidu__read_file", "x"), ((string)assistant[1]!["id"]!, (string)assistant[1]!["name"]!, (string)assistant[1]!["input"]!["path"]!));
+        // An argument text that is not JSON cannot be sent as the call's input, which must be an object.
+        Assert.Empty(assistant[2]!["input"]!.AsObject());
+        var user = frames[2]["message"]!["content"]!.AsArray();
+        Assert.Equal(["tool_result", "tool_result", "text"], user.Select(block => (string)block!["type"]!));
+        Assert.Equal(("a_1", "first"), ((string)user[0]!["tool_use_id"]!, (string)user[0]!["content"]!));
+        Assert.Equal("b", (string)user[1]!["tool_use_id"]!);
+    }
+
+    [Fact]
+    public void A_result_with_pictures_is_sent_as_text_and_image_blocks_inside_the_tool_result()
+    {
+        var png = TestImages.Png;
+        var frames = Build(
+            new ModelMessage(MessageRoles.User, "look"),
+            new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [new ToolCall("c", "read_file", "{}")] },
+            new ModelMessage(MessageRoles.Tool, "a picture") { ToolCallId = "c", Images = [new ModelImage("image/png", png.Length, () => png)] });
+
+        var content = frames[2]["message"]!["content"]![0]!["content"]!.AsArray();
+        Assert.Equal(["text", "image"], content.Select(block => (string)block!["type"]!));
+        Assert.Equal("a picture", (string)content[0]!["text"]!);
+        Assert.Equal(png, Convert.FromBase64String((string)content[1]!["source"]!["data"]!));
+    }
+
+    [Fact]
+    public void A_result_no_call_asked_for_is_told_as_text_as_the_api_refuses_a_result_without_its_call()
+    {
+        var frames = Build(
+            new ModelMessage(MessageRoles.User, "look"),
+            new ModelMessage(MessageRoles.Tool, "stray") { ToolCallId = "unknown" });
+
+        var blocks = frames[0]["message"]!["content"]!.AsArray();
+        Assert.Equal([("text", "look"), ("text", "stray")], blocks.Select(block => ((string)block!["type"]!, (string)block["text"]!)));
+    }
+
+    private static List<JsonNode> Build(params ModelMessage[] messages) =>
+        [.. ClaudeFrames.Build(messages, withTools: true).Select(frame => JsonNode.Parse(frame)!)];
+
     private static List<JsonNode> Frames(params ModelMessage[] messages) =>
-        [.. ClaudeFrames.Build(messages).Select(frame => JsonNode.Parse(frame)!)];
+        [.. ClaudeFrames.Build(messages, withTools: false).Select(frame => JsonNode.Parse(frame)!)];
 }

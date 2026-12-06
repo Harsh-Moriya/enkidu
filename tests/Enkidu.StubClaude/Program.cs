@@ -1,17 +1,30 @@
 using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-// Stands in for the claude program in tests. What it does is named on the first line of the system prompt file.
+// Stands in for the claude program in tests. What it does is named on the first line of the system prompt file, or by a
+// user message that starts with "script:" when the prompt is the service's own.
 var promptFile = args[Array.IndexOf(args, "--system-prompt-file") + 1];
 var prompt = File.ReadAllText(promptFile);
-var script = prompt.Split('\n')[0].Trim();
 
-var frames = new List<string>();
+var frames = new List<JsonNode>();
 while (Console.In.ReadLine() is { } line)
 {
-    frames.Add(line);
+    frames.Add(JsonNode.Parse(line)!);
 }
+
+// The words of the first user message that start with "script:", if any.
+var asked = frames
+    .SelectMany(frame => frame["message"]?["content"]?.AsArray() ?? [])
+    .Select(block => block?["text"]?.GetValue<string>())
+    .FirstOrDefault(text => text?.StartsWith("script:", StringComparison.Ordinal) == true)?["script:".Length..].Trim();
+var scriptWords = (asked ?? prompt.Split('\n')[0].Trim()).Split(' ', 2);
+var script = scriptWords[0];
+var scriptArgument = scriptWords.Length > 1 ? scriptWords[1] : "";
+
+var mcpConfig = args.Contains("--mcp-config") ? JsonNode.Parse(File.ReadAllText(args[Array.IndexOf(args, "--mcp-config") + 1])) : null;
 
 // What it was given, for the test to look at: the working folder is the test's own.
 var environment = new JsonObject();
@@ -31,8 +44,9 @@ File.WriteAllText(
         ["pid"] = Environment.ProcessId,
         ["args"] = new JsonArray(args.Select(argument => (JsonNode?)argument).ToArray()),
         ["prompt"] = prompt,
-        ["frames"] = new JsonArray(frames.Select(frame => (JsonNode?)JsonNode.Parse(frame)).ToArray()),
+        ["frames"] = new JsonArray(frames.Select(frame => (JsonNode?)frame.DeepClone()).ToArray()),
         ["environment"] = environment,
+        ["mcpConfig"] = mcpConfig?.DeepClone(),
     }.ToJsonString());
 
 static void Send(string json) => Console.Out.WriteLine(json);
@@ -48,15 +62,8 @@ static void Fail(int? status, string words, int exitCode)
     Environment.Exit(exitCode);
 }
 
-static void Reply(string stopReason, params string[] texts)
+static void Finish(string stopReason)
 {
-    Send("""{"type":"system","subtype":"init","model":"stub"}""");
-    Stream(new { type = "message_start", message = new { usage = new { input_tokens = 1 } } });
-    foreach (var text in texts)
-    {
-        Delta(text);
-    }
-
     Stream(new
     {
         type = "message_delta",
@@ -66,15 +73,59 @@ static void Reply(string stopReason, params string[] texts)
     Stream(new { type = "message_stop" });
 }
 
+static void Reply(string stopReason, params string[] texts)
+{
+    Send("""{"type":"system","subtype":"init","model":"stub"}""");
+    Stream(new { type = "message_start", message = new { usage = new { input_tokens = 1 } } });
+    foreach (var text in texts)
+    {
+        Delta(text);
+    }
+
+    Finish(stopReason);
+}
+
+// The program sends each content block as its own assistant frame, whole, before the message is over.
+static void ToolUse(string id, string name, string input) => Send(new JsonObject
+{
+    ["type"] = "assistant",
+    ["message"] = new JsonObject
+    {
+        ["role"] = "assistant",
+        ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_use", ["id"] = id, ["name"] = name, ["input"] = JsonNode.Parse(input) }),
+    },
+}.ToJsonString());
+
+static string Lines(IEnumerable<string> lines) => string.Join(",", lines);
+
+static async Task<JsonNode?> Rpc(HttpClient http, Uri endpoint, string token, string method, JsonNode? parameters, int? id)
+{
+    using var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
+    {
+        Content = new StringContent(
+            new JsonObject { ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters }.ToJsonString(),
+            Encoding.UTF8,
+            "application/json"),
+    };
+    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+    using var response = await http.SendAsync(request);
+    var body = await response.Content.ReadAsStringAsync();
+    if (id is null || !response.IsSuccessStatusCode)
+    {
+        return null;
+    }
+
+    // The answer is a JSON body or one event of a stream.
+    var json = response.Content.Headers.ContentType?.MediaType == "text/event-stream"
+        ? string.Join("", body.Split('\n').Where(row => row.StartsWith("data:", StringComparison.Ordinal)).Select(row => row[5..].Trim()))
+        : body;
+    return JsonNode.Parse(json);
+}
+
 switch (script)
 {
-    // Also what any other first line gets, as a service that runs a chat starts its prompt with its own words.
-    case "reply":
-    default:
-        Reply("end_turn", "Hello", " world");
-        // The real program lingers after its reply, and a test must see that Enkidu does not wait for it.
-        Thread.Sleep(TimeSpan.FromSeconds(60));
-        break;
     case "maxtokens":
         Reply("max_tokens", "Cut");
         Thread.Sleep(TimeSpan.FromSeconds(60));
@@ -107,6 +158,76 @@ switch (script)
     case "linger":
         Send("""{"type":"system","subtype":"init","model":"stub"}""");
         Delta("Working");
+        Thread.Sleep(TimeSpan.FromSeconds(60));
+        break;
+    case "toolcall":
+        Send("""{"type":"system","subtype":"init","model":"stub"}""");
+        Stream(new { type = "message_start", message = new { usage = new { input_tokens = 1 } } });
+        Delta("Let me look.");
+        ToolUse("toolu_01", "mcp__enkidu__read_file", """{"path":"a.txt"}""");
+        ToolUse("toolu_01", "mcp__enkidu__read_file", """{"path":"a.txt"}""");
+        ToolUse("toolu_02", "mcp__enkidu__web_fetch", "{}");
+        Finish("tool_use");
+        Thread.Sleep(TimeSpan.FromSeconds(60));
+        break;
+    case "toolloop":
+        // The first run asks for the file named after the script; the run that follows its result says what it was.
+        var result = frames[^1]["message"]?["content"]?.AsArray().FirstOrDefault(block => block?["type"]?.GetValue<string>() == "tool_result");
+        if (result is null)
+        {
+            Send("""{"type":"system","subtype":"init","model":"stub"}""");
+            Stream(new { type = "message_start", message = new { usage = new { input_tokens = 1 } } });
+            ToolUse("toolu_loop", "mcp__enkidu__read_file", new JsonObject { ["path"] = scriptArgument }.ToJsonString());
+            Finish("tool_use");
+        }
+        else
+        {
+            var content = result["content"];
+            var text = content is JsonArray parts ? parts[0]!["text"]!.GetValue<string>() : content!.GetValue<string>();
+            Reply("end_turn", $"The file said: {text}");
+        }
+
+        Thread.Sleep(TimeSpan.FromSeconds(60));
+        break;
+    case "mcp":
+    {
+        // Asks the endpoint the way the real program does, and says what it was told.
+        var address = new Uri(mcpConfig!["mcpServers"]!["enkidu"]!["url"]!.GetValue<string>());
+        var token = mcpConfig["mcpServers"]!["enkidu"]!["headers"]!["Authorization"]!.GetValue<string>()["Bearer ".Length..];
+        using var http = new HttpClient();
+        await Rpc(http, address, token, "initialize", new JsonObject
+        {
+            ["protocolVersion"] = "2025-06-18",
+            ["capabilities"] = new JsonObject(),
+            ["clientInfo"] = new JsonObject { ["name"] = "stub", ["version"] = "0" },
+        }, 1);
+        await Rpc(http, address, token, "notifications/initialized", null, null);
+        var list = await Rpc(http, address, token, "tools/list", new JsonObject(), 2);
+        var tools = list!["result"]!["tools"]!.AsArray();
+        var called = await Rpc(
+            http,
+            address,
+            token,
+            "tools/call",
+            new JsonObject { ["name"] = "read_file", ["arguments"] = new JsonObject { ["path"] = "x" } },
+            3);
+        var other = await http.GetAsync(new Uri(address, "/v1/status"));
+        var wrong = await Rpc(http, address, "not-a-token", "tools/list", new JsonObject(), 4);
+        Reply(
+            "end_turn",
+            $"tools={Lines(tools.Select(tool => tool!["name"]!.GetValue<string>()))};"
+            + $"schema={tools[0]!["inputSchema"]!["type"]!.GetValue<string>()};"
+            + $"callError={called!["result"]!["isError"]};"
+            + $"api={(int)other.StatusCode};"
+            + $"wrong={(wrong is null ? "none" : "answered")}");
+        Thread.Sleep(TimeSpan.FromSeconds(60));
+        break;
+    }
+
+    // Also what any other script gets, as a service that runs a chat starts its prompt with its own words.
+    default:
+        Reply("end_turn", "Hello", " world");
+        // The real program lingers after its reply, and a test must see that Enkidu does not wait for it.
         Thread.Sleep(TimeSpan.FromSeconds(60));
         break;
 }

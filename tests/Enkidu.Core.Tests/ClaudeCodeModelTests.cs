@@ -11,6 +11,8 @@ public sealed class ClaudeCodeModelTests : IDisposable
     private static readonly string Stub = Path.Combine(
         AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Enkidu.StubClaude.exe" : "Enkidu.StubClaude");
 
+    private readonly ToolSchemas _schemas = new();
+
     private readonly string _state = Directory.CreateTempSubdirectory("enkidu-claude-").FullName;
 
     public void Dispose() => Directory.Delete(_state, recursive: true);
@@ -51,13 +53,11 @@ public sealed class ClaudeCodeModelTests : IDisposable
     }
 
     [Fact]
-    public async Task The_conversation_is_sent_as_frames_and_the_system_prompt_says_when_there_are_no_tools()
+    public async Task The_conversation_is_sent_as_frames()
     {
-        var tool = new ToolDefinition("read_file", "Reads.", System.Text.Json.JsonDocument.Parse("{}").RootElement);
         var request = Request("reply") with
         {
             Messages = [new ModelMessage("user", "one"), new ModelMessage("assistant", "two"), new ModelMessage("user", "three")],
-            Tools = [tool],
         };
 
         await ReplyAsync(Model(), request);
@@ -65,7 +65,89 @@ public sealed class ClaudeCodeModelTests : IDisposable
         var record = Record();
         Assert.Equal(3, record["frames"]!.AsArray().Count);
         Assert.Equal("three", record["frames"]![2]!["message"]!["content"]![0]!["text"]!.GetValue<string>());
-        Assert.StartsWith("reply\n\nNo tools are available", record["prompt"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Tools_are_offered_to_the_program_under_a_token_that_ends_with_the_reply()
+    {
+        await ReplyAsync(Model(), Request("reply") with { Tools = [Tool("read_file")] });
+
+        var record = Record();
+        string[] arguments = [.. record["args"]!.AsArray().Select(argument => argument!.GetValue<string>())];
+        Assert.Contains("--mcp-config", arguments);
+        Assert.Contains("--strict-mcp-config", arguments);
+        var server = record["mcpConfig"]!["mcpServers"]!["enkidu"]!;
+        Assert.Equal(("http", "http://127.0.0.1:1/mcp"), (server["type"]!.GetValue<string>(), server["url"]!.GetValue<string>()));
+        var header = server["headers"]!["Authorization"]!.GetValue<string>();
+        Assert.StartsWith("Bearer ", header);
+        // Offered for the reply, and gone once it is over, with the file that held the token.
+        Assert.Null(_schemas.Find(header["Bearer ".Length..]));
+        Assert.Empty(Directory.GetFiles(_state, "tools-*"));
+    }
+
+    [Fact]
+    public async Task The_token_is_good_while_the_program_runs()
+    {
+        var model = Model();
+        IReadOnlyList<ToolDefinition>? seen = null;
+        await foreach (var output in model.ReplyAsync(Request("linger") with { Tools = [Tool("read_file")] }, TestContext.Current.CancellationToken))
+        {
+            var header = Record()["mcpConfig"]!["mcpServers"]!["enkidu"]!["headers"]!["Authorization"]!.GetValue<string>();
+            seen = _schemas.Find(header["Bearer ".Length..]);
+            break;
+        }
+
+        Assert.Equal("read_file", Assert.Single(seen!).Name);
+    }
+
+    [Fact]
+    public async Task Without_tools_no_endpoint_is_given_to_the_program_and_the_prompt_is_sent_as_it_is()
+    {
+        await ReplyAsync(Model(), Request("reply"));
+
+        var record = Record();
+        Assert.DoesNotContain("--mcp-config", record["args"]!.AsArray().Select(argument => argument!.GetValue<string>()));
+        Assert.Null(record["mcpConfig"]);
+        Assert.Empty(Directory.GetFiles(_state, "tools-*"));
+    }
+
+    [Fact]
+    public async Task Calls_in_the_reply_are_handed_out_once_each_under_the_tools_own_names_and_end_it_as_tool_calls()
+    {
+        var outputs = await ReplyAsync(Model(), Request("toolcall") with { Tools = [Tool("read_file"), Tool("web_fetch")] });
+
+        Assert.Equal("Let me look.", Assert.Single(outputs.OfType<ReplyText>()).Text);
+        Assert.Equal(
+            [new ToolCall("toolu_01", "read_file", "{\"path\":\"a.txt\"}"), new ToolCall("toolu_02", "web_fetch", "{}")],
+            outputs.OfType<ReplyToolCall>().Select(call => call.Call));
+        // The calls come before the end, as with every provider.
+        Assert.IsType<ReplyEnd>(outputs[^1]);
+        Assert.Equal("tool_calls", ((ReplyEnd)outputs[^1]).FinishReason);
+        Assert.Equal(new ModelUsage(60, 5, null), ((ReplyEnd)outputs[^1]).Usage);
+    }
+
+    [Fact]
+    public async Task Earlier_calls_and_results_are_sent_as_tool_blocks_when_there_are_tools()
+    {
+        var request = Request("reply") with
+        {
+            Messages =
+            [
+                new ModelMessage("user", "read it"),
+                new ModelMessage("assistant", "") { ToolCalls = [new ToolCall("call:1", "read_file", "{\"path\":\"a\"}")] },
+                new ModelMessage("tool", "the text") { ToolCallId = "call:1" },
+            ],
+            Tools = [Tool("read_file")],
+        };
+
+        await ReplyAsync(Model(), request);
+
+        var frames = Record()["frames"]!.AsArray();
+        var use = frames[1]!["message"]!["content"]![0]!;
+        Assert.Equal(("tool_use", "call_1", "mcp__enkidu__read_file"), (use["type"]!.GetValue<string>(), use["id"]!.GetValue<string>(), use["name"]!.GetValue<string>()));
+        Assert.Equal("a", use["input"]!["path"]!.GetValue<string>());
+        var result = frames[2]!["message"]!["content"]![0]!;
+        Assert.Equal(("tool_result", "call_1"), (result["type"]!.GetValue<string>(), result["tool_use_id"]!.GetValue<string>()));
     }
 
     [Fact]
@@ -165,7 +247,7 @@ public sealed class ClaudeCodeModelTests : IDisposable
     [Fact]
     public async Task A_program_that_cannot_be_started_is_reported_as_not_installed()
     {
-        var model = new ClaudeCodeModel(() => Path.Combine(_state, "missing", "claude.exe"), _state);
+        var model = new ClaudeCodeModel(() => Path.Combine(_state, "missing", "claude.exe"), _state, _schemas, Address);
 
         var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(model, Request("reply")));
 
@@ -224,7 +306,11 @@ public sealed class ClaudeCodeModelTests : IDisposable
         Assert.Equal(new string('x', 300), ClaudeCodeModel.Failure(500, new string('x', 300)).ProviderMessage);
     }
 
-    private ClaudeCodeModel Model(TimeSpan? silenceLimit = null) => new(() => Stub, _state, silenceLimit);
+    private static Uri Address() => new("http://127.0.0.1:1/");
+
+    private static ToolDefinition Tool(string name) => new(name, "A tool.", System.Text.Json.JsonDocument.Parse("""{"type":"object"}""").RootElement);
+
+    private ClaudeCodeModel Model(TimeSpan? silenceLimit = null) => new(() => Stub, _state, _schemas, Address, silenceLimit);
 
     // The system prompt's first line names what the stand-in does.
     private static ModelRequest Request(string script, string model = "haiku") =>

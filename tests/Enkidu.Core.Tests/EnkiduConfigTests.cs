@@ -74,8 +74,26 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal(port, EnkiduConfig.Load(_home.Paths).ServicePort);
     }
 
+    [Fact]
+    public void The_claude_program_and_extra_models_come_from_the_file_and_default_to_none()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+
+        var none = EnkiduConfig.Load(_home.Paths);
+        File.WriteAllText(_home.Paths.ConfigFile, "claude:\n  path: /opt/claude\n  models: [claude-fable-5-2, other]");
+        var set = EnkiduConfig.Load(_home.Paths);
+
+        Assert.Null(none.ClaudePath);
+        Assert.Empty(none.ClaudeModels!);
+        Assert.Equal("/opt/claude", set.ClaudePath);
+        Assert.Equal(["claude-fable-5-2", "other"], set.ClaudeModels);
+    }
+
     [Theory]
     [InlineData("service:\n  port: 0")]
+    [InlineData("claude:\n  models: [\"two words\"]")]
+    [InlineData("claude:\n  models: [\"\"]")]
+    [InlineData("claude:\n  pat: /opt/claude")]
     [InlineData("service:\n  port: 65536")]
     [InlineData("service:\n  port: soon")]
     [InlineData("service:\n  prot: 5123")]

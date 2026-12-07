@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Agents;
+using Enkidu.Core.Spaces;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -10,16 +11,24 @@ internal static class AgentEndpoints
 {
     /// <param name="toolNames">The tools the service has, so that a name an agent's file gets wrong is reported.</param>
     public static void MapAgents(this WebApplication app, EnkiduPaths paths, IReadOnlyCollection<string> toolNames) =>
-        app.MapGet(ApiV1.Agents, () =>
+        app.MapGet(ApiV1.Agents, IResult (Guid? spaceId) =>
         {
-            var scan = AgentLibrary.Scan(paths);
+            var space = SpaceLibrary.Find(paths, spaceId);
+            if (spaceId is not null && space is null)
+            {
+                return ApiProblems.UnknownSpace();
+            }
+
+            // Inside a space its agents go by their own names; outside, every agent is listed and told apart by its space.
+            var scan = space is null ? AgentLibrary.ScanAll(paths) : AgentLibrary.Scan(paths, space.Name);
+            string Name(AgentDefinition agent) => space is null ? agent.QualifiedName : agent.Name;
             var unknown = scan.Agents
-                .Select(agent => (agent.Name, Names: (agent.Tools ?? []).Where(tool => !toolNames.Contains(tool)).ToArray()))
-                .Where(agent => agent.Names.Length > 0)
-                .Select(agent => new AgentProblem(agent.Name, $"These tools do not exist and are ignored: {string.Join(", ", agent.Names)}."));
+                .Select(agent => (Agent: agent, Tools: (agent.Tools ?? []).Where(tool => !toolNames.Contains(tool)).ToArray()))
+                .Where(entry => entry.Tools.Length > 0)
+                .Select(entry => new AgentProblem(Name(entry.Agent), $"These tools do not exist and are ignored: {string.Join(", ", entry.Tools)}."));
             return TypedResults.Ok(new AgentList(
                 [.. scan.Agents.Select(agent => new AgentInfo(
-                    agent.Id, agent.Name, agent.Description, agent.Model, agent.Reasoning, agent.Tools, agent.IsOrchestrator))],
+                    agent.Id, Name(agent), agent.Description, agent.Model, agent.Reasoning, agent.Tools, agent.IsOrchestrator, agent.Space))],
                 [.. scan.Problems, .. unknown]));
         });
 }

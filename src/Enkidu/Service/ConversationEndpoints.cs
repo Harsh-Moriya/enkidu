@@ -5,6 +5,7 @@ using Enkidu.Core;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
+using Enkidu.Core.Spaces;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -35,23 +36,53 @@ internal static class ConversationEndpoints
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
+            var space = SpaceLibrary.Find(paths, request?.SpaceId);
+            if (request?.SpaceId is not null && space is null)
+            {
+                return ApiProblems.UnknownSpace();
+            }
+
             var folder = request?.WorkingDirectory;
-            if (folder is not null && !(Path.IsPathFullyQualified(folder) && Directory.Exists(folder)))
+            if (folder is not null && !IsFolder(folder))
             {
                 return Invalid("workingDirectory must be the full path of a folder on the service's computer.");
             }
 
-            // The lead agent is recorded as none, so that its file can be replaced without leaving chats behind.
-            var agent = request?.AgentId is { } wanted ? AgentLibrary.Scan(paths).Agents.FirstOrDefault(listed => listed.Id == wanted) : null;
-            if (request?.AgentId is not null && agent is null)
+            if (folder is null && space?.WorkingFolder is { } own)
             {
-                return Invalid("agentId is not the id of an agent. GET /v1/agents lists them.");
+                if (!IsFolder(own))
+                {
+                    return Invalid($"The space {space.Name} has the working_folder {own}, which is not a folder on this computer. Fix {SpaceLibrary.FileName} or give a workingDirectory.");
+                }
+
+                folder = own;
             }
 
+            AgentDefinition? agent = null;
+            if (request?.AgentId is { } wanted)
+            {
+                agent = AgentLibrary.ScanAll(paths).Agents.FirstOrDefault(listed => listed.Id == wanted);
+                if (agent is null)
+                {
+                    return Invalid("agentId is not the id of an agent. GET /v1/agents lists them.");
+                }
+
+                if (agent.Space is { } home && home != space?.Name)
+                {
+                    return Invalid($"The agent {agent.Name} belongs to the space {home}, so the chat needs that space's spaceId.");
+                }
+            }
+            else if (space?.Lead is { } lead)
+            {
+                // A lead that names no agent is reported by GET /v1/spaces, and the chat goes to the lead agent.
+                agent = AgentLibrary.Scan(paths, space.Name).Agents.FirstOrDefault(listed => listed.Name == lead);
+            }
+
+            // The lead agent is recorded as none, so that its file can be replaced without leaving chats behind.
             return TypedResults.Created(
                 (string?)null,
                 conversations.Create(
-                    request?.SpaceId, folder is null ? null : Path.GetFullPath(folder), agent is { IsOrchestrator: false } ? agent.Id : null));
+                    space?.Id, folder is null ? null : Path.GetFullPath(folder), agent is { IsOrchestrator: false } ? agent.Id : null));
         });
 
         app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit) =>
@@ -412,6 +443,8 @@ internal static class ConversationEndpoints
 
     private static IResult Invalid(string detail) =>
         ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, detail);
+
+    private static bool IsFolder(string path) => Path.IsPathFullyQualified(path) && Directory.Exists(path);
 
     private static IResult UnknownConversation(Guid conversationId) => ApiProblems.Result(
         StatusCodes.Status404NotFound, ErrorCodes.ConversationNotFound, $"There is no conversation {conversationId}.");

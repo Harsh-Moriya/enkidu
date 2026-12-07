@@ -45,7 +45,7 @@ internal static class UsageEndpoints
     // The lead agent's chats record no agent, so they are put under its id. An agent whose folder is gone keeps its id.
     private static List<UsageGroup> NamedAgents(IReadOnlyList<UsageGroup> groups, EnkiduPaths paths)
     {
-        var agents = AgentLibrary.Scan(paths).Agents;
+        var agents = AgentLibrary.ScanAll(paths).Agents;
         var lead = agents.First(agent => agent.IsOrchestrator);
         return
         [
@@ -54,7 +54,7 @@ internal static class UsageEndpoints
                 var agent = group.Key.Length == 0
                     ? lead
                     : agents.FirstOrDefault(known => known.Id.ToString() == group.Key);
-                return agent is null ? group : group with { Key = agent.Id.ToString(), Label = agent.Name };
+                return agent is null ? group : group with { Key = agent.Id.ToString(), Label = agent.QualifiedName };
             }),
         ];
     }

@@ -12,7 +12,8 @@ namespace Enkidu.Cli;
 /// <param name="resume">The conversation to carry on; null starts a new one.</param>
 /// <param name="choice">A model and reasoning level to give the conversation before anything is said in it.</param>
 /// <param name="choose">Picks from a list at a terminal; null where there is none, and then <c>/model</c> is typed out.</param>
-/// <param name="agent">The agent a new conversation is had with; null for the lead agent. Not used when resuming.</param>
+/// <param name="agent">The agent a new conversation is had with; null for the space's lead, or the lead agent. Not used when resuming.</param>
+/// <param name="space">The space a new conversation is in; null for none. Not used when resuming.</param>
 internal sealed class ChatSession(
     ServiceClient service,
     string workingDirectory,
@@ -22,7 +23,8 @@ internal sealed class ChatSession(
     Guid? resume = null,
     ChatChoice? choice = null,
     ChooseEntry? choose = null,
-    AgentInfo? agent = null)
+    AgentInfo? agent = null,
+    SpaceInfo? space = null)
 {
     private const int ShownArguments = 100;
 
@@ -35,6 +37,9 @@ internal sealed class ChatSession(
     private readonly List<(string Name, ImageInput Input)> _images = [];
 
     private Guid _conversationId;
+
+    // The space of the conversation, whose skills and agents the commands list.
+    private SpaceInfo? _space;
 
     // The number of the last event shown, which the next reply is followed from.
     private long _seen;
@@ -51,8 +56,12 @@ internal sealed class ChatSession(
         }
         else
         {
-            _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken, agent?.Id)).Id;
-            if (agent is { Orchestrator: false })
+            var created = await StartAsync(space, agent?.Id, cancellationToken);
+            if (space is not null)
+            {
+                await screen.HintAsync($"(In the space {space.Name}{await DetailsAsync(created, cancellationToken)}.)");
+            }
+            else if (agent is { Orchestrator: false })
             {
                 await screen.HintAsync($"(Chatting with the agent {agent.Name}.)");
             }
@@ -146,6 +155,7 @@ internal sealed class ChatSession(
         new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
         new("/agent", "List the agents, or start a new chat with one: /agent <name>.", AgentAsync),
+        new("/space", "List the spaces, or start a new chat in one: /space <name>, or /space none for no space.", SpaceAsync),
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
         new("/image", "Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.", ImageAsync),
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
@@ -210,6 +220,60 @@ internal sealed class ChatSession(
         return true;
     }
 
+    // A new conversation, which carries on from here. A space with a folder of its own is worked in; otherwise this one.
+    private async Task<Conversation> StartAsync(SpaceInfo? inSpace, Guid? agentId, CancellationToken cancellationToken)
+    {
+        var created = await service.CreateConversationAsync(
+            inSpace?.WorkingDirectory is null ? workingDirectory : null, cancellationToken, agentId, inSpace?.Id);
+        _conversationId = created.Id;
+        _space = inSpace;
+        _seen = 0;
+        return created;
+    }
+
+    // Where a new conversation of a space works and who answers it, when the space decided that.
+    private async Task<string> DetailsAsync(Conversation created, CancellationToken cancellationToken)
+    {
+        var folder = _space!.WorkingDirectory is null ? "" : $", working in {created.WorkingDirectory}";
+        var chosen = created.AgentId is null
+            ? null
+            : (await service.ListAgentsAsync(cancellationToken, _space.Id)).Items.FirstOrDefault(listed => listed.Id == created.AgentId);
+        return folder + (chosen is null ? "" : $", with the agent {chosen.Name}");
+    }
+
+    // A chat stays in its space for good, so another space means another chat.
+    private async Task<bool> SpaceAsync(string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (name.Length == 0)
+            {
+                foreach (var line in SpaceListing.Lines(await service.ListSpacesAsync(cancellationToken)))
+                {
+                    await screen.LineAsync(line);
+                }
+
+                await screen.HintAsync($"/space <name> starts a new chat in that space, and /space {SpaceListing.None} one in no space.");
+            }
+            else if (name == SpaceListing.None)
+            {
+                await StartAsync(inSpace: null, agentId: null, cancellationToken);
+                await screen.NoticeAsync("(A new chat in no space.)");
+            }
+            else
+            {
+                var created = await StartAsync(await SpaceListing.FindAsync(service, name, cancellationToken), agentId: null, cancellationToken);
+                await screen.NoticeAsync($"(A new chat in the space {name}{await DetailsAsync(created, cancellationToken)}.)");
+            }
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
     // A chat keeps its agent for good, so another agent means another chat.
     private async Task<bool> AgentAsync(string name, CancellationToken cancellationToken)
     {
@@ -217,7 +281,7 @@ internal sealed class ChatSession(
         {
             if (name.Length == 0)
             {
-                foreach (var line in AgentListing.Lines(await service.ListAgentsAsync(cancellationToken)))
+                foreach (var line in AgentListing.Lines(await service.ListAgentsAsync(cancellationToken, _space?.Id)))
                 {
                     await screen.LineAsync(line);
                 }
@@ -226,10 +290,12 @@ internal sealed class ChatSession(
                 return true;
             }
 
-            var chosen = await AgentListing.FindAsync(service, name, cancellationToken);
-            _conversationId = (await service.CreateConversationAsync(workingDirectory, cancellationToken, chosen.Id)).Id;
-            _seen = 0;
-            await screen.NoticeAsync($"(A new chat with the agent {chosen.Name}.)");
+            var chosen = await AgentListing.FindAsync(service, name, cancellationToken, _space?.Id);
+            var target = _space ?? (chosen.Space is null ? null : await SpaceListing.FindAsync(service, chosen.Space, cancellationToken));
+            await StartAsync(target, chosen.Id, cancellationToken);
+            await screen.NoticeAsync(target is null
+                ? $"(A new chat with the agent {chosen.Name}.)"
+                : $"(A new chat in the space {target.Name} with the agent {chosen.Name[(chosen.Name.IndexOf(':') + 1)..]}.)");
         }
         catch (ServiceException problem)
         {
@@ -311,7 +377,7 @@ internal sealed class ChatSession(
 
         try
         {
-            return (await service.ListSkillsAsync(cancellationToken)).Items.FirstOrDefault(skill => skill.Name == name[1..]);
+            return (await service.ListSkillsAsync(cancellationToken, _space?.Id)).Items.FirstOrDefault(skill => skill.Name == name[1..]);
         }
         catch (ServiceException problem)
         {
@@ -347,7 +413,7 @@ internal sealed class ChatSession(
     {
         try
         {
-            var skills = await service.ListSkillsAsync(cancellationToken);
+            var skills = await service.ListSkillsAsync(cancellationToken, _space?.Id);
             foreach (var line in SkillListing.Lines(skills))
             {
                 await screen.LineAsync(line);
@@ -483,6 +549,15 @@ internal sealed class ChatSession(
         foreach (var message in chat.Messages.Where(message => message.TurnId != replayed || message.Role == MessageRoles.User))
         {
             await ShowStoredAsync(message, cancellationToken);
+        }
+
+        _space = null;
+        if (chat.Summary.SpaceId is { } spaceId)
+        {
+            _space = (await service.ListSpacesAsync(cancellationToken)).Items.FirstOrDefault(listed => listed.Id == spaceId);
+            await screen.HintAsync(_space is null
+                ? "(Its space is no longer in the spaces folder, so nothing of it applies.)"
+                : $"(Space: {_space.Name}.)");
         }
 
         if (chat.Summary.AgentId is { } agentId)

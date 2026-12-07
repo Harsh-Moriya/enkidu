@@ -71,14 +71,23 @@ internal sealed class ServiceClient : IDisposable
         }
     }
 
-    /// <param name="agentId">The agent the chat is had with, for its whole life; null for the lead agent.</param>
-    public async Task<Conversation> CreateConversationAsync(string workingDirectory, CancellationToken cancellationToken, Guid? agentId = null)
+    /// <param name="workingDirectory">The folder the chat's tools work in; null takes the space's.</param>
+    /// <param name="agentId">The agent the chat is had with, for its whole life; null for the space's lead, or the lead agent.</param>
+    /// <param name="spaceId">The space the chat is in, for its whole life; null for none.</param>
+    /// <exception cref="ServiceException">The service would not start such a chat.</exception>
+    public async Task<Conversation> CreateConversationAsync(
+        string? workingDirectory, CancellationToken cancellationToken, Guid? agentId = null, Guid? spaceId = null)
     {
         using var response = await _http.PostAsJsonAsync(
             ApiV1.Conversations,
-            new CreateConversationRequest(SpaceId: null, workingDirectory, agentId),
+            new CreateConversationRequest(spaceId, workingDirectory, agentId),
             Json.CreateConversationRequest,
             cancellationToken);
+        if (response.StatusCode == HttpStatusCode.BadRequest)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.Conversation, cancellationToken))!;
     }
@@ -116,9 +125,17 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.ModelList, cancellationToken))!;
     }
 
-    public async Task<AgentList> ListAgentsAsync(CancellationToken cancellationToken)
+    public async Task<SpaceList> ListSpacesAsync(CancellationToken cancellationToken)
     {
-        using var response = await _http.GetAsync(ApiV1.Agents, cancellationToken);
+        using var response = await _http.GetAsync(ApiV1.Spaces, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.SpaceList, cancellationToken))!;
+    }
+
+    /// <param name="spaceId">Lists the agents as they are inside this space; null lists every agent.</param>
+    public async Task<AgentList> ListAgentsAsync(CancellationToken cancellationToken, Guid? spaceId = null)
+    {
+        using var response = await _http.GetAsync(In(ApiV1.Agents, spaceId), cancellationToken);
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.AgentList, cancellationToken))!;
     }
@@ -133,9 +150,10 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.UsageReport, cancellationToken))!;
     }
 
-    public async Task<SkillList> ListSkillsAsync(CancellationToken cancellationToken)
+    /// <param name="spaceId">Lists the skills of this space too; null lists those that work everywhere.</param>
+    public async Task<SkillList> ListSkillsAsync(CancellationToken cancellationToken, Guid? spaceId = null)
     {
-        using var response = await _http.GetAsync(ApiV1.Skills, cancellationToken);
+        using var response = await _http.GetAsync(In(ApiV1.Skills, spaceId), cancellationToken);
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.SkillList, cancellationToken))!;
     }
@@ -345,6 +363,8 @@ internal sealed class ServiceClient : IDisposable
 
         Require(response);
     }
+
+    private static string In(string address, Guid? spaceId) => spaceId is null ? address : $"{address}?spaceId={spaceId}";
 
     // The service says what was wrong with a request in the detail of its problem response.
     private static async Task<string> ProblemOfAsync(HttpResponseMessage response, CancellationToken cancellationToken)

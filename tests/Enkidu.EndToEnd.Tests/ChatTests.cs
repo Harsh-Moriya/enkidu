@@ -165,6 +165,27 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_is_started_in_a_space_by_naming_it_or_one_of_its_agents()
+    {
+        var space = Path.Combine(_home.Paths.SpacesDirectory, "work");
+        var reviewer = Directory.CreateDirectory(Path.Combine(space, "agents", "reviewer")).FullName;
+        File.WriteAllText(Path.Combine(space, "SPACE.md"), "---\nname: work\ndescription: The billing service.\n---\n");
+        File.WriteAllText(Path.Combine(reviewer, "AGENT.md"), "---\nname: reviewer\ndescription: Reviews.\n---\n");
+
+        var listed = await RunAsync("", ["spaces"]);
+        var named = await RunAsync("one\n/exit\n", ["--space", "work"]);
+        var byAgent = await RunAsync("two\n/exit\n", ["chat", "--agent", "work:reviewer"]);
+        var resumed = await RunAsync("", ["--space", "work", "--resume"]);
+
+        Assert.Contains("work  The billing service.", listed.Output);
+        Assert.Contains("(In the space work.)", named.Output);
+        Assert.Contains("(In the space work, with the agent reviewer.)", byAgent.Output);
+        Assert.Equal(1, resumed.ExitCode);
+        Assert.Contains("--space starts a new chat", resumed.Errors);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
+    [Fact]
     public async Task Earlier_chats_are_listed_found_renamed_exported_resumed_archived_and_deleted()
     {
         await RunAsync("pumpkin soup\n/exit\n", []);

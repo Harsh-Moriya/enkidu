@@ -59,6 +59,30 @@ public sealed class SpaceLibraryTests : IDisposable
         Assert.Contains(reason, problem.Reason);
     }
 
+    [Theory]
+    [InlineData("Just instructions.", "must start with")]
+    [InlineData("---\ndescription: x\n---\n", "no name")]
+    [InlineData("---\nname: billing\ndescription: x\n---\n", "the same as the folder's")]
+    public void A_file_must_begin_with_front_matter_that_names_its_folder(string text, string reason)
+    {
+        File.WriteAllText(Space("work", "description: x\n"), text);
+
+        var scan = SpaceLibrary.Scan(_home.Paths);
+
+        Assert.Empty(scan.Spaces);
+        Assert.Contains(reason, Assert.Single(scan.Problems).Reason);
+    }
+
+    [Theory]
+    [InlineData(1024, true)]
+    [InlineData(1025, false)]
+    public void A_description_has_a_longest_length(int length, bool usable)
+    {
+        Space("work", $"description: {new string('x', length)}\n");
+
+        Assert.Equal(usable ? 1 : 0, SpaceLibrary.Scan(_home.Paths).Spaces.Count);
+    }
+
     [Fact]
     public void Inside_a_space_its_skills_are_added_and_take_the_place_of_those_with_the_same_name()
     {
@@ -122,6 +146,8 @@ public sealed class SpaceLibraryTests : IDisposable
         Space("work", "description: x\n");
         Agent("work", "enkidu", "Leads.");
         Agent("work", "broken", description: null);
+        Space("home", "description: x\n");
+        Agent("home", "unfinished", description: null);
         var directory = Path.Combine(_home.Paths.SkillsDirectoryOf("work"), "bad");
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "SKILL.md"), "no front matter");

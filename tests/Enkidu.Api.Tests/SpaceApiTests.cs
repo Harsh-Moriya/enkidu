@@ -59,6 +59,17 @@ public sealed class SpaceApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_lead_that_names_no_agent_leaves_the_chat_to_the_lead_agent()
+    {
+        Space("garden", "lead: gardener\n");
+        var garden = (await GetAsync<SpaceList>(ApiV1.Spaces)).Items.Single().Id;
+
+        var chat = await CreateAsync(new CreateConversationRequest(garden, _host.Paths.Home));
+
+        Assert.Null(chat.AgentId);
+    }
+
+    [Fact]
     public async Task A_chat_is_refused_when_the_space_or_its_folder_or_the_agent_does_not_fit()
     {
         Space("work", "working_folder: " + Path.Combine(_host.Paths.Home, "gone") + "\n");
@@ -80,16 +91,18 @@ public sealed class SpaceApiTests : IAsyncLifetime
     {
         Space("work", "");
         Agent("work", "reviewer");
+        Space("home", "");
+        Agent("home", "cook");
         Skill(space: null, "notes");
         Skill("work", "oncall");
-        var work = (await GetAsync<SpaceList>(ApiV1.Spaces)).Items.Single().Id;
+        var work = (await GetAsync<SpaceList>(ApiV1.Spaces)).Items.Single(space => space.Name == "work").Id;
 
         var outsideAgents = await GetAsync<AgentList>(ApiV1.Agents);
         var insideAgents = await GetAsync<AgentList>($"{ApiV1.Agents}?spaceId={work}");
         var outsideSkills = await GetAsync<SkillList>(ApiV1.Skills);
         var insideSkills = await GetAsync<SkillList>($"{ApiV1.Skills}?spaceId={work}");
 
-        Assert.Equal([("enkidu", null), ("work:reviewer", "work")], outsideAgents.Items.Select(agent => (agent.Name, agent.Space)));
+        Assert.Equal([("enkidu", null), ("home:cook", "home"), ("work:reviewer", "work")], outsideAgents.Items.Select(agent => (agent.Name, agent.Space)));
         Assert.Equal([("enkidu", null), ("reviewer", "work")], insideAgents.Items.Select(agent => (agent.Name, agent.Space)));
         Assert.Equal([("notes", null)], outsideSkills.Items.Select(skill => (skill.Name, skill.Space)));
         Assert.Equal([("notes", null), ("oncall", "work")], insideSkills.Items.Select(skill => (skill.Name, skill.Space)));

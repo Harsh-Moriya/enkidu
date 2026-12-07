@@ -79,7 +79,7 @@ public sealed class MemoryToolTests : IDisposable
     [InlineData("""{"target":"user","action":"replace","match":"Pune"}""", "text is required")]
     [InlineData("""{"target":"user","action":"add","text":"Lives in Pune"}""", "already saved")]
     [InlineData("""{"target":"user","action":"add","text":"  "}""", "text must be one line")]
-    [InlineData("""{"target":"space","action":"add","text":"x"}""", "target must be user or agent")]
+    [InlineData("""{"target":"team","action":"add","text":"x"}""", "target must be user, agent or space")]
     [InlineData("""{"target":"user","action":"wipe"}""", "action must be add, replace or remove")]
     [InlineData("""{"action":"add","text":"x"}""", "target is required")]
     public async Task A_call_that_does_not_name_one_line_or_one_change_is_refused_and_nothing_is_asked_or_written(string arguments, string reason)
@@ -204,13 +204,42 @@ public sealed class MemoryToolTests : IDisposable
         Assert.False(File.Exists(_home.Paths.UserFile));
     }
 
+    [Fact]
+    public async Task In_a_space_its_memory_can_be_saved_and_a_space_agents_memory_is_kept_in_the_space()
+    {
+        var here = new ToolContext(null, Agent: "reviewer", Space: "work", AgentSpace: "work");
+
+        var space = await RunInAsync("""{"target":"space","action":"add","text":"Deploys on Fridays"}""", here);
+        var agent = await RunInAsync("""{"target":"agent","action":"add","text":"Checks the tests"}""", here);
+
+        Assert.False(space.Failed || agent.Failed);
+        Assert.Equal("- Deploys on Fridays\n", File.ReadAllText(_home.Paths.SpaceMemoryFile("work")));
+        Assert.Equal("- Checks the tests\n", File.ReadAllText(_home.Paths.AgentMemoryFile("reviewer", "work")));
+        Assert.Contains("spaces/work/MEMORY.md", _asked[0].Summary);
+        Assert.Contains("spaces/work/agents/reviewer/MEMORY.md", _asked[1].Summary);
+        Assert.False(File.Exists(_home.Paths.AgentMemoryFile("reviewer")));
+    }
+
+    [Fact]
+    public async Task Outside_a_space_there_is_no_space_memory_to_save_to()
+    {
+        var result = await RunInAsync("""{"target":"space","action":"add","text":"x"}""", new ToolContext(null));
+
+        Assert.True(result.Failed);
+        Assert.Contains("in no space", result.Output);
+        Assert.Empty(_asked);
+    }
+
     private ToolRegistry Registry() =>
         new([MemoryTool.Create(_home.Paths)], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
 
     private Task<ToolResult> RunAsync(string arguments, string? agent = null) =>
+        RunInAsync(arguments, new ToolContext(null, Agent: agent));
+
+    private Task<ToolResult> RunInAsync(string arguments, ToolContext context) =>
         Registry().RunAsync(
             new ToolCall("1", "memory", arguments),
-            new ToolContext(null, Agent: agent),
+            context,
             Guid.NewGuid(),
             (intent, _) =>
             {

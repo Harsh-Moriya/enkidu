@@ -250,7 +250,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/agent  List the agents, or start a new chat with one: /agent <name>.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/agent  List the agents, or start a new chat with one: /agent <name>.\n/space  List the spaces, or start a new chat in one: /space <name>, or /space none for no space.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -751,11 +751,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Guid? resume = null,
         ChatChoice? choice = null,
         ChooseEntry? choose = null,
-        AgentInfo? agent = null)
+        AgentInfo? agent = null,
+        SpaceInfo? space = null)
     {
         var screen = new ChatScreen(_screen, colors);
         var input = new StringReader(typed);
-        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose, agent);
+        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose, agent, space);
     }
 
     private async Task ChatAsync(
@@ -766,11 +767,108 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Guid? resume = null,
         ChatChoice? choice = null,
         ChooseEntry? choose = null,
-        AgentInfo? agent = null)
+        AgentInfo? agent = null,
+        SpaceInfo? space = null)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
         Directory.CreateDirectory(_host.Paths.Home);
-        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose, agent).RunAsync(_deadline.Token);
+        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose, agent, space).RunAsync(_deadline.Token);
+    }
+
+    [Fact]
+    public async Task Space_lists_the_spaces_and_with_a_name_starts_a_new_chat_there_with_its_lead_skills_and_folder()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "billing")).FullName;
+        AddSpace("work", $"lead: reviewer\nworking_folder: {folder}\n");
+        AddSpaceFile("work", "agents/reviewer/AGENT.md", "---\nname: reviewer\ndescription: Reviews.\n---\nBe strict.");
+        AddSpaceFile("work", "skills/oncall/SKILL.md", "---\nname: oncall\ndescription: Reads the notes.\n---\nRead them.");
+        _model.Answer("before", "One.");
+        _model.Answer("inside", "Two.");
+        _model.Answer("after", "Three.");
+
+        await ChatAsync(_host.Service.Address, "before\n/space\n/space work\ninside\n/skills\n/agent\n/space none\n/skills\nafter\n");
+
+        Assert.Contains($"work  Test space. [lead: reviewer] [{folder}]\n", _screen.Text);
+        Assert.Contains($"(A new chat in the space work, working in {folder}, with the agent reviewer.)", _screen.Text);
+        Assert.Contains("(A new chat in no space.)", _screen.Text);
+        // Listed inside the space only: the second /skills is in no space.
+        Assert.Equal(1, Regex.Count(_screen.Text, "oncall  Reads the notes."));
+        Assert.Contains("(There are no skills.", _screen.Text);
+        Assert.Contains("reviewer  Reviews.", _screen.Text);
+        var before = await SummaryOfAsync(ConversationWith("before"));
+        var inside = await SummaryOfAsync(ConversationWith("inside"));
+        var after = await SummaryOfAsync(ConversationWith("after"));
+        Assert.Null(before.SpaceId);
+        Assert.NotNull(inside.SpaceId);
+        Assert.Equal(folder, inside.WorkingDirectory);
+        Assert.Equal((null, null, _host.Paths.Home), (after.SpaceId, after.AgentId, after.WorkingDirectory));
+    }
+
+    [Fact]
+    public async Task A_chat_started_in_a_space_without_a_folder_works_here_and_says_so_when_resumed_after_the_space_is_gone()
+    {
+        AddSpace("home", "");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var space = await SpaceListing.FindAsync(service, "home", _deadline.Token);
+        _model.Answer("hello", "Hi.");
+
+        await ChatAsync(_host.Service.Address, "hello\n", space: space);
+        var chat = ConversationWith("hello");
+        await ChatAsync(_host.Service.Address, "", resume: chat);
+        Directory.Delete(Path.Combine(_host.Paths.SpacesDirectory, "home"), recursive: true);
+        await ChatAsync(_host.Service.Address, "", resume: chat);
+
+        Assert.Contains("(In the space home.)", _screen.Text);
+        Assert.Contains("(Space: home.)", _screen.Text);
+        Assert.Contains("(Its space is no longer in the spaces folder, so nothing of it applies.)", _screen.Text);
+        var summary = await SummaryOfAsync(chat);
+        Assert.Equal((space.Id, _host.Paths.Home), (summary.SpaceId, summary.WorkingDirectory));
+    }
+
+    [Fact]
+    public async Task A_space_that_does_not_exist_or_cannot_be_worked_in_is_reported_and_the_chat_goes_on()
+    {
+        AddSpace("work", "working_folder: " + Path.Combine(_host.Paths.Home, "gone") + "\n");
+        _model.Answer("still here", "Yes.");
+
+        await ChatAsync(_host.Service.Address, "/space nowhere\n/space work\nstill here\n");
+
+        Assert.Contains("(There is no space named nowhere. The spaces are: work.)", _screen.Text);
+        Assert.Contains("which is not a folder on this computer", _screen.Text);
+        Assert.Contains("> Yes.", _screen.Text);
+        Assert.Null((await SummaryOfAsync(ConversationWith("still here"))).SpaceId);
+    }
+
+    [Fact]
+    public async Task Agent_with_a_spaces_name_starts_a_chat_in_that_space()
+    {
+        AddSpace("work", "");
+        AddSpaceFile("work", "agents/reviewer/AGENT.md", "---\nname: reviewer\ndescription: Reviews.\n---\n");
+        _model.Answer("look", "Fine.");
+
+        await ChatAsync(_host.Service.Address, "/agent work:reviewer\nlook\n");
+
+        Assert.Contains("(A new chat in the space work with the agent reviewer.)", _screen.Text);
+        var summary = await SummaryOfAsync(ConversationWith("look"));
+        Assert.NotNull(summary.SpaceId);
+        Assert.NotNull(summary.AgentId);
+    }
+
+    private void AddSpace(string name, string front) =>
+        AddSpaceFile(name, "SPACE.md", $"---\nname: {name}\ndescription: Test space.\n{front}---\n");
+
+    private void AddSpaceFile(string space, string relative, string text)
+    {
+        var file = Path.Combine(_host.Paths.SpacesDirectory, space, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
+    private async Task<ConversationSummary> SummaryOfAsync(Guid conversationId)
+    {
+        using var client = new HttpClient { BaseAddress = _host.Service.Address };
+        client.DefaultRequestHeaders.Authorization = new("Bearer", _host.Token);
+        return (await client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(conversationId), _deadline.Token))!.Summary;
     }
 
     private Guid ConversationWith(string text)

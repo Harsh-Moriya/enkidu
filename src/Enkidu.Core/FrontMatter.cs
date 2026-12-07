@@ -29,6 +29,44 @@ internal static partial class FrontMatter
 
     public static string OneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>
+    /// The id a file records, or a new one to write into it when it records none or an earlier file has the same one;
+    /// null when what it records is not a GUID.
+    /// </summary>
+    public static (Guid Id, bool IsNew)? Identify(string? written, Func<Guid, bool> taken)
+    {
+        if (string.IsNullOrWhiteSpace(written))
+        {
+            return (Guid.CreateVersion7(), true);
+        }
+
+        return Guid.TryParse(written, out var id)
+            ? taken(id) ? (Guid.CreateVersion7(), true) : (id, false)
+            : null;
+    }
+
+    /// <summary>The text with the id added to its block, or filled in. Everything else stays as the user wrote it.</summary>
+    public static string WithId(string text, Guid id)
+    {
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
+        var end = lines.FindIndex(1, line => line.TrimEnd() == Fence);
+        var blank = lines.FindIndex(1, end - 1, line => BlankId().IsMatch(line));
+        if (blank >= 0)
+        {
+            lines[blank] = $"id: {id}";
+        }
+        else
+        {
+            lines.Insert(1, $"id: {id}");
+        }
+
+        return string.Join(newline, lines);
+    }
+
+    [GeneratedRegex(@"^id\s*:\s*(""""|'')?\s*(#.*)?$")]
+    private static partial Regex BlankId();
+
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex NamePattern();
 }

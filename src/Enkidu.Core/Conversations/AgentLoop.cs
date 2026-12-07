@@ -1,6 +1,5 @@
 using System.Text;
 using Enkidu.Contracts;
-using Enkidu.Core.Agents;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 
@@ -11,19 +10,19 @@ namespace Enkidu.Core.Conversations;
 /// <param name="model">Writes the replies.</param>
 /// <param name="tools">What the model may call.</param>
 /// <param name="approvals">Decides whether each call may go ahead.</param>
-/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder and the agent answering.</param>
+/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder, the agent answering and its space.</param>
 /// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
 /// <param name="acceptsImages">Says whether a model, by id, can be sent images; null sends them to every model. A model that cannot is given each image as a line of text.</param>
-/// <param name="agents">Gives the agent a conversation records, whose tools, reasoning and instructions apply to its turns; null gives the lead agent with every tool.</param>
+/// <param name="scopes">Gives the agent and space a turn is answered in, whose tools, reasoning and instructions apply to it; null gives the lead agent with every tool, in no space.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
     ToolRegistry tools,
     ApprovalBroker approvals,
-    Func<string?, AgentDefinition, string> instructions,
+    Func<string?, TurnScope, string> instructions,
     ContextCompactor? compactor = null,
     Func<string, CancellationToken, Task<bool>>? acceptsImages = null,
-    Func<Guid?, AgentDefinition>? agents = null,
+    Func<QueuedTurn, TurnScope>? scopes = null,
     UsageLog? usage = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
@@ -33,8 +32,9 @@ public sealed class AgentLoop(
     /// <exception cref="ModelException">No answer could be had.</exception>
     public async Task AnswerAsync(Guid conversationId, QueuedTurn turn, string modelId, CancellationToken cancellationToken)
     {
-        var agent = agents?.Invoke(turn.AgentId) ?? AgentDefinition.BuiltIn;
-        var prompt = instructions(turn.WorkingDirectory, agent);
+        var scope = scopes?.Invoke(turn) ?? TurnScope.Lead;
+        var agent = scope.Agent;
+        var prompt = instructions(turn.WorkingDirectory, scope);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, and
         // memory, which asks the user before it saves anything.
         HashSet<string>? offered = agent.Tools is null ? null : [.. agent.Tools, LoadSkillTool.Name, MemoryTool.Name];
@@ -46,7 +46,9 @@ public sealed class AgentLoop(
             sendsImages,
             offered,
             agent.Name,
-            usage is null ? null : (purpose, model, spent) => usage.Record(conversationId, turn.TurnId, purpose, model, spent));
+            usage is null ? null : (purpose, model, spent) => usage.Record(conversationId, turn.TurnId, purpose, model, spent),
+            scope.Space?.Name,
+            agent.Space);
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
         var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;

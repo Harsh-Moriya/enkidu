@@ -49,15 +49,17 @@ public static class CliApp
     {
         var chatResume = ResumeOption();
         var rootResume = ResumeOption();
-        var (chatModel, chatReasoning, chatAgent) = (ModelOption(), ReasoningOption(), AgentOption());
-        var (rootModel, rootReasoning, rootAgent) = (ModelOption(), ReasoningOption(), AgentOption());
-        Task<int> Chat(ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning, Option<string?> agent) =>
+        var (chatModel, chatReasoning, chatAgent, chatSpace) = (ModelOption(), ReasoningOption(), AgentOption(), SpaceOption());
+        var (rootModel, rootReasoning, rootAgent, rootSpace) = (ModelOption(), ReasoningOption(), AgentOption(), SpaceOption());
+        Task<int> Chat(
+            ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning, Option<string?> agent, Option<string?> space) =>
             ChatAsync(
                 installation,
                 result.GetResult(resume) is null ? null : result.GetValue(resume) ?? "",
                 result.GetValue(model),
                 result.GetValue(reasoning),
-                result.GetValue(agent));
+                result.GetValue(agent),
+                result.GetValue(space));
 
         var chat = new Command("chat", "Chat in a new conversation, or carry on with an earlier one. This is what enkidu does by itself.")
         {
@@ -65,8 +67,9 @@ public static class CliApp
             chatModel,
             chatReasoning,
             chatAgent,
+            chatSpace,
         };
-        chat.SetAction((result, _) => Chat(result, chatResume, chatModel, chatReasoning, chatAgent));
+        chat.SetAction((result, _) => Chat(result, chatResume, chatModel, chatReasoning, chatAgent, chatSpace));
         var background = new Command("serve", "Run the service in the foreground.");
         background.SetAction((_, _) => serve());
         var stop = new Command("stop", "Stop the running service.");
@@ -74,9 +77,10 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Usage(installation), background, stop, rootResume, rootModel, rootReasoning, rootAgent,
+            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Usage(installation), background, stop,
+            rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
-        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent));
+        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
         root.Options.OfType<VersionOption>().Single().Action = new ShowVersion();
         return root;
     }
@@ -91,6 +95,28 @@ public static class CliApp
     {
         Description = "Start a new chat with this agent: a name from \"enkidu agents\". A chat keeps its agent, so it cannot be combined with --resume.",
     };
+
+    private static Option<string?> SpaceOption() => new("--space")
+    {
+        Description = "Start a new chat in this space: a name from \"enkidu spaces\". A chat stays in its space, so it cannot be combined with --resume.",
+    };
+
+    private static Command Spaces(Installation installation)
+    {
+        var spaces = new Command("spaces", "List the spaces a chat can be had in.");
+        spaces.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in SpaceListing.Lines(await service.ListSpacesAsync(CancellationToken.None)))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return spaces;
+    }
 
     private static Command Agents(Installation installation)
     {
@@ -353,15 +379,27 @@ public static class CliApp
         return 0;
     }
 
-    private static async Task<int> ChatAsync(Installation installation, string? resume, string? model, string? reasoning, string? agentName)
+    private static async Task<int> ChatAsync(
+        Installation installation, string? resume, string? model, string? reasoning, string? agentName, string? spaceName)
     {
         if (resume is not null && agentName is not null)
         {
             throw new ServiceException("A chat keeps its agent for good, so --agent starts a new chat. Use it without --resume.");
         }
 
+        if (resume is not null && spaceName is not null)
+        {
+            throw new ServiceException("A chat stays in its space for good, so --space starts a new chat. Use it without --resume.");
+        }
+
         using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
-        var agent = agentName is null ? null : await AgentListing.FindAsync(service, agentName, CancellationToken.None);
+        var space = spaceName is null ? null : await SpaceListing.FindAsync(service, spaceName, CancellationToken.None);
+        var agent = agentName is null ? null : await AgentListing.FindAsync(service, agentName, CancellationToken.None, space?.Id);
+        // An agent of a space, named from outside it, brings its space.
+        if (space is null && agent?.Space is { } home)
+        {
+            space = await SpaceListing.FindAsync(service, home, CancellationToken.None);
+        }
         var earlier = resume is null ? (Guid?)null : await ResumedChatAsync(service, resume);
         // Said before the chat starts, so that a model that does not exist stops it there.
         var choice = model is null && reasoning is null
@@ -386,7 +424,7 @@ public static class CliApp
         return 0;
 
         Task ChatSessionAsync(ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
-            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent).RunAsync(CancellationToken.None);
+            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent, space).RunAsync(CancellationToken.None);
     }
 
     // No id means the chat that was last active.

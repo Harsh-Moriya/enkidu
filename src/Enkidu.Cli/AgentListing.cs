@@ -19,11 +19,11 @@ internal static class AgentListing
         }
     }
 
-    /// <summary>The agent of that name.</summary>
+    /// <summary>The agent of that name: inside a space the space's own names, and outside <c>space:name</c> for a space's agent.</summary>
     /// <exception cref="ServiceException">There is none.</exception>
-    public static async Task<AgentInfo> FindAsync(ServiceClient service, string name, CancellationToken cancellationToken)
+    public static async Task<AgentInfo> FindAsync(ServiceClient service, string name, CancellationToken cancellationToken, Guid? spaceId = null)
     {
-        var agents = await service.ListAgentsAsync(cancellationToken);
+        var agents = await service.ListAgentsAsync(cancellationToken, spaceId);
         return agents.Items.FirstOrDefault(agent => agent.Name == name)
             ?? throw new ServiceException(
                 $"There is no agent named {name}. The agents are: {string.Join(", ", agents.Items.Select(agent => agent.Name))}.");

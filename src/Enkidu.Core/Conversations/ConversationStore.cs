@@ -13,7 +13,8 @@ namespace Enkidu.Core.Conversations;
 /// <param name="Reasoning">The conversation's own reasoning level; null leaves it to the configuration and the model.</param>
 /// <param name="WorkingDirectory">The conversation's folder; null when it has none.</param>
 /// <param name="AgentId">The conversation's agent; null for the lead agent.</param>
-public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, string? WorkingDirectory, Guid? AgentId = null);
+/// <param name="SpaceId">The conversation's space; null when it is in none.</param>
+public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, string? WorkingDirectory, Guid? AgentId = null, Guid? SpaceId = null);
 
 /// <summary>Conversations, their messages and turns. Every change a client can see is also appended as an event.</summary>
 /// <param name="images">Reads the files of images kept with messages; null where none can have been sent.</param>
@@ -79,7 +80,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         // The row id gives the order of insertion, which the clock cannot disturb.
         return connection.QueryFirstOrDefault<QueuedTurn>(
             """
-            SELECT t.id AS turn_id, c.model, c.reasoning, c.working_dir AS working_directory, c.agent_id
+            SELECT t.id AS turn_id, c.model, c.reasoning, c.working_dir AS working_directory, c.agent_id, c.space_id
             FROM turns t
             JOIN conversations c ON c.id = t.conversation_id
             WHERE t.conversation_id = @conversationId AND t.status = @status

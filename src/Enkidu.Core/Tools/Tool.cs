@@ -37,12 +37,16 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// Told what a model call made for the tool used, as the purpose (one of <see cref="Contracts.UsagePurposes"/>), the model as
 /// <c>provider:model</c> and the usage, so that it is counted with the conversation's. Null where nothing counts it.
 /// </param>
+/// <param name="Space">The name of the conversation's space; null when it is in none.</param>
+/// <param name="AgentSpace">The name of the space the agent belongs to; null for one that works everywhere.</param>
 public sealed record ToolContext(
     string? WorkingDirectory,
     bool AcceptsImages = false,
     IReadOnlyCollection<string>? Offered = null,
     string? Agent = null,
-    Action<string, string, Models.ModelUsage>? Spent = null);
+    Action<string, string, Models.ModelUsage>? Spent = null,
+    string? Space = null,
+    string? AgentSpace = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

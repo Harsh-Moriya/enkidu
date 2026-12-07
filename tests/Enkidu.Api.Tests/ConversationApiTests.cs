@@ -29,6 +29,8 @@ public sealed class ConversationApiTests : IAsyncLifetime
         await _host.StartAsync(_model);
         _model.Answer("hello", "a reply");
         var space = Guid.CreateVersion7();
+        var directory = Directory.CreateDirectory(Path.Combine(_host.Paths.SpacesDirectory, "work")).FullName;
+        File.WriteAllText(Path.Combine(directory, "SPACE.md"), $"---\nid: {space}\nname: work\ndescription: Test space.\n---\n");
         using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(space), Cancellation);
         var conversation = (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
         // Opening the stream must not wait for there to be something to send.

@@ -46,7 +46,8 @@ public sealed record ConversationSummary(
     string? Model,
     string? Snippet = null,
     string? Reasoning = null,
-    Guid? AgentId = null);
+    Guid? AgentId = null,
+    Guid? SpaceId = null);
 
 public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);
 

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Enkidu.Contracts;
-using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -39,8 +38,8 @@ internal sealed class TemporaryStore : IDisposable
 
     public string AttachmentsDirectory => _home.Paths.AttachmentsDirectory;
 
-    /// <summary>Gives each conversation's agent; null leaves every loop with the lead agent and every tool.</summary>
-    public Func<Guid?, AgentDefinition>? AgentFor { get; set; }
+    /// <summary>Gives each turn's agent and space; null leaves every loop with the lead agent and every tool.</summary>
+    public Func<QueuedTurn, TurnScope>? ScopeFor { get; set; }
 
     /// <summary>Whether the loop sends images to a model, by id; null sends them to every model.</summary>
     public Func<string, CancellationToken, Task<bool>>? AcceptsImages { get; set; }
@@ -64,7 +63,7 @@ internal sealed class TemporaryStore : IDisposable
         (folder, _) => $"Working in {folder}.",
         compactor,
         AcceptsImages,
-        AgentFor,
+        ScopeFor,
         new UsageLog(Database, TimeProvider.System));
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;

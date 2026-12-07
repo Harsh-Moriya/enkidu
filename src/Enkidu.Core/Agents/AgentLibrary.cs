@@ -1,6 +1,6 @@
-using System.Text.RegularExpressions;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
+using Enkidu.Core.Spaces;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -10,6 +10,7 @@ namespace Enkidu.Core.Agents;
 /// <param name="Id">The permanent id kept in the file; empty for the built-in lead agent, which has no file.</param>
 /// <param name="Tools">The tools offered besides <c>load_skill</c>; null offers them all.</param>
 /// <param name="Body">The agent's own instructions: what follows the front matter. May be empty.</param>
+/// <param name="Space">The name of the space the agent belongs to; null for one that works everywhere.</param>
 public sealed record AgentDefinition(
     Guid Id,
     string Name,
@@ -17,7 +18,8 @@ public sealed record AgentDefinition(
     string? Model,
     string? Reasoning,
     IReadOnlyList<string>? Tools,
-    string Body)
+    string Body,
+    string? Space = null)
 {
     /// <summary>The lead agent's name, and the name of its folder.</summary>
     public const string OrchestratorName = "enkidu";
@@ -26,7 +28,10 @@ public sealed record AgentDefinition(
     internal static AgentDefinition BuiltIn { get; } = new(
         Guid.Empty, OrchestratorName, "The lead agent, used when a chat names no other agent.", null, null, null, "");
 
-    public bool IsOrchestrator => Name == OrchestratorName;
+    public bool IsOrchestrator => Name == OrchestratorName && Space is null;
+
+    /// <summary>The name that tells the agent apart from outside its space: <c>space:name</c>.</summary>
+    public string QualifiedName => Space is null ? Name : $"{Space}:{Name}";
 }
 
 /// <param name="Agents">The usable agents: the lead agent first, then the others by name.</param>
@@ -34,11 +39,11 @@ public sealed record AgentDefinition(
 public sealed record AgentScan(IReadOnlyList<AgentDefinition> Agents, IReadOnlyList<AgentProblem> Problems);
 
 /// <summary>
-/// The agents in the home folder: <c>agents/&lt;name&gt;/AGENT.md</c>, a front matter block and then the agent's own
-/// instructions. Other front matter fields are ignored. Each file keeps a permanent <c>id</c>, which Enkidu adds to it
-/// when it is missing, so that a conversation stays with its agent when the folder is renamed.
+/// The agents in the home folder and its spaces: <c>agents/&lt;name&gt;/AGENT.md</c>, a front matter block and then the
+/// agent's own instructions. Other front matter fields are ignored. Each file keeps a permanent <c>id</c>, which Enkidu
+/// adds to it when it is missing, so that a conversation stays with its agent when the folder is renamed.
 /// </summary>
-public static partial class AgentLibrary
+public static class AgentLibrary
 {
     public const string FileName = "AGENT.md";
 
@@ -47,23 +52,20 @@ public static partial class AgentLibrary
     // Adding an id rewrites a file, which two scans at once must not both do.
     private static readonly Lock Scanning = new();
 
-    /// <summary>Reads the agents afresh, so that an edit applies to the next message. The lead agent is always listed.</summary>
-    public static AgentScan Scan(EnkiduPaths paths)
+    /// <summary>
+    /// Reads the agents afresh, so that an edit applies to the next message: every agent, the lead agent first, then
+    /// those that work everywhere and then each space's.
+    /// </summary>
+    public static AgentScan ScanAll(EnkiduPaths paths)
     {
         lock (Scanning)
         {
             var found = new List<AgentDefinition>();
             var problems = new List<AgentProblem>();
-            if (Directory.Exists(paths.AgentsDirectory))
+            ReadFolder(paths, space: null, found, problems);
+            foreach (var space in SpaceLibrary.Scan(paths).Spaces)
             {
-                foreach (var folder in Directory.EnumerateDirectories(paths.AgentsDirectory).Order(StringComparer.Ordinal))
-                {
-                    var file = Path.Combine(folder, FileName);
-                    if (File.Exists(file))
-                    {
-                        Read(Path.GetFileName(folder), file, found, problems);
-                    }
-                }
+                ReadFolder(paths, space.Name, found, problems);
             }
 
             var lead = found.FirstOrDefault(agent => agent.IsOrchestrator) ?? AgentDefinition.BuiltIn;
@@ -72,13 +74,32 @@ public static partial class AgentLibrary
     }
 
     /// <summary>
-    /// The agent a conversation records. The lead agent when it records none, and when its agent can no longer be found,
-    /// so that a chat whose agent was removed goes on.
+    /// The agents a chat can be had with, the lead agent first and the others by name: those that work everywhere and,
+    /// inside a space, that space's, which take the place of one with the same name.
     /// </summary>
-    public static AgentDefinition Resolve(EnkiduPaths paths, Guid? id)
+    /// <param name="space">The space's name; null outside every space.</param>
+    public static AgentScan Scan(EnkiduPaths paths, string? space = null)
     {
-        var agents = Scan(paths).Agents;
-        return (id is { } wanted ? agents.FirstOrDefault(agent => agent.Id == wanted) : null) ?? agents[0];
+        var all = ScanAll(paths);
+        var own = all.Agents.Where(agent => space is not null && agent.Space == space).ToList();
+        var everywhere = all.Agents.Where(agent => agent.Space is null && own.All(mine => mine.Name != agent.Name));
+        return new AgentScan(
+            [.. everywhere.Concat(own).OrderBy(agent => !agent.IsOrchestrator).ThenBy(agent => agent.Name, StringComparer.Ordinal)],
+            [.. all.Problems.Where(problem => !problem.Folder.Contains(':') || (space is not null && problem.Folder.StartsWith($"{space}:", StringComparison.Ordinal)))]);
+    }
+
+    /// <summary>
+    /// The agent a conversation records. The lead agent when it records none, and when its agent can no longer be found,
+    /// so that a chat whose agent was removed goes on. A chat keeps its agent even when its space has since been given
+    /// one of the same name.
+    /// </summary>
+    /// <param name="space">The name of the conversation's space; null when it is in none.</param>
+    public static AgentDefinition Resolve(EnkiduPaths paths, Guid? id, string? space = null)
+    {
+        var agents = ScanAll(paths).Agents;
+        return (id is { } wanted
+            ? agents.FirstOrDefault(agent => agent.Id == wanted && (agent.Space is null || agent.Space == space))
+            : null) ?? agents[0];
     }
 
     /// <summary>The front matter of a new lead agent's file.</summary>
@@ -92,34 +113,53 @@ public static partial class AgentLibrary
 
         """;
 
-    private static void Read(string name, string file, List<AgentDefinition> found, List<AgentProblem> problems)
+    private static void ReadFolder(EnkiduPaths paths, string? space, List<AgentDefinition> found, List<AgentProblem> problems)
     {
+        var directory = paths.AgentsDirectoryOf(space);
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
+        foreach (var folder in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
+        {
+            var file = Path.Combine(folder, FileName);
+            if (File.Exists(file))
+            {
+                Read(space, Path.GetFileName(folder), file, found, problems);
+            }
+        }
+    }
+
+    private static void Read(string? space, string name, string file, List<AgentDefinition> found, List<AgentProblem> problems)
+    {
+        var folder = space is null ? name : $"{space}:{name}";
         try
         {
             var text = SharedFile.ReadAllText(file);
-            var (agent, reason) = Load(name, text, found, out var addId);
+            var (agent, reason) = Load(space, name, text, found, out var addId);
             if (agent is null)
             {
-                problems.Add(new AgentProblem(name, reason!));
+                problems.Add(new AgentProblem(folder, reason!));
                 return;
             }
 
             if (addId)
             {
-                File.WriteAllText(file, WithId(text, agent.Id));
+                File.WriteAllText(file, FrontMatter.WithId(text, agent.Id));
             }
 
             found.Add(agent);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            problems.Add(new AgentProblem(name, $"{FileName} could not be read or given an id: {exception.Message}"));
+            problems.Add(new AgentProblem(folder, $"{FileName} could not be read or given an id: {exception.Message}"));
         }
     }
 
     // The agent, or what is wrong with the file. An id that is missing, or that an earlier agent already has, is made new.
     private static (AgentDefinition? Agent, string? Problem) Load(
-        string name, string text, List<AgentDefinition> earlier, out bool addId)
+        string? space, string name, string text, List<AgentDefinition> earlier, out bool addId)
     {
         addId = false;
         if (FrontMatter.Split(text) is not { } parts)
@@ -143,25 +183,20 @@ public static partial class AgentLibrary
             return (null, problem);
         }
 
-        Guid id;
-        if (string.IsNullOrWhiteSpace(front!.Id))
+        if (space is not null && name == AgentDefinition.OrchestratorName)
         {
-            id = Guid.CreateVersion7();
-            addId = true;
+            return (null, $"A space cannot have an agent named {AgentDefinition.OrchestratorName}. Give it another name, and name it with lead: in {SpaceLibrary.FileName}.");
         }
-        else if (!Guid.TryParse(front.Id, out id))
+
+        if (FrontMatter.Identify(front!.Id, id => earlier.Any(agent => agent.Id == id)) is not { } identity)
         {
             return (null, $"The id \"{front.Id}\" is not a GUID. Remove it and Enkidu adds one.");
         }
-        else if (earlier.Any(agent => agent.Id == id))
-        {
-            id = Guid.CreateVersion7();
-            addId = true;
-        }
 
+        addId = identity.IsNew;
         var tools = front.Tools?.Select(tool => tool.Trim()).ToArray();
         return (new AgentDefinition(
-            id, name, FrontMatter.OneLine(front.Description!), front.Model, front.Reasoning, tools, parts.Body), null);
+            identity.Id, name, FrontMatter.OneLine(front.Description!), front.Model, front.Reasoning, tools, parts.Body, space), null);
     }
 
     private static string? Check(string name, AgentFront? front)
@@ -203,28 +238,6 @@ public static partial class AgentLibrary
 
         return front.Tools?.Any(string.IsNullOrWhiteSpace) == true ? "The tools list holds an empty name." : null;
     }
-
-    // Only the id line is added or filled in. Everything else in the file stays as the user wrote it.
-    private static string WithId(string text, Guid id)
-    {
-        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
-        var end = lines.FindIndex(1, line => line.TrimEnd() == FrontMatter.Fence);
-        var blank = lines.FindIndex(1, end - 1, line => BlankId().IsMatch(line));
-        if (blank >= 0)
-        {
-            lines[blank] = $"id: {id}";
-        }
-        else
-        {
-            lines.Insert(1, $"id: {id}");
-        }
-
-        return string.Join(newline, lines);
-    }
-
-    [GeneratedRegex(@"^id\s*:\s*(""""|'')?\s*(#.*)?$")]
-    private static partial Regex BlankId();
 
     private sealed class AgentFront
     {

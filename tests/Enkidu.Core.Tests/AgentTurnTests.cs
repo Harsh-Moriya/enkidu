@@ -4,6 +4,7 @@ using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
+using Enkidu.Core.Spaces;
 using Enkidu.Core.Tools;
 using static Enkidu.Core.Tests.ListedModel;
 
@@ -189,6 +190,39 @@ public sealed class AgentTurnTests : IAsyncLifetime
         Assert.Equal(["alpha", "beta"], model.Requests.Last().Tools.Select(tool => tool.Name));
     }
 
+    [Fact]
+    public async Task A_chat_of_a_space_is_answered_by_its_agent_with_its_skills_and_memory()
+    {
+        var space = Path.Combine(_store.Paths.SpacesDirectory, "work");
+        Directory.CreateDirectory(Path.Combine(space, "agents", "reviewer"));
+        Directory.CreateDirectory(Path.Combine(space, "skills", "oncall"));
+        File.WriteAllText(Path.Combine(space, "SPACE.md"), "---\nname: work\ndescription: The billing service.\n---\n");
+        File.WriteAllText(
+            Path.Combine(space, "agents", "reviewer", "AGENT.md"), "---\nname: reviewer\ndescription: Reviews.\nmodel: p:reviews\n---\nBe strict.");
+        File.WriteAllText(Path.Combine(space, "skills", "oncall", "SKILL.md"), "---\nname: oncall\ndescription: Reads.\n---\nCall the pager.");
+        var model = new ListedModel(
+            [
+                Calls("c1", "load_skill", """{"name":"oncall"}"""),
+                Calls("c2", "memory", """{"target":"space","action":"add","text":"Deploys on Fridays"}"""),
+                Calls("c3", "memory", """{"target":"agent","action":"add","text":"Checks the tests"}"""),
+                new ReplyEnd("tool_calls", null),
+            ],
+            Says("done"));
+        var runner = Runner(model, LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths));
+        var spaceId = Assert.Single(SpaceLibrary.Scan(_store.Paths).Spaces).Id;
+        var reviewer = Assert.Single(AgentLibrary.Scan(_store.Paths, "work").Agents, agent => agent.Name == "reviewer").Id;
+        var chat = Conversations.Create(spaceId, workingDirectory: null, reviewer);
+
+        var events = await AnswerAsync(runner, chat.Id, "go");
+
+        Assert.Equal("p:reviews", model.Requests.First().Model);
+        var loaded = events.Where(entry => entry.Type == EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).ToList();
+        Assert.All(loaded, result => Assert.False(result.Failed, result.Content));
+        Assert.Contains("Call the pager.", loaded[0].Content);
+        Assert.Equal("- Deploys on Fridays\n", File.ReadAllText(_store.Paths.SpaceMemoryFile("work")));
+        Assert.Equal("- Checks the tests\n", File.ReadAllText(_store.Paths.AgentMemoryFile("reviewer", "work")));
+    }
+
     private string Add(string name, string extraFront)
     {
         var directory = Path.Combine(_store.Paths.AgentsDirectory, name);
@@ -211,9 +245,9 @@ public sealed class AgentTurnTests : IAsyncLifetime
 
     private TurnRunner Runner(IChatModel model, params Tool[] tools)
     {
-        _store.AgentFor = id => AgentLibrary.Resolve(_store.Paths, id);
+        _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
         var runner = new TurnRunner(
-            Conversations, _store.Agent(model, tools), "test:default", _ => { }, agents: _store.AgentFor);
+            Conversations, _store.Agent(model, tools), "test:default", _ => { }, scopes: _store.ScopeFor);
         _runners.Add(runner);
         return runner;
     }

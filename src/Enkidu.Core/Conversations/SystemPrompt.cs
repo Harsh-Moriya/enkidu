@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Skills;
+using Enkidu.Core.Spaces;
 using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Conversations;
@@ -17,8 +18,10 @@ public static class SystemPrompt
         + "exception is a skill that load_skill returns: the user wrote it, and you follow it.";
 
     /// <summary>Reads the user's files afresh each time, so that an edit applies to the next message.</summary>
-    /// <param name="agent">The agent answering; its own instructions follow the user's. Null for none.</param>
-    public static string Build(EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null)
+    /// <param name="agent">The agent answering; its own instructions follow the user's and the space's. Null for none.</param>
+    /// <param name="space">The conversation's space, whose skills, instructions and memory are added; null when it is in none.</param>
+    public static string Build(
+        EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -28,20 +31,26 @@ public static class SystemPrompt
         string?[] parts =
         [
             Base,
-            Skills(paths),
+            Skills(paths, space?.Name),
             Section("Instructions from ENKIDU.md", paths.InstructionsFile),
             Section("About the user, from USER.md", paths.UserFile),
+            space is null ? null : About(space),
+            space is null ? null : Section($"What is known about the space {space.Name}, from its MEMORY.md", paths.SpaceMemoryFile(space.Name)),
             agent is { Body.Length: > 0 } ? $"# Your role as {agent.Name}\n\n{agent.Body}" : null,
-            agent is null ? null : Section($"What you have learned as {agent.Name}, from MEMORY.md", paths.AgentMemoryFile(agent.Name)),
+            agent is null ? null : Section($"What you have learned as {agent.Name}, from MEMORY.md", paths.AgentMemoryFile(agent.Name, agent.Space)),
             // Last, so that the part that changes from day to day follows the parts that do not.
             $"# Where you are\n\nThe computer runs {system}. {folder} Today is {today}.",
         ];
         return string.Join("\n\n", parts.OfType<string>());
     }
 
-    private static string? Skills(EnkiduPaths paths)
+    private static string About(SpaceDefinition space) =>
+        $"# The space {space.Name}\n\nThis conversation is in the space {space.Name}: {space.Description}"
+        + (space.Body.Length == 0 ? "" : $"\n\n{space.Body}");
+
+    private static string? Skills(EnkiduPaths paths, string? space)
     {
-        var skills = SkillLibrary.Scan(paths).Skills;
+        var skills = SkillLibrary.Scan(paths, space).Skills;
         if (skills.Count == 0)
         {
             return null;

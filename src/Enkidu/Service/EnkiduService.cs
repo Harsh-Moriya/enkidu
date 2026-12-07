@@ -1,7 +1,6 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
-using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -146,20 +145,20 @@ public sealed class EnkiduService : IAsyncDisposable
                 (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId),
                 usage);
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
-            Func<Guid?, AgentDefinition> agentFor = id => AgentLibrary.Resolve(paths, id);
+            Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
                 registry,
                 approvals,
-                (folder, who) => SystemPrompt.Build(paths, TimeProvider.System, folder, who),
+                (folder, scope) => SystemPrompt.Build(paths, TimeProvider.System, folder, scope.Agent, scope.Space),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
-                agentFor,
+                scopeFor,
                 usage);
             var turns = new TurnRunner(
-                conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, agentFor);
+                conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -355,6 +354,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapToolSchemas();
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
+        app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);

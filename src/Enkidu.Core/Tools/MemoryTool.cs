@@ -5,7 +5,7 @@ using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
 
-/// <summary>The tool <c>memory</c>: lines kept in <c>USER.md</c> or in the answering agent's <c>MEMORY.md</c>.</summary>
+/// <summary>The tool <c>memory</c>: lines kept in <c>USER.md</c>, in the answering agent's <c>MEMORY.md</c> or in the space's.</summary>
 public static class MemoryTool
 {
     public const string Name = "memory";
@@ -24,7 +24,8 @@ public static class MemoryTool
         Name,
         "Keeps what is worth remembering in later conversations, one short line at a time, and changes or drops a line that "
         + "is no longer true. Use target \"user\" for facts about the user that any agent should know, and target \"agent\" "
-        + "for how you in particular should work. Save only what will matter again, such as a preference, a correction "
+        + "for how you in particular should work, and, in a conversation of a space, target \"space\" for facts about that "
+        + "space and its work. Save only what will matter again, such as a preference, a correction "
         + "or a standing fact, never a secret or the contents of a file. "
         + "action \"add\" saves the line in text. \"replace\" puts text in place of the one line that holds match, and "
         + "\"remove\" drops it. Only lines that start with \"- \" can be replaced or removed.",
@@ -33,7 +34,7 @@ public static class MemoryTool
             {
               "type": "object",
               "properties": {
-                "target": { "type": "string", "enum": ["user", "agent"], "description": "Whose memory: the user's, or yours." },
+                "target": { "type": "string", "enum": ["user", "agent", "space"], "description": "Whose memory: the user's, yours, or the space's." },
                 "action": { "type": "string", "enum": ["add", "replace", "remove"] },
                 "text": { "type": "string", "description": "The line to save, on one line. For add and replace." },
                 "match": { "type": "string", "description": "Part of the one existing line to replace or remove. For replace and remove." }
@@ -65,11 +66,12 @@ public static class MemoryTool
     private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths)
     {
         var action = ToolArguments.Text(arguments, "action", "add, replace or remove");
-        var (file, whose) = ToolArguments.Text(arguments, "target", "user or agent") switch
+        var (file, whose) = ToolArguments.Text(arguments, "target", "user, agent or space") switch
         {
             "user" => (paths.UserFile, "what is known about the user, in USER.md"),
             "agent" => AgentFile(context, paths),
-            _ => throw new ToolException("target must be user or agent."),
+            "space" => SpaceFile(context, paths),
+            _ => throw new ToolException("target must be user, agent or space."),
         };
 
         var raw = File.Exists(file) ? SharedFile.ReadAllText(file) : "";
@@ -123,8 +125,14 @@ public static class MemoryTool
     private static (string File, string Whose) AgentFile(ToolContext context, EnkiduPaths paths)
     {
         var agent = context.Agent ?? AgentDefinition.OrchestratorName;
-        return (paths.AgentMemoryFile(agent), $"the memory of the agent {agent}, in agents/{agent}/MEMORY.md");
+        var folder = context.AgentSpace is null ? $"agents/{agent}" : $"spaces/{context.AgentSpace}/agents/{agent}";
+        return (paths.AgentMemoryFile(agent, context.AgentSpace), $"the memory of the agent {agent}, in {folder}/MEMORY.md");
     }
+
+    private static (string File, string Whose) SpaceFile(ToolContext context, EnkiduPaths paths) =>
+        context.Space is { } space
+            ? (paths.SpaceMemoryFile(space), $"the memory of the space {space}, in spaces/{space}/MEMORY.md")
+            : throw new ToolException("This conversation is in no space. Use target user or agent.");
 
     private static string Line(JsonElement arguments, string name, string purpose)
     {

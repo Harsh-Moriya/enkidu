@@ -1,5 +1,6 @@
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Spaces;
 
 namespace Enkidu.Core.Tests;
 
@@ -66,6 +67,35 @@ public sealed class SystemPromptTests : IDisposable
             "# Your role as writer\n\nBe brief.\n\n# What you have learned as writer, from MEMORY.md\n\n- Answers in French\n\n# Where you are",
             filled);
         Assert.DoesNotContain("MEMORY.md", noAgent);
+    }
+
+    [Fact]
+    public void A_spaces_skills_instructions_and_memory_are_added_ahead_of_the_agents_own()
+    {
+        var skill = Path.Combine(_home.Paths.SkillsDirectoryOf("work"), "oncall");
+        Directory.CreateDirectory(skill);
+        File.WriteAllText(Path.Combine(skill, "SKILL.md"), "---\nname: oncall\ndescription: Reads the notes.\n---\nRead them.");
+        File.WriteAllText(_home.Paths.UserFile, "Lives in Pune.\n");
+        File.WriteAllText(_home.Paths.SpaceMemoryFile("work"), "- Deploys on Fridays\n");
+        var reviewer = new AgentDefinition(Guid.CreateVersion7(), "reviewer", "Reviews.", null, null, null, "Be strict.", "work");
+        Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.AgentMemoryFile("reviewer", "work"))!);
+        File.WriteAllText(_home.Paths.AgentMemoryFile("reviewer", "work"), "- Checks the tests\n");
+        var space = new SpaceDefinition(Guid.CreateVersion7(), "work", "The billing service.", null, null, "Run the tests.");
+
+        var inside = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, reviewer, space);
+        var bare = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, reviewer, space with { Name = "other", Body = "" });
+        var outside = Build(folder: null);
+
+        Assert.Contains("- oncall: Reads the notes.", inside);
+        Assert.Contains(
+            "Lives in Pune.\n\n# The space work\n\nThis conversation is in the space work: The billing service.\n\nRun the tests."
+            + "\n\n# What is known about the space work, from its MEMORY.md\n\n- Deploys on Fridays"
+            + "\n\n# Your role as reviewer\n\nBe strict."
+            + "\n\n# What you have learned as reviewer, from MEMORY.md\n\n- Checks the tests\n\n# Where you are",
+            inside);
+        Assert.Contains("This conversation is in the space other: The billing service.\n\n# Your role", bare);
+        Assert.DoesNotContain("oncall", outside);
+        Assert.DoesNotContain("space", outside);
     }
 
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);

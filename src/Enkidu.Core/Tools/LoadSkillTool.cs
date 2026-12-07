@@ -27,13 +27,13 @@ public static class LoadSkillTool
     public static Tool Create(EnkiduPaths paths) => new(
         Definition,
         (arguments, _) => new ToolIntent($"Load the skill {Requested(arguments)}"),
-        (arguments, _, _) => Task.FromResult<ToolOutput>(Load(paths, Requested(arguments))));
+        (arguments, context, _) => Task.FromResult<ToolOutput>(Load(paths, context.Space, Requested(arguments))));
 
     private static string Requested(JsonElement arguments) => ToolArguments.Text(arguments, "name", "the skill to load").Trim();
 
-    private static string Load(EnkiduPaths paths, string name)
+    private static string Load(EnkiduPaths paths, string? space, string name)
     {
-        var skills = SkillLibrary.Scan(paths).Skills;
+        var skills = SkillLibrary.Scan(paths, space).Skills;
         if (skills.FirstOrDefault(skill => skill.Name == name) is not { } found)
         {
             throw new ToolException(

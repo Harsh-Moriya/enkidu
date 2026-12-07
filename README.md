@@ -65,7 +65,7 @@ A line that begins with a slash and a command name is handled by the chat and no
 
 `/image <path>` attaches a picture to your next message; see [Images](#images).
 
-`/agent <name>` starts a new chat with one of your [agents](#agents).
+`/agent <name>` starts a new chat with one of your [agents](#agents), and `/space <name>` one in one of your [spaces](#spaces).
 
 A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
 
@@ -323,6 +323,8 @@ A chat keeps its agent for good, so its history stays with that agent. That is w
 
 An agent can keep what is worth knowing in later chats. The `memory` tool saves one line at a time in one of two places: your `USER.md`, for facts about you that any agent should know, and the answering agent's own `agents/<name>/MEMORY.md`, for how that agent should work. Both are sent to the model with every message, `USER.md` after `ENKIDU.md` and the agent's memory after its instructions, so a line saved now is known from the next message on.
 
+In a chat of a [space](#spaces) there is a third place, the space's own `MEMORY.md`, for facts about that space and its work.
+
 The tool asks you first, whatever the chat. The question shows the change as lines removed and added:
 
 ```
@@ -335,6 +337,60 @@ Answer for the rest of the chat to stop being asked, or set `memory: allow` in t
 Memory is kept as one line each, starting with `- `. Saving adds one at the end. The model can change or drop a line by naming part of it, which must fit exactly one line. Only lines that start with `- ` can be changed or dropped, so what you wrote in `USER.md` by hand, such as a heading or a paragraph, is never touched. A line already saved is not added again. Edit the files yourself whenever you like; they are plain text.
 
 Each file may hold up to 6000 characters, about 1500 tokens, since all of it goes with every message. A save that would pass that is refused and the model is told to replace or drop older lines first. A file that is over the limit because you wrote it so can still be shortened.
+
+## Spaces
+
+A space keeps what belongs to one part of your life or work together: instructions, memory, skills, agents and a working folder. Each is a folder in your home folder:
+
+```
+spaces/work/
+  SPACE.md                    What the space is and its instructions
+  MEMORY.md                   What has been learned about it, made when something is first saved
+  skills/<name>/SKILL.md      Skills only this space has
+  agents/<name>/AGENT.md      Agents only this space has
+```
+
+`SPACE.md` is written like an agent's file:
+
+```markdown
+---
+name: work
+description: The billing service and its on-call notes.
+lead: reviewer
+working_folder: C:\code\billing
+---
+Run the tests before saying a change works.
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a chat stays in its space when you rename the folder |
+| `name` | Required, and the same as the folder's name: lowercase letters, digits and single hyphens, up to 64 characters. `none` is taken |
+| `description` | Required, one line of up to 1024 characters. Say what work belongs there |
+| `lead` | Optional. The agent that answers a chat of the space that names no other: one of the space's agents or one of yours. Without it, `enkidu` |
+| `working_folder` | Optional, a full path. Chats of the space work there, wherever you start them from. Without it they work in the folder you are in |
+
+```
+enkidu spaces                    List the spaces, and what cannot be used or followed with the reason
+enkidu chat --space work         Start a new chat in a space
+enkidu chat --agent work:reviewer  Start a new chat in a space with one of its agents
+/space                           In a chat: list the spaces
+/space work                      In a chat: start a new chat in that space
+/space none                      In a chat: start a new chat in no space
+```
+
+In a chat of a space:
+
+- The space's instructions and memory go with every message, after `ENKIDU.md` and `USER.md` and before the agent's own instructions.
+- Its skills and agents are added to yours. One with the same name as one of yours takes its place there. A space cannot have an agent named `enkidu`; name another with `lead`.
+- The `memory` tool can save to the space.
+- What a space agent learns is kept in that agent's folder inside the space.
+
+Outside a space, none of it is sent to the model: a chat that is in no space knows nothing of your spaces, their skills or their memory. `enkidu agents` lists the space agents as `work:reviewer`, so that you can start a chat with one.
+
+A chat stays in its space for good, as it keeps its agent, so `--space` cannot be combined with `--resume`. A resumed chat says which space it is in. If the space's folder has been removed, the chat carries on without it and says so. The folders are read again for every message.
+
+Spaces do not change what tools may do: the [policy](#approvals) is the same in every chat.
 
 ## Models
 
@@ -453,6 +509,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/skills/<name>/SKILL.md` | Your skills (see [Skills](#skills)) |
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
+| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/` and `agents/` (see [Spaces](#spaces)) |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
@@ -499,12 +556,13 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version and process id |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
-| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents`, else `400`; the lead agent's id records no agent |
-| `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason |
+| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
+| `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
+| `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason. Query: `spaceId` |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in local time, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
-| `GET /v1/skills` | `200` with the skills in the home folder, and the folders left out with the reason |
+| `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for) and `limit` (1 to 1000, 50 by default) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
@@ -587,18 +645,26 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Skills
 
-`GET /v1/skills` reads the skills folder as it is now. `items` holds the usable skills, by name, and `problems` the folders that were left out and why. A folder without a `SKILL.md` is not a skill and is not reported.
+`GET /v1/skills` reads the skills folder as it is now. `items` holds the usable skills, by name, and `problems` the folders that were left out and why. A folder without a `SKILL.md` is not a skill and is not reported. With `spaceId` the skills are those of a chat in that space, and `space` names the space a skill belongs to. Without it only the skills that work everywhere are listed.
 
 ```json
-{"items":[{"name":"code-word","description":"Tells the secret code word. Use when asked for the code word."}],"problems":[{"folder":"broken","reason":"SKILL.md must start with a --- block holding name and description."}]}
+{"items":[{"name":"code-word","description":"Tells the secret code word. Use when asked for the code word.","space":null}],"problems":[{"folder":"broken","reason":"SKILL.md must start with a --- block holding name and description."}]}
 ```
 
 ### Agents
 
-`GET /v1/agents` reads the agents folder as it is now. `items` holds the usable agents, the lead agent first and the rest by name, and `problems` the folders that were left out and why, or an agent's `tools` entry that names no tool. `orchestrator` is true for the lead agent. A `null` model, reasoning or tools means the agent does not set it. A chat names its agent with `agentId` when it is created, and keeps it.
+`GET /v1/agents` reads the agents folders as they are now. `items` holds the usable agents, the lead agent first, and `problems` the folders that were left out and why, or an agent's `tools` entry that names no tool. `orchestrator` is true for the lead agent. A `null` model, reasoning or tools means the agent does not set it. A chat names its agent with `agentId` when it is created, and keeps it. Without `spaceId` every agent is listed, and a space's agent is named `space:name`. With it, the agents are those of a chat in that space, by their own names.
 
 ```json
-{"items":[{"id":"01a24bb7-ea82-73bc-b0dc-614e60090661","name":"enkidu","description":"The lead agent, used when a chat names no other agent.","model":null,"reasoning":null,"tools":null,"orchestrator":true},{"id":"01a24bb7-eeac-7d11-9bd9-f5c8804ece18","name":"researcher","description":"Test agent that shouts a code word and has only read_file.","model":null,"reasoning":null,"tools":["read_file"],"orchestrator":false}],"problems":[]}
+{"items":[{"id":"01a25122-08d6-7778-be69-d45ed63e6e91","name":"enkidu","description":"The lead agent, used when a chat names no other agent.","model":null,"reasoning":null,"tools":null,"orchestrator":true,"space":null},{"id":"01a25122-0d8a-7a89-bdda-a33d162adbb5","name":"researcher","description":"Test agent that shouts a code word and has only read_file.","model":null,"reasoning":null,"tools":["read_file"],"orchestrator":false,"space":null},{"id":"01a25122-0d91-745c-9351-848117021987","name":"work:reviewer","description":"Reviews changes.","model":null,"reasoning":null,"tools":null,"orchestrator":false,"space":"work"}],"problems":[]}
+```
+
+### Spaces
+
+`GET /v1/spaces` reads the spaces folder as it is now. `items` holds the usable spaces by name, and `problems` the folders that were left out and why, or a `lead` or `working_folder` of a listed space that cannot be followed. A `null` lead or working directory means the space sets none. A chat names its space with `spaceId` when it is created, and stays in it; `GET /v1/conversations` and `GET /v1/conversations/{id}` return it.
+
+```json
+{"items":[{"id":"01a25122-0d72-7d8b-94fd-d71741e0fecf","name":"work","description":"The billing service and its on-call notes.","lead":"reviewer","workingDirectory":"C:\\code\\billing"}],"problems":[]}
 ```
 
 ### Usage in the API
@@ -706,7 +772,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A `spaceId` that is no space, an `agentId` that is no agent or belongs to another space, a space whose `working_folder` is not there, a message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address |
 | `404` | `conversation_not_found` | No such conversation |

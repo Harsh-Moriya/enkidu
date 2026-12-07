@@ -21,8 +21,20 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>One folder per agent, each holding an <c>AGENT.md</c>.</summary>
     public string AgentsDirectory => Path.Combine(Home, "agents");
 
+    /// <summary>One folder per space, each holding a <c>SPACE.md</c> and the space's own skills and agents.</summary>
+    public string SpacesDirectory => Path.Combine(Home, "spaces");
+
+    /// <summary>The skills of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
+    public string SkillsDirectoryOf(string? space) => space is null ? SkillsDirectory : Path.Combine(SpacesDirectory, space, "skills");
+
+    /// <summary>The agents of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
+    public string AgentsDirectoryOf(string? space) => space is null ? AgentsDirectory : Path.Combine(SpacesDirectory, space, "agents");
+
     /// <summary>What an agent has learned, in its own folder beside its <c>AGENT.md</c>.</summary>
-    public string AgentMemoryFile(string agent) => Path.Combine(AgentsDirectory, agent, "MEMORY.md");
+    public string AgentMemoryFile(string agent, string? space = null) => Path.Combine(AgentsDirectoryOf(space), agent, "MEMORY.md");
+
+    /// <summary>What is known about a space, beside its <c>SPACE.md</c>.</summary>
+    public string SpaceMemoryFile(string space) => Path.Combine(SpacesDirectory, space, "MEMORY.md");
 
     /// <summary>The lead agent's file, written when the home folder is first made.</summary>
     public string OrchestratorFile => Path.Combine(AgentsDirectory, "enkidu", "AGENT.md");

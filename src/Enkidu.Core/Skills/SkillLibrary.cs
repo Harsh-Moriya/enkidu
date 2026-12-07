@@ -7,14 +7,15 @@ namespace Enkidu.Core.Skills;
 
 /// <param name="Folder">The skill's own folder, as a full path.</param>
 /// <param name="Body">The instructions: what follows the front matter.</param>
-public sealed record Skill(string Name, string Description, string Folder, string Body);
+/// <param name="Space">The name of the space the skill belongs to; null for one that works everywhere.</param>
+public sealed record Skill(string Name, string Description, string Folder, string Body, string? Space = null);
 
 /// <param name="Skills">The usable skills, by name.</param>
 /// <param name="Problems">The folders left out, by name.</param>
 public sealed record SkillScan(IReadOnlyList<Skill> Skills, IReadOnlyList<SkillProblem> Problems);
 
 /// <summary>
-/// The skills in the home folder: <c>skills/&lt;name&gt;/SKILL.md</c>, a front matter block holding <c>name</c> and
+/// The skills in the home folder and its spaces: <c>skills/&lt;name&gt;/SKILL.md</c>, a front matter block holding <c>name</c> and
 /// <c>description</c> and then the instructions. Other front matter fields, such as those other tools add, are ignored.
 /// </summary>
 public static class SkillLibrary
@@ -23,17 +24,34 @@ public static class SkillLibrary
 
     private const int LongestDescription = 1024;
 
-    /// <summary>Reads the skills afresh, so that an edit applies to the next message. A folder without a <c>SKILL.md</c> is not a skill and is left alone.</summary>
-    public static SkillScan Scan(EnkiduPaths paths)
+    /// <summary>
+    /// Reads the skills afresh, so that an edit applies to the next message: those that work everywhere and, inside a
+    /// space, that space's, which take the place of one with the same name. A folder without a <c>SKILL.md</c> is not a
+    /// skill and is left alone.
+    /// </summary>
+    /// <param name="space">The space's name; null outside every space.</param>
+    public static SkillScan Scan(EnkiduPaths paths, string? space = null)
     {
-        var skills = new List<Skill>();
+        var skills = new Dictionary<string, Skill>(StringComparer.Ordinal);
         var problems = new List<SkillProblem>();
-        if (!Directory.Exists(paths.SkillsDirectory))
+        ReadFolder(paths, space: null, skills, problems);
+        if (space is not null)
         {
-            return new SkillScan(skills, problems);
+            ReadFolder(paths, space, skills, problems);
         }
 
-        foreach (var folder in Directory.EnumerateDirectories(paths.SkillsDirectory).Order(StringComparer.Ordinal))
+        return new SkillScan([.. skills.Values.OrderBy(skill => skill.Name, StringComparer.Ordinal)], problems);
+    }
+
+    private static void ReadFolder(EnkiduPaths paths, string? space, Dictionary<string, Skill> skills, List<SkillProblem> problems)
+    {
+        var directory = paths.SkillsDirectoryOf(space);
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
+        foreach (var folder in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
         {
             var file = Path.Combine(folder, FileName);
             var name = Path.GetFileName(folder);
@@ -42,25 +60,24 @@ public static class SkillLibrary
                 continue;
             }
 
+            var shown = space is null ? name : $"{space}:{name}";
             try
             {
                 var (skill, reason) = Load(name, folder, SharedFile.ReadAllText(file));
                 if (skill is null)
                 {
-                    problems.Add(new SkillProblem(name, reason!));
+                    problems.Add(new SkillProblem(shown, reason!));
                 }
                 else
                 {
-                    skills.Add(skill);
+                    skills[name] = skill with { Space = space };
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                problems.Add(new SkillProblem(name, $"{FileName} could not be read: {exception.Message}"));
+                problems.Add(new SkillProblem(shown, $"{FileName} could not be read: {exception.Message}"));
             }
         }
-
-        return new SkillScan(skills, problems);
     }
 
     // The skill, or what is wrong with the file.

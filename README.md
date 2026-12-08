@@ -190,6 +190,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
+| `manage` | Creates, changes, renames and removes spaces and agents, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
@@ -248,7 +249,7 @@ Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed befor
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), and reading `secrets.env`. This holds even if you start a chat in a folder that contains them, and for links that lead there. For the last two, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, and every call of [`manage`](#creating-and-changing-spaces-and-agents). The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. For all but the first, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
 
 #### Rules for a space or an agent
 
@@ -351,7 +352,7 @@ Search before you answer. Give every claim a link, and say so when you found non
 | `description` | Required, one line of up to 1024 characters |
 | `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
 | `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
-| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` and `memory` besides, so a skill still works and the agent can still learn. `tools: []` leaves it with `load_skill` and `memory` alone. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it |
+| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` and `memory` besides, so a skill still works and the agent can still learn. `tools: []` leaves it with `load_skill` and `memory` alone. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it. [`manage`](#creating-and-changing-spaces-and-agents) is listed like any other tool, but an agent of a space never has it |
 | `delegates_to` | Optional, a YAML list of agents this one may [hand work to](#handing-work-over) |
 | `delegates_to_spaces` | Optional, a YAML list of spaces this one may hand work to |
 
@@ -440,6 +441,47 @@ Outside a space, none of it is sent to the model: a chat that is in no space kno
 A chat stays in its space for good, as it keeps its agent, so `--space` cannot be combined with `--resume`. A resumed chat says which space it is in. If the space's folder has been removed or its `SPACE.md` cannot be used, the chat carries on without it, no tool [runs without asking](#rules-for-a-space-or-an-agent), and a resumed chat says so. The folders are read again for every message.
 
 A space can also change what tools may do in its chats, with a [`policy.yaml` of its own](#rules-for-a-space-or-an-agent).
+
+## Creating and changing spaces and agents
+
+You can write `SPACE.md` and `AGENT.md` by hand, have a command write them, or ask for it in a chat. The commands and the chat go through the same code, which reads a file back the way a chat would before it saves it, so a change that would leave one unusable is refused.
+
+```
+enkidu spaces new work --description "The billing service and its on-call notes." --folder C:\code\billing
+enkidu agents new work:reviewer --description "Reviews changes." --tools read_file,shell
+enkidu spaces edit work --lead reviewer
+enkidu spaces edit work --unset lead
+enkidu agents rename work:reviewer checker
+enkidu agents remove work:checker
+```
+
+An agent of a space is written `space:name`. `new` and `edit` take `--description` and `--instructions`; a space also `--lead` and `--folder`; an agent also `--model`, `--reasoning`, `--tools`, `--delegates-to` and `--delegates-to-spaces`, with lists separated by commas. A folder, agent, tool or space you name must exist.
+
+- `edit` changes only what you name, and leaves the other lines and comments of the file as they are. `--unset` takes a setting out, and may be repeated.
+- `rename` keeps the chats, and updates every `lead`, `delegates_to` and `delegates_to_spaces` that used the old name. A name that is taken is refused.
+- `remove` asks first (`--yes` skips the question), then moves the folder into `removed/` in the home folder and says what still names it. Move the folder back to undo it.
+- The lead agent, `enkidu`, can be edited but not renamed or removed.
+- Your `policy.yaml` files, memory and skills are never written. They move with their folder.
+
+In a chat, say what you want. The agent asks for what it needs to know, then calls `manage`, which shows you the file as it would be and a line for anything that opens more than before:
+
+```
+(manage asks for your approval:)
+  Create spaces/billing/SPACE.md:
+  @@ new file @@
+  + ---
+  + name: billing
+  + description: The user's invoicing service.
+  + working_folder: C:\code\billing
+  + ---
+  +
+  + Run the tests before saying a change works.
+  Chats of this space can read everything in C:\code\billing without asking.
+y = yes, n = no, a = yes, and do not ask about manage again in this chat
+?
+```
+
+Every call is asked about: neither `a` nor `manage: allow` in a [policy](#approvals) skips the question, and `manage: deny` turns the tool off. Only your own agents have it, not those of a space, and not while doing [handed work](#handing-work-over); one with a `tools` list needs `manage` in it. In a chat of a space it changes only that space and its agents. Instructions it writes can be up to 8,000 characters.
 
 ## Handing work over
 
@@ -597,6 +639,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
 | `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/` and `agents/` (see [Spaces](#spaces)) |
+| `~/.enkidu/removed/` | The folders of removed spaces and agents, each named with the time it was removed. Nothing deletes them |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
@@ -646,6 +689,9 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
 | `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason. Query: `spaceId` |
+| `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |
+| `PATCH /v1/spaces/{name}`, `PATCH /v1/agents/{name}` | `200` when it was changed or renamed |
+| `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in local time, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
@@ -752,6 +798,16 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"items":[{"id":"01a25122-0d72-7d8b-94fd-d71741e0fecf","name":"work","description":"The billing service and its on-call notes.","lead":"reviewer","workingDirectory":"C:\\code\\billing"}],"problems":[]}
+```
+
+### Changing spaces and agents
+
+These do what the [commands](#creating-and-changing-spaces-and-agents) do. In an address, an agent of a space is `space:name`. A `POST` body needs `name` and `description`. `POST` and `PATCH` take any of `description`, `instructions`, `lead`, `workingFolder` (a full path), `model`, `reasoning`, `tools`, `delegatesTo` and `delegatesToSpaces`; a field left out is not changed. A `PATCH` can also have `unset`, a list of the settings to take out of the file, by their names there such as `working_folder`; or `name`, on its own, to rename. `DELETE` takes no body and does not ask.
+
+The reply says what was done, and what that opens:
+
+```json
+{"message":"Changed the agent researcher, in agents/researcher/AGENT.md.\nIt has every tool, as far as your policy allows."}
 ```
 
 ### Usage in the API
@@ -872,13 +928,14 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A `spaceId` that is no space, an `agentId` that is no agent or belongs to another space, a space whose `working_folder` is not there, a message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, or a stream position that is not a number of 0 or higher |
+| `400` | `invalid_request` | A `spaceId` that is no space, an `agentId` that is no agent or belongs to another space, a space whose `working_folder` is not there, a message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, a stream position that is not a number of 0 or higher, or a change to a space or an agent that cannot be made |
 | `401` | `unauthorized` | A missing or wrong token |
-| `404` | `not_found` | No such address |
+| `404` | `not_found` | No such address, or no space or agent of that name to change |
 | `404` | `conversation_not_found` | No such conversation |
 | `404` | `turn_not_found` | No such turn in that conversation |
 | `404` | `approval_not_found` | No such approval in that conversation |
 | `404` | `image_not_found` | No such picture in that conversation |
+| `409` | `already_exists` | The space or agent to create is already there, or the new name is taken |
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |

@@ -130,6 +130,32 @@ public sealed class PolicyTests : IDisposable
         Assert.Equal(expected, Policy.RuleFor(_home.Paths, "shell", scope).Rule);
     }
 
+    [Theory]
+    [InlineData("ask", "allow", ToolRule.Ask, "agents/writer/policy.yaml")]
+    [InlineData("allow", "ask", ToolRule.Ask, "spaces/work/agents/reviewer/policy.yaml")]
+    [InlineData("allow", "allow", ToolRule.Allow, "spaces/work/agents/reviewer/policy.yaml")]
+    [InlineData("deny", "allow", ToolRule.Deny, "agents/writer/policy.yaml")]
+    public void Work_handed_over_gets_no_looser_rule_than_whoever_handed_it_over_had(
+        string caller, string target, ToolRule expected, string file)
+    {
+        WriteLayer(_home.Paths.AgentPolicyFile("writer"), caller);
+        WriteLayer(_home.Paths.AgentPolicyFile("reviewer", "work"), target);
+        var writer = new TurnScope(new AgentDefinition(Guid.CreateVersion7(), "writer", "Writes.", null, null, null, ""));
+        var handed = Reviewer("work") with { Caller = writer };
+
+        Assert.Equal(new Ruling(expected, file), Policy.RuleFor(_home.Paths, "shell", handed));
+    }
+
+    [Fact]
+    public void A_deny_far_up_the_chain_of_hand_offs_still_counts()
+    {
+        WriteLayer(_home.Paths.AgentPolicyFile("enkidu"), "deny");
+        var lead = new TurnScope(new AgentDefinition(Guid.Empty, "enkidu", "Leads.", null, null, null, ""));
+        var writer = new TurnScope(new AgentDefinition(Guid.CreateVersion7(), "writer", "Writes.", null, null, null, ""), Caller: lead);
+
+        Assert.Equal(ToolRule.Deny, Policy.RuleFor(_home.Paths, "shell", Reviewer("work") with { Caller = writer }).Rule);
+    }
+
     // A reviewer that belongs to the space, answering in it.
     private static TurnScope Reviewer(string space) => new(
         new AgentDefinition(Guid.CreateVersion7(), "reviewer", "Reviews.", null, null, null, "", space),

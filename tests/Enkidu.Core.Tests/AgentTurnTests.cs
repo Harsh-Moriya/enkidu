@@ -245,6 +245,26 @@ public sealed class AgentTurnTests : IAsyncLifetime
         Assert.True(Incomplete(null, spaceId));
     }
 
+    [Fact]
+    public void A_turn_that_was_handed_its_work_knows_who_handed_it_over()
+    {
+        Add("writer", "");
+        Add("researcher", "");
+        var queued = new QueuedTurn(Guid.CreateVersion7(), null, null, null, IdOf("researcher"))
+        {
+            By = new HandedBy(Guid.CreateVersion7(), Guid.CreateVersion7(), IdOf("writer"), null,
+                new HandedBy(Guid.CreateVersion7(), Guid.CreateVersion7(), null, Guid.CreateVersion7())),
+        };
+
+        var scope = TurnScope.Of(_store.Paths, queued);
+
+        Assert.Equal(
+            ("researcher", "writer", "enkidu"),
+            (scope.Agent.Name, scope.Caller!.Agent.Name, scope.Caller.Caller!.Agent.Name));
+        // The space the lead agent was asked in cannot be had, which its own scope says.
+        Assert.Equal((false, false, true), (scope.Incomplete, scope.Caller.Incomplete, scope.Caller.Caller.Incomplete));
+    }
+
     private string Add(string name, string extraFront)
     {
         var directory = Path.Combine(_store.Paths.AgentsDirectory, name);

@@ -15,11 +15,18 @@ public static class ApiV1
     /// <summary>GET lists the skills in the home folder, and the skill folders left out with the reason.</summary>
     public const string Skills = "/v1/skills";
 
-    /// <summary>GET: the agents a chat can be had with, the lead agent first.</summary>
+    /// <summary>
+    /// GET: the agents a chat can be had with, the lead agent first. POST makes one from a <see cref="DefinitionChange"/>.
+    /// On one agent, named <c>space:name</c> when it is a space's, PATCH changes or renames it and DELETE removes it.
+    /// </summary>
     public const string Agents = "/v1/agents";
 
-    /// <summary>GET lists the spaces.</summary>
+    /// <summary>GET lists the spaces. POST makes one, and on one space PATCH and DELETE do as for agents.</summary>
     public const string Spaces = "/v1/spaces";
+
+    public static string Agent(string name) => $"{Agents}/{Uri.EscapeDataString(name)}";
+
+    public static string Space(string name) => $"{Spaces}/{Uri.EscapeDataString(name)}";
 
     /// <summary>GET: what the model calls cost, grouped by <c>by</c> (see <see cref="UsageDimensions"/>) between <c>from</c> and <c>to</c>.</summary>
     public const string Usage = "/v1/usage";

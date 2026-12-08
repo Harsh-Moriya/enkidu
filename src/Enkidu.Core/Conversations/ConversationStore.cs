@@ -14,7 +14,15 @@ namespace Enkidu.Core.Conversations;
 /// <param name="WorkingDirectory">The conversation's folder; null when it has none.</param>
 /// <param name="AgentId">The conversation's agent; null for the lead agent.</param>
 /// <param name="SpaceId">The conversation's space; null when it is in none.</param>
-public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, string? WorkingDirectory, Guid? AgentId = null, Guid? SpaceId = null);
+public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, string? WorkingDirectory, Guid? AgentId = null, Guid? SpaceId = null)
+{
+    /// <summary>Who handed the turn its work; null when a person asked for it.</summary>
+    public HandedBy? By { get; init; }
+}
+
+/// <summary>Who handed a turn its work: the conversation and turn that did, with that conversation's agent and space.</summary>
+/// <param name="By">Who had handed that turn its work; null when a person asked for it.</param>
+public sealed record HandedBy(Guid ConversationId, Guid TurnId, Guid? AgentId, Guid? SpaceId, HandedBy? By = null);
 
 /// <summary>Conversations, their messages and turns. Every change a client can see is also appended as an event.</summary>
 /// <param name="images">Reads the files of images kept with messages; null where none can have been sent.</param>
@@ -27,6 +35,25 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         """;
 
     private const string TouchConversation = "UPDATE conversations SET updated_at = @now WHERE id = @conversationId";
+
+    // The turn, then whoever handed it its work, and so on. A turn was handed over when it is the first of a
+    // conversation that records who made it.
+    private const string ChainSql =
+        """
+        WITH RECURSIVE chain(conversation_id, turn_id, depth) AS (
+          SELECT @conversationId, @turnId, 0
+          UNION ALL
+          SELECT c.parent_id, c.parent_turn_id, chain.depth + 1
+          FROM chain
+          JOIN conversations c ON c.id = chain.conversation_id
+          WHERE c.parent_id IS NOT NULL
+            AND chain.turn_id = (SELECT t.id FROM turns t WHERE t.conversation_id = c.id ORDER BY t.rowid LIMIT 1)
+        )
+        SELECT chain.conversation_id, chain.turn_id, c.agent_id, c.space_id
+        FROM chain
+        JOIN conversations c ON c.id = chain.conversation_id
+        ORDER BY chain.depth
+        """;
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
@@ -55,30 +82,73 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     /// <param name="content">What the user said.</param>
     /// <param name="sent">The images sent with it, whose files are already written.</param>
     public PostMessageResponse? PostMessage(Guid conversationId, string content, IReadOnlyList<StoredImage>? sent = null) => events.Write(write =>
-    {
-        var now = write.Now;
-        if (write.Execute(TouchConversation, new { now, conversationId }) == 0)
-        {
-            return null;
-        }
+        write.Execute(TouchConversation, new { now = write.Now, conversationId }) == 0 ? null : Post(write, conversationId, content, sent));
 
-        var attached = sent is { Count: > 0 } ? sent : null;
-        var message = new MessageData(Guid.CreateVersion7(), Guid.CreateVersion7(), MessageRoles.User, content, attached);
-        write.Execute(
-            "INSERT INTO turns (id, conversation_id, status, created_at) VALUES (@TurnId, @conversationId, @status, @now)",
-            new { message.TurnId, conversationId, status = TurnStatuses.Queued, now });
-        Insert(write, conversationId, message, attached is null ? null : new MessageDetails(Images: attached));
-        write.Append(conversationId, EventTypes.MessageCreated, message, Json.MessageData);
-        write.Append(conversationId, EventTypes.TurnQueued, new TurnData(message.TurnId), Json.TurnData);
-        return new PostMessageResponse(message.MessageId, message.TurnId);
-    });
+    /// <summary>Makes the linked conversation that work is handed to, with the task as its first message and its turn queued.</summary>
+    /// <param name="parentId">The conversation handing the work over.</param>
+    /// <param name="parentTurnId">Its turn that does.</param>
+    /// <param name="callId">The model's id for the call that asked for it.</param>
+    /// <param name="spaceId">The space the work is done in; null for none.</param>
+    /// <param name="workingDirectory">The folder tools work in; null for none.</param>
+    /// <param name="agentId">Who does the work; null for the lead agent.</param>
+    /// <param name="title">The new conversation's title; null leaves it to be named like any other.</param>
+    /// <param name="task">What is to be done.</param>
+    public (Guid ConversationId, Guid TurnId) HandOver(
+        Guid parentId, Guid parentTurnId, string callId, Guid? spaceId, string? workingDirectory, Guid? agentId, string? title, string task) =>
+        events.Write(write =>
+        {
+            var id = Guid.CreateVersion7();
+            write.Execute(
+                """
+                INSERT INTO conversations
+                  (id, space_id, working_dir, agent_id, title, kind, parent_id, parent_turn_id, parent_call_id, created_at, updated_at)
+                VALUES
+                  (@id, @spaceId, @workingDirectory, @agentId, @title, @kind, @parentId, @parentTurnId, @callId, @now, @now)
+                """,
+                new { id, spaceId, workingDirectory, agentId, title, kind = ConversationKinds.HandOff, parentId, parentTurnId, callId, now = write.Now });
+            return (id, Post(write, id, task, sent: null).TurnId);
+        });
+
+    /// <summary>How many hand-offs a turn has led to, those made by the ones it handed work to included.</summary>
+    public int HandOffsFrom(Guid turnId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<int>(
+            """
+            WITH RECURSIVE made(id) AS (
+              SELECT id FROM conversations WHERE parent_turn_id = @turnId
+              UNION ALL
+              SELECT c.id FROM conversations c JOIN made ON c.parent_id = made.id
+            )
+            SELECT COUNT(*) FROM made
+            """,
+            new { turnId });
+    }
+
+    /// <summary>How a turn stands: its status, the reply that completed it and why it failed.</summary>
+    public (string Status, string? Reply, string? Error) Outcome(Guid conversationId, Guid turnId)
+    {
+        using var connection = database.Open();
+        var status = connection.ExecuteScalar<string>("SELECT status FROM turns WHERE id = @turnId", new { turnId })!;
+        // The reply that ends a turn is the one that calls no tool.
+        var reply = connection.QueryFirstOrDefault<string>(
+            "SELECT content FROM messages WHERE turn_id = @turnId AND role = @role AND data IS NULL ORDER BY rowid DESC LIMIT 1",
+            new { turnId, role = MessageRoles.Assistant });
+        var error = connection
+            .Query<string>(
+                "SELECT data FROM events WHERE conversation_id = @conversationId AND type = @type",
+                new { conversationId, type = EventTypes.TurnCompleted })
+            .Select(data => JsonSerializer.Deserialize(data, Json.TurnCompletedData)!)
+            .FirstOrDefault(ended => ended.TurnId == turnId)?.Error?.Message;
+        return (status, reply, error);
+    }
 
     /// <summary>The oldest turn still waiting in a conversation.</summary>
     public QueuedTurn? NextQueuedTurn(Guid conversationId)
     {
         using var connection = database.Open();
         // The row id gives the order of insertion, which the clock cannot disturb.
-        return connection.QueryFirstOrDefault<QueuedTurn>(
+        var next = connection.QueryFirstOrDefault<QueuedTurn>(
             """
             SELECT t.id AS turn_id, c.model, c.reasoning, c.working_dir AS working_directory, c.agent_id, c.space_id
             FROM turns t
@@ -88,6 +158,32 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             LIMIT 1
             """,
             new { conversationId, status = TurnStatuses.Queued });
+        if (next is null)
+        {
+            return null;
+        }
+
+        var chain = connection.Query<Link>(ChainSql, new { conversationId, turnId = next.TurnId }).ToList();
+        HandedBy? by = null;
+        // The first link is the turn itself.
+        for (var index = chain.Count - 1; index > 0; index--)
+        {
+            var link = chain[index];
+            by = new HandedBy(link.ConversationId, link.TurnId, link.AgentId, link.SpaceId, by);
+        }
+
+        return next with { By = by };
+    }
+
+    private sealed class Link
+    {
+        public Guid ConversationId { get; set; }
+
+        public Guid TurnId { get; set; }
+
+        public Guid? AgentId { get; set; }
+
+        public Guid? SpaceId { get; set; }
     }
 
     /// <summary>What the model is given to answer a turn: the messages of earlier turns, then the turn's own.</summary>
@@ -416,11 +512,24 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
-    /// <summary>Marks turns left running by a service that stopped without finishing them.</summary>
+    /// <summary>
+    /// Marks turns left unfinished by a service that stopped without ending them: those running, and work handed over
+    /// that had not started, as nothing waits for it any more.
+    /// </summary>
     public void InterruptRunningTurns() => events.Write(write =>
     {
+        // The newest first, so that work handed over ends before whoever waited for it.
         var abandoned = write.Query<(string ConversationId, string TurnId)>(
-            "SELECT conversation_id, id FROM turns WHERE status = @status", new { status = TurnStatuses.Running });
+            """
+            SELECT t.conversation_id, t.id
+            FROM turns t
+            JOIN conversations c ON c.id = t.conversation_id
+            WHERE t.status = @running
+              OR (t.status = @queued AND c.parent_id IS NOT NULL
+                  AND t.id = (SELECT id FROM turns WHERE conversation_id = c.id ORDER BY rowid LIMIT 1))
+            ORDER BY t.rowid DESC
+            """,
+            new { running = TurnStatuses.Running, queued = TurnStatuses.Queued });
         foreach (var (conversationId, turnId) in abandoned.ToArray())
         {
             End(write, Guid.Parse(conversationId), Guid.Parse(turnId), TurnStatuses.Interrupted);
@@ -428,6 +537,19 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
 
         return true;
     });
+
+    private static PostMessageResponse Post(EventWrite write, Guid conversationId, string content, IReadOnlyList<StoredImage>? sent)
+    {
+        var attached = sent is { Count: > 0 } ? sent : null;
+        var message = new MessageData(Guid.CreateVersion7(), Guid.CreateVersion7(), MessageRoles.User, content, attached);
+        write.Execute(
+            "INSERT INTO turns (id, conversation_id, status, created_at) VALUES (@TurnId, @conversationId, @status, @now)",
+            new { message.TurnId, conversationId, status = TurnStatuses.Queued, now = write.Now });
+        Insert(write, conversationId, message, attached is null ? null : new MessageDetails(Images: attached));
+        write.Append(conversationId, EventTypes.MessageCreated, message, Json.MessageData);
+        write.Append(conversationId, EventTypes.TurnQueued, new TurnData(message.TurnId), Json.TurnData);
+        return new PostMessageResponse(message.MessageId, message.TurnId);
+    }
 
     private static void StoreReply(
         EventWrite write, Guid conversationId, MessageData reply, IReadOnlyList<ToolCall> calls, ModelUsage? usage)

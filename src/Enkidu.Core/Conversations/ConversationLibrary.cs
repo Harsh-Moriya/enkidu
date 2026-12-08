@@ -25,9 +25,19 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
     // A message sent with only images has no words to show, so it is shown as what it was.
     private const string Columns =
         """
-        c.id, c.title, c.created_at, c.updated_at, c.archived_at, c.working_dir AS working_directory, c.model, c.reasoning, c.agent_id, c.space_id,
+        c.id, c.title, c.created_at, c.updated_at, c.archived_at, c.working_dir AS working_directory, c.model, c.reasoning, c.agent_id, c.space_id, c.kind, c.parent_id,
         (SELECT IIF(content = '', '[image]', substr(content, 1, 200)) FROM messages WHERE conversation_id = c.id AND role = 'user'
          ORDER BY rowid LIMIT 1) AS preview
+        """;
+
+    // A conversation and every one it handed work to, directly or not.
+    private const string Family =
+        """
+        WITH RECURSIVE family(id) AS (
+          SELECT @conversationId
+          UNION ALL
+          SELECT c.id FROM conversations c JOIN family ON c.parent_id = family.id
+        )
         """;
 
     // A chat that was opened and never written in is not listed, whatever its age.
@@ -171,6 +181,18 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             WHERE id = @conversationId
             """,
             new { title, archived, model, reasoning, now = time.GetUtcNow(), conversationId });
+        if (changed > 0 && archived is not null)
+        {
+            // What was handed over is part of the chat that asked for it, so it is put away and brought back with it.
+            connection.Execute(
+                $"""
+                {Family}
+                UPDATE conversations SET archived_at = CASE WHEN @archived THEN IFNULL(archived_at, @now) END
+                WHERE id IN (SELECT id FROM family) AND id <> @conversationId
+                """,
+                new { archived, now = time.GetUtcNow(), conversationId });
+        }
+
         return changed == 0 ? null : Summary(connection, conversationId);
     }
 
@@ -207,21 +229,26 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
         return said is null || replied is null ? null : (said, replied);
     }
 
-    /// <summary>Deletes a conversation with everything in it, and the long tool output kept for it.</summary>
+    /// <summary>
+    /// Deletes a conversation with everything in it, the long tool output kept for it, and the conversations it handed
+    /// work to.
+    /// </summary>
     public DeleteOutcome Delete(Guid conversationId)
     {
         using var connection = database.Open();
+        var family = connection.Query<string>($"{Family} SELECT id FROM family", new { conversationId }).Select(Guid.Parse).ToArray();
         var kept = connection
             .Query<string>(
-                "SELECT id FROM messages WHERE conversation_id = @conversationId AND role = @role",
+                $"{Family} SELECT id FROM messages WHERE conversation_id IN (SELECT id FROM family) AND role = @role",
                 new { conversationId, role = MessageRoles.Tool })
             .ToArray();
         // One statement, so that a turn queued at this moment is either seen or deleted with the rest.
         var deleted = connection.Execute(
-            """
+            $"""
+            {Family}
             DELETE FROM conversations
             WHERE id = @conversationId
-              AND NOT EXISTS (SELECT 1 FROM turns WHERE conversation_id = @conversationId AND status IN (@queued, @running))
+              AND NOT EXISTS (SELECT 1 FROM turns WHERE conversation_id IN (SELECT id FROM family) AND status IN (@queued, @running))
             """,
             new { conversationId, queued = TurnStatuses.Queued, running = TurnStatuses.Running });
         if (deleted == 0)
@@ -237,7 +264,11 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             RemoveKept(id);
         }
 
-        images?.RemoveAll(conversationId);
+        foreach (var id in family)
+        {
+            images?.RemoveAll(id);
+        }
+
         return DeleteOutcome.Deleted;
     }
 
@@ -327,7 +358,11 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
 
         public Guid? SpaceId { get; set; }
 
+        public string Kind { get; set; } = ConversationKinds.Chat;
+
+        public Guid? ParentId { get; set; }
+
         public ConversationSummary ToSummary() =>
-            new(Id, Title, Preview, CreatedAt, UpdatedAt, ArchivedAt, WorkingDirectory, Model, Snippet, Reasoning, AgentId, SpaceId);
+            new(Id, Title, Preview, CreatedAt, UpdatedAt, ArchivedAt, WorkingDirectory, Model, Snippet, Reasoning, AgentId, SpaceId, Kind, ParentId);
     }
 }

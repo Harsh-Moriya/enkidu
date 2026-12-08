@@ -246,6 +246,47 @@ Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed befor
 
 **These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), and reading `secrets.env`. This holds even if you start a chat in a folder that contains them, and for links that lead there. For the last two, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
 
+#### Rules for a space or an agent
+
+A [space](#spaces) or an [agent](#agents) can have rules of its own, in a `policy.yaml` written like `default.yaml` and kept beside its `SPACE.md` or `AGENT.md`:
+
+| File | Applies to |
+|---|---|
+| `policies/default.yaml` | Every chat |
+| `spaces/work/policy.yaml` | Every chat of the space |
+| `agents/writer/policy.yaml` | That agent, in any space or none. The lead agent's is `agents/enkidu/policy.yaml` |
+| `spaces/work/agents/reviewer/policy.yaml` | That agent of the space |
+
+A rule is decided like this:
+
+1. A `deny` in `default.yaml` is final.
+2. Otherwise the space's rule and the agent's take the place of the global one, so they can loosen it as well as tighten it. Where both list a tool, the stricter wins: `deny`, then `ask`, then `allow`.
+3. A tool that neither of them lists keeps the global rule.
+
+With the file above as the global one, this space lets its chats run commands without asking and never fetch pages:
+
+```yaml
+# spaces/work/policy.yaml
+tools:
+  shell: allow
+  web_fetch: deny
+```
+
+and this agent of the space is asked about commands again, and cannot write files:
+
+```yaml
+# spaces/work/agents/reviewer/policy.yaml
+tools:
+  shell: ask
+  write_file: deny
+```
+
+The model is told which file refused a call: `The user's policy does not allow web_fetch (spaces/work/policy.yaml).` An earlier `a` never overrides a `deny`.
+
+**While a chat's space or agent cannot be read**, for example after a mistake in `SPACE.md`, no tool runs without asking, since its rules are not known. A mistake in a `policy.yaml` itself fails the reply, as one in `default.yaml` does.
+
+The calls listed above as always asked about are asked about here too, and so is changing any of these files. Read a `policy.yaml` you got from someone else before you use it, as it can allow what your global file would ask about.
+
 Tools run with your account's rights. Approvals decide what runs, and do not confine it. **A `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. To make that harder to misuse, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. It can still find them in the files. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running.
 
 - The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
@@ -306,7 +347,7 @@ Search before you answer. Give every claim a link, and say so when you found non
 | `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
 | `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` and `memory` besides, so a skill still works and the agent can still learn. `tools: []` leaves it with `load_skill` and `memory` alone. Any other tool is refused as if it did not exist |
 
-Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals).
+Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals), which a [`policy.yaml` of the agent's own](#rules-for-a-space-or-an-agent) can adjust.
 
 The first run writes `agents/enkidu/AGENT.md`, the lead agent, which answers every chat that names no other agent. Edit it to give all those chats instructions, a model or a tool list. Delete it and a built-in lead agent with every tool takes over.
 
@@ -317,7 +358,7 @@ enkidu chat --agent researcher Start a new chat with an agent
 /agent researcher              In a chat: start a new chat with that agent
 ```
 
-A chat keeps its agent for good, so its history stays with that agent. That is why `/agent` and `--agent` start a new chat, and why `--agent` cannot be combined with `--resume`. A resumed chat says which agent it has. If the agent's folder has been removed, the lead agent answers and the chat says so. The folders are read again for every message, so an edit to an agent applies to the next message of its chats, including the tools it may use.
+A chat keeps its agent for good, so its history stays with that agent. That is why `/agent` and `--agent` start a new chat, and why `--agent` cannot be combined with `--resume`. A resumed chat says which agent it has. If the agent's folder has been removed or its `AGENT.md` cannot be used, the lead agent answers, no tool [runs without asking](#rules-for-a-space-or-an-agent), and a resumed chat says so. The folders are read again for every message, so an edit to an agent applies to the next message of its chats, including the tools it may use.
 
 ## Memory
 
@@ -388,9 +429,9 @@ In a chat of a space:
 
 Outside a space, none of it is sent to the model: a chat that is in no space knows nothing of your spaces, their skills or their memory. `enkidu agents` lists the space agents as `work:reviewer`, so that you can start a chat with one.
 
-A chat stays in its space for good, as it keeps its agent, so `--space` cannot be combined with `--resume`. A resumed chat says which space it is in. If the space's folder has been removed, the chat carries on without it and says so. The folders are read again for every message.
+A chat stays in its space for good, as it keeps its agent, so `--space` cannot be combined with `--resume`. A resumed chat says which space it is in. If the space's folder has been removed or its `SPACE.md` cannot be used, the chat carries on without it, no tool [runs without asking](#rules-for-a-space-or-an-agent), and a resumed chat says so. The folders are read again for every message.
 
-Spaces do not change what tools may do: the [policy](#approvals) is the same in every chat.
+A space can also change what tools may do in its chats, with a [`policy.yaml` of its own](#rules-for-a-space-or-an-agent).
 
 ## Models
 
@@ -510,7 +551,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
 | `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/` and `agents/` (see [Spaces](#spaces)) |
-| `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)) |
+| `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
@@ -763,7 +804,7 @@ The `error` of a failed turn has a `code` and a `message` written for the user, 
 | `provider_timeout` | Nothing arrived for five minutes |
 | `empty_reply` | The model returned no text |
 | `step_limit` | The model was still calling tools after 25 steps |
-| `invalid_policy` | The policy file cannot be read; the message says where |
+| `invalid_policy` | A policy file cannot be read; the message says which, and where in it |
 | `internal_error` | Enkidu failed; the log has the details |
 
 ### Errors

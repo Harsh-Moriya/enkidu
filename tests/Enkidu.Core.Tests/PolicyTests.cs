@@ -1,3 +1,7 @@
+using Enkidu.Core.Agents;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Spaces;
+
 namespace Enkidu.Core.Tests;
 
 public sealed class PolicyTests : IDisposable
@@ -19,7 +23,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("web_fetch", ToolRule.Ask)]
     [InlineData("send_mail", ToolRule.Ask)]
     public void A_new_home_allows_reading_and_searching_and_asks_about_everything_else(string tool, ToolRule expected) =>
-        Assert.Equal(expected, Policy.RuleFor(_home.Paths, tool));
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, tool).Rule);
 
     [Theory]
     [InlineData("tools:\n  shell: allow\n", ToolRule.Allow, ToolRule.Ask)]
@@ -30,7 +34,7 @@ public sealed class PolicyTests : IDisposable
     {
         Write(content);
 
-        Assert.Equal((shell, read), (Policy.RuleFor(_home.Paths, "shell"), Policy.RuleFor(_home.Paths, "read_file")));
+        Assert.Equal((shell, read), (Policy.RuleFor(_home.Paths, "shell").Rule, Policy.RuleFor(_home.Paths, "read_file").Rule));
     }
 
     [Theory]
@@ -42,7 +46,7 @@ public sealed class PolicyTests : IDisposable
     {
         Write(content);
 
-        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "load_skill"));
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "load_skill").Rule);
     }
 
     [Theory]
@@ -59,6 +63,85 @@ public sealed class PolicyTests : IDisposable
 
         Assert.Contains(where, problem.Message);
         Assert.Contains(_home.Paths.PolicyFile, problem.Message);
+    }
+
+    // What each file says about shell: the global one, the space's and the agent's. A null file does not list it.
+    [Theory]
+    [InlineData("ask", null, null, ToolRule.Ask, "policies/default.yaml")]
+    [InlineData("ask", "allow", null, ToolRule.Allow, "spaces/work/policy.yaml")]
+    [InlineData("ask", null, "allow", ToolRule.Allow, "spaces/work/agents/reviewer/policy.yaml")]
+    [InlineData("ask", "allow", "ask", ToolRule.Ask, "spaces/work/agents/reviewer/policy.yaml")]
+    [InlineData("allow", "deny", "allow", ToolRule.Deny, "spaces/work/policy.yaml")]
+    [InlineData("allow", "ask", "deny", ToolRule.Deny, "spaces/work/agents/reviewer/policy.yaml")]
+    [InlineData("deny", "allow", "allow", ToolRule.Deny, "policies/default.yaml")]
+    public void A_space_and_an_agent_adjust_the_global_rule_the_stricter_of_them_winning_and_a_global_deny_is_final(
+        string global, string? space, string? agent, ToolRule expected, string file)
+    {
+        Write($"tools:\n  shell: {global}\n");
+        WriteLayer(_home.Paths.SpacePolicyFile("work"), space);
+        WriteLayer(_home.Paths.AgentPolicyFile("reviewer", "work"), agent);
+
+        Assert.Equal(new Ruling(expected, file), Policy.RuleFor(_home.Paths, "shell", Reviewer("work")));
+    }
+
+    [Fact]
+    public void Only_the_files_of_the_turns_own_space_and_agent_are_read()
+    {
+        WriteLayer(_home.Paths.SpacePolicyFile("home"), "deny");
+        WriteLayer(_home.Paths.AgentPolicyFile("writer"), "deny");
+        WriteLayer(_home.Paths.AgentPolicyFile("reviewer"), "deny");
+
+        Assert.Equal(ToolRule.Ask, Policy.RuleFor(_home.Paths, "shell", Reviewer("work")).Rule);
+        Assert.Equal(ToolRule.Ask, Policy.RuleFor(_home.Paths, "shell").Rule);
+    }
+
+    [Fact]
+    public void The_lead_agent_has_a_file_of_its_own_too()
+    {
+        WriteLayer(_home.Paths.AgentPolicyFile("enkidu"), "deny");
+
+        Assert.Equal(new Ruling(ToolRule.Deny, "agents/enkidu/policy.yaml"), Policy.RuleFor(_home.Paths, "shell"));
+    }
+
+    [Theory]
+    [InlineData("allow")]
+    [InlineData("deny")]
+    public void A_mistake_in_a_spaces_file_is_reported_even_where_the_global_file_decides(string global)
+    {
+        Write($"tools:\n  shell: {global}\n");
+        WriteLayer(_home.Paths.SpacePolicyFile("work"), "never");
+
+        var problem = Assert.Throws<InvalidDataException>(() => Policy.RuleFor(_home.Paths, "shell", Reviewer("work")));
+
+        Assert.Contains(_home.Paths.SpacePolicyFile("work"), problem.Message);
+    }
+
+    [Theory]
+    [InlineData("allow", null, ToolRule.Ask)]
+    [InlineData("ask", "allow", ToolRule.Ask)]
+    [InlineData("allow", "deny", ToolRule.Deny)]
+    [InlineData("deny", null, ToolRule.Deny)]
+    public void Nothing_runs_unasked_while_the_chats_space_or_agent_cannot_be_had(string global, string? agent, ToolRule expected)
+    {
+        Write($"tools:\n  shell: {global}\n");
+        WriteLayer(_home.Paths.AgentPolicyFile("enkidu"), agent);
+        var scope = new TurnScope(new AgentDefinition(Guid.Empty, "enkidu", "Leads.", null, null, null, ""), Incomplete: true);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "shell", scope).Rule);
+    }
+
+    // A reviewer that belongs to the space, answering in it.
+    private static TurnScope Reviewer(string space) => new(
+        new AgentDefinition(Guid.CreateVersion7(), "reviewer", "Reviews.", null, null, null, "", space),
+        new SpaceDefinition(Guid.CreateVersion7(), space, "Test space.", null, null, ""));
+
+    private static void WriteLayer(string file, string? rule)
+    {
+        if (rule is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, $"tools:\n  shell: {rule}\n");
+        }
     }
 
     private void Write(string? content)

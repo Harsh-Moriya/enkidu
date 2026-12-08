@@ -223,6 +223,28 @@ public sealed class AgentTurnTests : IAsyncLifetime
         Assert.Equal("- Checks the tests\n", File.ReadAllText(_store.Paths.AgentMemoryFile("reviewer", "work")));
     }
 
+    [Fact]
+    public void A_turn_knows_when_its_chats_space_or_agent_cannot_be_had()
+    {
+        var writer = Add("writer", "");
+        var space = Path.Combine(_store.Paths.SpacesDirectory, "work");
+        Directory.CreateDirectory(space);
+        File.WriteAllText(Path.Combine(space, "SPACE.md"), "---\nname: work\ndescription: x\n---\n");
+        var (agentId, spaceId) = (IdOf("writer"), Assert.Single(SpaceLibrary.Scan(_store.Paths).Spaces).Id);
+        bool Incomplete(Guid? agent, Guid? inSpace) =>
+            TurnScope.Of(_store.Paths, new QueuedTurn(Guid.CreateVersion7(), null, null, null, agent, inSpace)).Incomplete;
+
+        Assert.False(Incomplete(null, null));
+        Assert.False(Incomplete(agentId, spaceId));
+
+        File.WriteAllText(writer, "no longer an agent");
+        Assert.True(Incomplete(agentId, spaceId));
+        Assert.False(Incomplete(null, spaceId));
+
+        File.Delete(Path.Combine(space, "SPACE.md"));
+        Assert.True(Incomplete(null, spaceId));
+    }
+
     private string Add(string name, string extraFront)
     {
         var directory = Path.Combine(_store.Paths.AgentsDirectory, name);

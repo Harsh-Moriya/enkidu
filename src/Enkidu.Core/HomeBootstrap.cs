@@ -24,6 +24,8 @@ public static class HomeBootstrap
         # A tool that is not listed here is asked about. Whatever this file says, reading a file outside
         # a chat's working folder is asked about too, and so is changing one there. So is reading the secrets
         # and changing anything in Enkidu's own folders, this file included. A change applies from the next tool call.
+        # A policy.yaml written like this one, beside a SPACE.md or an AGENT.md, takes the place of what this file
+        # says for that space or agent. A deny here is final.
         tools:
           read_file: allow
           load_skill: allow

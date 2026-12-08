@@ -701,7 +701,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "", resume: chat.Id);
 
         Assert.Contains("(Agent: writer.)", named);
-        Assert.Contains("(Its agent is no longer in the agents folder, so the lead agent answers.)", _screen.Text);
+        Assert.Contains("(Its agent can no longer be read, so the lead agent answers and no tool runs without your yes.)", _screen.Text);
     }
 
     private AgentInfo AddAgent(string name)
@@ -820,7 +820,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         Assert.Contains("(In the space home.)", _screen.Text);
         Assert.Contains("(Space: home.)", _screen.Text);
-        Assert.Contains("(Its space is no longer in the spaces folder, so nothing of it applies.)", _screen.Text);
+        Assert.Contains("(Its space can no longer be read, so nothing of it applies and no tool runs without your yes.)", _screen.Text);
         var summary = await SummaryOfAsync(chat);
         Assert.Equal((space.Id, _host.Paths.Home), (summary.SpaceId, summary.WorkingDirectory));
     }

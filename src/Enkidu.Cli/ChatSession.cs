@@ -556,7 +556,7 @@ internal sealed class ChatSession(
         {
             _space = (await service.ListSpacesAsync(cancellationToken)).Items.FirstOrDefault(listed => listed.Id == spaceId);
             await screen.HintAsync(_space is null
-                ? "(Its space is no longer in the spaces folder, so nothing of it applies.)"
+                ? "(Its space can no longer be read, so nothing of it applies and no tool runs without your yes.)"
                 : $"(Space: {_space.Name}.)");
         }
 
@@ -564,7 +564,7 @@ internal sealed class ChatSession(
         {
             var known = (await service.ListAgentsAsync(cancellationToken)).Items.FirstOrDefault(listed => listed.Id == agentId);
             await screen.HintAsync(known is null
-                ? "(Its agent is no longer in the agents folder, so the lead agent answers.)"
+                ? "(Its agent can no longer be read, so the lead agent answers and no tool runs without your yes.)"
                 : $"(Agent: {known.Name}.)");
         }
 

@@ -30,6 +30,7 @@ public static class HomeBootstrap
           read_file: allow
           load_skill: allow
           delegate: allow
+          spawn: allow
           memory: ask
           web_search: allow
           write_file: ask

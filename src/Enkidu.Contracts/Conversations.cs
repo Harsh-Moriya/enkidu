@@ -61,6 +61,9 @@ public static class ConversationKinds
 
     /// <summary>One that another chat handed work to.</summary>
     public const string HandOff = "handoff";
+
+    /// <summary>One that holds a job a sub-agent did for another chat. Listed only when asked for.</summary>
+    public const string SubAgent = "subagent";
 }
 
 public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);

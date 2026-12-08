@@ -63,7 +63,7 @@ internal static class ChatListing
             throw new ServiceException($"\"{text}\" is not a chat id. Give the id from the list, or at least {FewestIdCharacters} characters of its end.");
         }
 
-        var chats = await service.ListConversationsAsync(ArchiveFilters.All, query: null, MostSearched, cancellationToken);
+        var chats = await service.ListAllConversationsAsync(MostSearched, cancellationToken);
         var matching = chats.Where(chat => chat.Id.ToString("N").EndsWith(ending, StringComparison.Ordinal)).ToArray();
         return matching switch
         {

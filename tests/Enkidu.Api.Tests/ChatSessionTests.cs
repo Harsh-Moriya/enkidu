@@ -132,6 +132,29 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_sub_agents_work_is_shown_as_one_and_its_chat_is_found_only_by_naming_it()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "spawn", """{"task":"Note the deploy day."}"""), new ReplyEnd("tool_calls", null)],
+            [ListedModel.Calls("2", "shell", """{"command":"echo hi"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Noted."),
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+
+        await ChatAsync(_host.Service.Address, "find it\nn\n");
+
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var root = Assert.Single(await service.ListConversationsAsync(ArchiveFilters.All, query: null, limit: 10, _deadline.Token));
+        var hidden = Assert.Single(
+            await service.ListAllConversationsAsync(10, _deadline.Token), chat => chat.Kind == ConversationKinds.SubAgent);
+        Assert.Equal(root.Id, hidden.ParentId);
+        Assert.Contains($"(a sub-agent is working on it, in chat {ChatListing.ShortId(hidden.Id)})", _screen.Text);
+        Assert.Contains("(shell asks for your approval, for a sub-agent", _screen.Text);
+        Assert.Contains("do not ask about shell again in this sub-agent\n", _screen.Text);
+        Assert.Equal(hidden.Id, await ChatListing.FindAsync(service, ChatListing.ShortId(hidden.Id), _deadline.Token));
+    }
+
+    [Fact]
     public async Task A_change_is_shown_line_by_line_before_the_user_answers_and_is_made_only_after_a_yes()
     {
         var file = Path.Combine(_host.Paths.Home, "plan.txt");

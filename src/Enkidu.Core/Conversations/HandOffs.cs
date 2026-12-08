@@ -8,16 +8,20 @@ namespace Enkidu.Core.Conversations;
 /// <param name="Turn">Its turn.</param>
 /// <param name="Scope">Who is asking.</param>
 /// <param name="CallId">The model's id for the call.</param>
-public sealed record HandOffCall(Guid ConversationId, QueuedTurn Turn, TurnScope Scope, string CallId);
+/// <param name="Model">The model the turn is answered by.</param>
+public sealed record HandOffCall(Guid ConversationId, QueuedTurn Turn, TurnScope Scope, string CallId, string Model);
 
-/// <summary>Has work done in a linked conversation, by another agent, while the call that asked for it waits.</summary>
+/// <summary>Has work done in a linked conversation, by another agent or a sub-agent, while the call that asked for it waits.</summary>
 /// <param name="paths">Where the agents and spaces are.</param>
 /// <param name="conversations">Where the linked conversation is made.</param>
 /// <param name="run">Answers what is queued in a conversation, and returns when nothing is.</param>
 /// <param name="cancel">Ends a turn early.</param>
 public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations, Func<Guid, Task> run, Func<Guid, Guid, Task> cancel)
 {
-    /// <summary>How many hand-offs one message of the user can lead to, so that agents cannot pass work around for ever.</summary>
+    /// <summary>
+    /// How many hand-offs and sub-agents one message of the user can lead to, so that agents cannot pass work around
+    /// for ever.
+    /// </summary>
     internal const int MostPerMessage = 10;
 
     /// <summary>Hands the task over and waits for the reply, which it returns.</summary>
@@ -30,17 +34,7 @@ public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations,
     public async Task<string> RunAsync(HandOffCall call, string? agent, string? space, string task, CancellationToken cancellationToken)
     {
         var (receiver, receiverSpace) = HandOffTargets.Resolve(paths, call.Scope, agent, space);
-        var asked = call.Turn.TurnId;
-        for (var by = call.Turn.By; by is not null; by = by.By)
-        {
-            asked = by.TurnId;
-        }
-
-        if (conversations.HandOffsFrom(asked) >= MostPerMessage)
-        {
-            throw new ToolException($"No more than {MostPerMessage} hand-offs can be made for one message. Do the rest yourself.");
-        }
-
+        RefuseTooMany(call);
         if (receiverSpace?.WorkingFolder is { } own && !Directory.Exists(own))
         {
             throw new ToolException($"The working folder of the space {receiverSpace.Name}, {own}, is not a folder on this computer.");
@@ -60,6 +54,64 @@ public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations,
             call.ConversationId,
             new HandOffStartedData(call.Turn.TurnId, call.CallId, conversationId, receiver.Name, receiverSpace?.Name));
 
+        var (status, reply, error) = await UntilDoneAsync(conversationId, turnId, cancellationToken);
+        var who = receiverSpace is null ? receiver.Name : $"{receiver.Name} in the space {receiverSpace.Name}";
+        return status == TurnStatuses.Completed
+            ? $"{who} finished the task, in chat {conversationId}. Its reply:\n\n{reply}"
+            : throw new ToolException(
+                $"The work handed to {who} did not finish, in chat {conversationId}. {error ?? "It was interrupted."}");
+    }
+
+    /// <summary>Has one job done by a sub-agent and waits for its reply, which it returns.</summary>
+    /// <param name="call">Who asks.</param>
+    /// <param name="task">The job.</param>
+    /// <param name="cancellationToken">Ends the sub-agent too.</param>
+    /// <exception cref="ToolException">Too many have been started, or the job did not finish.</exception>
+    public async Task<string> SpawnAsync(HandOffCall call, string task, CancellationToken cancellationToken)
+    {
+        RefuseTooMany(call);
+        // The same agent, in the same space and folder, on the same model: only the conversation is new.
+        var (conversationId, turnId) = conversations.HandOver(
+            call.ConversationId,
+            call.Turn.TurnId,
+            call.CallId,
+            call.Turn.SpaceId,
+            call.Turn.WorkingDirectory,
+            call.Turn.AgentId,
+            ConversationTitles.Clean(task),
+            task,
+            ConversationKinds.SubAgent,
+            call.Model,
+            call.Turn.Reasoning);
+        conversations.AnnounceHandOff(
+            call.ConversationId,
+            new HandOffStartedData(
+                call.Turn.TurnId, call.CallId, conversationId, call.Scope.Agent.Name, call.Scope.Space?.Name, ConversationKinds.SubAgent));
+
+        var (status, reply, error) = await UntilDoneAsync(conversationId, turnId, cancellationToken);
+        return status == TurnStatuses.Completed
+            ? $"The sub-agent finished, in chat {conversationId}. Its reply:\n\n{reply}"
+            : throw new ToolException($"The sub-agent did not finish, in chat {conversationId}. {error ?? "It was interrupted."}");
+    }
+
+    private void RefuseTooMany(HandOffCall call)
+    {
+        var asked = call.Turn.TurnId;
+        for (var by = call.Turn.By; by is not null; by = by.By)
+        {
+            asked = by.TurnId;
+        }
+
+        if (conversations.HandOffsFrom(asked) >= MostPerMessage)
+        {
+            throw new ToolException(
+                $"No more than {MostPerMessage} hand-offs and sub-agents can be made for one message. Do the rest yourself.");
+        }
+    }
+
+    private async Task<(string Status, string? Reply, string? Error)> UntilDoneAsync(
+        Guid conversationId, Guid turnId, CancellationToken cancellationToken)
+    {
         var done = run(conversationId);
         try
         {
@@ -73,11 +125,6 @@ public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations,
             throw;
         }
 
-        var (status, reply, error) = conversations.Outcome(conversationId, turnId);
-        var who = receiverSpace is null ? receiver.Name : $"{receiver.Name} in the space {receiverSpace.Name}";
-        return status == TurnStatuses.Completed
-            ? $"{who} finished the task, in chat {conversationId}. Its reply:\n\n{reply}"
-            : throw new ToolException(
-                $"The work handed to {who} did not finish, in chat {conversationId}. {error ?? "It was interrupted."}");
+        return conversations.Outcome(conversationId, turnId);
     }
 }

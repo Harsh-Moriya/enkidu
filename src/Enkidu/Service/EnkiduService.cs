@@ -102,8 +102,9 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(ManageTool.Create(editor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
-            tools.Add(DelegateTool.Create(
-                paths, new HandOffs(paths, conversations, id => turns.RunQueuedAsync(id), (id, turn) => turns.CancelAsync(id, turn))));
+            var handOffs = new HandOffs(paths, conversations, id => turns.RunQueuedAsync(id), (id, turn) => turns.CancelAsync(id, turn));
+            tools.Add(DelegateTool.Create(paths, handOffs));
+            tools.Add(SpawnTool.Create(handOffs));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             if (config.CheapModel.StartsWith($"{OpenRouterModel.ProviderName}:", StringComparison.Ordinal))
             {
@@ -162,7 +163,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 registry,
                 approvals,
                 (folder, scope) => SystemPrompt.Build(
-                    paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope)),
+                    paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),

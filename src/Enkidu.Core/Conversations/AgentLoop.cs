@@ -37,9 +37,17 @@ public sealed class AgentLoop(
         var scope = scopes?.Invoke(turn) ?? TurnScope.Lead;
         var agent = scope.Agent;
         var prompt = instructions(turn.WorkingDirectory, scope);
-        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, and
-        // memory, which asks the user before it saves anything.
-        HashSet<string> offered = [.. agent.Tools ?? tools.Definitions.Select(definition => definition.Name), LoadSkillTool.Name, MemoryTool.Name];
+        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory,
+        // which asks the user before it saves anything, and spawn, whose sub-agent can do nothing the agent cannot.
+        HashSet<string> offered =
+            [.. agent.Tools ?? tools.Definitions.Select(definition => definition.Name), LoadSkillTool.Name, MemoryTool.Name, SpawnTool.Name];
+        // A sub-agent does its one job: it starts no other, and saves nothing for later.
+        if (scope.SubAgent)
+        {
+            offered.Remove(SpawnTool.Name);
+            offered.Remove(MemoryTool.Name);
+        }
+
         // Whether the agent can hand work over is said by delegates_to, not by its list of tools.
         if (canHandOver?.Invoke(scope) == true)
         {
@@ -144,7 +152,7 @@ public sealed class AgentLoop(
                 conversations.StartTool(conversationId, new ToolStartedData(turn.TurnId, call.Id, call.Name, call.Arguments));
                 var result = await tools.RunAsync(
                     call,
-                    context with { HandOff = new HandOffCall(conversationId, turn, scope, call.Id) },
+                    context with { HandOff = new HandOffCall(conversationId, turn, scope, call.Id, modelId) },
                     resultId,
                     (intent, token) => approvals.PermitAsync(conversationId, turn.TurnId, scope, call, intent, token),
                     cancellationToken);

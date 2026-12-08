@@ -153,6 +153,16 @@ public sealed class SubAgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public void The_question_about_starting_one_shows_the_whole_task()
+    {
+        var tool = SpawnTool.Create(new HandOffs(_store.Paths, Conversations, _ => Task.CompletedTask, (_, _) => Task.CompletedTask));
+
+        var intent = tool.Examine(JsonElement.Parse("""{"task":"Search the logs.\nSay what you find."}"""), new ToolContext(null));
+
+        Assert.Equal("Start a sub-agent:\nSearch the logs.\nSay what you find.", intent.Summary);
+    }
+
+    [Fact]
     public void Only_a_sub_agent_is_told_that_it_has_one_job()
     {
         var subAgent = SystemPrompt.Build(_store.Paths, TimeProvider.System, null, subAgent: true);

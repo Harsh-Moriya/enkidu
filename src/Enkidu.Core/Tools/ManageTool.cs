@@ -22,7 +22,8 @@ public static class ManageTool
         + "never write SPACE.md or AGENT.md yourself. Before creating one, ask the user about whatever they have not said "
         + "and you cannot tell: for a space what work belongs there, its working folder, instructions and a lead agent; "
         + "for an agent what it is for, how it should work, and whether it needs only some tools. Do not make up a folder "
-        + "or a model. The user is shown the exact change and asked to allow it. "
+        + "or a model. It checks that folders and names exist, so do not check them first. The user is shown the exact "
+        + "change and asked to allow it. In a chat of a space it changes only that space and its agents. "
         + "\"edit\" changes only the fields given, except that instructions replaces all of them, so read the file first.",
         JsonElement.Parse(
             """

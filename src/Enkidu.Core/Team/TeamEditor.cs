@@ -76,6 +76,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             throw Invalid("A description is required.");
         }
 
+        change = AsWritten(target, change);
         Check(target, change);
         var text = Rewrite("---\n---\n", change, target.Name);
         Verify(target, text);
@@ -94,7 +95,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
     public TeamPlan Edit(TeamKind kind, string name, DefinitionChange change)
     {
         var target = Existing(kind, name);
-        if (change.Name is { } renamed && renamed != target.Name)
+        if (change.Name is { } asked && Own(target.Space, asked) is var renamed && renamed != target.Name)
         {
             return change with { Name = null } == new DefinitionChange()
                 ? Rename(target, renamed)
@@ -106,6 +107,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             throw Invalid("Say what to change.");
         }
 
+        change = AsWritten(target, change);
         Check(target, change);
         var before = SharedFile.ReadAllText(target.File);
         var after = Rewrite(before, change);
@@ -307,6 +309,20 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             throw Invalid($"{AgentDefinition.OrchestratorName} is the lead agent, and cannot be renamed or removed.");
         }
     }
+
+    // In a space's own files its agents go by their bare names, so space:name given there means the same agent.
+    private static DefinitionChange AsWritten(Target target, DefinitionChange change)
+    {
+        var inside = target.Kind == TeamKind.Space ? target.Name : target.Space;
+        return change with
+        {
+            Lead = change.Lead is { } lead ? Own(inside, lead) : null,
+            DelegatesTo = change.DelegatesTo?.Select(name => Own(inside, name)).ToArray(),
+        };
+    }
+
+    private static string Own(string? space, string name) =>
+        space is not null && name.StartsWith($"{space}:", StringComparison.Ordinal) ? name[(space.Length + 1)..] : name;
 
     // What the loader does not check, or only reports once the file is saved.
     private void Check(Target target, DefinitionChange change)

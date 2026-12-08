@@ -82,6 +82,28 @@ public sealed class ManageToolTests : IDisposable
         Assert.Contains(AgentLibrary.Scan(_store.Paths, "billing").Agents, agent => agent.QualifiedName == "billing:clerk");
     }
 
+    [Fact]
+    public async Task A_spaces_own_agent_may_be_named_with_the_space_where_the_files_name_it_without()
+    {
+        Make("billing");
+        var context = new ToolContext(null);
+        string[] calls =
+        [
+            """{"action":"create","kind":"agent","name":"billing:clerk","description":"Files."}""",
+            """{"action":"create","kind":"agent","name":"billing:checker","description":"Checks.","delegates_to":["billing:clerk"]}""",
+            """{"action":"edit","kind":"space","name":"billing","lead":"billing:clerk"}""",
+            """{"action":"rename","kind":"agent","name":"billing:clerk","new_name":"billing:keeper"}""",
+        ];
+
+        foreach (var call in calls)
+        {
+            await _tool.RunAsync(JsonElement.Parse(call), context, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal("keeper", SpaceLibrary.Scan(_store.Paths).Spaces.Single().Lead);
+        Assert.Equal(["keeper"], AgentLibrary.Scan(_store.Paths, "billing").Agents.Single(agent => agent.Name == "checker").DelegatesTo);
+    }
+
     [Theory]
     [InlineData("direct", true)]
     [InlineData("with its tools listing it", true)]

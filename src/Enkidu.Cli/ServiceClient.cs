@@ -225,6 +225,25 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.PostMessageResponse, cancellationToken))!;
     }
 
+    /// <summary>Creates, changes or removes a space or an agent, and returns what the service says was done.</summary>
+    /// <exception cref="ServiceException">The change cannot be made, and why.</exception>
+    public async Task<string> ChangeDefinitionAsync(
+        HttpMethod method, string address, DefinitionChange? change, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, address)
+        {
+            Content = change is null ? null : JsonContent.Create(change, Json.DefinitionChange),
+        };
+        using var response = await _http.SendAsync(request, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.DefinitionResult, cancellationToken))!.Message;
+    }
+
     public async Task CancelTurnAsync(Guid conversationId, Guid turnId, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsync(ApiV1.CancelTurn(conversationId, turnId), content: null, cancellationToken);

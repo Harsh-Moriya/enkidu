@@ -1,0 +1,42 @@
+using Enkidu.Contracts;
+using Enkidu.Core.Team;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Enkidu.Service;
+
+internal static class TeamEndpoints
+{
+    public static void MapTeam(this WebApplication app, TeamEditor editor)
+    {
+        Map(app, editor, TeamKind.Space, ApiV1.Spaces);
+        Map(app, editor, TeamKind.Agent, ApiV1.Agents);
+    }
+
+    private static void Map(WebApplication app, TeamEditor editor, TeamKind kind, string route)
+    {
+        app.MapPost(route, (DefinitionChange request) => string.IsNullOrWhiteSpace(request.Name)
+            ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "name is required.")
+            : Make(editor, team => team.Create(kind, request.Name, request), StatusCodes.Status201Created));
+        app.MapPatch($"{route}/{{name}}", (string name, DefinitionChange request) => Make(editor, team => team.Edit(kind, name, request)));
+        app.MapDelete($"{route}/{{name}}", (string name) => Make(editor, team => team.Remove(kind, name)));
+    }
+
+    private static IResult Make(TeamEditor editor, Func<TeamEditor, TeamPlan> plan, int status = StatusCodes.Status200OK)
+    {
+        try
+        {
+            return TypedResults.Json(new DefinitionResult(editor.Make(plan)), ContractsJsonContext.Default.DefinitionResult, statusCode: status);
+        }
+        catch (TeamException refused)
+        {
+            var refusal = refused.Code switch
+            {
+                ErrorCodes.NotFound => StatusCodes.Status404NotFound,
+                ErrorCodes.AlreadyExists => StatusCodes.Status409Conflict,
+                _ => StatusCodes.Status400BadRequest,
+            };
+            return ApiProblems.Result(refusal, refused.Code, refused.Message);
+        }
+    }
+}

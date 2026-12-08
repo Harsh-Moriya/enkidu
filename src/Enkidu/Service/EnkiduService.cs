@@ -4,6 +4,7 @@ using Enkidu.Core;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -95,6 +96,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 LoadSkillTool.Create(paths),
                 MemoryTool.Create(paths),
             ];
+            // Filled once every tool is made; an agent can be given only tools there are.
+            List<string> toolNames = [];
+            var editor = new TeamEditor(paths, toolNames, TimeProvider.System);
+            tools.Add(ManageTool.Create(editor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             tools.Add(DelegateTool.Create(
@@ -149,6 +154,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId),
                 usage);
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
+            toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var agent = new AgentLoop(
                 conversations,
@@ -181,7 +187,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 compactor,
                 images,
                 schemas,
-                [.. registry.Definitions.Select(definition => definition.Name)],
+                toolNames,
+                editor,
                 usage);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
@@ -321,6 +328,7 @@ public sealed class EnkiduService : IAsyncDisposable
         ImageFiles images,
         ToolSchemas schemas,
         IReadOnlyCollection<string> toolNames,
+        TeamEditor editor,
         UsageLog usage)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
@@ -362,6 +370,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSkills(paths);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
+        app.MapTeam(editor);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

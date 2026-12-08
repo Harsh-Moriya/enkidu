@@ -15,7 +15,15 @@ internal static class Diff
     /// end, with a little of what surrounds it. Lines are told apart by <c>-</c> removed, <c>+</c> added and two
     /// spaces for context.
     /// </summary>
-    public static string Of(string before, string after)
+    public static string Of(string before, string after) => Of(before, after, whole: false);
+
+    /// <summary>As <see cref="Of(string, string)"/> with nothing cut, for a change that must be read in full.</summary>
+    public static string Whole(string before, string after) => Of(before, after, whole: true);
+
+    /// <summary>As <see cref="Of(string)"/> with nothing cut.</summary>
+    public static string Whole(string created) => Created(created, whole: true);
+
+    private static string Of(string before, string after, bool whole)
     {
         var old = before.Split('\n');
         var now = after.Split('\n');
@@ -45,34 +53,38 @@ internal static class Diff
             old[firstContext..start],
             old[start..(old.Length - end)],
             now[start..(now.Length - end)],
-            following);
+            following,
+            whole);
     }
 
     /// <summary>The text of a file that does not exist yet.</summary>
-    public static string Of(string created)
+    public static string Of(string created) => Created(created, whole: false);
+
+    private static string Created(string created, bool whole)
     {
         var lines = created.Split('\n');
-        return Render("@@ new file @@", [], [], lines is [.., ""] && lines.Length > 1 ? lines[..^1] : lines, []);
+        return Render("@@ new file @@", [], [], lines is [.., ""] && lines.Length > 1 ? lines[..^1] : lines, [], whole);
     }
 
-    private static string Render(string header, string[] before, string[] removed, string[] added, string[] after)
+    private static string Render(string header, string[] before, string[] removed, string[] added, string[] after, bool whole)
     {
+        string Shown(string line) => whole ? line.TrimEnd('\r') : Shorten(line);
         var lines = new List<string> { header };
-        lines.AddRange(before.Select(line => $"  {Shorten(line)}"));
-        lines.AddRange(Part("-", removed));
-        lines.AddRange(Part("+", added));
-        lines.AddRange(after.Select(line => $"  {Shorten(line)}"));
+        lines.AddRange(before.Select(line => $"  {Shown(line)}"));
+        lines.AddRange(Part("-", removed, whole));
+        lines.AddRange(Part("+", added, whole));
+        lines.AddRange(after.Select(line => $"  {Shown(line)}"));
         return string.Join('\n', lines);
     }
 
-    private static IEnumerable<string> Part(string sign, string[] changed)
+    private static IEnumerable<string> Part(string sign, string[] changed, bool whole)
     {
-        foreach (var line in changed.Take(MostLines))
+        foreach (var line in changed.Take(whole ? changed.Length : MostLines))
         {
-            yield return $"{sign} {Shorten(line)}";
+            yield return $"{sign} {(whole ? line.TrimEnd('\r') : Shorten(line))}";
         }
 
-        if (changed.Length > MostLines)
+        if (!whole && changed.Length > MostLines)
         {
             var more = changed.Length - MostLines;
             yield return $"{sign} ({more} more {(more == 1 ? "line" : "lines")} not shown)";

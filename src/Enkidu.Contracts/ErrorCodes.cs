@@ -28,6 +28,9 @@ public static class ErrorCodes
     /// <summary>The earlier messages could not be summarized by the model that does it.</summary>
     public const string CompactionFailed = "compaction_failed";
 
+    /// <summary>What was to be created, or renamed to, is there already.</summary>
+    public const string AlreadyExists = "already_exists";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

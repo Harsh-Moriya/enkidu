@@ -165,6 +165,34 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Spaces_and_agents_are_created_changed_renamed_and_removed_from_the_command_line()
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "code"));
+
+        var made = await RunAsync("", ["spaces", "new", "billing", "--description", "Invoices.", "--folder", "code"]);
+        var clerk = await RunAsync("", ["agents", "new", "billing:clerk", "--description", "Files.", "--tools", "read_file, shell"]);
+        var led = await RunAsync("", ["spaces", "edit", "billing", "--lead", "clerk", "--unset", "folder"]);
+        var renamed = await RunAsync("", ["agents", "rename", "billing:clerk", "keeper"]);
+        var listed = await RunAsync("", ["spaces"]);
+        var asking = await RunAsync("", ["spaces", "remove", "billing"]);
+        var removed = await RunAsync("", ["spaces", "remove", "billing", "--yes"]);
+        var refused = await RunAsync("", ["agents", "remove", "enkidu", "--yes"]);
+
+        Assert.Equal([0, 0, 0, 0, 0], new[] { made, clerk, led, renamed, removed }.Select(run => run.ExitCode));
+        Assert.Contains("Created the space billing, in spaces/billing/SPACE.md.", made.Output);
+        // A folder is meant from where the command was typed.
+        Assert.Contains($"read everything in {Path.Combine(Root, "code")} without asking.", made.Output);
+        Assert.Contains("billing  Invoices. [lead: keeper]", listed.Output);
+        Assert.DoesNotContain(Path.Combine(Root, "code"), listed.Output);
+        Assert.Equal(1, asking.ExitCode);
+        Assert.Contains("--yes", asking.Errors);
+        Assert.Contains("Its folder is now removed/", removed.Output);
+        Assert.Equal(1, refused.ExitCode);
+        Assert.Contains("cannot be renamed or removed", refused.Errors);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
+    [Fact]
     public async Task A_chat_is_started_in_a_space_by_naming_it_or_one_of_its_agents()
     {
         var space = Path.Combine(_home.Paths.SpacesDirectory, "work");

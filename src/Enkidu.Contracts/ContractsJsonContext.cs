@@ -28,6 +28,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(SkillList))]
 [JsonSerializable(typeof(AgentList))]
 [JsonSerializable(typeof(SpaceList))]
+[JsonSerializable(typeof(DefinitionChange))]
+[JsonSerializable(typeof(DefinitionResult))]
 [JsonSerializable(typeof(UsageReport))]
 [JsonSerializable(typeof(ContextCompactedData))]
 [JsonSerializable(typeof(HandOffStartedData))]

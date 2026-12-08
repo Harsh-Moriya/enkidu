@@ -50,6 +50,13 @@ public sealed class AgentLoop(
             offered.Remove(DelegateTool.Name);
         }
 
+        // Spaces and agents are managed by the user's own agents, in talk with the user: handed work cannot ask what is
+        // wanted, and a chat whose space cannot be had is not known to be outside every space.
+        if (agent.Space is not null || scope.Caller is not null || scope.Incomplete)
+        {
+            offered.Remove(ManageTool.Name);
+        }
+
         var definitions = tools.DefinitionsFor(offered);
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);

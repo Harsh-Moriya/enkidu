@@ -83,6 +83,115 @@ public sealed class HandOffTests : IAsyncLifetime
         var space = Assert.Single(SpaceLibrary.Scan(_store.Paths).Spaces);
         Assert.Equal(("reviewer", "billing"), (started.Agent, started.Space));
         Assert.Equal((space.Id, folder), (child.SpaceId, child.WorkingDirectory));
+        Assert.StartsWith("reviewer in the space billing finished the task, in chat ", Result(events).Content);
+    }
+
+    [Fact]
+    public async Task A_space_that_names_no_lead_is_worked_in_by_the_lead_agent()
+    {
+        Space("billing", "");
+        var runner = Runner(new ListedModel([Delegate("1", space: "billing", task: "x"), new ReplyEnd("tool_calls", null)], Says("ok"), Says("Done.")));
+        var id = Conversations.Create(spaceId: null).Id;
+
+        var events = await AnswerAsync(runner, id, "go");
+
+        var started = TemporaryStore.Data<HandOffStartedData>(events.Single(entry => entry.Type == EventTypes.HandOffStarted));
+        Assert.Equal("enkidu", started.Agent);
+        // The lead agent is recorded as any chat of its own records it.
+        Assert.Null(_store.Library.Summary(started.ConversationId)!.AgentId);
+    }
+
+    [Fact]
+    public async Task A_space_whose_working_folder_is_missing_is_handed_nothing()
+    {
+        Space("billing", $"working_folder: {Path.Combine(_store.Paths.Home, "gone")}\n");
+        var runner = Runner(new ListedModel([Delegate("1", space: "billing", task: "x"), new ReplyEnd("tool_calls", null)], Says("Done.")));
+        var id = Conversations.Create(spaceId: null).Id;
+
+        var result = Result(await AnswerAsync(runner, id, "go"));
+
+        Assert.True(result.Failed);
+        Assert.Contains("is not a folder on this computer", result.Content);
+        Assert.Single(_store.Library.List(ArchiveFilters.All, null, 10));
+    }
+
+    [Theory]
+    [InlineData("enkidu", null, "reviewer", "billing", "reviewer in billing")]
+    [InlineData("enkidu", null, "enkidu", "billing", "enkidu in billing")]
+    [InlineData("enkidu", null, "writer", "billing", "writer in billing")]
+    [InlineData("planner", null, "researcher", "billing", "researcher in billing")]
+    [InlineData("planner", null, "reviewer", "billing", "reviewer in billing")]
+    [InlineData("planner", null, "enkidu", "billing", "enkidu in billing")]
+    [InlineData("planner", null, "writer", "billing", "The space billing has no agent named writer that you can hand to.")]
+    [InlineData("planner", null, "writer", null, "You cannot hand work to an agent named writer. You can hand to agents: researcher; spaces: billing.")]
+    [InlineData("enkidu", "billing", "writer", null, "writer in billing")]
+    [InlineData("enkidu", "billing", "writer", "billing", "writer in billing")]
+    [InlineData("enkidu", "billing", "writer", "home", "You cannot hand work to the space home.")]
+    [InlineData("writer", null, "researcher", null, "You cannot hand work to an agent named researcher. There is nobody you can hand work to.")]
+    public void An_agent_named_with_a_space_is_one_of_the_spaces_or_one_the_caller_could_reach(
+        string caller, string? callerSpace, string agent, string? space, string expected)
+    {
+        Space("billing", "");
+        Space("home", "");
+        Agent("researcher");
+        Agent("writer");
+        Agent("planner", front: "delegates_to: [researcher]\ndelegates_to_spaces: [billing]\n");
+        Agent("reviewer", space: "billing");
+        var inside = SpaceLibrary.Scan(_store.Paths).Spaces.FirstOrDefault(listed => listed.Name == callerSpace);
+        var self = AgentLibrary.Scan(_store.Paths, callerSpace).Agents.Single(listed => listed.Name == caller);
+
+        string answer;
+        try
+        {
+            var (receiver, receiverSpace) = HandOffTargets.Resolve(_store.Paths, new TurnScope(self, inside), agent, space);
+            answer = $"{receiver.Name} in {receiverSpace?.Name}";
+        }
+        catch (ToolException refused)
+        {
+            answer = refused.Message;
+        }
+
+        Assert.StartsWith(expected, answer);
+    }
+
+    [Fact]
+    public void The_question_about_a_hand_off_says_who_would_get_it_and_the_whole_task()
+    {
+        Space("billing", "");
+        var lead = AgentLibrary.Scan(_store.Paths).Agents[0];
+        var call = new HandOffCall(Guid.CreateVersion7(), new QueuedTurn(Guid.CreateVersion7(), null, null, null, null, null), new TurnScope(lead), "1");
+        var tool = DelegateTool.Create(_store.Paths, new HandOffs(_store.Paths, Conversations, _ => Task.CompletedTask, (_, _) => Task.CompletedTask));
+
+        var intent = tool.Examine(
+            JsonElement.Parse("""{"space":"billing","task":"Check invoice 42.\nThen say why."}"""), new ToolContext(null, HandOff: call));
+
+        Assert.Equal("Hand to enkidu in the space billing:\nCheck invoice 42.\nThen say why.", intent.Summary);
+    }
+
+    [Fact]
+    public async Task Hand_offs_made_by_handed_work_count_towards_the_ten_of_the_message()
+    {
+        Agent("planner", front: "delegates_to: [writer]\n");
+        Agent("writer");
+        var replies = new List<ModelOutput[]> { new[] { Delegate("plan", agent: "planner", task: "x"), new ReplyEnd("tool_calls", null) } };
+        for (var call = 1; call < HandOffs.MostPerMessage; call++)
+        {
+            replies.Add([Delegate($"{call}", agent: "writer", task: "x"), new ReplyEnd("tool_calls", null)]);
+            replies.Add(Says("ok"));
+        }
+
+        replies.Add([Delegate("last", agent: "writer", task: "x"), new ReplyEnd("tool_calls", null)]);
+        replies.Add(Says("planned"));
+        replies.Add(Says("Done."));
+        var runner = Runner(new ListedModel([.. replies]));
+        var id = Conversations.Create(spaceId: null).Id;
+
+        var events = await AnswerAsync(runner, id, "go");
+
+        var planner = TemporaryStore.Data<HandOffStartedData>(events.Single(entry => entry.Type == EventTypes.HandOffStarted)).ConversationId;
+        var last = _store.EventsOf(planner, EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).Last();
+        Assert.True(last.Failed);
+        Assert.Contains("No more than 10 hand-offs", last.Content);
     }
 
     [Theory]

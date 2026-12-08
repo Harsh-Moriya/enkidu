@@ -147,6 +147,8 @@ public sealed class HandOffStoreTests : IDisposable
         Conversations.CancelQueuedTurn(child, childTurn);
 
         Library.Update(root, title: null, archived: true);
+        // A change that says nothing about archiving leaves the linked chats as they are.
+        Library.Update(root, title: "Renamed", archived: null);
         var archived = Library.List(ArchiveFilters.Only, null, 10).Select(chat => chat.Id).Order();
         var whileOneWaits = Library.Delete(root);
         Conversations.CancelQueuedTurn(grandchild, grandchildTurn);

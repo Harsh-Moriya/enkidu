@@ -66,6 +66,53 @@ public sealed class HandOffStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_question_in_handed_work_is_raised_on_the_chat_a_person_asked_in_and_answered_there_for_the_asker_only()
+    {
+        var (root, rootTurn, child, childTurn) = Handed();
+        var (grandchild, grandchildTurn) = Conversations.HandOver(child, childTurn, "call-1", null, null, null, null, "Check it.");
+        var asked = new ApprovalRequestedData(Guid.CreateVersion7(), grandchildTurn, "call-9", "shell", "Run it", "reviewer");
+        var unrelated = Conversations.Create(spaceId: null).Id;
+
+        Conversations.RequestApproval(grandchild, asked);
+        var elsewhere = Conversations.AnswerApproval(unrelated, asked.ApprovalId, ApprovalAnswers.Yes);
+        var answered = Conversations.AnswerApproval(root, asked.ApprovalId, ApprovalAnswers.YesForChat);
+
+        Assert.Equal((ApprovalOutcome.Unknown, ApprovalOutcome.Recorded), (elsewhere, answered));
+        Assert.Equal(
+            asked with { TurnId = rootTurn, HandedTo = grandchild },
+            Data<ApprovalRequestedData>(root, EventTypes.ApprovalRequested));
+        Assert.Equal(asked, Data<ApprovalRequestedData>(grandchild, EventTypes.ApprovalRequested));
+        Assert.Equal(rootTurn, Data<ApprovalResolvedData>(root, EventTypes.ApprovalResolved).TurnId);
+        Assert.Equal(grandchildTurn, Data<ApprovalResolvedData>(grandchild, EventTypes.ApprovalResolved).TurnId);
+        Assert.Empty(_store.EventsOf(child, EventTypes.ApprovalRequested));
+        Assert.True(Conversations.HasGrant(grandchild, "shell"));
+        Assert.False(Conversations.HasGrant(root, "shell"));
+    }
+
+    [Fact]
+    public void A_question_lapses_on_both_chats_when_the_handed_work_ends()
+    {
+        var (root, _, child, childTurn) = Handed();
+        var asked = new ApprovalRequestedData(Guid.CreateVersion7(), childTurn, "call-9", "shell", "Run it");
+        Conversations.RequestApproval(child, asked);
+
+        Conversations.AbandonTurn(child, childTurn, TurnStatuses.Interrupted);
+
+        Assert.Equal(ApprovalStatuses.Expired, Data<ApprovalResolvedData>(root, EventTypes.ApprovalResolved).Status);
+        Assert.Equal(ApprovalOutcome.AlreadyResolved, Conversations.AnswerApproval(root, asked.ApprovalId, ApprovalAnswers.Yes));
+    }
+
+    private (Guid Root, Guid RootTurn, Guid Child, Guid ChildTurn) Handed()
+    {
+        var root = Conversations.Create(spaceId: null).Id;
+        var rootTurn = Conversations.PostMessage(root, "ask")!.TurnId;
+        var (child, childTurn) = Conversations.HandOver(root, rootTurn, "call-1", null, null, null, null, "Do it.");
+        return (root, rootTurn, child, childTurn);
+    }
+
+    private T Data<T>(Guid conversationId, string type) => TemporaryStore.Data<T>(Assert.Single(_store.EventsOf(conversationId, type)));
+
+    [Fact]
     public void Archiving_and_deleting_a_chat_take_the_chats_it_handed_work_to_with_it()
     {
         var root = Conversations.Create(spaceId: null).Id;

@@ -466,19 +466,34 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
                 now = write.Now,
             });
         write.Append(conversationId, EventTypes.ApprovalRequested, approval, Json.ApprovalRequestedData);
+        if (AskedBy(write, conversationId, approval.TurnId) is [.., var root] chain && chain.Count > 1)
+        {
+            // Raised where the person is looking too, which is the chat they asked in.
+            write.Append(
+                root.ConversationId,
+                EventTypes.ApprovalRequested,
+                approval with { TurnId = root.TurnId, HandedTo = conversationId },
+                Json.ApprovalRequestedData);
+        }
+
         return true;
     });
 
     /// <summary>Records the user's answer to an approval that is still waiting for one.</summary>
-    /// <param name="conversationId">The conversation that asked.</param>
+    /// <param name="conversationId">The conversation that asked, or one that handed it the work.</param>
     /// <param name="approvalId">What was asked.</param>
     /// <param name="answer">One of <see cref="ApprovalAnswers"/>.</param>
     public ApprovalOutcome AnswerApproval(Guid conversationId, Guid approvalId, string answer) => events.Write(write =>
     {
-        var found = write.Query<(string TurnId, string Tool, string Status)>(
-            "SELECT turn_id, tool, status FROM approvals WHERE id = @approvalId AND conversation_id = @conversationId",
-            new { approvalId, conversationId }).ToArray();
+        var found = write.Query<(string ConversationId, string TurnId, string Tool, string Status)>(
+            "SELECT conversation_id, turn_id, tool, status FROM approvals WHERE id = @approvalId", new { approvalId }).ToArray();
         if (found is not [var approval])
+        {
+            return ApprovalOutcome.Unknown;
+        }
+
+        var asker = Guid.Parse(approval.ConversationId);
+        if (AskedBy(write, asker, Guid.Parse(approval.TurnId)).All(link => link.ConversationId != conversationId))
         {
             return ApprovalOutcome.Unknown;
         }
@@ -491,13 +506,14 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         var forChat = answer == ApprovalAnswers.YesForChat;
         if (forChat)
         {
+            // For the chat that asked: allowing it for handed work does not allow it where the question was read.
             write.Execute(
-                "INSERT INTO conversation_grants (conversation_id, tool, created_at) VALUES (@conversationId, @Tool, @now)",
-                new { conversationId, approval.Tool, now = write.Now });
+                "INSERT INTO conversation_grants (conversation_id, tool, created_at) VALUES (@asker, @Tool, @now)",
+                new { asker, approval.Tool, now = write.Now });
         }
 
         var status = answer == ApprovalAnswers.No ? ApprovalStatuses.Denied : ApprovalStatuses.Approved;
-        Resolve(write, conversationId, new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), status, forChat));
+        Resolve(write, asker, new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), status, forChat));
         return ApprovalOutcome.Recorded;
     });
 
@@ -593,7 +609,16 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             "UPDATE approvals SET status = @Status, decided_at = @now WHERE id = @ApprovalId",
             new { approval.Status, now = write.Now, approval.ApprovalId });
         write.Append(conversationId, EventTypes.ApprovalResolved, approval, Json.ApprovalResolvedData);
+        if (AskedBy(write, conversationId, approval.TurnId) is [.., var root] chain && chain.Count > 1)
+        {
+            write.Append(
+                root.ConversationId, EventTypes.ApprovalResolved, approval with { TurnId = root.TurnId }, Json.ApprovalResolvedData);
+        }
     }
+
+    // The turn and whoever handed it its work, ending with the turn a person asked for.
+    private static List<Link> AskedBy(EventWrite write, Guid conversationId, Guid turnId) =>
+        write.Query<Link>(ChainSql, new { conversationId, turnId }).ToList();
 
     private static void End(EventWrite write, Guid conversationId, Guid turnId, string status, TurnError? error = null)
     {

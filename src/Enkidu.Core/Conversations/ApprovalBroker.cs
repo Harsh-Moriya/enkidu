@@ -48,8 +48,11 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
         _waiting[approvalId] = answer;
         try
         {
+            // Work handed over says who is asking, as the question is read in another agent's chat.
             conversations.RequestApproval(
-                conversationId, new ApprovalRequestedData(approvalId, turnId, call.Id, call.Name, intent.Summary));
+                conversationId,
+                new ApprovalRequestedData(
+                    approvalId, turnId, call.Id, call.Name, intent.Summary, scope.Caller is null ? null : scope.Agent.QualifiedName));
             return await answer.Task.WaitAsync(cancellationToken) ? null : "The user declined this call.";
         }
         finally

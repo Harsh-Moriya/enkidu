@@ -135,7 +135,8 @@ public sealed record CompactResult(bool Compacted, int Turns, int TokensBefore, 
 /// <param name="CallId">The call to be allowed.</param>
 /// <param name="Tool">The tool.</param>
 /// <param name="Summary">What the call would do, for the user to judge.</param>
-public sealed record ApprovalRequestedData(Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary);
+public sealed record ApprovalRequestedData(
+    Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary, string? Agent = null, Guid? HandedTo = null);
 
 /// <param name="ApprovalId">The approval that is settled.</param>
 /// <param name="TurnId">The turn that waited.</param>

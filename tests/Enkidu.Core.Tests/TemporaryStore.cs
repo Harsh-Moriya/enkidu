@@ -66,6 +66,9 @@ internal sealed class TemporaryStore : IDisposable
         ScopeFor,
         new UsageLog(Database, TimeProvider.System));
 
+    public IReadOnlyList<ConversationEvent> EventsOf(Guid conversationId, string type) =>
+        [.. Events.Read(conversationId, 0).Where(entry => entry.Type == type)];
+
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 
     /// <summary>The conversation's events up to the first that matches, waiting for it to happen.</summary>

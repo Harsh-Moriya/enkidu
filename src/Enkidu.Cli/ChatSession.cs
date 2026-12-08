@@ -662,6 +662,12 @@ internal sealed class ChatSession(
 
                         break;
 
+                    case EventTypes.HandOffStarted:
+                        var handed = entry.Data.Deserialize(Json.HandOffStartedData)!;
+                        var inside = handed.Space is null ? "" : $" in the space {handed.Space}";
+                        await screen.HintAsync(TerminalText.Clean($"({handed.Agent} is working on it{inside}, in chat {ChatListing.ShortId(handed.ConversationId)})"));
+                        break;
+
                     case EventTypes.ContextCompacted:
                         // One the user asked for was already reported by the command.
                         var compacted = entry.Data.Deserialize(Json.ContextCompactedData)!;
@@ -745,14 +751,16 @@ internal sealed class ChatSession(
     // A diff or a command takes several lines, each shown as it is with only what could hide the rest made visible.
     private async Task ShowRequestAsync(ApprovalRequestedData request)
     {
+        // Named when it is not the agent the user is talking to that asks.
+        var asker = request.Agent is null ? "" : $", for {TerminalText.Clean(request.Agent)}";
         var lines = request.Summary.Split('\n');
         if (lines.Length == 1)
         {
-            await screen.NoticeAsync($"({request.Tool} asks for your approval: {TerminalText.Reveal(request.Summary)})");
+            await screen.NoticeAsync($"({request.Tool} asks for your approval{asker}: {TerminalText.Reveal(request.Summary)})");
             return;
         }
 
-        await screen.NoticeAsync($"({request.Tool} asks for your approval:)");
+        await screen.NoticeAsync($"({request.Tool} asks for your approval{asker}:)");
         foreach (var line in lines)
         {
             await screen.LineAsync($"  {TerminalText.Reveal(line.Replace("\t", "    "))}");
@@ -764,7 +772,8 @@ internal sealed class ChatSession(
         Guid conversationId, ApprovalRequestedData request, CancellationToken settled, CancellationToken cancellationToken)
     {
         await ShowRequestAsync(request);
-        await screen.HintAsync($"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this chat");
+        var span = request.Agent is null ? "chat" : "hand-off";
+        await screen.HintAsync($"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}");
         while (true)
         {
             var typed = await answer(settled);

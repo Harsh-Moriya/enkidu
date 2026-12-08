@@ -11,6 +11,8 @@ namespace Enkidu.Core.Agents;
 /// <param name="Tools">The tools offered besides <c>load_skill</c>; null offers them all.</param>
 /// <param name="Body">The agent's own instructions: what follows the front matter. May be empty.</param>
 /// <param name="Space">The name of the space the agent belongs to; null for one that works everywhere.</param>
+/// <param name="DelegatesTo">The agents it may hand work to; null leaves the lead agent every one and any other none.</param>
+/// <param name="DelegatesToSpaces">The spaces it may hand work to, in the same way.</param>
 public sealed record AgentDefinition(
     Guid Id,
     string Name,
@@ -19,7 +21,9 @@ public sealed record AgentDefinition(
     string? Reasoning,
     IReadOnlyList<string>? Tools,
     string Body,
-    string? Space = null)
+    string? Space = null,
+    IReadOnlyList<string>? DelegatesTo = null,
+    IReadOnlyList<string>? DelegatesToSpaces = null)
 {
     /// <summary>The lead agent's name, and the name of its folder.</summary>
     public const string OrchestratorName = "enkidu";
@@ -194,10 +198,12 @@ public static class AgentLibrary
         }
 
         addId = identity.IsNew;
-        var tools = front.Tools?.Select(tool => tool.Trim()).ToArray();
         return (new AgentDefinition(
-            identity.Id, name, FrontMatter.OneLine(front.Description!), front.Model, front.Reasoning, tools, parts.Body, space), null);
+            identity.Id, name, FrontMatter.OneLine(front.Description!), front.Model, front.Reasoning, Names(front.Tools), parts.Body, space,
+            Names(front.DelegatesTo), Names(front.DelegatesToSpaces)), null);
     }
+
+    private static string[]? Names(List<string>? listed) => listed?.Select(name => name.Trim()).ToArray();
 
     private static string? Check(string name, AgentFront? front)
     {
@@ -236,7 +242,10 @@ public static class AgentLibrary
             return $"The reasoning must be one of {string.Join(", ", ReasoningLevels.All)}, not \"{front.Reasoning}\".";
         }
 
-        return front.Tools?.Any(string.IsNullOrWhiteSpace) == true ? "The tools list holds an empty name." : null;
+        (string Field, List<string>? Listed)[] lists =
+            [("tools", front.Tools), ("delegates_to", front.DelegatesTo), ("delegates_to_spaces", front.DelegatesToSpaces)];
+        var gap = lists.FirstOrDefault(list => list.Listed?.Any(string.IsNullOrWhiteSpace) == true).Field;
+        return gap is null ? null : $"The {gap} list holds an empty name.";
     }
 
     private sealed class AgentFront
@@ -252,5 +261,9 @@ public static class AgentLibrary
         public string? Reasoning { get; set; }
 
         public List<string>? Tools { get; set; }
+
+        public List<string>? DelegatesTo { get; set; }
+
+        public List<string>? DelegatesToSpaces { get; set; }
     }
 }

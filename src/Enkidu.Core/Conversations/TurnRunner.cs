@@ -73,6 +73,17 @@ public sealed class TurnRunner(
         }
     }
 
+    /// <summary>Wakes a conversation and returns once nothing is waiting in it, or at once when the runner is stopping.</summary>
+    public Task RunQueuedAsync(Guid conversationId)
+    {
+        Wake(conversationId);
+        // A worker is gone only when it has emptied the queue.
+        lock (_gate)
+        {
+            return _workers.GetValueOrDefault(conversationId) ?? Task.CompletedTask;
+        }
+    }
+
     /// <summary>
     /// Ends a turn early, as interrupted. A waiting turn has ended when this returns; a running one is told to
     /// stop. A turn that is over is left as it is.

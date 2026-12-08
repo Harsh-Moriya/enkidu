@@ -428,16 +428,9 @@ public static class CliApp
     }
 
     // No id means the chat that was last active.
-    private static async Task<Guid> ResumedChatAsync(ServiceClient service, string which)
-    {
-        if (which.Length > 0)
-        {
-            return await ChatListing.FindAsync(service, which, CancellationToken.None);
-        }
-
-        var latest = await service.ListConversationsAsync(ArchiveFilters.Exclude, query: null, limit: 1, CancellationToken.None);
-        return latest.Count == 1 ? latest[0].Id : throw new ServiceException("There is no earlier chat to carry on with.");
-    }
+    private static Task<Guid> ResumedChatAsync(ServiceClient service, string which) => which.Length > 0
+        ? ChatListing.FindAsync(service, which, CancellationToken.None)
+        : ChatListing.LatestAsync(service, CancellationToken.None);
 
     // A Windows console otherwise passes text through a legacy code page, which loses most characters.
     // Pipes and files carry UTF-8, whatever the console is set to.

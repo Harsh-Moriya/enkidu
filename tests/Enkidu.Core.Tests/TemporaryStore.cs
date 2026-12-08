@@ -41,6 +41,9 @@ internal sealed class TemporaryStore : IDisposable
     /// <summary>Gives each turn's agent and space; null leaves every loop with the lead agent and every tool.</summary>
     public Func<QueuedTurn, TurnScope>? ScopeFor { get; set; }
 
+    /// <summary>Says whether a turn has anyone to hand work to; null never offers the tool.</summary>
+    public Func<TurnScope, bool>? CanHandOver { get; set; }
+
     /// <summary>Whether the loop sends images to a model, by id; null sends them to every model.</summary>
     public Func<string, CancellationToken, Task<bool>>? AcceptsImages { get; set; }
 
@@ -64,7 +67,11 @@ internal sealed class TemporaryStore : IDisposable
         compactor,
         AcceptsImages,
         ScopeFor,
-        new UsageLog(Database, TimeProvider.System));
+        new UsageLog(Database, TimeProvider.System),
+        CanHandOver);
+
+    public IReadOnlyList<ConversationEvent> EventsOf(Guid conversationId, string type) =>
+        [.. Events.Read(conversationId, 0).Where(entry => entry.Type == type)];
 
     public static T Data<T>(ConversationEvent entry) => entry.Data.Deserialize<T>(JsonSerializerOptions.Web)!;
 

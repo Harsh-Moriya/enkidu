@@ -14,6 +14,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
 /// <param name="acceptsImages">Says whether a model, by id, can be sent images; null sends them to every model. A model that cannot is given each image as a line of text.</param>
 /// <param name="scopes">Gives the agent and space a turn is answered in, whose tools, reasoning and instructions apply to it; null gives the lead agent with every tool, in no space.</param>
+/// <param name="canHandOver">Says whether a turn has anyone to hand work to, without which it is not offered the tool; null never offers it.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
@@ -23,7 +24,8 @@ public sealed class AgentLoop(
     ContextCompactor? compactor = null,
     Func<string, CancellationToken, Task<bool>>? acceptsImages = null,
     Func<QueuedTurn, TurnScope>? scopes = null,
-    UsageLog? usage = null)
+    UsageLog? usage = null,
+    Func<TurnScope, bool>? canHandOver = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -37,7 +39,17 @@ public sealed class AgentLoop(
         var prompt = instructions(turn.WorkingDirectory, scope);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, and
         // memory, which asks the user before it saves anything.
-        HashSet<string>? offered = agent.Tools is null ? null : [.. agent.Tools, LoadSkillTool.Name, MemoryTool.Name];
+        HashSet<string> offered = [.. agent.Tools ?? tools.Definitions.Select(definition => definition.Name), LoadSkillTool.Name, MemoryTool.Name];
+        // Whether the agent can hand work over is said by delegates_to, not by its list of tools.
+        if (canHandOver?.Invoke(scope) == true)
+        {
+            offered.Add(DelegateTool.Name);
+        }
+        else
+        {
+            offered.Remove(DelegateTool.Name);
+        }
+
         var definitions = tools.DefinitionsFor(offered);
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
@@ -125,7 +137,7 @@ public sealed class AgentLoop(
                 conversations.StartTool(conversationId, new ToolStartedData(turn.TurnId, call.Id, call.Name, call.Arguments));
                 var result = await tools.RunAsync(
                     call,
-                    context,
+                    context with { HandOff = new HandOffCall(conversationId, turn, scope, call.Id) },
                     resultId,
                     (intent, token) => approvals.PermitAsync(conversationId, turn.TurnId, scope, call, intent, token),
                     cancellationToken);

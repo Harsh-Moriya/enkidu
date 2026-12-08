@@ -28,7 +28,8 @@ public static class Policy
     /// <summary>
     /// The rule for a tool, as the files say now. A <c>deny</c> in <c>default.yaml</c> is final. Otherwise the space's
     /// and the agent's rules take its place, and the stricter of the two where both list the tool. A tool that no file
-    /// lists is asked about, and so is every tool of a chat whose space or agent cannot be had.
+    /// lists is asked about, and so is every tool of a chat whose space or agent cannot be had. Work handed over gets no
+    /// looser rule than whoever handed it over had.
     /// </summary>
     /// <param name="paths">Where the files are.</param>
     /// <param name="tool">The tool's name.</param>
@@ -52,7 +53,15 @@ public static class Policy
             .ToList();
         var decided = global.Rule == ToolRule.Deny || layers.Count == 0 ? global : layers.MaxBy(layer => layer.Rule)!;
         // The rules of what is missing may have forbidden this, so nothing runs without a yes.
-        return scope.Incomplete && decided.Rule == ToolRule.Allow ? decided with { Rule = ToolRule.Ask } : decided;
+        var own = scope.Incomplete && decided.Rule == ToolRule.Allow ? decided with { Rule = ToolRule.Ask } : decided;
+        if (scope.Caller is not { } caller)
+        {
+            return own;
+        }
+
+        // Otherwise handing work over would be a way around the caller's rules.
+        var theirs = RuleFor(paths, tool, caller);
+        return theirs.Rule > own.Rule ? theirs : own;
     }
 
     private static Ruling Said(EnkiduPaths paths, string file, ToolRule rule) =>
@@ -65,8 +74,9 @@ public static class Policy
         return listed.ToDictionary(entry => entry.Key, entry => Parse(entry.Key, entry.Value, file));
     }
 
-    // What the user's own skills do is theirs to decide, so loading one needs no yes unless the file says otherwise.
-    private static ToolRule UnlistedRule(string tool) => tool == LoadSkillTool.Name ? ToolRule.Allow : ToolRule.Ask;
+    // What the user's own skills do is theirs to decide, so loading one needs no yes unless the file says otherwise. Nor
+    // does handing work to their own agents, as every call made there is judged in turn.
+    private static ToolRule UnlistedRule(string tool) => tool is LoadSkillTool.Name or DelegateTool.Name ? ToolRule.Allow : ToolRule.Ask;
 
     private static ToolRule Parse(string tool, string? rule, string file) => rule switch
     {

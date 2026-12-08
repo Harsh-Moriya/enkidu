@@ -52,6 +52,9 @@ public static class EventTypes
     /// messages themselves are kept. Payload: <see cref="ContextCompactedData"/>.
     /// </summary>
     public const string ContextCompacted = "context.compacted";
+
+    /// <summary>A task was handed to a linked conversation. Payload: <see cref="HandOffStartedData"/>.</summary>
+    public const string HandOffStarted = "handoff.started";
 }
 
 public static class TurnStatuses
@@ -135,7 +138,10 @@ public sealed record CompactResult(bool Compacted, int Turns, int TokensBefore, 
 /// <param name="CallId">The call to be allowed.</param>
 /// <param name="Tool">The tool.</param>
 /// <param name="Summary">What the call would do, for the user to judge.</param>
-public sealed record ApprovalRequestedData(Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary);
+public sealed record HandOffStartedData(Guid TurnId, string CallId, Guid ConversationId, string Agent, string? Space);
+
+public sealed record ApprovalRequestedData(
+    Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary, string? Agent = null, Guid? HandedTo = null);
 
 /// <param name="ApprovalId">The approval that is settled.</param>
 /// <param name="TurnId">The turn that waited.</param>

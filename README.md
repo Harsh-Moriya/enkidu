@@ -98,6 +98,8 @@ enkidu chats export <id>                Markdown on the screen; --output <file> 
 enkidu chat --resume <id>               Show the chat and carry on in it; --resume alone picks the latest
 ```
 
+Chats that hold [work handed on](#handing-work-over) are listed too, marked `[handed from <id>]` with the chat that asked, and `--resume` without an id passes over them. Archiving a chat archives those with it, and deleting it deletes them.
+
 A chat is named by the last eight characters of its id, which is the first thing on each line of `chats list`. Any four or more characters of the end work, as long as no other chat ends the same way, and so does the whole id. Inside a chat, `/resume` lists the ten latest chats and `/resume <id>` switches to one.
 
 ```
@@ -113,7 +115,7 @@ Things to know:
 - Searching reads what you and the model said, and the titles. Tool output is not searched. Words are matched whole, apart from the last, and without regard to case or accents.
 - A chat that was opened and never written in is not listed.
 - Renaming and archiving do not change when a chat was last active, so they leave its place in the list as it is.
-- A chat is not deleted while a reply to it is being written. Cancel the reply first. Deleting removes the messages, the stored output of long tool calls and every trace in search, and cannot be undone.
+- A chat is not deleted while a reply to it, or to a chat it handed work to, is being written. Cancel the reply first. Deleting removes the messages, the stored output of long tool calls and every trace in search, and cannot be undone.
 - An export holds the title, the dates in UTC, the working folder and every message. Tool calls and their results appear as code blocks.
 
 ## Long chats
@@ -187,6 +189,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
+| `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
@@ -202,6 +205,7 @@ Before a tool runs, your policy decides. It is the file `policies/default.yaml` 
 tools:
   read_file: allow
   load_skill: allow
+  delegate: allow
   memory: ask
   web_search: allow
   write_file: ask
@@ -210,7 +214,7 @@ tools:
   web_fetch: ask
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, which is allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill` and `delegate`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
 
@@ -283,6 +287,8 @@ tools:
 
 The model is told which file refused a call: `The user's policy does not allow web_fetch (spaces/work/policy.yaml).` An earlier `a` never overrides a `deny`.
 
+**Handed work never gets looser rules than whoever handed it over.** Each of its calls follows the stricter of the two sides' rules, so a space or an agent that allows `shell` still asks when the chat that handed it the work would. A chat you start in that space or with that agent uses its own rules as written.
+
 **While a chat's space or agent cannot be read**, for example after a mistake in `SPACE.md`, no tool runs without asking, since its rules are not known. A mistake in a `policy.yaml` itself fails the reply, as one in `default.yaml` does.
 
 The calls listed above as always asked about are asked about here too, and so is changing any of these files. Read a `policy.yaml` you got from someone else before you use it, as it can allow what your global file would ask about.
@@ -345,7 +351,9 @@ Search before you answer. Give every claim a link, and say so when you found non
 | `description` | Required, one line of up to 1024 characters |
 | `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
 | `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
-| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` and `memory` besides, so a skill still works and the agent can still learn. `tools: []` leaves it with `load_skill` and `memory` alone. Any other tool is refused as if it did not exist |
+| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill` and `memory` besides, so a skill still works and the agent can still learn. `tools: []` leaves it with `load_skill` and `memory` alone. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it |
+| `delegates_to` | Optional, a YAML list of agents this one may [hand work to](#handing-work-over) |
+| `delegates_to_spaces` | Optional, a YAML list of spaces this one may hand work to |
 
 Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals), which a [`policy.yaml` of the agent's own](#rules-for-a-space-or-an-agent) can adjust.
 
@@ -432,6 +440,44 @@ Outside a space, none of it is sent to the model: a chat that is in no space kno
 A chat stays in its space for good, as it keeps its agent, so `--space` cannot be combined with `--resume`. A resumed chat says which space it is in. If the space's folder has been removed or its `SPACE.md` cannot be used, the chat carries on without it, no tool [runs without asking](#rules-for-a-space-or-an-agent), and a resumed chat says so. The folders are read again for every message.
 
 A space can also change what tools may do in its chats, with a [`policy.yaml` of its own](#rules-for-a-space-or-an-agent).
+
+## Handing work over
+
+The lead agent can pass a task to another agent, or to a space, and use what comes back. Ask it about something that belongs to a space and it can have the space's lead look into it there, with the space's instructions, memory, skills and working folder:
+
+```
+> What happened to invoice 42 in billing?
+I'll check with the billing space about invoice 42.
+(delegate {"space":"billing","task":"Please tell me what happened to invoice 42: its current status, whether i...)
+(reviewer is working on it in the space billing, in chat c648ea75)
+```
+
+The work is done in a chat of its own, linked to yours. The one who gets it sees only the task, not your conversation. Your chat shows the call, any question that needs your [approval](#approvals), named after the agent that asks, and then the answer your agent makes of the result:
+
+```
+(memory asks for your approval, for writer:)
+  Add to what is known about the user, in USER.md:
+  @@ line 2 @@
+    # About you
+  + - Deploys on Fridays.
+y = yes, n = no, a = yes, and do not ask about memory again in this hand-off
+?
+```
+
+Here `a` covers only the rest of that hand-off. To read every step it took, resume the linked chat with `enkidu chat --resume <id>`; you can carry on in it, under that agent's own rules.
+
+Who can hand to whom:
+
+| Who | May hand work to |
+|---|---|
+| The lead agent, `enkidu` | Every other agent and, outside a space, every space. A `delegates_to` or `delegates_to_spaces` list in its file narrows that |
+| Any other agent | What its `delegates_to` and, outside a space, its `delegates_to_spaces` name, and nothing without them |
+
+Inside a space the agents are the space's own and yours, and work never leaves for another space.
+
+A space is given to its lead, unless an agent is named with it: one of the space's own, `enkidu`, or one the caller could hand to anyway. Work handed to a space is done in its `working_folder`, and otherwise in the folder of your chat. An agent that may hand work over is told the name and description of each one it can reach, and nothing else about them, so write descriptions that say what belongs where.
+
+`delegate` runs without asking unless a [policy](#approvals) says `ask` or `deny`, and every call the other agent makes is still checked, never under looser [rules](#rules-for-a-space-or-an-agent) than the caller's. Work can be handed on at most three deep, at most ten times for one message of yours, and one at a time. Cancelling the reply, or stopping the service, ends the handed work too.
 
 ## Models
 
@@ -613,7 +659,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/conversations/{id}/images/{imageId}` | `200` with the picture as it was sent. `404` with `image_not_found` for a picture not in that chat |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
-| `POST /v1/conversations/{id}/approvals/{approvalId}` | `204` when the answer is taken. The body is `{"answer": "yes"}`, `"no"` or `"yes_for_chat"`. The first answer wins |
+| `POST /v1/conversations/{id}/approvals/{approvalId}` | `204` when the answer is taken. The body is `{"answer": "yes"}`, `"no"` or `"yes_for_chat"`. The first answer wins. A question from handed work can be answered on the chat that asked for the work |
 
 ### Conversations
 
@@ -652,16 +698,16 @@ Sending a message returns:
 
 ### Saved chats
 
-A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` searches what was said and the titles; each result then carries a `snippet`, the best matching passage, which is `null` in a plain list. A query needs at least one word with a letter or digit in it, or the answer is `400`. The title of a chat is `null` until one is made, and `preview` is the start of what you first said. Renaming, archiving and choosing a model leave `updatedAt` as it was. `model` and `reasoning` are `null` while a chat uses the defaults.
+A chat is listed once it holds a message. `GET /v1/conversations?query=pumpkin` searches what was said and the titles; each result then carries a `snippet`, the best matching passage, which is `null` in a plain list. A query needs at least one word with a letter or digit in it, or the answer is `400`. The title of a chat is `null` until one is made, and `preview` is the start of what you first said. Renaming, archiving and choosing a model leave `updatedAt` as it was. `model` and `reasoning` are `null` while a chat uses the defaults. `kind` is `chat`, or `handoff` for a chat that holds [work handed on](#handing-work-over), and `parentId` is then the chat that asked for it. Here the second was handed its work by the first:
 
 ```json
-{"items":[{"id":"01a249f3-8cbb-7566-8600-5a1ecdc93ad3","title":"Pumpkin soup recipe idea","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:03:47.7712239+00:00","updatedAt":"2026-12-06T06:03:49.8313886+00:00","archivedAt":null,"workingDirectory":"C:\\work\\soup","model":null,"snippet":"Give me a one-line recipe idea for pumpkin soup.","reasoning":null}]}
+{"items":[{"id":"01a25625-2a67-75d2-a575-f628b9477d43","title":"Invoice 42 drafted never sent","preview":"What happened to invoice 42 in billing?","createdAt":"2026-12-08T14:53:25.9916789+00:00","updatedAt":"2026-12-08T14:53:51.4974976+00:00","archivedAt":null,"workingDirectory":"C:\\work","model":null,"snippet":null,"reasoning":null,"agentId":null,"spaceId":null,"kind":"chat","parentId":null},{"id":"01a25625-7eff-7fc8-ab1f-e750d9b1fcd0","title":"Please record this note about the user: the user deploys on Fridays","preview":"Please record this note about the user: the user deploys on Fridays.","createdAt":"2026-12-08T14:53:47.6471258+00:00","updatedAt":"2026-12-08T14:53:50.5115132+00:00","archivedAt":null,"workingDirectory":"C:\\work","model":null,"snippet":null,"reasoning":null,"agentId":"01a25625-2b26-7083-8e46-2a32073f1a9a","spaceId":null,"kind":"handoff","parentId":"01a25625-2a67-75d2-a575-f628b9477d43"}]}
 ```
 
 `PATCH` takes a `title` of 1 to 200 characters on one line, and `archived`, which `true` sets and `false` clears. Reading one chat returns `summary`, `messages` in the order the model is given them (a message sent while a reply was running comes after that reply), and `lastEventSeq`, the number of the last event, which a client follows the stream after. `active` is `null` when no reply is being written. Otherwise it holds the `turnId` and `followAfter`: follow the stream after that number to see the reply as it arrives and any approval it asks for, after showing the stored messages of the other turns.
 
 ```json
-{"summary":{"id":"01a249f4-9ada-714f-9192-4646ba7a069e","title":"Soup plans","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:56.9227145+00:00","updatedAt":"2026-12-06T06:04:58.9372236+00:00","archivedAt":"2026-12-06T06:05:07.0976892+00:00","workingDirectory":"C:/work/soup","model":null,"snippet":null,"reasoning":null},"messages":[{"id":"01a249f4-9b39-7395-91e0-9bf5fa6e1379","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"user","content":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:57.0161274+00:00","toolCalls":null,"tool":null,"failed":false},{"id":"01a249f4-9b85-799a-800d-56f6905652ca","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"assistant","content":"Roast the pumpkin with onion and garlic, simmer in stock with a pinch of nutmeg and a splash of cream, then blend smooth.","createdAt":"2026-12-06T06:04:58.9372236+00:00","toolCalls":null,"tool":null,"failed":false}],"lastEventSeq":23,"active":null}
+{"summary":{"id":"01a249f4-9ada-714f-9192-4646ba7a069e","title":"Soup plans","preview":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:56.9227145+00:00","updatedAt":"2026-12-06T06:04:58.9372236+00:00","archivedAt":"2026-12-06T06:05:07.0976892+00:00","workingDirectory":"C:/work/soup","model":null,"snippet":null,"reasoning":null,"agentId":null,"spaceId":null,"kind":"chat","parentId":null},"messages":[{"id":"01a249f4-9b39-7395-91e0-9bf5fa6e1379","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"user","content":"Give me a one-line recipe idea for pumpkin soup.","createdAt":"2026-12-06T06:04:57.0161274+00:00","toolCalls":null,"tool":null,"failed":false},{"id":"01a249f4-9b85-799a-800d-56f6905652ca","turnId":"01a249f4-9b39-7d14-9484-721ca3f9a7de","role":"assistant","content":"Roast the pumpkin with onion and garlic, simmer in stock with a pinch of nutmeg and a splash of cream, then blend smooth.","createdAt":"2026-12-06T06:04:58.9372236+00:00","toolCalls":null,"tool":null,"failed":false}],"lastEventSeq":23,"active":null}
 ```
 
 ### Models
@@ -694,7 +740,7 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Agents
 
-`GET /v1/agents` reads the agents folders as they are now. `items` holds the usable agents, the lead agent first, and `problems` the folders that were left out and why, or an agent's `tools` entry that names no tool. `orchestrator` is true for the lead agent. A `null` model, reasoning or tools means the agent does not set it. A chat names its agent with `agentId` when it is created, and keeps it. Without `spaceId` every agent is listed, and a space's agent is named `space:name`. With it, the agents are those of a chat in that space, by their own names.
+`GET /v1/agents` reads the agents folders as they are now. `items` holds the usable agents, the lead agent first, and `problems` the folders that were left out and why, or an agent's `tools`, `delegates_to` or `delegates_to_spaces` entry that names nothing there is. `orchestrator` is true for the lead agent. A `null` model, reasoning or tools means the agent does not set it. A chat names its agent with `agentId` when it is created, and keeps it. Without `spaceId` every agent is listed, and a space's agent is named `space:name`. With it, the agents are those of a chat in that space, by their own names.
 
 ```json
 {"items":[{"id":"01a25122-08d6-7778-be69-d45ed63e6e91","name":"enkidu","description":"The lead agent, used when a chat names no other agent.","model":null,"reasoning":null,"tools":null,"orchestrator":true,"space":null},{"id":"01a25122-0d8a-7a89-bdda-a33d162adbb5","name":"researcher","description":"Test agent that shouts a code word and has only read_file.","model":null,"reasoning":null,"tools":["read_file"],"orchestrator":false,"space":null},{"id":"01a25122-0d91-745c-9351-848117021987","name":"work:reviewer","description":"Reviews changes.","model":null,"reasoning":null,"tools":null,"orchestrator":false,"space":"work"}],"problems":[]}
@@ -746,7 +792,8 @@ id: 4
 | `message.delta` | The next piece of the reply | `messageId`, `turnId`, `text` |
 | `message.completed` | A finished reply, in full. A turn has one for each step; a step that only calls tools has no text | `messageId`, `turnId`, `role`, `content` |
 | `tool.started` | A tool the model called is being dealt with | `turnId`, `callId`, `name`, `arguments` (JSON text as the model wrote it) |
-| `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do; for a change or a command, several lines separated by `\n`) |
+| `approval.requested` | The call waits for your answer | `approvalId`, `turnId`, `callId`, `tool`, `summary` (what it would do; for a change or a command, several lines separated by `\n`), `agent` (the one that asks, in handed work; otherwise `null`), `handedTo` (on the chat that asked for the work, the chat the question comes from; otherwise `null`) |
+| `handoff.started` | A task was handed on, and its chat can be followed | `turnId`, `callId`, `conversationId` (the linked chat), `agent`, `space` (`null` for none) |
 | `approval.resolved` | The wait is over | `approvalId`, `turnId`, `status`: `approved`, `denied` or `expired`; `forChat` |
 | `tool.completed` | What the tool returned | `messageId`, `turnId`, `callId`, `name`, `failed`, `content`, and `images` when the tool returned pictures |
 | `context.compacted` | Earlier turns were summarized | `turnId` (null when you asked for it), `turns`, `tokensBefore`, `tokensAfter`: estimates in tokens |
@@ -768,12 +815,24 @@ A call that waited for approval, and the answer (the path is shortened here):
 
 ```
 event: approval.requested
-data: {"seq":8,"type":"approval.requested","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6145061+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","callId":"chatcmpl-tool-b5dfe1391c1e9765","tool":"read_file","summary":"Read C:\Users\you\shared\budget.txt, outside the working folder"}}
+data: {"seq":8,"type":"approval.requested","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6145061+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","callId":"chatcmpl-tool-b5dfe1391c1e9765","tool":"read_file","summary":"Read C:\Users\you\shared\budget.txt, outside the working folder","agent":null,"handedTo":null}}
 id: 8
 
 event: approval.resolved
 data: {"seq":9,"type":"approval.resolved","conversationId":"01a246d3-6fa7-75b5-b6ee-524f3b640e18","createdAt":"2026-12-05T15:29:52.6382768+00:00","data":{"approvalId":"01a246d3-73e6-78b8-9018-1a2302d785c7","turnId":"01a246d3-6fc3-77bd-8b95-7acedec1e41d","status":"approved","forChat":false}}
 id: 9
+```
+
+A question from handed work comes on the stream of the chat that asked for the work, as well as on the linked chat's own, with the turn of the stream it is on. Answer it on either. Here it follows the `handoff.started` that named the linked chat:
+
+```
+event: handoff.started
+data: {"seq":77,"type":"handoff.started","conversationId":"01a25625-2a67-75d2-a575-f628b9477d43","createdAt":"2026-12-08T14:53:47.649276+00:00","data":{"turnId":"01a25625-79fa-7184-8ba2-4a387d3851bf","callId":"call_d763af008b7a48b18abe6472dd159cf2","conversationId":"01a25625-7eff-7fc8-ab1f-e750d9b1fcd0","agent":"writer","space":null}}
+id: 77
+
+event: approval.requested
+data: {"seq":78,"type":"approval.requested","conversationId":"01a25625-2a67-75d2-a575-f628b9477d43","createdAt":"2026-12-08T14:53:49.0818795+00:00","data":{"approvalId":"01a25625-8499-77b7-a571-88c92cc87132","turnId":"01a25625-79fa-7184-8ba2-4a387d3851bf","callId":"call-1d13f324-2794-431d-957d-8d3d2c9ff4ee","tool":"memory","summary":"Add to what is known about the user, in USER.md:\n@@ line 2 @@\n  # About you\n+ - Deploys on Fridays.","agent":"writer","handedTo":"01a25625-7eff-7fc8-ab1f-e750d9b1fcd0"}}
+id: 78
 ```
 
 An event's `id` is its number within the conversation. To resume after a disconnect, send the last one you saw in the `Last-Event-ID` header, or as `?after=<number>`. The header wins when both are present.

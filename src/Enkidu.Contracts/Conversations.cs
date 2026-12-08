@@ -35,6 +35,8 @@ public static class ArchiveFilters
 /// <param name="Snippet">Where a search matched; null when the chat was not found by one, or by its title.</param>
 /// <param name="Reasoning">One of <see cref="ReasoningLevels"/>; null when the model's own default applies.</param>
 /// <param name="AgentId">The agent the chat is had with; null for the lead agent.</param>
+/// <param name="Kind">One of <see cref="ConversationKinds"/>.</param>
+/// <param name="ParentId">The chat that handed this one its work; null for a chat a person started.</param>
 public sealed record ConversationSummary(
     Guid Id,
     string? Title,
@@ -47,7 +49,19 @@ public sealed record ConversationSummary(
     string? Snippet = null,
     string? Reasoning = null,
     Guid? AgentId = null,
-    Guid? SpaceId = null);
+    Guid? SpaceId = null,
+    string Kind = ConversationKinds.Chat,
+    Guid? ParentId = null);
+
+/// <summary>What a conversation is for.</summary>
+public static class ConversationKinds
+{
+    /// <summary>One a person started.</summary>
+    public const string Chat = "chat";
+
+    /// <summary>One that another chat handed work to.</summary>
+    public const string HandOff = "handoff";
+}
 
 public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);
 

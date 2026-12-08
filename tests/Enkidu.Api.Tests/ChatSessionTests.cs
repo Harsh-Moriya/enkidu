@@ -104,6 +104,34 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Handed_work_is_shown_with_its_chat_which_is_listed_as_handed_and_passed_over_by_resume()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "delegate", """{"agent":"writer","task":"Note the deploy day."}"""), new ReplyEnd("tool_calls", null)],
+            [ListedModel.Calls("2", "memory", """{"target":"user","action":"add","text":"Deploys on Fridays"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Noted."),
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+        var writer = Directory.CreateDirectory(Path.Combine(_host.Paths.AgentsDirectory, "writer")).FullName;
+        System.IO.File.WriteAllText(Path.Combine(writer, "AGENT.md"), "---\nname: writer\ndescription: Takes notes.\n---\n");
+
+        await ChatAsync(_host.Service.Address, "remember it\na\n");
+
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var chats = await service.ListConversationsAsync(ArchiveFilters.All, query: null, limit: 10, _deadline.Token);
+        var linked = Assert.Single(chats, chat => chat.Kind == ConversationKinds.HandOff);
+        var root = linked.ParentId!.Value;
+        Assert.Contains($"(writer is working on it, in chat {ChatListing.ShortId(linked.Id)})", _screen.Text);
+        Assert.Contains("(memory asks for your approval, for writer", _screen.Text);
+        Assert.Contains("do not ask about memory again in this hand-off\n", _screen.Text);
+        // Made the last active of the two.
+        await service.PostMessageAsync(linked.Id, "and the time?", _deadline.Token);
+        Assert.Equal(root, await ChatListing.LatestAsync(service, _deadline.Token));
+        var first = ChatListing.Lines(await service.ListConversationsAsync(ArchiveFilters.All, query: null, limit: 10, _deadline.Token)).First();
+        Assert.EndsWith($"  Note the deploy day  [handed from {ChatListing.ShortId(root)}]", first);
+    }
+
+    [Fact]
     public async Task A_change_is_shown_line_by_line_before_the_user_answers_and_is_made_only_after_a_yes()
     {
         var file = Path.Combine(_host.Paths.Home, "plan.txt");

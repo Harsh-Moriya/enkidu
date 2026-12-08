@@ -61,6 +61,9 @@ public static class SpaceLibrary
     public static SpaceDefinition? Find(EnkiduPaths paths, Guid? id) =>
         id is { } wanted ? Scan(paths).Spaces.FirstOrDefault(space => space.Id == wanted) : null;
 
+    /// <summary>Why a file with this text would be left out; null when it would be read.</summary>
+    internal static string? Problem(string name, string text) => Load(name, text, [], out _).Problem;
+
     private static void Read(string name, string file, List<SpaceDefinition> found, List<SpaceProblem> problems)
     {
         try

@@ -106,6 +106,9 @@ public static class AgentLibrary
             : null) ?? agents[0];
     }
 
+    /// <summary>Why a file with this text would be left out; null when it would be read.</summary>
+    internal static string? Problem(string? space, string name, string text) => Load(space, name, text, [], out _).Problem;
+
     /// <summary>The front matter of a new lead agent's file.</summary>
     internal static string OrchestratorTemplate() =>
         $"""

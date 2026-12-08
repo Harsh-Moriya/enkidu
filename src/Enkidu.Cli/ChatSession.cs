@@ -36,6 +36,9 @@ internal sealed class ChatSession(
 
     private readonly List<(string Name, ImageInput Input)> _images = [];
 
+    // The chats announced as a sub-agent's, so that their questions can be said to be.
+    private readonly HashSet<Guid> _subAgents = [];
+
     private Guid _conversationId;
 
     // The space of the conversation, whose skills and agents the commands list.
@@ -665,7 +668,14 @@ internal sealed class ChatSession(
                     case EventTypes.HandOffStarted:
                         var handed = entry.Data.Deserialize(Json.HandOffStartedData)!;
                         var inside = handed.Space is null ? "" : $" in the space {handed.Space}";
-                        await screen.HintAsync(TerminalText.Clean($"({handed.Agent} is working on it{inside}, in chat {ChatListing.ShortId(handed.ConversationId)})"));
+                        var worker = $"{handed.Agent} is working on it{inside}";
+                        if (handed.Kind == ConversationKinds.SubAgent)
+                        {
+                            _subAgents.Add(handed.ConversationId);
+                            worker = "a sub-agent is working on it";
+                        }
+
+                        await screen.HintAsync(TerminalText.Clean($"({worker}, in chat {ChatListing.ShortId(handed.ConversationId)})"));
                         break;
 
                     case EventTypes.ContextCompacted:
@@ -748,11 +758,13 @@ internal sealed class ChatSession(
         }
     }
 
+    private bool FromSubAgent(ApprovalRequestedData request) => request.HandedTo is { } from && _subAgents.Contains(from);
+
     // A diff or a command takes several lines, each shown as it is with only what could hide the rest made visible.
     private async Task ShowRequestAsync(ApprovalRequestedData request)
     {
         // Named when it is not the agent the user is talking to that asks.
-        var asker = request.Agent is null ? "" : $", for {TerminalText.Clean(request.Agent)}";
+        var asker = request.Agent is null ? "" : FromSubAgent(request) ? ", for a sub-agent" : $", for {TerminalText.Clean(request.Agent)}";
         var lines = request.Summary.Split('\n');
         if (lines.Length == 1)
         {
@@ -772,7 +784,7 @@ internal sealed class ChatSession(
         Guid conversationId, ApprovalRequestedData request, CancellationToken settled, CancellationToken cancellationToken)
     {
         await ShowRequestAsync(request);
-        var span = request.Agent is null ? "chat" : "hand-off";
+        var span = request.Agent is null ? "chat" : FromSubAgent(request) ? "sub-agent" : "hand-off";
         await screen.HintAsync($"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}");
         while (true)
         {

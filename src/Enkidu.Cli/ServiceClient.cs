@@ -95,11 +95,20 @@ internal sealed class ServiceClient : IDisposable
     /// <param name="archived">One of <see cref="ArchiveFilters"/>.</param>
     /// <param name="query">Words to look for; null lists the chats without searching.</param>
     /// <exception cref="ServiceException">The query holds no word, or the service refused the request.</exception>
-    public async Task<IReadOnlyList<ConversationSummary>> ListConversationsAsync(
-        string archived, string? query, int limit, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<ConversationSummary>> ListConversationsAsync(
+        string archived, string? query, int limit, CancellationToken cancellationToken) => ConversationsAsync(
+        $"{ApiV1.Conversations}?archived={archived}&limit={limit}" + (query is null ? "" : $"&query={Uri.EscapeDataString(query)}"),
+        query,
+        cancellationToken);
+
+    /// <summary>Every chat that can be named, the archived ones and those of sub-agents among them.</summary>
+    public Task<IReadOnlyList<ConversationSummary>> ListAllConversationsAsync(int limit, CancellationToken cancellationToken) =>
+        ConversationsAsync(
+            $"{ApiV1.Conversations}?archived={ArchiveFilters.All}&subagents=true&limit={limit}", query: null, cancellationToken);
+
+    private async Task<IReadOnlyList<ConversationSummary>> ConversationsAsync(
+        string address, string? query, CancellationToken cancellationToken)
     {
-        var address = $"{ApiV1.Conversations}?archived={archived}&limit={limit}"
-            + (query is null ? "" : $"&query={Uri.EscapeDataString(query)}");
         using var response = await _http.GetAsync(address, cancellationToken);
         if (response.StatusCode == HttpStatusCode.BadRequest && query is not null)
         {

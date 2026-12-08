@@ -194,6 +194,87 @@ public sealed class TeamEditorTests : IDisposable
     }
 
     [Fact]
+    public void A_name_in_a_space_is_weighed_against_what_it_could_mean_there()
+    {
+        Create(TeamKind.Space, "billing", new(Description: "d"));
+        Create(TeamKind.Space, "home", new(Description: "d"));
+        Create(TeamKind.Agent, "writer", new(Description: "d"));
+        Create(TeamKind.Agent, "home:cook", new(Description: "d"));
+        Create(TeamKind.Agent, "billing:clerk", new(Description: "d"));
+        // One of the user's own agents works in any space, so it may name a space's.
+        Create(TeamKind.Agent, "planner", new(Description: "d", DelegatesTo: ["clerk"]));
+
+        var taken = Assert.Throws<TeamException>(() => Edit(TeamKind.Agent, "billing:clerk", new(Name: "writer")));
+        Edit(TeamKind.Agent, "billing:clerk", new(Name: "cook"));
+
+        Assert.Equal(ErrorCodes.AlreadyExists, taken.Code);
+        Assert.Equal("cook", Agent("billing:cook").Name);
+    }
+
+    [Theory]
+    [InlineData("writer", false)]
+    [InlineData("home:writer", true)]
+    public void What_a_removed_space_agent_leaves_pointing_nowhere_depends_on_who_else_has_its_name(string namesake, bool dangles)
+    {
+        Create(TeamKind.Space, "billing", new(Description: "d"));
+        Create(TeamKind.Space, "home", new(Description: "d"));
+        Create(TeamKind.Agent, namesake, new(Description: "d"));
+        Create(TeamKind.Agent, "billing:writer", new(Description: "d"));
+        Edit(TeamKind.Space, "billing", new(Lead: "writer"));
+
+        var said = _editor.Make(editor => editor.Remove(TeamKind.Agent, "billing:writer"));
+
+        Assert.Equal(dangles, said.Contains("lead in spaces/billing/SPACE.md still names it."));
+    }
+
+    [Fact]
+    public void A_reference_that_cannot_be_changed_safely_is_left_for_the_user()
+    {
+        Create(TeamKind.Agent, "writer", new(Description: "d"));
+        var file = WriteFile(
+            Path.Combine(Paths.AgentsDirectory, "planner", "AGENT.md"),
+            $"---\n{Id}\nname: planner\ndescription: d\n\"delegates_to\": [writer]\n---\n");
+        var before = File.ReadAllText(file);
+
+        var said = _editor.Make(editor => editor.Edit(TeamKind.Agent, "writer", new(Name: "scribe")));
+
+        Assert.Equal("Renamed the agent writer to scribe.\nChange delegates_to in agents/planner/AGENT.md by hand.", said);
+        Assert.Equal(before, File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void Two_removed_at_the_same_moment_under_one_name_are_both_kept()
+    {
+        var editor = new TeamEditor(Paths, [], new Stopped());
+        foreach (var description in new[] { "first", "second" })
+        {
+            editor.Make(made => made.Create(TeamKind.Agent, "writer", new(Description: description)));
+            editor.Make(made => made.Remove(TeamKind.Agent, "writer"));
+        }
+
+        var removed = Directory.GetDirectories(Path.Combine(Paths.Home, "removed")).Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(2, removed.Length);
+        Assert.Contains("second", File.ReadAllText(Path.Combine(removed[1], "AGENT.md")));
+    }
+
+    [Fact]
+    public void The_question_about_a_change_shows_what_changes()
+    {
+        Create(TeamKind.Space, "billing", new(Description: "d"));
+        Create(TeamKind.Agent, "billing:clerk", new(Description: "d"));
+
+        var edit = _editor.Edit(TeamKind.Space, "billing", new(Lead: "clerk"));
+        var rename = _editor.Edit(TeamKind.Agent, "billing:clerk", new(Name: "keeper"));
+
+        Assert.StartsWith("Change spaces/billing/SPACE.md:\n", edit.Summary);
+        Assert.Contains("\n+ lead: clerk\n", edit.Summary);
+        Assert.StartsWith(
+            "Rename the agent billing:clerk to billing:keeper: spaces/billing/agents/clerk becomes spaces/billing/agents/keeper.",
+            rename.Summary);
+    }
+
+    [Fact]
     public void The_question_shows_the_whole_file_and_says_what_it_opens_up()
     {
         var folder = Directory.CreateDirectory(Path.Combine(Paths.Home, "code")).FullName;
@@ -224,6 +305,11 @@ public sealed class TeamEditorTests : IDisposable
 
         var last = plan.Summary.Split('\n')[^1];
         Assert.Equal(note, last.StartsWith("It ", StringComparison.Ordinal) ? last : null);
+    }
+
+    private sealed class Stopped : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
     }
 
     private void Create(TeamKind kind, string name, DefinitionChange change) => _editor.Make(editor => editor.Create(kind, name, change));

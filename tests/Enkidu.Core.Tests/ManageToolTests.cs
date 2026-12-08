@@ -23,7 +23,7 @@ public sealed class ManageToolTests : IDisposable
     public async Task A_call_is_always_asked_about_showing_the_file_and_only_then_writes_it()
     {
         var arguments = JsonElement.Parse(
-            """{"action":"create","kind":"agent","name":"writer","description":"Writes.","lead":"","tools":["read_file"],"unset":[]}""");
+            """{"action":"create","kind":"agent","name":"writer","description":"Writes.","reasoning":"low","lead":"","tools":["read_file"],"unset":[]}""");
 
         var intent = _tool.Examine(arguments, new ToolContext(null));
         var before = Directory.Exists(Path.Combine(_store.Paths.AgentsDirectory, "writer"));
@@ -33,7 +33,8 @@ public sealed class ManageToolTests : IDisposable
         Assert.StartsWith("Create agents/writer/AGENT.md:\n@@ new file @@\n+ ---\n+ name: writer\n+ description: Writes.", intent.Summary);
         Assert.False(before);
         Assert.StartsWith("Created the agent writer", result.Text);
-        Assert.Equal(["read_file"], AgentLibrary.Scan(_store.Paths).Agents.Single(agent => agent.Name == "writer").Tools);
+        var writer = AgentLibrary.Scan(_store.Paths).Agents.Single(agent => agent.Name == "writer");
+        Assert.Equal(("low", "read_file"), (writer.Reasoning, Assert.Single(writer.Tools!)));
     }
 
     [Theory]
@@ -70,16 +71,22 @@ public sealed class ManageToolTests : IDisposable
     }
 
     [Fact]
-    public async Task In_a_space_a_bare_agent_name_means_the_spaces_own()
+    public async Task In_a_space_chat_its_own_space_and_agents_can_be_changed_and_a_bare_name_means_one_of_them()
     {
         Make("billing");
 
+        var context = new ToolContext(null, Space: "billing");
         await _tool.RunAsync(
             JsonElement.Parse("""{"action":"create","kind":"agent","name":"clerk","description":"Files."}"""),
-            new ToolContext(null, Space: "billing"),
+            context,
+            TestContext.Current.CancellationToken);
+        await _tool.RunAsync(
+            JsonElement.Parse("""{"action":"edit","kind":"space","name":"billing","description":"Money."}"""),
+            context,
             TestContext.Current.CancellationToken);
 
         Assert.Contains(AgentLibrary.Scan(_store.Paths, "billing").Agents, agent => agent.QualifiedName == "billing:clerk");
+        Assert.Equal("Money.", SpaceLibrary.Scan(_store.Paths).Spaces.Single().Description);
     }
 
     [Fact]

@@ -640,6 +640,16 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         }
 
         write.Execute("UPDATE turns SET status = @status, ended_at = @now WHERE id = @turnId", new { status, now = write.Now, turnId });
+        // What was allowed while handed work ran was allowed for that work, not for whatever the chat is used for later.
+        write.Execute(
+            """
+            DELETE FROM conversation_grants
+            WHERE conversation_id = @conversationId
+              AND @turnId = (SELECT t.id FROM turns t JOIN conversations c ON c.id = t.conversation_id
+                             WHERE c.id = @conversationId AND c.parent_id IS NOT NULL
+                             ORDER BY t.rowid LIMIT 1)
+            """,
+            new { conversationId, turnId });
         write.Append(
             conversationId, EventTypes.TurnCompleted, new TurnCompletedData(turnId, status, error), Json.TurnCompletedData);
     }

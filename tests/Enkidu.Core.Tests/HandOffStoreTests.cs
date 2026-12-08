@@ -102,6 +102,30 @@ public sealed class HandOffStoreTests : IDisposable
         Assert.Equal(ApprovalOutcome.AlreadyResolved, Conversations.AnswerApproval(root, asked.ApprovalId, ApprovalAnswers.Yes));
     }
 
+    [Fact]
+    public void A_tool_allowed_during_handed_work_is_asked_about_again_when_that_chat_is_used_later()
+    {
+        var (root, _, child, childTurn) = Handed();
+        Allow(root, child, childTurn, "shell");
+        var whileHanded = Conversations.HasGrant(child, "shell");
+
+        Conversations.AbandonTurn(child, childTurn, TurnStatuses.Interrupted);
+        var later = Conversations.PostMessage(child, "and again")!.TurnId;
+        var afterwards = Conversations.HasGrant(child, "shell");
+        // Allowed by the user in that chat itself, so it lasts as in any chat.
+        Allow(child, child, later, "write_file");
+        Conversations.AbandonTurn(child, later, TurnStatuses.Interrupted);
+
+        Assert.Equal((true, false, true), (whileHanded, afterwards, Conversations.HasGrant(child, "write_file")));
+    }
+
+    private void Allow(Guid answeredOn, Guid asker, Guid turn, string tool)
+    {
+        var asked = new ApprovalRequestedData(Guid.CreateVersion7(), turn, "call-9", tool, "Run it");
+        Conversations.RequestApproval(asker, asked);
+        Assert.Equal(ApprovalOutcome.Recorded, Conversations.AnswerApproval(answeredOn, asked.ApprovalId, ApprovalAnswers.YesForChat));
+    }
+
     private (Guid Root, Guid RootTurn, Guid Child, Guid ChildTurn) Handed()
     {
         var root = Conversations.Create(spaceId: null).Id;

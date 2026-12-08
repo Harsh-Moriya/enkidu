@@ -19,8 +19,8 @@ public enum ApprovalOutcome
 
 /// <summary>Decides whether a tool call may go ahead, asking the user and waiting when their policy says to.</summary>
 /// <param name="conversations">Where the questions and answers are stored.</param>
-/// <param name="policy">What the user's policy says about a tool, as it stands now.</param>
-public sealed class ApprovalBroker(ConversationStore conversations, Func<string, ToolRule> policy)
+/// <param name="policy">What the user's policy says about a tool for a turn's agent and space, as it stands now.</param>
+public sealed class ApprovalBroker(ConversationStore conversations, Func<string, TurnScope, Ruling> policy)
 {
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<bool>> _waiting = new();
 
@@ -28,12 +28,12 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
     /// <returns>Null when the call may go ahead, otherwise why not, written for the model.</returns>
     /// <exception cref="ModelException">The policy cannot be read, so the turn cannot go on.</exception>
     public async Task<string?> PermitAsync(
-        Guid conversationId, Guid turnId, ToolCall call, ToolIntent intent, CancellationToken cancellationToken)
+        Guid conversationId, Guid turnId, TurnScope scope, ToolCall call, ToolIntent intent, CancellationToken cancellationToken)
     {
-        var rule = Rule(call.Name);
+        var (rule, file) = Rule(call.Name, scope);
         if (rule == ToolRule.Deny)
         {
-            return $"The user's policy does not allow {call.Name}.";
+            return $"The user's policy does not allow {call.Name} ({file}).";
         }
 
         if ((rule == ToolRule.Allow && !intent.MustAsk)
@@ -73,11 +73,11 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
         return outcome;
     }
 
-    private ToolRule Rule(string tool)
+    private Ruling Rule(string tool, TurnScope scope)
     {
         try
         {
-            return policy(tool);
+            return policy(tool, scope);
         }
         catch (InvalidDataException problem)
         {

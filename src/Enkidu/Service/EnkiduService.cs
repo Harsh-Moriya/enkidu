@@ -83,7 +83,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var conversations = new ConversationStore(database, events, TimeProvider.System, images);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
-            var approvals = new ApprovalBroker(conversations, tool => Policy.RuleFor(paths, tool));
+            var approvals = new ApprovalBroker(conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope));
             var openRouter = OpenRouterAddress(environment, logger);
             List<Tool> tools =
             [

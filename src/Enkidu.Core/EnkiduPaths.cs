@@ -42,6 +42,12 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>What tools may do without asking.</summary>
     public string PolicyFile => Path.Combine(Home, "policies", "default.yaml");
 
+    /// <summary>What tools may do in a space's chats, beside its <c>SPACE.md</c>.</summary>
+    public string SpacePolicyFile(string space) => Path.Combine(SpacesDirectory, space, "policy.yaml");
+
+    /// <summary>What tools may do for one agent, beside its <c>AGENT.md</c>.</summary>
+    public string AgentPolicyFile(string agent, string? space = null) => Path.Combine(AgentsDirectoryOf(space), agent, "policy.yaml");
+
     public string StateDirectory => Path.Combine(Home, "state");
 
     public string DatabaseFile => Path.Combine(StateDirectory, "enkidu.db");

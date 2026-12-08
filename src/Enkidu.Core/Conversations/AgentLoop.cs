@@ -127,7 +127,7 @@ public sealed class AgentLoop(
                     call,
                     context,
                     resultId,
-                    (intent, token) => approvals.PermitAsync(conversationId, turn.TurnId, call, intent, token),
+                    (intent, token) => approvals.PermitAsync(conversationId, turn.TurnId, scope, call, intent, token),
                     cancellationToken);
                 conversations.CompleteTool(
                     conversationId,

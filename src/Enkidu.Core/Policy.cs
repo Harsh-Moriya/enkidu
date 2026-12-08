@@ -1,3 +1,4 @@
+using Enkidu.Core.Conversations;
 using Enkidu.Core.Tools;
 
 namespace Enkidu.Core;
@@ -14,17 +15,52 @@ public enum ToolRule
     Deny,
 }
 
-/// <summary>What <c>policies/default.yaml</c> says tools may do.</summary>
+/// <param name="Rule">What may be done.</param>
+/// <param name="File">The file that decided, as a path inside the home folder.</param>
+public sealed record Ruling(ToolRule Rule, string File);
+
+/// <summary>
+/// What tools may do: <c>policies/default.yaml</c>, adjusted by a <c>policy.yaml</c> beside the space's
+/// <c>SPACE.md</c> and one beside the agent's <c>AGENT.md</c>.
+/// </summary>
 public static class Policy
 {
-    /// <summary>The rule for a tool, as the file says now. A tool it does not list is asked about.</summary>
-    /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad rule.</exception>
-    public static ToolRule RuleFor(EnkiduPaths paths, string tool)
+    /// <summary>
+    /// The rule for a tool, as the files say now. A <c>deny</c> in <c>default.yaml</c> is final. Otherwise the space's
+    /// and the agent's rules take its place, and the stricter of the two where both list the tool. A tool that no file
+    /// lists is asked about.
+    /// </summary>
+    /// <param name="paths">Where the files are.</param>
+    /// <param name="tool">The tool's name.</param>
+    /// <param name="scope">Who is calling, and in which space; null for the lead agent in no space.</param>
+    /// <exception cref="InvalidDataException">A file is not valid YAML, names an unknown setting or holds a bad rule.</exception>
+    public static Ruling RuleFor(EnkiduPaths paths, string tool, TurnScope? scope = null)
     {
-        var listed = YamlFile.Read<Document>(paths.PolicyFile)?.Tools ?? [];
+        scope ??= TurnScope.Lead;
+        var everywhere = Read(paths.PolicyFile);
+        var global = Said(paths, paths.PolicyFile, everywhere.TryGetValue(tool, out var listed) ? listed : UnlistedRule(tool));
+        string?[] files =
+        [
+            scope.Space is { } space ? paths.SpacePolicyFile(space.Name) : null,
+            paths.AgentPolicyFile(scope.Agent.Name, scope.Agent.Space),
+        ];
+        // All are read, even under a global deny, so that a mistake in any of them shows at the first call.
+        var layers = files.OfType<string>()
+            .Select(file => (File: file, Rules: Read(file)))
+            .Where(layer => layer.Rules.ContainsKey(tool))
+            .Select(layer => Said(paths, layer.File, layer.Rules[tool]))
+            .ToList();
+        return global.Rule == ToolRule.Deny || layers.Count == 0 ? global : layers.MaxBy(layer => layer.Rule)!;
+    }
+
+    private static Ruling Said(EnkiduPaths paths, string file, ToolRule rule) =>
+        new(rule, Path.GetRelativePath(paths.Home, file).Replace('\\', '/'));
+
+    private static Dictionary<string, ToolRule> Read(string file)
+    {
+        var listed = YamlFile.Read<Document>(file)?.Tools ?? [];
         // Every rule is checked, so that a mistake shows at the first call rather than when its tool comes up.
-        var rules = listed.ToDictionary(entry => entry.Key, entry => Parse(entry.Key, entry.Value, paths.PolicyFile));
-        return rules.TryGetValue(tool, out var rule) ? rule : UnlistedRule(tool);
+        return listed.ToDictionary(entry => entry.Key, entry => Parse(entry.Key, entry.Value, file));
     }
 
     // What the user's own skills do is theirs to decide, so loading one needs no yes unless the file says otherwise.

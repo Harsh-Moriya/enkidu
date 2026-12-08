@@ -20,8 +20,10 @@ public static class SystemPrompt
     /// <summary>Reads the user's files afresh each time, so that an edit applies to the next message.</summary>
     /// <param name="agent">The agent answering; its own instructions follow the user's and the space's. Null for none.</param>
     /// <param name="space">The conversation's space, whose skills, instructions and memory are added; null when it is in none.</param>
+    /// <param name="targets">Who work can be handed to, listed by name and description; null for nobody.</param>
     public static string Build(
-        EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null)
+        EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
+        HandOffTargets? targets = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -32,6 +34,7 @@ public static class SystemPrompt
         [
             Base,
             Skills(paths, space?.Name),
+            targets is { IsEmpty: false } ? HandingOver(targets) : null,
             Section("Instructions from ENKIDU.md", paths.InstructionsFile),
             Section("About the user, from USER.md", paths.UserFile),
             space is null ? null : About(space),
@@ -61,6 +64,32 @@ public static class SystemPrompt
         foreach (var skill in skills)
         {
             text.Append($"\n- {skill.Name}: {skill.Description}");
+        }
+
+        return text.ToString();
+    }
+
+    private static string HandingOver(HandOffTargets targets)
+    {
+        var text = new StringBuilder("# Handing work over\n\n")
+            .Append($"With {DelegateTool.Name} you can have a task done by someone else. It sees only the task you write, not this ")
+            .Append("conversation. Hand over a task that clearly belongs to one of these, and do the rest yourself.");
+        if (targets.Agents.Count > 0)
+        {
+            text.Append("\n\nAgents:");
+            foreach (var agent in targets.Agents)
+            {
+                text.Append($"\n- {agent.Name}: {agent.Description}");
+            }
+        }
+
+        if (targets.Spaces.Count > 0)
+        {
+            text.Append("\n\nSpaces, each for work of its own, which is done there:");
+            foreach (var space in targets.Spaces)
+            {
+                text.Append($"\n- {space.Name}: {space.Description}");
+            }
         }
 
         return text.ToString();

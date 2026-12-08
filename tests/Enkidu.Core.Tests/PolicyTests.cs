@@ -16,6 +16,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("read_file", ToolRule.Allow)]
     [InlineData("web_search", ToolRule.Allow)]
     [InlineData("load_skill", ToolRule.Allow)]
+    [InlineData("delegate", ToolRule.Allow)]
     [InlineData("memory", ToolRule.Ask)]
     [InlineData("write_file", ToolRule.Ask)]
     [InlineData("edit_file", ToolRule.Ask)]

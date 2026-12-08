@@ -29,6 +29,7 @@ public static class HomeBootstrap
         tools:
           read_file: allow
           load_skill: allow
+          delegate: allow
           memory: ask
           web_search: allow
           write_file: ask

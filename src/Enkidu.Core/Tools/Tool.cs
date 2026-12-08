@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
@@ -39,6 +40,7 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// </param>
 /// <param name="Space">The name of the conversation's space; null when it is in none.</param>
 /// <param name="AgentSpace">The name of the space the agent belongs to; null for one that works everywhere.</param>
+/// <param name="HandOff">What work is handed over from, if the call does that; null outside a conversation.</param>
 public sealed record ToolContext(
     string? WorkingDirectory,
     bool AcceptsImages = false,
@@ -46,7 +48,8 @@ public sealed record ToolContext(
     string? Agent = null,
     Action<string, string, Models.ModelUsage>? Spent = null,
     string? Space = null,
-    string? AgentSpace = null);
+    string? AgentSpace = null,
+    HandOffCall? HandOff = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

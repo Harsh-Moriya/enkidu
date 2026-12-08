@@ -74,8 +74,9 @@ public static class Policy
         return listed.ToDictionary(entry => entry.Key, entry => Parse(entry.Key, entry.Value, file));
     }
 
-    // What the user's own skills do is theirs to decide, so loading one needs no yes unless the file says otherwise.
-    private static ToolRule UnlistedRule(string tool) => tool == LoadSkillTool.Name ? ToolRule.Allow : ToolRule.Ask;
+    // What the user's own skills do is theirs to decide, so loading one needs no yes unless the file says otherwise. Nor
+    // does handing work to their own agents, as every call made there is judged in turn.
+    private static ToolRule UnlistedRule(string tool) => tool is LoadSkillTool.Name or DelegateTool.Name ? ToolRule.Allow : ToolRule.Ask;
 
     private static ToolRule Parse(string tool, string? rule, string file) => rule switch
     {

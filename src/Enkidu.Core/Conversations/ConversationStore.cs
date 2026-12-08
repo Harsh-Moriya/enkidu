@@ -109,6 +109,13 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             return (id, Post(write, id, task, sent: null).TurnId);
         });
 
+    /// <summary>Says on the conversation that handed work over where it went.</summary>
+    public void AnnounceHandOff(Guid conversationId, HandOffStartedData started) => events.Write(write =>
+    {
+        write.Append(conversationId, EventTypes.HandOffStarted, started, Json.HandOffStartedData);
+        return true;
+    });
+
     /// <summary>How many hand-offs a turn has led to, those made by the ones it handed work to included.</summary>
     public int HandOffsFrom(Guid turnId)
     {

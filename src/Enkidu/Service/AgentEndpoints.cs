@@ -26,9 +26,20 @@ internal static class AgentEndpoints
                 .Select(agent => (Agent: agent, Tools: (agent.Tools ?? []).Where(tool => !toolNames.Contains(tool)).ToArray()))
                 .Where(entry => entry.Tools.Length > 0)
                 .Select(entry => new AgentProblem(Name(entry.Agent), $"These tools do not exist and are ignored: {string.Join(", ", entry.Tools)}."));
+            // A global agent works in any space, so a name that is an agent anywhere is taken to be meant.
+            var agentNames = AgentLibrary.ScanAll(paths).Agents.Select(agent => agent.Name).ToHashSet();
+            var spaceNames = SpaceLibrary.Scan(paths).Spaces.Select(listed => listed.Name).ToHashSet();
+            var nobody = scan.Agents
+                .Select(agent => (Agent: agent, Names: (string[])
+                [
+                    .. (agent.DelegatesTo ?? []).Where(name => !agentNames.Contains(name)),
+                    .. (agent.DelegatesToSpaces ?? []).Where(name => !spaceNames.Contains(name)),
+                ]))
+                .Where(entry => entry.Names.Length > 0)
+                .Select(entry => new AgentProblem(Name(entry.Agent), $"There is nothing to hand work to by these names: {string.Join(", ", entry.Names)}."));
             return TypedResults.Ok(new AgentList(
                 [.. scan.Agents.Select(agent => new AgentInfo(
                     agent.Id, Name(agent), agent.Description, agent.Model, agent.Reasoning, agent.Tools, agent.IsOrchestrator, agent.Space))],
-                [.. scan.Problems, .. unknown]));
+                [.. scan.Problems, .. unknown, .. nobody]));
         });
 }

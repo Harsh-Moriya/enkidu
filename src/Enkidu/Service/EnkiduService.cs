@@ -99,6 +99,7 @@ public sealed class EnkiduService : IAsyncDisposable
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
             var editor = new TeamEditor(paths, toolNames, TimeProvider.System);
+            tools.Add(ManageTool.Create(editor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             tools.Add(DelegateTool.Create(

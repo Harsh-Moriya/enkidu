@@ -103,7 +103,7 @@ public static class CliApp
 
     private static Command Spaces(Installation installation)
     {
-        var spaces = new Command("spaces", "List the spaces a chat can be had in.");
+        var spaces = new Command("spaces", "List the spaces a chat can be had in, or create and change them.");
         spaces.SetAction(async (_, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
@@ -115,12 +115,13 @@ public static class CliApp
 
             return 0;
         });
+        TeamCommands.Add(spaces, installation, agents: false, OpenOutput);
         return spaces;
     }
 
     private static Command Agents(Installation installation)
     {
-        var agents = new Command("agents", "List the agents a chat can be had with.");
+        var agents = new Command("agents", "List the agents a chat can be had with, or create and change them.");
         agents.SetAction(async (_, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
@@ -132,6 +133,7 @@ public static class CliApp
 
             return 0;
         });
+        TeamCommands.Add(agents, installation, agents: true, OpenOutput);
         return agents;
     }
 

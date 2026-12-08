@@ -40,6 +40,19 @@ public sealed class PolicyApiTests : IAsyncLifetime
         Assert.Contains("does not allow load_skill (spaces/work/policy.yaml)", result.Content);
     }
 
+    [Fact]
+    public async Task A_chat_whose_space_can_no_longer_be_read_asks_before_a_tool_that_was_allowed()
+    {
+        var chat = await CreateAsync();
+        Write(Path.Combine(_host.Paths.SpacesDirectory, "work", "SPACE.md"), "a typo took the front matter");
+
+        using var stream = await _host.FollowAsync(chat);
+        await _host.PostAsync(chat, "go");
+        var events = await stream.UntilAsync(EventTypes.ApprovalRequested);
+
+        Assert.Equal("load_skill", ApiTestHost.Data<ApprovalRequestedData>(events[^1]).Tool);
+    }
+
     private async Task<Guid> CreateAsync()
     {
         var space = (await _host.Client.GetFromJsonAsync<SpaceList>(ApiV1.Spaces, Cancellation))!.Items.Single().Id;

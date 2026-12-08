@@ -28,7 +28,7 @@ public static class Policy
     /// <summary>
     /// The rule for a tool, as the files say now. A <c>deny</c> in <c>default.yaml</c> is final. Otherwise the space's
     /// and the agent's rules take its place, and the stricter of the two where both list the tool. A tool that no file
-    /// lists is asked about.
+    /// lists is asked about, and so is every tool of a chat whose space or agent cannot be had.
     /// </summary>
     /// <param name="paths">Where the files are.</param>
     /// <param name="tool">The tool's name.</param>
@@ -50,7 +50,9 @@ public static class Policy
             .Where(layer => layer.Rules.ContainsKey(tool))
             .Select(layer => Said(paths, layer.File, layer.Rules[tool]))
             .ToList();
-        return global.Rule == ToolRule.Deny || layers.Count == 0 ? global : layers.MaxBy(layer => layer.Rule)!;
+        var decided = global.Rule == ToolRule.Deny || layers.Count == 0 ? global : layers.MaxBy(layer => layer.Rule)!;
+        // The rules of what is missing may have forbidden this, so nothing runs without a yes.
+        return scope.Incomplete && decided.Rule == ToolRule.Allow ? decided with { Rule = ToolRule.Ask } : decided;
     }
 
     private static Ruling Said(EnkiduPaths paths, string file, ToolRule rule) =>

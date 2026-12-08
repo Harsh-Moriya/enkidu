@@ -116,6 +116,20 @@ public sealed class PolicyTests : IDisposable
         Assert.Contains(_home.Paths.SpacePolicyFile("work"), problem.Message);
     }
 
+    [Theory]
+    [InlineData("allow", null, ToolRule.Ask)]
+    [InlineData("ask", "allow", ToolRule.Ask)]
+    [InlineData("allow", "deny", ToolRule.Deny)]
+    [InlineData("deny", null, ToolRule.Deny)]
+    public void Nothing_runs_unasked_while_the_chats_space_or_agent_cannot_be_had(string global, string? agent, ToolRule expected)
+    {
+        Write($"tools:\n  shell: {global}\n");
+        WriteLayer(_home.Paths.AgentPolicyFile("enkidu"), agent);
+        var scope = new TurnScope(new AgentDefinition(Guid.Empty, "enkidu", "Leads.", null, null, null, ""), Incomplete: true);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "shell", scope).Rule);
+    }
+
     // A reviewer that belongs to the space, answering in it.
     private static TurnScope Reviewer(string space) => new(
         new AgentDefinition(Guid.CreateVersion7(), "reviewer", "Reviews.", null, null, null, "", space),

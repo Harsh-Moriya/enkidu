@@ -185,22 +185,14 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
                 "delegates_to" => new DefinitionChange(DelegatesTo: names),
                 _ => new DefinitionChange(DelegatesToSpaces: names),
             };
-            // Two references in one file are written over one another unless the second starts from the first.
-            var at = updates.FindIndex(update => update.File == reference.File);
-            var text = Rewrite(at < 0 ? SharedFile.ReadAllText(reference.File) : updates[at].Text, change);
-            if (Readable(text) is not null)
-            {
-                notes.Add($"Change {reference.Key} in {Shown(reference.File)} by hand.");
-                continue;
-            }
-
-            if (at < 0)
+            var text = Rewrite(SharedFile.ReadAllText(reference.File), change);
+            if (Readable(text) is null)
             {
                 updates.Add((reference.File, reference.Key, text));
             }
             else
             {
-                updates[at] = (reference.File, $"{updates[at].Key} and {reference.Key}", text);
+                notes.Add($"Change {reference.Key} in {Shown(reference.File)} by hand.");
             }
         }
 

@@ -18,6 +18,9 @@ public sealed record QueuedTurn(Guid TurnId, string? Model, string? Reasoning, s
 {
     /// <summary>Who handed the turn its work; null when a person asked for it.</summary>
     public HandedBy? By { get; init; }
+
+    /// <summary>Whether the turn is the job a sub-agent was started for.</summary>
+    public bool IsSubAgent { get; init; }
 }
 
 /// <summary>Who handed a turn its work: the conversation and turn that did, with that conversation's agent and space.</summary>
@@ -49,7 +52,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
           WHERE c.parent_id IS NOT NULL
             AND chain.turn_id = (SELECT t.id FROM turns t WHERE t.conversation_id = c.id ORDER BY t.rowid LIMIT 1)
         )
-        SELECT chain.conversation_id, chain.turn_id, c.agent_id, c.space_id
+        SELECT chain.conversation_id, chain.turn_id, c.agent_id, c.space_id, c.kind
         FROM chain
         JOIN conversations c ON c.id = chain.conversation_id
         ORDER BY chain.depth
@@ -93,19 +96,23 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     /// <param name="agentId">Who does the work; null for the lead agent.</param>
     /// <param name="title">The new conversation's title; null leaves it to be named like any other.</param>
     /// <param name="task">What is to be done.</param>
+    /// <param name="kind">One of <see cref="ConversationKinds"/>: a hand-off or a sub-agent's job.</param>
+    /// <param name="model">The model it is answered by; null leaves that to the agent.</param>
+    /// <param name="reasoning">The level it is answered with; null leaves that to the agent.</param>
     public (Guid ConversationId, Guid TurnId) HandOver(
-        Guid parentId, Guid parentTurnId, string callId, Guid? spaceId, string? workingDirectory, Guid? agentId, string? title, string task) =>
+        Guid parentId, Guid parentTurnId, string callId, Guid? spaceId, string? workingDirectory, Guid? agentId, string? title, string task,
+        string kind = ConversationKinds.HandOff, string? model = null, string? reasoning = null) =>
         events.Write(write =>
         {
             var id = Guid.CreateVersion7();
             write.Execute(
                 """
                 INSERT INTO conversations
-                  (id, space_id, working_dir, agent_id, title, kind, parent_id, parent_turn_id, parent_call_id, created_at, updated_at)
+                  (id, space_id, working_dir, agent_id, title, model, reasoning, kind, parent_id, parent_turn_id, parent_call_id, created_at, updated_at)
                 VALUES
-                  (@id, @spaceId, @workingDirectory, @agentId, @title, @kind, @parentId, @parentTurnId, @callId, @now, @now)
+                  (@id, @spaceId, @workingDirectory, @agentId, @title, @model, @reasoning, @kind, @parentId, @parentTurnId, @callId, @now, @now)
                 """,
-                new { id, spaceId, workingDirectory, agentId, title, kind = ConversationKinds.HandOff, parentId, parentTurnId, callId, now = write.Now });
+                new { id, spaceId, workingDirectory, agentId, title, model, reasoning, kind, parentId, parentTurnId, callId, now = write.Now });
             return (id, Post(write, id, task, sent: null).TurnId);
         });
 
@@ -179,7 +186,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             by = new HandedBy(link.ConversationId, link.TurnId, link.AgentId, link.SpaceId, by);
         }
 
-        return next with { By = by };
+        return next with { By = by, IsSubAgent = by is not null && chain[0].Kind == ConversationKinds.SubAgent };
     }
 
     private sealed class Link
@@ -191,6 +198,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         public Guid? AgentId { get; set; }
 
         public Guid? SpaceId { get; set; }
+
+        public string Kind { get; set; } = "";
     }
 
     /// <summary>What the model is given to answer a turn: the messages of earlier turns, then the turn's own.</summary>

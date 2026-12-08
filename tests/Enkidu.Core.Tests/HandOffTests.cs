@@ -159,7 +159,7 @@ public sealed class HandOffTests : IAsyncLifetime
     {
         Space("billing", "");
         var lead = AgentLibrary.Scan(_store.Paths).Agents[0];
-        var call = new HandOffCall(Guid.CreateVersion7(), new QueuedTurn(Guid.CreateVersion7(), null, null, null, null, null), new TurnScope(lead), "1");
+        var call = new HandOffCall(Guid.CreateVersion7(), new QueuedTurn(Guid.CreateVersion7(), null, null, null, null, null), new TurnScope(lead), "1", "test:default");
         var tool = DelegateTool.Create(_store.Paths, new HandOffs(_store.Paths, Conversations, _ => Task.CompletedTask, (_, _) => Task.CompletedTask));
 
         var intent = tool.Examine(

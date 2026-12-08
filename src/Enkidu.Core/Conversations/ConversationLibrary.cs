@@ -47,8 +47,9 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
     /// <param name="archived">One of <see cref="ArchiveFilters"/>.</param>
     /// <param name="query">Words to look for in what was said and in titles; null lists them all.</param>
     /// <param name="limit">The most to return.</param>
+    /// <param name="subAgents">Whether the chats of sub-agents are among them.</param>
     /// <exception cref="ArgumentException">The query holds no word.</exception>
-    public IReadOnlyList<ConversationSummary> List(string archived, string? query, int limit)
+    public IReadOnlyList<ConversationSummary> List(string archived, string? query, int limit, bool subAgents = false)
     {
         var filter = archived switch
         {
@@ -56,6 +57,12 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             ArchiveFilters.All => "",
             _ => "AND c.archived_at IS NULL",
         };
+        // A sub-agent's chat is a record of how one answer was reached, not a chat to carry on with.
+        if (!subAgents)
+        {
+            filter += $" AND c.kind <> '{ConversationKinds.SubAgent}'";
+        }
+
         using var connection = database.Open();
         if (query is null)
         {

@@ -8,7 +8,9 @@ namespace Enkidu.Core.Conversations;
 /// <param name="Space">The conversation's space; null when it is in none.</param>
 /// <param name="Incomplete">Whether the conversation's space or agent could not be had, so that its policy is not known.</param>
 /// <param name="Caller">Who handed the turn its work; null when a person asked for it.</param>
-public sealed record TurnScope(AgentDefinition Agent, SpaceDefinition? Space = null, bool Incomplete = false, TurnScope? Caller = null)
+/// <param name="SubAgent">Whether the turn is the job a sub-agent was started for.</param>
+public sealed record TurnScope(
+    AgentDefinition Agent, SpaceDefinition? Space = null, bool Incomplete = false, TurnScope? Caller = null, bool SubAgent = false)
 {
     internal static TurnScope Lead { get; } = new(AgentDefinition.BuiltIn);
 
@@ -17,7 +19,7 @@ public sealed record TurnScope(AgentDefinition Agent, SpaceDefinition? Space = n
     /// leaves the turn to the lead agent.
     /// </summary>
     public static TurnScope Of(EnkiduPaths paths, QueuedTurn turn) =>
-        Of(paths, turn.AgentId, turn.SpaceId) with { Caller = CallerOf(paths, turn.By) };
+        Of(paths, turn.AgentId, turn.SpaceId) with { Caller = CallerOf(paths, turn.By), SubAgent = turn.IsSubAgent };
 
     private static TurnScope? CallerOf(EnkiduPaths paths, HandedBy? by) =>
         by is null ? null : Of(paths, by.AgentId, by.SpaceId) with { Caller = CallerOf(paths, by.By) };

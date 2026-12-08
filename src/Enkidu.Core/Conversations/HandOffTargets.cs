@@ -26,7 +26,8 @@ public sealed record HandOffTargets(IReadOnlyList<AgentDefinition> Agents, IRead
             depth++;
         }
 
-        if (depth >= Deepest)
+        // A sub-agent passes nothing on.
+        if (depth >= Deepest || scope.SubAgent)
         {
             return new HandOffTargets([], []);
         }

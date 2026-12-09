@@ -163,7 +163,7 @@ public sealed class OpenRouterModelTests : IDisposable
 
     [Theory]
     [InlineData("anthropic/claude-haiku-4.5")]
-    [InlineData("google/gemini-2.5-flash")]
+    [InlineData("anthropic/claude-opus-4.5")]
     public async Task A_model_that_caches_only_what_it_is_told_to_gets_a_mark_on_the_system_message_and_on_the_last_message(string model)
     {
         var body = await SentAsync(new ModelRequest(
@@ -252,6 +252,7 @@ public sealed class OpenRouterModelTests : IDisposable
     [InlineData("vendor/name", true)]
     [InlineData("deepseek/deepseek-v4.1-flash", true)]
     [InlineData("openai/gpt-5", true)]
+    [InlineData("google/gemini-3.1-flash-lite", true)]
     public async Task A_request_that_is_sent_once_or_goes_to_a_model_that_caches_by_itself_carries_no_mark(string model, bool cache)
     {
         var body = await SentAsync(new ModelRequest(model, "Be brief.", [new ModelMessage(MessageRoles.User, "hi")], []) { Cache = cache });

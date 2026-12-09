@@ -745,6 +745,8 @@ The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever prov
 
 A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records each call to a model, with the model it asked for and the tokens and cost OpenRouter reports, in its database; see [Usage](#usage).
 
+**Caching.** A reply to a long chat sends the same start again each time: the instructions, your files, the tools and the chat so far. Most OpenRouter models, such as OpenAI's, DeepSeek's and Grok, keep that start in a cache by themselves and bill the repeated part at a lower price. Anthropic's models do so only when a request says where the part to keep ends, and Gemini's accept it, so for a model whose id starts `anthropic/` or `google/gemini` each step of a reply marks the end of the system message, which stands for the tools before it too, and the end of the last message. The next step then reads all of that from the cache and pays full price only for what is new. Nothing is set up, and the cached share is the `cached` column of [`enkidu usage`](#usage). A chat of one short message gains nothing, since the provider caches only a start of a few thousand tokens or more, and a cache entry is kept for about five minutes. Changing `ENKIDU.md`, `USER.md`, a memory or a skill, or the first message of a new day (the date is in the prompt), makes the next request pay to write the cache again. A title, a summary and a search are sent once and carry no mark.
+
 To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address.
 
 ## Usage
@@ -769,7 +771,7 @@ Things to know:
 - A call for which the provider reported no usage at all leaves no row. A reply that failed or was cancelled before the provider reported its usage is not counted.
 - What was spent stays counted when a chat is deleted. The chat then has no title in the list by chat.
 - The calls of the lead agent are listed under its name. An agent whose folder you removed is listed without a name.
-- Cached tokens are the part of the input that the provider served from its cache, which it bills at a lower price. They are already in the input column.
+- Cached tokens are the part of the input that the provider served from its cache, which it bills at a lower price. They are already in the input column. See [Caching](#models) for when a model uses one.
 
 ## Run the service in the foreground
 

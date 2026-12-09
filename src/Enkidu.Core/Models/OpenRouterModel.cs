@@ -264,6 +264,11 @@ public sealed class OpenRouterModel(
             messages.Add(ShownByTools(shown));
         }
 
+        if (request.Cache && NeedsBreakpoints(request.Model))
+        {
+            MarkBreakpoints(messages);
+        }
+
         return new CompletionRequest(
             request.Model,
             messages,
@@ -274,6 +279,52 @@ public sealed class OpenRouterModel(
         {
             Reasoning = request.Reasoning is { } level ? new WireReasoning(level == ReasoningLevels.Off ? "none" : level) : null,
         };
+    }
+
+    // Anthropic's models read from a cache only where a request marks the end of what to keep, and Gemini's accept the mark.
+    // The others cache by themselves, and their requests stay as they are.
+    private static bool NeedsBreakpoints(string model) =>
+        model.StartsWith("anthropic/", StringComparison.Ordinal) || model.StartsWith("google/gemini", StringComparison.Ordinal);
+
+    // The system message ends what stays the same from one reply to the next, with the tools that come before it. The last
+    // message ends what the next step has already been sent, so that it reads all of it and keeps only what it adds.
+    private static void MarkBreakpoints(List<WireMessage> messages)
+    {
+        var first = messages.Count > 0 && messages[0].Role == "system" ? 1 : 0;
+        if (first == 1 && TryMark(messages[0]) is { } system)
+        {
+            messages[0] = system;
+        }
+
+        for (var index = messages.Count - 1; index >= first; index--)
+        {
+            if (TryMark(messages[index]) is { } marked)
+            {
+                messages[index] = marked;
+                return;
+            }
+        }
+    }
+
+    // The mark goes on the last part of the message, which then has to be a list of parts. An empty text cannot carry one.
+    private static WireMessage? TryMark(WireMessage message)
+    {
+        JsonArray parts;
+        if (message.Content is JsonArray existing)
+        {
+            parts = JsonNode.Parse(existing.ToJsonString())!.AsArray();
+        }
+        else if (message.Content.GetValue<string>() is { Length: > 0 } text)
+        {
+            parts = [new JsonObject { ["type"] = "text", ["text"] = text }];
+        }
+        else
+        {
+            return null;
+        }
+
+        parts[^1]!["cache_control"] = new JsonObject { ["type"] = "ephemeral" };
+        return message with { Content = parts };
     }
 
     private static WireMessage ShownByTools(List<ModelImage> shown)

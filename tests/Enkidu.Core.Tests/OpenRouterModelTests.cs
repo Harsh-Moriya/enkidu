@@ -152,6 +152,116 @@ public sealed class OpenRouterModelTests : IDisposable
         Assert.Equal([new ReplyText("Hi"), new ReplyEnd("stop", new ModelUsage(30, 1, 0.001, 24))], outputs);
     }
 
+    private const string Mark = "\"cache_control\":{\"type\":\"ephemeral\"}";
+
+    private async Task<string> SentAsync(ModelRequest request)
+    {
+        _stub.Streams("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""", "[DONE]");
+        await ReplyAsync(request);
+        return Assert.Single(_stub.Requests).Body;
+    }
+
+    [Theory]
+    [InlineData("anthropic/claude-haiku-4.5")]
+    [InlineData("google/gemini-2.5-flash")]
+    public async Task A_model_that_caches_only_what_it_is_told_to_gets_a_mark_on_the_system_message_and_on_the_last_message(string model)
+    {
+        var body = await SentAsync(new ModelRequest(
+            model,
+            "Be brief.",
+            [
+                new ModelMessage(MessageRoles.User, "first"),
+                new ModelMessage(MessageRoles.Assistant, "one"),
+                new ModelMessage(MessageRoles.User, "second"),
+            ],
+            [])
+        {
+            Cache = true,
+        });
+
+        AssertJson(
+            $$$"""
+            {"model":"{{{model}}}","stream":true,"messages":[
+              {"role":"system","content":[{"type":"text","text":"Be brief.",{{{Mark}}}}]},
+              {"role":"user","content":"first"},
+              {"role":"assistant","content":"one"},
+              {"role":"user","content":[{"type":"text","text":"second",{{{Mark}}}}]}]}
+            """,
+            body);
+    }
+
+    [Fact]
+    public async Task The_mark_goes_on_what_tools_returned_and_on_the_last_part_of_a_message_with_images()
+    {
+        var png = new ModelImage("image/png", 3, () => [1, 2, 3]);
+        var body = await SentAsync(new ModelRequest(
+            "anthropic/claude-haiku-4.5",
+            null,
+            [
+                new ModelMessage(MessageRoles.User, "look") { Images = [png] },
+                new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [new ToolCall("c1", "read_file", "{}")] },
+                new ModelMessage(MessageRoles.Tool, "contents") { ToolCallId = "c1" },
+            ],
+            [])
+        {
+            Cache = true,
+        });
+
+        using var sent = JsonDocument.Parse(body);
+        var messages = sent.RootElement.GetProperty("messages").EnumerateArray().ToList();
+        Assert.Equal(3, messages.Count);
+        // The images are in the first message, which the last message's mark supersedes, so none is put there.
+        Assert.False(messages[0].GetProperty("content")[1].TryGetProperty("cache_control", out _));
+        Assert.Equal(JsonValueKind.String, messages[1].GetProperty("content").ValueKind);
+        Assert.Equal("contents", messages[2].GetProperty("content")[0].GetProperty("text").GetString());
+        Assert.Equal("ephemeral", messages[2].GetProperty("content")[0].GetProperty("cache_control").GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task A_request_with_no_messages_at_all_is_sent_without_a_mark()
+    {
+        var body = await SentAsync(new ModelRequest("anthropic/claude-haiku-4.5", null, [], []) { Cache = true });
+
+        Assert.DoesNotContain("cache_control", body);
+    }
+
+    [Fact]
+    public async Task The_mark_skips_a_last_message_with_no_text_and_goes_on_the_one_before()
+    {
+        var body = await SentAsync(new ModelRequest(
+            "anthropic/claude-haiku-4.5",
+            "Be brief.",
+            [new ModelMessage(MessageRoles.User, "ask"), new ModelMessage(MessageRoles.Assistant, "")],
+            [])
+        {
+            Cache = true,
+        });
+
+        AssertJson(
+            $$$"""
+            {"model":"anthropic/claude-haiku-4.5","stream":true,"messages":[
+              {"role":"system","content":[{"type":"text","text":"Be brief.",{{{Mark}}}}]},
+              {"role":"user","content":[{"type":"text","text":"ask",{{{Mark}}}}]},
+              {"role":"assistant","content":""}]}
+            """,
+            body);
+    }
+
+    [Theory]
+    [InlineData("anthropic/claude-haiku-4.5", false)]
+    [InlineData("vendor/name", true)]
+    [InlineData("deepseek/deepseek-v4.1-flash", true)]
+    [InlineData("openai/gpt-5", true)]
+    public async Task A_request_that_is_sent_once_or_goes_to_a_model_that_caches_by_itself_carries_no_mark(string model, bool cache)
+    {
+        var body = await SentAsync(new ModelRequest(model, "Be brief.", [new ModelMessage(MessageRoles.User, "hi")], []) { Cache = cache });
+
+        Assert.DoesNotContain("cache_control", body);
+        AssertJson(
+            $$$"""{"model":"{{{model}}}","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"hi"}],"stream":true}""",
+            body);
+    }
+
     [Fact]
     public async Task A_failure_that_keeps_happening_is_reported_after_four_attempts()
     {

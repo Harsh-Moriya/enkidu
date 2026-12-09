@@ -98,11 +98,55 @@ public sealed class SystemPromptTests : IDisposable
         Assert.DoesNotContain("space", outside);
     }
 
+    [Fact]
+    public void What_changes_from_day_to_day_comes_last_and_the_rest_is_the_same_bytes_each_time_so_a_provider_can_cache_it()
+    {
+        foreach (var name in new[] { "zeta", "alpha" })
+        {
+            var skill = Path.Combine(_home.Paths.SkillsDirectoryOf(null), name);
+            Directory.CreateDirectory(skill);
+            File.WriteAllText(Path.Combine(skill, "SKILL.md"), $"---\nname: {name}\ndescription: Does {name}.\n---\nBody.");
+        }
+
+        File.WriteAllText(_home.Paths.InstructionsFile, "Answer in French.\n");
+        File.WriteAllText(_home.Paths.UserFile, "Lives in Pune.\n");
+        Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.SpaceMemoryFile("work"))!);
+        File.WriteAllText(_home.Paths.SpaceMemoryFile("work"), "- Deploys on Fridays\n");
+        var reviewer = new AgentDefinition(Guid.CreateVersion7(), "reviewer", "Reviews.", null, null, null, "Be strict.", "work");
+        Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.AgentMemoryFile("reviewer", "work"))!);
+        File.WriteAllText(_home.Paths.AgentMemoryFile("reviewer", "work"), "- Checks the tests\n");
+        var space = new SpaceDefinition(Guid.CreateVersion7(), "work", "The billing service.", null, null, "Run the tests.");
+
+        string On(int day) => SystemPrompt.Build(_home.Paths, new FixedTime(day), "/projects/site", reviewer, space);
+        var monday = On(4);
+        var tuesday = On(5);
+
+        Assert.Equal(monday, On(4));
+        var cut = monday.IndexOf("Today is ", StringComparison.Ordinal);
+        Assert.Equal(monday[..cut], tuesday[..cut]);
+        Assert.Equal("Today is 2026-03-04.", monday[cut..]);
+        Assert.Equal("Today is 2026-03-05.", tuesday[cut..]);
+        int[] at =
+        [
+            monday.IndexOf("# Skills", StringComparison.Ordinal),
+            monday.IndexOf("- alpha:", StringComparison.Ordinal),
+            monday.IndexOf("- zeta:", StringComparison.Ordinal),
+            monday.IndexOf("# Instructions from ENKIDU.md", StringComparison.Ordinal),
+            monday.IndexOf("# About the user", StringComparison.Ordinal),
+            monday.IndexOf("# The space work", StringComparison.Ordinal),
+            monday.IndexOf("# Your role as reviewer", StringComparison.Ordinal),
+            monday.IndexOf("# What you have learned as reviewer", StringComparison.Ordinal),
+            monday.IndexOf("# Where you are", StringComparison.Ordinal),
+        ];
+        Assert.Equal(at.Order(), at);
+        Assert.All(at, position => Assert.True(position > 0));
+    }
+
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);
 
-    private sealed class FixedTime : TimeProvider
+    private sealed class FixedTime(int day = 4) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(2026, 3, 4, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => new(2026, 3, day, 12, 0, 0, TimeSpan.Zero);
 
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }

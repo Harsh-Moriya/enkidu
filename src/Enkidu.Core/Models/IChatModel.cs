@@ -28,6 +28,12 @@ public sealed record ModelRequest(
     /// to the model. <c>off</c> costs least, and some models refuse it.
     /// </summary>
     public string? Reasoning { get; init; }
+
+    /// <summary>
+    /// Whether a request that starts the same will follow, as the next step of a reply or the next message of a chat does.
+    /// A provider that caches only what it is told to is told, which costs more than it saves for a request sent once.
+    /// </summary>
+    public bool Cache { get; init; }
 }
 
 /// <param name="Role">One of <see cref="Contracts.MessageRoles"/>.</param>

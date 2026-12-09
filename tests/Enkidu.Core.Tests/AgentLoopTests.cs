@@ -86,6 +86,22 @@ public sealed class AgentLoopTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Every_step_of_a_reply_asks_for_what_it_shares_with_the_next_to_be_kept()
+    {
+        File.WriteAllText(Path.Combine(_folder, "notes.txt"), "codename: heron");
+        var model = new ListedModel(
+            [Calls("call-1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
+            Says("It is heron."));
+        var runner = Runner(model, ReadFileTool.Create(_folder, _folder + "-secrets"));
+        var id = Conversations.Create(spaceId: null, _folder).Id;
+
+        await AnswerAsync(runner, id, "What is the codename?");
+
+        Assert.Equal(2, model.Requests.Count);
+        Assert.All(model.Requests, request => Assert.True(request.Cache));
+    }
+
+    [Fact]
     public async Task A_chats_own_model_and_reasoning_level_go_with_every_step_of_its_turns()
     {
         File.WriteAllText(Path.Combine(_folder, "notes.txt"), "codename: heron");

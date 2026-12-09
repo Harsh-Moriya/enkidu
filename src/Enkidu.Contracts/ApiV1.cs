@@ -16,6 +16,12 @@ public static class ApiV1
     public const string Skills = "/v1/skills";
 
     /// <summary>
+    /// GET lists the custom tools the user wrote and whether each is trusted (<c>?spaceId=</c> for those a chat in that space
+    /// is given; every tool there is without it), and the tool folders left out with the reason.
+    /// </summary>
+    public const string Tools = "/v1/tools";
+
+    /// <summary>
     /// GET: the agents a chat can be had with, the lead agent first. POST makes one from a <see cref="DefinitionChange"/>.
     /// On one agent, named <c>space:name</c> when it is a space's, PATCH changes or renames it and DELETE removes it.
     /// </summary>

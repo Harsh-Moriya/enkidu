@@ -44,6 +44,9 @@ internal sealed class TemporaryStore : IDisposable
     /// <summary>Says whether a turn has anyone to hand work to; null never offers the tool.</summary>
     public Func<TurnScope, bool>? CanHandOver { get; set; }
 
+    /// <summary>Makes the user's own tools for a turn; null offers none.</summary>
+    public Func<TurnScope, IReadOnlyList<Tool>>? CustomTools { get; set; }
+
     /// <summary>Whether the loop sends images to a model, by id; null sends them to every model.</summary>
     public Func<string, CancellationToken, Task<bool>>? AcceptsImages { get; set; }
 
@@ -68,7 +71,8 @@ internal sealed class TemporaryStore : IDisposable
         AcceptsImages,
         ScopeFor,
         new UsageLog(Database, TimeProvider.System),
-        CanHandOver);
+        CanHandOver,
+        CustomTools);
 
     public IReadOnlyList<ConversationEvent> EventsOf(Guid conversationId, string type) =>
         [.. Events.Read(conversationId, 0).Where(entry => entry.Type == type)];

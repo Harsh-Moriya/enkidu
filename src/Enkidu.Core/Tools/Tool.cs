@@ -41,6 +41,9 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// <param name="Space">The name of the conversation's space; null when it is in none.</param>
 /// <param name="AgentSpace">The name of the space the agent belongs to; null for one that works everywhere.</param>
 /// <param name="HandOff">What work is handed over from, if the call does that; null outside a conversation.</param>
+/// <param name="Extra">
+/// The tools made for this turn alone, such as the user's custom tools, which the registry looks in after its own.
+/// </param>
 public sealed record ToolContext(
     string? WorkingDirectory,
     bool AcceptsImages = false,
@@ -49,7 +52,8 @@ public sealed record ToolContext(
     Action<string, string, Models.ModelUsage>? Spent = null,
     string? Space = null,
     string? AgentSpace = null,
-    HandOffCall? HandOff = null);
+    HandOffCall? HandOff = null,
+    IReadOnlyList<Tool>? Extra = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

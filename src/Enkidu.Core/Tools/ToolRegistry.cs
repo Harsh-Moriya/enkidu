@@ -18,8 +18,13 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
     public IReadOnlyList<ToolDefinition> Definitions { get; } = [.. tools.Select(tool => tool.Definition)];
 
     /// <summary>The tools of the given names, in the order they are listed. All of them when no names are given.</summary>
-    public IReadOnlyList<ToolDefinition> DefinitionsFor(IReadOnlyCollection<string>? names) =>
-        names is null ? Definitions : [.. Definitions.Where(definition => names.Contains(definition.Name))];
+    /// <param name="names">The names wanted.</param>
+    /// <param name="extra">The tools made for the turn, listed after the registry's own.</param>
+    public IReadOnlyList<ToolDefinition> DefinitionsFor(IReadOnlyCollection<string>? names, IReadOnlyList<Tool>? extra = null)
+    {
+        IReadOnlyList<ToolDefinition> all = extra is null ? Definitions : [.. Definitions, .. extra.Select(tool => tool.Definition)];
+        return names is null ? all : [.. all.Where(definition => names.Contains(definition.Name))];
+    }
 
     /// <summary>Runs a call, if it is permitted. Whatever keeps it from being done becomes a result the model is told.</summary>
     /// <param name="call">What the model asked for.</param>
@@ -41,7 +46,8 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
     {
         // A tool the agent is not offered is refused as an unknown one: the model was never told it exists.
         if (context.Offered?.Contains(call.Name) == false
-            || tools.FirstOrDefault(tool => tool.Definition.Name == call.Name) is not { } tool)
+            || (tools.FirstOrDefault(tool => tool.Definition.Name == call.Name)
+                ?? context.Extra?.FirstOrDefault(tool => tool.Definition.Name == call.Name)) is not { } tool)
         {
             return Failure($"There is no tool named {call.Name}.");
         }

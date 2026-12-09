@@ -162,6 +162,7 @@ internal sealed class ChatSession(
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
         new("/image", "Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.", ImageAsync),
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
+        new("/tools", "List the custom tools you wrote, and whether each is trusted.", (_, token) => ToolsAsync(token)),
         new("/compact", "Summarize the earlier messages now, to make room.", (_, token) => CompactAsync(token)),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
@@ -425,6 +426,23 @@ internal sealed class ChatSession(
             if (skills.Items.Count > 0)
             {
                 await screen.HintAsync("/<skill-name> [arguments] runs one.");
+            }
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    private async Task<bool> ToolsAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            foreach (var line in ToolListing.Lines(await service.ListToolsAsync(cancellationToken, _space?.Id)))
+            {
+                await screen.LineAsync(line);
             }
         }
         catch (ServiceException problem)

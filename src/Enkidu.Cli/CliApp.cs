@@ -77,7 +77,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Usage(installation), background, stop,
+            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tools(installation), Usage(installation), background, stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -117,6 +117,23 @@ public static class CliApp
         });
         TeamCommands.Add(spaces, installation, agents: false, OpenOutput);
         return spaces;
+    }
+
+    private static Command Tools(Installation installation)
+    {
+        var tools = new Command("tools", "List the custom tools you wrote, and whether each is trusted.");
+        tools.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in ToolListing.Lines(await service.ListToolsAsync(CancellationToken.None)))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return tools;
     }
 
     private static Command Agents(Installation installation)

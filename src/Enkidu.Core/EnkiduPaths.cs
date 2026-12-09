@@ -24,6 +24,12 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>One folder per space, each holding a <c>SPACE.md</c> and the space's own skills and agents.</summary>
     public string SpacesDirectory => Path.Combine(Home, "spaces");
 
+    /// <summary>One folder per custom tool, each holding a <c>TOOL.md</c> and the script it runs.</summary>
+    public string ToolsDirectory => Path.Combine(Home, "tools");
+
+    /// <summary>The custom tools of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
+    public string ToolsDirectoryOf(string? space) => space is null ? ToolsDirectory : Path.Combine(SpacesDirectory, space, "tools");
+
     /// <summary>The skills of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
     public string SkillsDirectoryOf(string? space) => space is null ? SkillsDirectory : Path.Combine(SpacesDirectory, space, "skills");
 

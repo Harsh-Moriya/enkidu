@@ -49,6 +49,19 @@ public sealed class TrustedToolsTests : IDisposable
     }
 
     [Fact]
+    public void A_question_about_a_space_tool_is_kept_and_withdrawn_for_that_space()
+    {
+        _trusted.Ask("billing", "lookup", "shown");
+        Assert.False(_trusted.Accept(null, "lookup", "shown"));
+        Assert.True(_trusted.Accept("billing", "lookup", "shown"));
+        Assert.False(_trusted.Accept("billing", "lookup", "shown"));
+
+        _trusted.Ask("billing", "lookup", "again");
+        _trusted.Withdraw("billing", "lookup");
+        Assert.False(_trusted.Accept("billing", "lookup", "again"));
+    }
+
+    [Fact]
     public void A_question_that_is_no_longer_open_trusts_nothing()
     {
         _trusted.Ask(null, "lookup", "shown");

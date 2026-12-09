@@ -77,6 +77,7 @@ public sealed class CustomToolLibraryTests : IDisposable
         Put("only-global", Tool("only-global"));
         Put("shared", Tool("shared", description: "Billing's."), space: "billing");
         Put("only-billing", Tool("only-billing"), space: "billing");
+        Put("archived", Tool("archived"), space: "archive");
 
         Assert.Equal(["only-global", "shared"], Scan().Tools.Select(tool => tool.Name));
         var inside = Scan("billing").Tools;
@@ -84,9 +85,9 @@ public sealed class CustomToolLibraryTests : IDisposable
         Assert.Equal(("Billing's.", "billing"), (inside[2].Description, inside[2].Space));
         Assert.DoesNotContain(Scan("jobs").Tools, tool => tool.Space is not null);
         Assert.Equal(
-            ["only-global:", "shared:", "only-billing:billing", "shared:billing"],
+            ["only-global:", "shared:", "archived:archive", "only-billing:billing", "shared:billing"],
             CustomToolLibrary.ScanAll(_home.Paths, Reserved).Tools.Select(tool => $"{tool.Name}:{tool.Space}"));
-        Assert.Equal(["only-global", "shared", "only-billing"], CustomToolLibrary.Names(_home.Paths));
+        Assert.Equal(["only-global", "shared", "archived", "only-billing"], CustomToolLibrary.Names(_home.Paths));
     }
 
     [Theory]
@@ -108,6 +109,12 @@ public sealed class CustomToolLibraryTests : IDisposable
     [InlineData("notobject", "---\nname: notobject\ndescription: x\ncommand: [a]\nparameters: [a]\n---\n", "parameters must be a JSON schema")]
     [InlineData("wrongtype", "---\nname: wrongtype\ndescription: x\ncommand: [a]\nparameters:\n  type: string\n---\n", "needs type: object")]
     [InlineData("notyaml", "---\nname: [unclosed\n---\n", "not valid YAML")]
+    [InlineData("listfront", "---\n- a\n---\n", "must be a list of fields")]
+    [InlineData("noname", "---\ndescription: x\ncommand: [a]\n---\n", "has no name")]
+    [InlineData("emptyarg", "---\nname: emptyarg\ndescription: x\ncommand: [a, \"\"]\n---\n", "command must be a list")]
+    [InlineData("nulchar", "---\nname: nulchar\ndescription: x\ncommand: [\"a\\u0000b\"]\n---\n", "command must be a list")]
+    [InlineData("notype", "---\nname: notype\ndescription: x\ncommand: [a]\nparameters:\n  properties: {}\n---\n", "needs type: object")]
+    [InlineData("digitsecret", "---\nname: digitsecret\ndescription: x\ncommand: [a]\nsecrets: [1ST_KEY]\n---\n", "1ST_KEY cannot be given")]
     public void A_file_that_cannot_be_a_tool_is_reported_and_the_others_still_work(string folder, string text, string reason)
     {
         Put(folder, text);
@@ -119,6 +126,44 @@ public sealed class CustomToolLibraryTests : IDisposable
         var problem = Assert.Single(scan.Problems);
         Assert.Equal(folder, problem.Folder);
         Assert.Contains(reason, problem.Reason);
+    }
+
+    [Fact]
+    public void Limits_are_inclusive_and_what_is_allowed_inside_them_is_accepted()
+    {
+        Put("longest", Tool("longest", description: new string('d', 1024)));
+        Put("toolong", Tool("toolong", description: new string('d', 1025)));
+        Put("slowest", Tool("slowest", "command: [sub/run.sh]\ntimeout_seconds: 600\nsecrets: [_PRIVATE_KEY]\n"));
+
+        var scan = Scan();
+
+        Assert.Equal(["longest", "slowest"], scan.Tools.Select(tool => tool.Name));
+        Assert.Equal(600, scan.Tools[1].TimeoutSeconds);
+        Assert.Equal(["_PRIVATE_KEY"], scan.Tools[1].Secrets);
+        Assert.Equal("toolong", Assert.Single(scan.Problems).Folder);
+        Assert.Contains("longer than 1024", scan.Problems[0].Reason);
+    }
+
+    [Fact]
+    public void Parameters_that_are_too_long_are_refused()
+    {
+        Put("wide", Tool("wide", $"command: [a]\nparameters:\n  type: object\n  note: {new string('n', 20_001)}\n"));
+
+        Assert.Contains("longer than 20000", Assert.Single(Scan().Problems).Reason);
+    }
+
+    [Fact]
+    public void Plain_values_in_parameters_keep_their_kind_and_quoted_ones_stay_text()
+    {
+        Put(
+            "kinds",
+            Tool("kinds", "command: [a]\nparameters:\n  type: object\n  empty:\n  tilde: ~\n  word: null\n  count: 3\n  ratio: 1.5\n  flag: false\n  quoted: \"5\"\n  text: hello\n"));
+
+        var tool = Assert.Single(Scan().Tools);
+
+        Assert.Equal(
+            """{"type":"object","empty":null,"tilde":null,"word":null,"count":3,"ratio":1.5,"flag":false,"quoted":"5","text":"hello"}""",
+            JsonSerializer.Serialize(tool.Parameters));
     }
 
     [Fact]

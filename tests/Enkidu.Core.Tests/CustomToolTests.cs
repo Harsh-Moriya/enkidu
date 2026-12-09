@@ -95,10 +95,103 @@ public sealed class CustomToolTests : IDisposable
         Assert.True(question.AskEvenIfGranted);
         Assert.StartsWith("Trust and run the custom tool lookup? It is new.\n", question.Summary);
         Assert.Contains("It runs with your rights, and is given only these secrets: INVOICE_KEY.", question.Summary);
+        Assert.Contains("  command: ", question.Summary);
         Assert.Contains($"  folder: {Path.Combine(_store.Paths.ToolsDirectory, "lookup")}", question.Summary);
-        Assert.Contains("  files: TOOL.md (1 file, ", question.Summary);
-        Assert.Contains(", fingerprint ", question.Summary);
+        Assert.Matches(@"  files: TOOL\.md \(1 file, \d+ bytes, fingerprint [0-9a-f]{8}\)", question.Summary);
         Assert.EndsWith("Call: {\"number\":\"INV-1\"}", question.Summary);
+    }
+
+    [Fact]
+    public async Task The_question_says_when_no_secret_is_given_lists_many_files_in_part_and_cuts_a_long_call()
+    {
+        var folder = Make("lookup", "Write-Output hi", "echo hi");
+        for (var i = 0; i < 25; i++)
+        {
+            File.WriteAllText(Path.Combine(folder, $"f{i:00}.txt"), new string('x', 100));
+        }
+
+        await CallAsync("lookup", JsonSerializer.Serialize(new { number = new string('y', 3000) }));
+
+        var summary = Assert.Single(_asked).Summary;
+        Assert.Contains("is given no secrets.", summary);
+        Assert.Contains("f18.txt and 6 more (26 files, ", summary);
+        Assert.Matches(@"\d\.\d KB, fingerprint", summary);
+        Assert.Contains("... (", summary);
+        Assert.EndsWith("more characters)", summary);
+        Assert.DoesNotContain(new string('y', 2500), summary);
+    }
+
+    [Fact]
+    public async Task A_stale_question_that_was_refused_cannot_be_used_to_trust_a_later_edit()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        await CallAsync("lookup");
+        File.Delete(marker);
+        var trusted = _trusted.Find(null, "lookup");
+        var file = Path.Combine(folder, "TOOL.md");
+        var original = File.ReadAllText(file);
+        // Changed and refused, so a question about that version stays on record.
+        File.WriteAllText(file, original + "\nedit");
+        Answer = _ => "no";
+        await CallAsync("lookup");
+        // Put back as it was trusted, and changed again to the refused version while the call is being decided.
+        File.WriteAllText(file, original);
+        Answer = _ =>
+        {
+            File.WriteAllText(file, original + "\nedit");
+            return null;
+        };
+
+        var result = await CallAsync("lookup");
+
+        Assert.True(result.Failed);
+        Assert.Equal(trusted, _trusted.Find(null, "lookup"));
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
+    public async Task A_tool_runs_in_its_own_folder()
+    {
+        Make("whereami", "(Get-Location).Path", "pwd");
+
+        var result = await CallAsync("whereami");
+
+        Assert.EndsWith("whereami", result.Output.Trim());
+    }
+
+    [Fact]
+    public async Task A_program_that_cannot_be_started_is_a_failure_the_model_is_told()
+    {
+        var folder = Make("ghost", "exit 0", "exit 0");
+        var file = Path.Combine(folder, "TOOL.md");
+        File.WriteAllText(file, "---\nname: ghost\ndescription: x\ncommand: [no-such-program-enkidu]\n---\n");
+
+        var result = await CallAsync("ghost");
+
+        Assert.True(result.Failed);
+        Assert.StartsWith("no-such-program-enkidu could not be started", result.Output);
+    }
+
+    [Fact]
+    public async Task A_folder_that_has_grown_too_big_to_be_looked_over_is_refused_when_called()
+    {
+        var folder = Make("lookup", "Write-Output hi", "echo hi");
+        var tools = Tools();
+        for (var i = 0; i <= ToolFolder.MostFiles; i++)
+        {
+            File.WriteAllText(Path.Combine(folder, $"f{i}.txt"), "");
+        }
+
+        var result = await new ToolRegistry([], Secrets, _store.ToolOutputDirectory).RunAsync(
+            new ToolCall("1", "lookup", """{"number":"1"}"""),
+            new ToolContext(_work, Extra: tools),
+            Guid.NewGuid(),
+            (_, _) => Task.FromResult<string?>(null),
+            Cancellation);
+
+        Assert.True(result.Failed);
+        Assert.StartsWith("The custom tool lookup cannot be used: The folder holds more than", result.Output);
     }
 
     [Fact]

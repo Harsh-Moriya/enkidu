@@ -80,6 +80,21 @@ public sealed class ToolFolderTests : IDisposable
     }
 
     [Fact]
+    public void A_folder_exactly_at_the_limits_is_read()
+    {
+        for (var i = 0; i < ToolFolder.MostFiles - 1; i++)
+        {
+            Put($"f{i}.txt", "");
+        }
+
+        File.WriteAllBytes(Path.Combine(Folder, "big.bin"), new byte[ToolFolder.MostBytes]);
+
+        var folder = Read();
+
+        Assert.Equal((ToolFolder.MostFiles, ToolFolder.MostBytes), (folder.Files.Count, folder.Bytes));
+    }
+
+    [Fact]
     public void A_folder_with_too_many_files_or_too_many_bytes_is_not_read()
     {
         for (var i = 0; i <= ToolFolder.MostFiles; i++)
@@ -87,7 +102,7 @@ public sealed class ToolFolderTests : IDisposable
             Put($"f{i}.txt", "");
         }
 
-        Assert.Contains("too much", ToolFolder.Read(Folder).Problem);
+        Assert.Contains("more than 500 files or 10 MB, too much", ToolFolder.Read(Folder).Problem);
 
         Directory.Delete(Folder, recursive: true);
         Directory.CreateDirectory(Folder);

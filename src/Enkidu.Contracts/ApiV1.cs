@@ -22,6 +22,12 @@ public static class ApiV1
     public const string Tools = "/v1/tools";
 
     /// <summary>
+    /// GET lists the MCP servers the user connected and whether each is running (<c>?spaceId=</c> for those a chat in that space
+    /// is given; every server there is without it), and the entries of an <c>mcp.yaml</c> left out with the reason. Listing starts none.
+    /// </summary>
+    public const string Mcp = "/v1/mcp";
+
+    /// <summary>
     /// GET: the agents a chat can be had with, the lead agent first. POST makes one from a <see cref="DefinitionChange"/>.
     /// On one agent, named <c>space:name</c> when it is a space's, PATCH changes or renames it and DELETE removes it.
     /// </summary>

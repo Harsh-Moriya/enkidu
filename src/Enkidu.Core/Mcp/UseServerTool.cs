@@ -1,0 +1,106 @@
+using System.Text;
+using System.Text.Json;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tools;
+
+namespace Enkidu.Core.Mcp;
+
+/// <summary>
+/// The tool <c>use_server</c>: starts one of the user's MCP servers if it is not running and adds its tools to the turn.
+/// The prompt names the servers and nothing of their tools, so that servers not used cost nothing.
+/// </summary>
+public static class UseServerTool
+{
+    public const string Name = "use_server";
+
+    private const int LongestSummary = 100;
+
+    private const int MostListed = 60;
+
+    /// <summary>The servers the turn may use: those of the space and of everywhere, as far as the agent is given them.</summary>
+    public static IReadOnlyList<McpServerDefinition> Visible(EnkiduPaths paths, TurnScope scope) =>
+        [.. McpConfig.Scan(paths, scope.Space?.Name).Servers.Where(server =>
+            scope.Agent.Tools is not { } tools || tools.Contains($"{server.Name}{McpTool.Separator}*"))];
+
+    /// <summary>The tool for a turn that has servers; null when it has none.</summary>
+    public static Tool? Create(IReadOnlyList<McpServerDefinition> visible, McpServers servers)
+    {
+        if (visible.Count == 0)
+        {
+            return null;
+        }
+
+        var definition = new ToolDefinition(
+            Name,
+            "Starts one of the user's MCP servers if it is not running and adds its tools to this conversation. The system prompt "
+            + "lists the servers. Call it before you need one, and then call the tools it returns by name.",
+            JsonElement.Parse(
+                $$"""
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string", "enum": {{JsonSerializer.Serialize(visible.Select(server => server.Name))}}, "description": "The server's name, as listed." }
+                  },
+                  "required": ["name"]
+                }
+                """));
+        return new Tool(
+            definition,
+            (arguments, _) => Examine(Find(visible, arguments), servers),
+            (arguments, context, cancellationToken) => RunAsync(Find(visible, arguments), servers, context, cancellationToken));
+    }
+
+    private static McpServerDefinition Find(IReadOnlyList<McpServerDefinition> visible, JsonElement arguments)
+    {
+        var name = ToolArguments.Text(arguments, "name", "the server to use").Trim();
+        return visible.FirstOrDefault(server => server.Name == name)
+            ?? throw new ToolException($"There is no MCP server named {name}. The servers are {string.Join(", ", visible.Select(server => server.Name))}.");
+    }
+
+    private static ToolIntent Examine(McpServerDefinition server, McpServers servers)
+    {
+        var where = server.Space is null ? "" : $" (space: {server.Space})";
+        if (servers.IsRunning(server))
+        {
+            return new ToolIntent($"Load the tools of the MCP server {server.Name}{where}");
+        }
+
+        // Starting a program, or sending a key to an address, is asked about once for as long as the server runs.
+        var text = server.IsLocal
+            ? new StringBuilder($"Start the MCP server {server.Name}{where}? It runs with your rights, as long as Enkidu does.\n")
+                .Append($"  command: {string.Join(' ', [server.Command!, .. server.Arguments])}\n")
+                .Append(server.Environment.Count == 0 ? "" : $"  given these variables: {string.Join(", ", server.Environment.Keys)}\n")
+            : new StringBuilder($"Connect to the MCP server {server.Name}{where}?\n")
+                .Append($"  address: {server.Url}\n")
+                .Append(server.Headers.Count == 0 ? "" : $"  sent these headers: {string.Join(", ", server.Headers.Keys)}\n");
+        return new ToolIntent(text.Append("Each call of its tools is asked about too.").ToString(), MustAsk: true);
+    }
+
+    private static async Task<ToolOutput> RunAsync(
+        McpServerDefinition server, McpServers servers, ToolContext context, CancellationToken cancellationToken)
+    {
+        var described = await servers.StartAsync(server, cancellationToken);
+        var tools = McpTool.Create(server, described, servers);
+        context.AddTools?.Invoke(tools);
+        return Describe(server, tools);
+    }
+
+    /// <summary>What the model is told once a server is loaded: its tools, each with the start of its description.</summary>
+    internal static string Describe(McpServerDefinition server, IReadOnlyList<Tool> tools)
+    {
+        if (tools.Count == 0)
+        {
+            return $"The MCP server {server.Name} is running, and has no tools.";
+        }
+
+        var text = new StringBuilder($"The MCP server {server.Name} is running. These tools are now yours to call:");
+        foreach (var tool in tools.Take(MostListed))
+        {
+            var summary = tool.Definition.Description[McpTool.Source(server.Name).Length..].TrimStart();
+            text.Append($"\n- {tool.Definition.Name}: {(summary.Length <= LongestSummary ? summary : $"{summary[..LongestSummary]}...")}");
+        }
+
+        return tools.Count > MostListed ? text.Append($"\n...and {tools.Count - MostListed} more.").ToString() : text.ToString();
+    }
+}

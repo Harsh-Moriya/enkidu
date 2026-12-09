@@ -1,0 +1,348 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Enkidu.Contracts;
+using Enkidu.Core.Mcp;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tools;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class McpServersTests : IAsyncLifetime
+{
+    private const string OtherName = "ENKIDU_TEST_OTHER_SECRET";
+
+    private readonly TemporaryHome _home = new();
+    private readonly List<Process> _processes = [];
+    private readonly McpServers _servers;
+
+    public McpServersTests()
+    {
+        var file = _home.Paths.SecretsFile;
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, $"STUB_KEY=stub-value-123\nSTUB_TOKEN=token-value-456\n{OtherName}=other-value-789\n");
+        // A secret Enkidu was given may also be in its own environment, and the server must not see it there.
+        Environment.SetEnvironmentVariable(OtherName, "other-value-789");
+        _servers = new McpServers(new Secrets(_home.Paths, Environment.GetEnvironmentVariable));
+    }
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await _servers.DisposeAsync();
+        foreach (var process in _processes.Where(process => !process.HasExited))
+        {
+            process.Kill(entireProcessTree: true);
+        }
+
+        Environment.SetEnvironmentVariable(OtherName, null);
+        _home.Dispose();
+    }
+
+    private McpServerDefinition Define(string yaml, string name = "stub")
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.McpFile, yaml);
+        var scan = McpConfig.Scan(_home.Paths, null);
+        Assert.Empty(scan.Problems);
+        return scan.Servers.Single(server => server.Name == name);
+    }
+
+    private static JsonElement Args(object arguments) => JsonSerializer.SerializeToElement(arguments);
+
+    private async Task<string> TextAsync(McpServerDefinition server, string tool, object? arguments = null) =>
+        (await _servers.CallAsync(server, tool, Args(arguments ?? new { }), Cancellation)).Text;
+
+    [Fact]
+    public async Task A_program_is_started_on_first_use_and_its_tools_can_be_called()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        Assert.Equal((McpState.NotStarted, null, null), _servers.StateOf(server));
+        Assert.False(_servers.IsRunning(server));
+
+        var tools = await _servers.StartAsync(server, Cancellation);
+
+        Assert.Contains("echo", tools.Select(tool => tool.Name));
+        Assert.True(_servers.IsRunning(server));
+        Assert.Equal((McpState.Running, null, tools.Count), _servers.StateOf(server));
+        Assert.Equal("echo: hello", await TextAsync(server, "echo", new { text = "hello" }));
+        Assert.Equal("5", await TextAsync(server, "add", new { a = 2, b = 3 }));
+    }
+
+    [Fact]
+    public async Task A_server_that_is_running_is_used_again_and_not_started_a_second_time()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+        var first = await TextAsync(server, "process_id");
+
+        await _servers.StartAsync(server, Cancellation);
+
+        Assert.Equal(first, await TextAsync(server, "process_id"));
+    }
+
+    [Fact]
+    public async Task A_program_is_given_what_its_entry_names_and_none_of_the_secrets_Enkidu_was_given()
+    {
+        var server = Define(StubMcp.Entry("stub", "    env:\n      PLAIN: as written\n      KEY: ${STUB_KEY}\n"));
+        await _servers.StartAsync(server, Cancellation);
+
+        Assert.Equal("as written", await TextAsync(server, "environment", new { name = "PLAIN" }));
+        Assert.Equal("stub-value-123", await TextAsync(server, "environment", new { name = "KEY" }));
+        Assert.Equal("(unset)", await TextAsync(server, "environment", new { name = OtherName }));
+        Assert.Equal("(unset)", await TextAsync(server, "environment", new { name = "STUB_KEY" }));
+    }
+
+    [Fact]
+    public async Task A_secret_that_is_not_set_is_named_and_nothing_is_started()
+    {
+        var server = Define(StubMcp.Entry("stub", "    env:\n      KEY: ${NOT_SET_ANYWHERE}\n"));
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+        Assert.Equal(
+            "The MCP server stub needs the secret NOT_SET_ANYWHERE, which is not set. Add a line NOT_SET_ANYWHERE=<value> to secrets.env.",
+            failure.Message);
+        Assert.False(_servers.IsRunning(server));
+    }
+
+    [Fact]
+    public async Task A_program_that_cannot_be_started_is_a_failure_that_is_kept_and_the_next_try_starts_it_afresh()
+    {
+        var server = Define("servers:\n  stub:\n    command: no-such-program-enkidu\n");
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+        Assert.StartsWith("The MCP server stub could not be started:", failure.Message);
+        var (state, error, _) = _servers.StateOf(server);
+        Assert.Equal((McpState.Failed, failure.Message), (state, error));
+
+        // Put right in the file, and the failure is forgotten once it starts.
+        var fixedServer = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(fixedServer, Cancellation);
+        Assert.Equal(McpState.Running, _servers.StateOf(fixedServer).State);
+    }
+
+    [Fact]
+    public async Task What_a_server_says_when_it_fails_to_start_is_kept_with_the_failure_and_cleared_of_secrets()
+    {
+        var server = Define(
+            "servers:\n  stub:\n    command: dotnet\n    args: [no-such-file.dll]\n    env:\n      KEY: ${STUB_KEY}\n");
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+        Assert.Contains("could not be started", failure.Message);
+        Assert.DoesNotContain("stub-value-123", failure.Message);
+    }
+
+    [Fact]
+    public async Task What_a_program_wrote_as_errors_before_it_ended_is_shown_the_last_twenty_lines_of_it()
+    {
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--fail]\n");
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+        Assert.Contains(". It said:\nline 6\nline 7\n", failure.Message);
+        Assert.EndsWith($"line 25", failure.Message.TrimEnd('.', ' '));
+        Assert.DoesNotContain($"line 5\n", failure.Message);
+    }
+
+    [Fact]
+    public async Task A_start_the_caller_gives_up_on_is_cancelled_and_not_taken_for_a_failure()
+    {
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--hang]\n");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var start = _servers.StartAsync(server, cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+        Assert.Equal(McpState.NotStarted, _servers.StateOf(server).State);
+    }
+
+    [Fact]
+    public async Task The_server_is_told_who_is_calling()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+
+        Assert.Equal($"enkidu {ProductVersion.Current}", await TextAsync(server, "client"));
+    }
+
+    [Fact]
+    public async Task A_call_to_a_server_that_is_not_running_says_how_to_start_it()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => TextAsync(server, "echo", new { text = "x" }));
+
+        Assert.Equal("The MCP server stub is not running. Call use_server with stub to start it.", failure.Message);
+    }
+
+    [Fact]
+    public async Task A_tool_that_reports_an_error_is_a_failure_with_what_it_said()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => TextAsync(server, "fail"));
+
+        Assert.Equal("The MCP server stub reported an error:\nIt went wrong, as asked.", failure.Message);
+    }
+
+    [Fact]
+    public async Task A_call_that_the_server_refuses_is_a_failure_the_model_is_told()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => TextAsync(server, "no-such-tool"));
+
+        Assert.StartsWith("The MCP server stub refused the call:", failure.Message);
+    }
+
+    [Fact]
+    public async Task An_image_is_returned_as_an_image_by_what_its_bytes_are()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+
+        var output = await _servers.CallAsync(server, "picture", Args(new { }), Cancellation);
+
+        Assert.Equal("Here it is.", output.Text);
+        var image = Assert.Single(output.Images!);
+        Assert.Equal("image/png", image.MediaType);
+        Assert.Equal([0x89, 0x50, 0x4E, 0x47], image.Data[..4]);
+    }
+
+    [Fact]
+    public async Task A_call_that_takes_longer_than_the_limit_is_stopped_and_the_server_stays_up()
+    {
+        var server = Define(StubMcp.Entry("stub", "    timeout_seconds: 1\n"));
+        await _servers.StartAsync(server, Cancellation);
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => TextAsync(server, "slow", new { seconds = 30 }));
+
+        Assert.Equal("The MCP server stub did not answer within 1 second.", failure.Message);
+        Assert.Equal("echo: still here", await TextAsync(server, "echo", new { text = "still here" }));
+    }
+
+    [Fact]
+    public async Task A_call_the_caller_gives_up_on_is_cancelled_and_not_taken_for_a_timeout()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var call = _servers.CallAsync(server, "slow", Args(new { seconds = 30 }), cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
+    }
+
+    [Fact]
+    public async Task A_program_that_ends_is_not_kept_and_the_next_use_has_to_start_it_again()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => TextAsync(server, "crash"));
+
+        Assert.StartsWith("The MCP server stub stopped: ", failure.Message);
+        Assert.EndsWith("Call use_server with stub to start it again.", failure.Message);
+        Assert.False(_servers.IsRunning(server));
+        await _servers.StartAsync(server, Cancellation);
+        Assert.Equal("echo: back", await TextAsync(server, "echo", new { text = "back" }));
+    }
+
+    [Fact]
+    public async Task A_changed_entry_ends_the_program_and_starts_it_as_the_entry_now_says()
+    {
+        var before = Define(StubMcp.Entry("stub", "    env:\n      SETTING: one\n"));
+        await _servers.StartAsync(before, Cancellation);
+        var oldProcess = await TextAsync(before, "process_id");
+        using var old = Process.GetProcessById(int.Parse(oldProcess, System.Globalization.CultureInfo.InvariantCulture));
+
+        var after = Define(StubMcp.Entry("stub", "    env:\n      SETTING: two\n"));
+
+        Assert.False(_servers.IsRunning(after));
+        await Assert.ThrowsAsync<ToolException>(() => TextAsync(after, "echo", new { text = "x" }));
+        await _servers.StartAsync(after, Cancellation);
+        Assert.Equal("two", await TextAsync(after, "environment", new { name = "SETTING" }));
+        Assert.NotEqual(oldProcess, await TextAsync(after, "process_id"));
+        // The program that was running is ended, not left behind.
+        Assert.True(old.WaitForExit(10_000));
+    }
+
+    [Fact]
+    public async Task A_changed_secret_starts_the_program_afresh_too()
+    {
+        var server = Define(StubMcp.Entry("stub", "    env:\n      KEY: ${STUB_KEY}\n"));
+        await _servers.StartAsync(server, Cancellation);
+
+        File.WriteAllText(_home.Paths.SecretsFile, "STUB_KEY=changed-value-000\n");
+
+        Assert.False(_servers.IsRunning(server));
+        await _servers.StartAsync(server, Cancellation);
+        Assert.Equal("changed-value-000", await TextAsync(server, "environment", new { name = "KEY" }));
+    }
+
+    [Fact]
+    public async Task Stopping_the_servers_ends_the_programs()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+        var process = Process.GetProcessById(int.Parse(await TextAsync(server, "process_id"), System.Globalization.CultureInfo.InvariantCulture));
+
+        await _servers.DisposeAsync();
+
+        Assert.True(process.WaitForExit(10_000));
+        Assert.False(_servers.IsRunning(server));
+    }
+
+    [Fact]
+    public async Task A_server_at_an_address_is_sent_the_headers_its_entry_names()
+    {
+        var (process, url) = await StubMcp.StartHttpAsync(bearer: "token-value-456");
+        _processes.Add(process);
+        var server = Define(
+            $"servers:\n  stub:\n    url: {url}\n    headers:\n      Authorization: Bearer ${{STUB_TOKEN}}\n");
+
+        var tools = await _servers.StartAsync(server, Cancellation);
+
+        Assert.Contains("echo", tools.Select(tool => tool.Name));
+        Assert.Equal("echo: remote", await TextAsync(server, "echo", new { text = "remote" }));
+    }
+
+    [Fact]
+    public async Task A_server_at_an_address_that_refuses_the_key_is_a_failure_that_names_no_secret()
+    {
+        var (process, url) = await StubMcp.StartHttpAsync(bearer: "a-different-token");
+        _processes.Add(process);
+        var server = Define(
+            $"servers:\n  stub:\n    url: {url}\n    headers:\n      Authorization: Bearer ${{STUB_TOKEN}}\n");
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+        Assert.StartsWith("The MCP server stub could not be started:", failure.Message);
+        Assert.DoesNotContain("token-value-456", failure.Message);
+        Assert.Equal(McpState.Failed, _servers.StateOf(server).State);
+    }
+
+    [Fact]
+    public async Task Two_servers_of_the_same_name_in_a_space_and_everywhere_are_kept_apart()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.McpFileOf("billing"))!);
+        File.WriteAllText(_home.Paths.McpFileOf("billing"), StubMcp.Entry("stub", "    env:\n      WHERE: billing\n"));
+        var everywhere = Define(StubMcp.Entry("stub", "    env:\n      WHERE: everywhere\n"));
+        var inSpace = McpConfig.Scan(_home.Paths, "billing").Servers.Single();
+
+        await _servers.StartAsync(everywhere, Cancellation);
+        await _servers.StartAsync(inSpace, Cancellation);
+
+        Assert.Equal("everywhere", await TextAsync(everywhere, "environment", new { name = "WHERE" }));
+        Assert.Equal("billing", await TextAsync(inSpace, "environment", new { name = "WHERE" }));
+    }
+}

@@ -193,6 +193,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
 | `manage` | Creates, changes, renames and removes spaces and agents, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
 | your own | Programs you wrote, each a folder with a `TOOL.md`, asked about before they first run and whenever they change; see [Custom tools](#custom-tools) |
+| `use_server` | Starts one of your [MCP servers](#mcp-servers) if it is not running and adds its tools to the chat, named `<server>__<tool>` |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
@@ -252,7 +253,7 @@ Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed befor
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), and the first call of a [custom tool](#custom-tools) that is new or has changed. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. For all but the first, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. For all but the first, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool. The exception is starting an MCP server, where `a` stops the question for that chat.
 
 #### Rules for a space or an agent
 
@@ -394,6 +395,69 @@ lookup-invoice  Finds an invoice by its number and returns its status and amount
 
 A space can have tools of its own in `spaces/<name>/tools/`. They are given to the chats in that space only, and one with the name of a global tool takes its place there. A tool is given to every agent unless the agent's `tools` field lists tools, in which case it has to name the tool.
 
+## MCP servers
+
+An [MCP](https://modelcontextprotocol.io) server gives the model tools of someone else's making, such as a GitHub connector or a server that reads a folder. You name the servers in `mcp.yaml` in your home folder, and each is one of two kinds: a program Enkidu starts, or a server that is running at an address.
+
+```yaml
+servers:
+  files:
+    description: Reads and lists files in the notes folder
+    command: npx
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "C:/Users/you/notes"]
+  github:
+    description: Issues and pull requests on GitHub
+    url: https://api.githubcopilot.com/mcp/
+    headers:
+      Authorization: Bearer ${GITHUB_TOKEN}
+```
+
+| Field | Meaning |
+|---|---|
+| name | What the model calls the server: lowercase letters, digits and hyphens, at most 24 characters, starting with a letter |
+| `command`, `args` | The program to start and its arguments. On Windows a program such as `npx`, which is a `.cmd` file, is found and run for you |
+| `env` | Variables the program is given, as `NAME: value`. A value may name a secret as `${NAME}`, and Enkidu puts in the value from `secrets.env` |
+| `url`, `headers` | The address of a server that is running, and what is sent with each request, such as a key. It must be `https`, or `http` for an address on this computer. A header value may name a secret as `${NAME}` |
+| `description` | A line the model is told about the server. Optional, at most 200 characters |
+| `timeout_seconds` | How long one call may take: 1 to 600, and 60 if not given |
+
+A server has either `command` or `url`. Secrets are named only in `env` and `headers`, never in `args`, since anyone on the computer can read the arguments of a running program. A secret that is not set stops the server from starting and says which line to add to `secrets.env`. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be named. A program is started with your rights and your environment, but without any of the keys in `secrets.env` except the ones its `env` names.
+
+**The model is told only the names of the servers, not their tools**, so a server you do not use costs one line of the prompt. When a request needs one, the model calls `use_server`, which starts the server if it is not running and adds its tools to that conversation. Starting a program, or sending a key to an address, is **asked about once for as long as the service keeps the server running**, whatever your policy says; `a` stops the question for the rest of that chat. A server is kept running until the service stops, and is started again, with a new question, when its entry or one of its secrets changes or it stops by itself.
+
+```
+> Read notes.txt in the work folder.
+(use_server {"name":"files"})
+(use_server asks for your approval:)
+  Start the MCP server files? It runs with your rights, as long as Enkidu does.
+    command: npx -y @modelcontextprotocol/server-filesystem C:/Users/you/notes
+  Each call of its tools is asked about too.
+y = yes, n = no, a = yes, and do not ask about use_server again in this chat
+? y
+(files__read_text_file {"path":"notes.txt"})
+(files__read_text_file asks for your approval:)
+  Call read_text_file of the MCP server files with:
+  {"path":"notes.txt"}
+y = yes, n = no, a = yes, and do not ask about files__read_text_file again in this chat
+? y
+notes.txt contains a single line: hello from the work folder
+```
+
+The tools are named `<server>__<tool>`, with anything a model would not accept in a name, such as a dot, turned into an underscore. **Every call is asked about** unless [your policy](#approvals) lists the tool, such as `files__read_text_file: allow`. A server says which of its tools only read, but that is the server's own word, so it is not trusted. A tool's description comes from the server, and so does what it returns: the output is handed to the model as data, cut like any other tool's, and has any secret in it blanked. A result that holds an image is shown to the model as one if it takes images. A call that takes longer than the server's `timeout_seconds`, or that the server refuses, gives the model the reason.
+
+Like skills, `mcp.yaml` is read again for every message. A space can have its own in `spaces/<name>/mcp.yaml`: those servers are given to the chats in that space only, and one with the name of a global server takes its place there. A server is given to every agent unless the agent's `tools` field lists tools, in which case it has to name the server as `<server>__*`, such as `tools: [read_file, files__*]`.
+
+```
+enkidu mcp    List the servers and whether each is running, with the entries that were left out and why. It starts none
+```
+
+```
+files  local, running, 16 tools. Reads and lists files in the notes folder
+github  remote, not started. Issues and pull requests on GitHub
+```
+
+OAuth sign-in is not supported, so a connector that needs it, such as Google's, cannot be used yet; a server that takes a key or token as a header can.
+
 ## Agents
 
 An agent is a named helper with its own instructions and, if you like, its own model, reasoning level and tools. Each is a folder in your home folder, `agents/<name>/AGENT.md`, written like a skill: a block of front matter, then what the agent should do.
@@ -464,6 +528,7 @@ spaces/work/
   skills/<name>/SKILL.md      Skills only this space has
   agents/<name>/AGENT.md      Agents only this space has
   tools/<name>/TOOL.md        Custom tools only this space has
+  mcp.yaml                    MCP servers only this space has
 ```
 
 `SPACE.md` is written like an agent's file:
@@ -726,6 +791,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
 | `~/.enkidu/skills/<name>/SKILL.md` | Your skills (see [Skills](#skills)) |
 | `~/.enkidu/tools/<name>/TOOL.md` | Your custom tools, each with the script it runs (see [Custom tools](#custom-tools)) |
+| `~/.enkidu/mcp.yaml` | Your MCP servers (see [MCP servers](#mcp-servers)) |
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
 | `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/` and `tools/` (see [Spaces](#spaces)) |
@@ -786,6 +852,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in local time, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
+| `GET /v1/mcp` | `200` with the [MCP servers](#mcp-servers), how each is reached and whether it is running, and the entries left out with the reason. Lists without starting any. Query: `spaceId` |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
@@ -881,6 +948,14 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"items":[{"name":"lookup-invoice","description":"Finds an invoice by its number and returns its status and amount.","space":null,"trust":"trusted","secrets":["INVOICE_API_KEY"]}],"problems":[]}
+```
+
+### MCP servers
+
+`GET /v1/mcp` reads the `mcp.yaml` files as they are now. `items` holds the usable servers and `problems` the entries that were left out and why. `kind` is `local` for a program Enkidu starts and `remote` for a server at an address. `state` is `not started`, `running` or `failed`; `tools` is how many tools a running server has, and `error` says why a server failed. With `spaceId` the servers are those given to a chat in that space, and `space` names the space a server belongs to. Without it every server there is is listed, those of each space included.
+
+```json
+{"items":[{"name":"files","description":"Reads and lists files in the work folder","space":null,"kind":"local","state":"running","tools":16,"error":null}],"problems":[]}
 ```
 
 ### Agents

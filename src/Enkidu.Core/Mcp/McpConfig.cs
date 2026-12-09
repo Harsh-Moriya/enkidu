@@ -1,0 +1,288 @@
+using System.Text.RegularExpressions;
+using Enkidu.Core.CustomTools;
+using Enkidu.Core.Tools;
+
+namespace Enkidu.Core.Mcp;
+
+/// <summary>An MCP server the user connected, as <c>mcp.yaml</c> describes it: a program Enkidu starts, or an address it calls.</summary>
+/// <param name="Name">What the model calls the server, and the front of the names of its tools.</param>
+/// <param name="Description">What the model is told the server is for; empty when the file says nothing.</param>
+/// <param name="Command">The program to start; null for a server at an address.</param>
+/// <param name="Arguments">The arguments of the program, as written.</param>
+/// <param name="Environment">The variables the program is given, each value as written: it may name secrets as <c>${NAME}</c>.</param>
+/// <param name="Url">The address of a server that is not started here.</param>
+/// <param name="Headers">The headers sent with each request, each value as written: it may name secrets as <c>${NAME}</c>.</param>
+/// <param name="TimeoutSeconds">How long a call may take.</param>
+/// <param name="Space">The name of the space whose file it is; null for one that works everywhere.</param>
+public sealed record McpServerDefinition(
+    string Name,
+    string Description,
+    string? Command,
+    IReadOnlyList<string> Arguments,
+    IReadOnlyDictionary<string, string> Environment,
+    Uri? Url,
+    IReadOnlyDictionary<string, string> Headers,
+    int TimeoutSeconds,
+    string? Space = null)
+{
+    public bool IsLocal => Command is not null;
+}
+
+/// <param name="Source">The file, from the home folder, and the server's name when it is one server that is wrong.</param>
+/// <param name="Reason">What is wrong with it.</param>
+public sealed record McpProblem(string Source, string Reason);
+
+/// <param name="Servers">The usable servers, by name.</param>
+/// <param name="Problems">What was left out.</param>
+public sealed record McpScan(IReadOnlyList<McpServerDefinition> Servers, IReadOnlyList<McpProblem> Problems);
+
+/// <summary>
+/// The MCP servers in <c>mcp.yaml</c> of the home folder and its spaces:
+/// <c>servers:</c>, then a name for each, with either <c>command</c> (and <c>args</c>, <c>env</c>) or <c>url</c> (and <c>headers</c>),
+/// and optionally <c>description</c> and <c>timeout_seconds</c>.
+/// </summary>
+public static partial class McpConfig
+{
+    /// <summary>Between a server's name and the tool's, as in <c>github__list_issues</c>.</summary>
+    public const string Separator = "__";
+
+    public const int DefaultSeconds = 60;
+
+    public const int LongestSeconds = 600;
+
+    // No underscore, so that the first double one in a tool's name always ends the server's.
+    private const int LongestName = 24;
+
+    private const int LongestDescription = 200;
+
+    /// <summary>Reads the file afresh, so that an edit applies to the next message: servers that work everywhere and, inside a space, that space's.</summary>
+    /// <param name="space">The space's name; null outside every space. A space's server takes the place of one with the same name.</param>
+    public static McpScan Scan(EnkiduPaths paths, string? space)
+    {
+        var servers = new Dictionary<string, McpServerDefinition>(StringComparer.Ordinal);
+        var problems = new List<McpProblem>();
+        ReadFile(paths, null, servers, problems);
+        if (space is not null)
+        {
+            ReadFile(paths, space, servers, problems);
+        }
+
+        return new McpScan([.. servers.Values], problems);
+    }
+
+    /// <summary>Every server there is, those of each space as well, for listing them.</summary>
+    public static McpScan ScanAll(EnkiduPaths paths)
+    {
+        var servers = new List<McpServerDefinition>();
+        var problems = new List<McpProblem>();
+        foreach (var space in new string?[] { null }.Concat(Spaces(paths)))
+        {
+            var found = new Dictionary<string, McpServerDefinition>(StringComparer.Ordinal);
+            ReadFile(paths, space, found, problems);
+            servers.AddRange(found.Values);
+        }
+
+        return new McpScan(servers, problems);
+    }
+
+    /// <summary>The names of the servers there are, anywhere, each as <c>name__*</c>, which is how an agent is given a server.</summary>
+    public static IReadOnlyList<string> AgentNames(EnkiduPaths paths) =>
+        [.. ScanAll(paths).Servers.Select(server => $"{server.Name}{Separator}*").Distinct(StringComparer.Ordinal)];
+
+    /// <summary>Says whether a secret may be named in a server's <c>env</c> or <c>headers</c>.</summary>
+    internal static bool IsName(string name) => name.Length <= LongestName && ServerName().IsMatch(name);
+
+    /// <summary>The value with each <c>${NAME}</c> replaced by the secret of that name.</summary>
+    /// <exception cref="ToolException">A secret is not set.</exception>
+    internal static string Expand(string value, Secrets secrets) =>
+        Reference().Replace(value, match => secrets.Find(match.Groups[1].Value)
+            ?? throw new ToolException(
+                $"needs the secret {match.Groups[1].Value}, which is not set. Add a line {match.Groups[1].Value}=<value> to secrets.env."));
+
+    private static IEnumerable<string> Spaces(EnkiduPaths paths) =>
+        Directory.Exists(paths.SpacesDirectory)
+            ? Directory.EnumerateDirectories(paths.SpacesDirectory).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)
+            : [];
+
+    private static void ReadFile(
+        EnkiduPaths paths, string? space, Dictionary<string, McpServerDefinition> servers, List<McpProblem> problems)
+    {
+        var file = paths.McpFileOf(space);
+        var shown = Path.GetRelativePath(paths.Home, file).Replace('\\', '/');
+        McpDocument? document;
+        try
+        {
+            document = YamlFile.Read<McpDocument>(file);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            problems.Add(new McpProblem(shown, exception.Message));
+            return;
+        }
+
+        foreach (var (name, entry) in document?.Servers ?? [])
+        {
+            var (server, reason) = Load(name, entry, space);
+            if (reason is not null)
+            {
+                problems.Add(new McpProblem($"{shown}: {name}", reason));
+            }
+            else
+            {
+                servers[name] = server!;
+            }
+        }
+    }
+
+    private static (McpServerDefinition? Server, string? Problem) Load(string name, McpEntry? entry, string? space)
+    {
+        if (!IsName(name))
+        {
+            return (null, $"A server's name starts with a lowercase letter, then has lowercase letters, digits and hyphens, at most {LongestName} characters.");
+        }
+
+        if (entry is null)
+        {
+            return (null, "It has no fields. It needs a command or a url.");
+        }
+
+        var description = FrontMatter.OneLine(entry.Description ?? "");
+        if (description.Length > LongestDescription)
+        {
+            return (null, $"The description is longer than {LongestDescription} characters.");
+        }
+
+        var seconds = entry.TimeoutSeconds ?? DefaultSeconds;
+        if (seconds is < 1 or > LongestSeconds)
+        {
+            return (null, $"timeout_seconds must be from 1 to {LongestSeconds}.");
+        }
+
+        var problem = (entry.Command, entry.Url) switch
+        {
+            (null, null) => "It needs a command, to start a program, or a url, to call a server that is running.",
+            (not null, not null) => "It has both a command and a url. A server is one or the other.",
+            (not null, null) => LocalProblem(entry),
+            _ => RemoteProblem(entry),
+        };
+        return problem is not null
+            ? (null, problem)
+            : (new McpServerDefinition(
+                name,
+                description,
+                entry.Command,
+                entry.Args ?? [],
+                entry.Env ?? [],
+                entry.Url is { } url ? new Uri(url) : null,
+                entry.Headers ?? [],
+                seconds,
+                space), null);
+    }
+
+    private static string? LocalProblem(McpEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Command) || entry.Command.Contains('\0'))
+        {
+            return "command must be the name of a program.";
+        }
+
+        if (entry.Args?.Any(argument => argument.Contains('\0')) == true)
+        {
+            return "args must be text.";
+        }
+
+        if (entry.Headers is not null)
+        {
+            return "headers belong to a server with a url. A program is given env.";
+        }
+
+        // A secret in an argument would show in the list of running programs.
+        if (entry.Args?.Any(argument => Reference().IsMatch(argument)) == true)
+        {
+            return "args cannot name a secret, as anyone could read it in the list of running programs. Give it as an env value.";
+        }
+
+        return Values(entry.Env, "env", EnvironmentName());
+    }
+
+    private static string? RemoteProblem(McpEntry entry)
+    {
+        if (!Uri.TryCreate(entry.Url, UriKind.Absolute, out var url)
+            || !(url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)))
+        {
+            return "url must be an https address, or an http one on this computer.";
+        }
+
+        if (url.UserInfo.Length > 0)
+        {
+            return "url cannot hold a name and password. Give a key as a header value.";
+        }
+
+        if (entry.Args is not null || entry.Env is not null)
+        {
+            return "args and env belong to a server with a command. A server at an address is given headers.";
+        }
+
+        return Values(entry.Headers, "headers", HeaderName());
+    }
+
+    private static string? Values(Dictionary<string, string>? values, string field, Regex name)
+    {
+        foreach (var (key, value) in values ?? [])
+        {
+            if (!name.IsMatch(key))
+            {
+                return $"{field} has {key}, which is not a valid name.";
+            }
+
+            if (value is null || value.Any(c => c is '\r' or '\n' or '\0'))
+            {
+                return $"{field}.{key} must be text on one line.";
+            }
+
+            foreach (Match match in Reference().Matches(value))
+            {
+                if (!CustomToolLibrary.IsSecretName(match.Groups[1].Value))
+                {
+                    return $"{field}.{key} names {match.Groups[1].Value}, which is not a name for a secret, or is one of Enkidu's own.";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    [GeneratedRegex(@"^[a-z][a-z0-9-]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex ServerName();
+
+    [GeneratedRegex(@"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", RegexOptions.CultureInvariant)]
+    private static partial Regex Reference();
+
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex EnvironmentName();
+
+    [GeneratedRegex(@"^[A-Za-z0-9-]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex HeaderName();
+
+    internal sealed class McpDocument
+    {
+        public Dictionary<string, McpEntry?>? Servers { get; set; }
+    }
+
+    internal sealed class McpEntry
+    {
+        public string? Description { get; set; }
+
+        public string? Command { get; set; }
+
+        public List<string>? Args { get; set; }
+
+        public Dictionary<string, string>? Env { get; set; }
+
+        public string? Url { get; set; }
+
+        public Dictionary<string, string>? Headers { get; set; }
+
+        public int? TimeoutSeconds { get; set; }
+    }
+}

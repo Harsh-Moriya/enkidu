@@ -44,6 +44,7 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// <param name="Extra">
 /// The tools made for this turn alone, such as the user's custom tools, which the registry looks in after its own.
 /// </param>
+/// <param name="AddTools">Gives the turn more tools from here on, as a connected server's; null where a turn cannot take more.</param>
 public sealed record ToolContext(
     string? WorkingDirectory,
     bool AcceptsImages = false,
@@ -53,7 +54,8 @@ public sealed record ToolContext(
     string? Space = null,
     string? AgentSpace = null,
     HandOffCall? HandOff = null,
-    IReadOnlyList<Tool>? Extra = null);
+    IReadOnlyList<Tool>? Extra = null,
+    Action<IReadOnlyList<Tool>>? AddTools = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

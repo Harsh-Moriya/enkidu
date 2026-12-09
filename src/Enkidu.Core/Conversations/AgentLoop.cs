@@ -1,5 +1,6 @@
 using System.Text;
 using Enkidu.Contracts;
+using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 
@@ -41,7 +42,7 @@ public sealed class AgentLoop(
         var prompt = instructions(turn.WorkingDirectory, scope);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory,
         // which asks the user before it saves anything, and spawn, whose sub-agent can do nothing the agent cannot.
-        var custom = customTools?.Invoke(scope) ?? [];
+        List<Tool> custom = [.. customTools?.Invoke(scope) ?? []];
         HashSet<string> offered =
         [
             .. agent.Tools ?? tools.Definitions.Select(definition => definition.Name).Concat(custom.Select(tool => tool.Definition.Name)),
@@ -49,6 +50,11 @@ public sealed class AgentLoop(
             MemoryTool.Name,
             SpawnTool.Name,
         ];
+        // Whoever has servers is given the tool that starts them, whatever tools the agent is limited to.
+        if (custom.Exists(tool => tool.Definition.Name == UseServerTool.Name))
+        {
+            offered.Add(UseServerTool.Name);
+        }
         // A sub-agent does its one job: it starts no other, and saves nothing for later.
         if (scope.SubAgent)
         {
@@ -84,13 +90,24 @@ public sealed class AgentLoop(
             usage is null ? null : (purpose, model, spent) => usage.Record(conversationId, turn.TurnId, purpose, model, spent),
             scope.Space?.Name,
             agent.Space,
-            Extra: custom);
+            Extra: custom,
+            AddTools: loaded =>
+            {
+                // A server's tools are listed from the next step on; a tool made again takes the place of its old self.
+                foreach (var tool in loaded)
+                {
+                    custom.RemoveAll(existing => existing.Definition.Name == tool.Definition.Name);
+                    custom.Add(tool);
+                    offered.Add(tool.Definition.Name);
+                }
+            });
         var (summary, history) = conversations.Prompt(conversationId, turn.TurnId);
         var messages = history.Select(message => sendsImages ? message : message.WithImagesAsText()).ToList();
         var window = 0;
         var cannotShrink = compactor is null;
         for (var step = 1; ; step++)
         {
+            definitions = tools.DefinitionsFor(offered, custom);
             if (!cannotShrink)
             {
                 window = window == 0 ? await compactor!.WindowAsync(modelId, cancellationToken) : window;

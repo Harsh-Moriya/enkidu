@@ -30,6 +30,12 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>The custom tools of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
     public string ToolsDirectoryOf(string? space) => space is null ? ToolsDirectory : Path.Combine(SpacesDirectory, space, "tools");
 
+    /// <summary>The MCP servers that work everywhere, one entry each in <c>mcp.yaml</c>.</summary>
+    public string McpFile => Path.Combine(Home, "mcp.yaml");
+
+    /// <summary>The <c>mcp.yaml</c> of a space, or the one that works everywhere when <paramref name="space"/> is null.</summary>
+    public string McpFileOf(string? space) => space is null ? McpFile : Path.Combine(SpacesDirectory, space, "mcp.yaml");
+
     /// <summary>The skills of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
     public string SkillsDirectoryOf(string? space) => space is null ? SkillsDirectory : Path.Combine(SpacesDirectory, space, "skills");
 

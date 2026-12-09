@@ -2,5 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Enkidu.Core/Enkidu.Core.csproj" />
     <ProjectReference Include="../Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
+    <ProjectReference Include="../Enkidu.StubMcp/Enkidu.StubMcp.csproj" />
   </ItemGroup>
 </Project>

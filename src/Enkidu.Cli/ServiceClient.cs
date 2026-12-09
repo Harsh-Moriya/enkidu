@@ -175,6 +175,14 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.CustomToolList, cancellationToken))!;
     }
 
+    /// <param name="spaceId">Lists what a chat in this space is given; null lists every server there is.</param>
+    public async Task<McpServerList> ListMcpServersAsync(CancellationToken cancellationToken, Guid? spaceId = null)
+    {
+        using var response = await _http.GetAsync(In(ApiV1.Mcp, spaceId), cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.McpServerList, cancellationToken))!;
+    }
+
     public async Task<ConversationDetail> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Conversation(conversationId), cancellationToken);

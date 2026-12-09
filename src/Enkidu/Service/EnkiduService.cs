@@ -3,6 +3,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
+using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Team;
@@ -160,13 +161,15 @@ public sealed class EnkiduService : IAsyncDisposable
             toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, TimeProvider.System);
+            var mcp = new McpServers(secrets);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
                 registry,
                 approvals,
                 (folder, scope) => SystemPrompt.Build(
-                    paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent),
+                    paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
+                    UseServerTool.Visible(paths, scope)),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
@@ -174,7 +177,17 @@ public sealed class EnkiduService : IAsyncDisposable
                 usage,
                 scope => !HandOffTargets.Of(paths, scope).IsEmpty,
                 // The user's tools are read afresh for each turn, so that an edit applies to the next message.
-                scope => [.. CustomToolLibrary.Scan(paths, scope.Space?.Name, toolNames).Tools.Select(tool => CustomTool.Create(tool, secrets, trusted))]);
+                scope =>
+                {
+                    List<Tool> own = [.. CustomToolLibrary.Scan(paths, scope.Space?.Name, toolNames).Tools.Select(tool => CustomTool.Create(tool, secrets, trusted))];
+                    // The servers are named in the prompt, and their tools come when the model asks for a server.
+                    if (UseServerTool.Create(UseServerTool.Visible(paths, scope), mcp) is { } useServer)
+                    {
+                        own.Add(useServer);
+                    }
+
+                    return own;
+                });
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             app = BuildApp(
@@ -197,7 +210,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 toolNames,
                 trusted,
                 editor,
-                usage);
+                usage,
+                mcp);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -339,7 +353,8 @@ public sealed class EnkiduService : IAsyncDisposable
         IReadOnlyCollection<string> builtInTools,
         TrustedTools trusted,
         TeamEditor editor,
-        UsageLog usage)
+        UsageLog usage,
+        McpServers mcp)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -357,6 +372,7 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
         builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, events, titles));
         builder.Services.AddToolSchemas(schemas);
+        builder.Services.AddSingleton<IHostedService>(new McpShutdown(mcp));
 
         var app = builder.Build();
         app.UseExceptionHandler();

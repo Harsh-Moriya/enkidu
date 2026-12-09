@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Enkidu.Core.Agents;
+using Enkidu.Core.Mcp;
 using Enkidu.Core.Skills;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tools;
@@ -27,9 +28,10 @@ public static class SystemPrompt
     /// <param name="space">The conversation's space, whose skills, instructions and memory are added; null when it is in none.</param>
     /// <param name="targets">Who work can be handed to, listed by name and description; null for nobody.</param>
     /// <param name="subAgent">Whether the reply is the job of a sub-agent, which is told so.</param>
+    /// <param name="servers">The MCP servers the reply may use, listed by name; null for none.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
-        HandOffTargets? targets = null, bool subAgent = false)
+        HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -40,6 +42,7 @@ public static class SystemPrompt
         [
             Base,
             Skills(paths, space?.Name),
+            servers is { Count: > 0 } ? Servers(servers) : null,
             targets is { IsEmpty: false } ? HandingOver(targets) : null,
             Section("Instructions from ENKIDU.md", paths.InstructionsFile),
             Section("About the user, from USER.md", paths.UserFile),
@@ -57,6 +60,18 @@ public static class SystemPrompt
     private static string About(SpaceDefinition space) =>
         $"# The space {space.Name}\n\nThis conversation is in the space {space.Name}: {space.Description}"
         + (space.Body.Length == 0 ? "" : $"\n\n{space.Body}");
+
+    private static string Servers(IReadOnlyList<McpServerDefinition> servers)
+    {
+        var text = new StringBuilder("# MCP servers\n\nThe user connected these MCP servers. Their tools are not listed until you load them: ")
+            .Append($"when a request needs one, call {UseServerTool.Name} with its name, then call the tools it returns. The servers:");
+        foreach (var server in servers)
+        {
+            text.Append($"\n- {server.Name}{(server.Description.Length == 0 ? "" : $": {server.Description}")}");
+        }
+
+        return text.ToString();
+    }
 
     private static string? Skills(EnkiduPaths paths, string? space)
     {

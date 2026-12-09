@@ -1,0 +1,211 @@
+using System.Text.Json;
+using Enkidu.Core.Agents;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Mcp;
+using Enkidu.Core.Tools;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class McpToolTests : IAsyncLifetime
+{
+    private readonly TemporaryHome _home = new();
+    private readonly McpServers _servers;
+
+    public McpToolTests() => _servers = new McpServers(new Secrets(_home.Paths, _ => null));
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await _servers.DisposeAsync();
+        _home.Dispose();
+    }
+
+    private void Write(string yaml, string? space)
+    {
+        var file = _home.Paths.McpFileOf(space);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, yaml);
+    }
+
+    private McpServerDefinition Define(string yaml, string name = "stub", string? space = null)
+    {
+        var file = _home.Paths.McpFileOf(space);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, yaml);
+        return McpConfig.Scan(_home.Paths, space).Servers.Single(server => server.Name == name);
+    }
+
+    private static ModelContextProtocol.Protocol.Tool Described(string name, string? description = "Does it.", string? schema = null) => new()
+    {
+        Name = name,
+        Description = description,
+        InputSchema = JsonElement.Parse(schema ?? """{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"""),
+    };
+
+    private static TurnScope ScopeOf(string? tools)
+    {
+        var agent = AgentDefinition.BuiltIn with { Tools = tools is null ? null : [.. tools.Split(',', StringSplitOptions.RemoveEmptyEntries)] };
+        return new TurnScope(agent);
+    }
+
+    [Fact]
+    public void A_tool_is_named_for_its_server_and_what_a_model_would_not_accept_is_replaced()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+
+        var tools = McpTool.Create(
+            server, [Described("echo"), Described("do.it"), Described("with space & more"), Described(new string('x', 80))], _servers);
+
+        Assert.Equal(["stub__echo", "stub__do_it", "stub__with_space___more", $"stub__{new string('x', 64 - "stub__".Length)}"], tools.Select(tool => tool.Definition.Name));
+        Assert.All(tools, tool => Assert.Matches("^[A-Za-z0-9_-]{1,64}$", tool.Definition.Name));
+    }
+
+    [Fact]
+    public void A_name_that_another_tool_has_taken_once_replaced_is_left_out()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+
+        var tools = McpTool.Create(server, [Described("a.b"), Described("a_b"), Described("a b")], _servers);
+
+        Assert.Equal(["stub__a_b"], tools.Select(tool => tool.Definition.Name));
+    }
+
+    [Fact]
+    public void The_model_is_told_which_server_a_tool_is_from_and_a_long_description_is_cut()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+
+        var tools = McpTool.Create(
+            server, [Described("one", "Does\n  it."), Described("two", new string('d', 3000)), Described("three", null)], _servers);
+
+        Assert.Equal("(From the MCP server stub.) Does it.", tools[0].Definition.Description);
+        Assert.Equal($"(From the MCP server stub.) {new string('d', 2000)}", tools[1].Definition.Description);
+        Assert.Equal("(From the MCP server stub.)", tools[2].Definition.Description);
+    }
+
+    [Fact]
+    public void A_call_is_put_to_the_user_with_the_server_the_space_and_the_arguments()
+    {
+        var everywhere = Define(StubMcp.Entry("stub"));
+        var inSpace = everywhere with { Space = "billing" };
+
+        var plain = McpTool.Create(everywhere, [Described("echo")], _servers)[0].Examine(JsonElement.Parse("""{"text":"hi"}"""), new ToolContext(null));
+        var spaced = McpTool.Create(inSpace, [Described("echo")], _servers)[0].Examine(JsonElement.Parse("{}"), new ToolContext(null));
+
+        Assert.Equal("Call echo of the MCP server stub with:\n{\"text\":\"hi\"}", plain.Summary);
+        Assert.Equal("Call echo of the MCP server stub (space: billing) with:\n{}", spaced.Summary);
+        // Asking is left to the user's policy, which asks about a tool it does not list.
+        Assert.False(plain.MustAsk);
+    }
+
+    [Fact]
+    public async Task A_tool_runs_a_call_on_its_server_by_the_name_the_server_gave()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        var described = await _servers.StartAsync(server, Cancellation);
+        var tool = McpTool.Create(server, described, _servers).Single(made => made.Definition.Name == "stub__do_it");
+
+        var output = await tool.RunAsync(JsonElement.Parse("{}"), new ToolContext(null), Cancellation);
+
+        Assert.Equal("done it", output.Text);
+    }
+
+    [Theory]
+    [InlineData(null, "one,two,mine")]
+    [InlineData("read_file", "")]
+    [InlineData("read_file,one__*", "one")]
+    [InlineData("two__*,one__*", "one,two")]
+    [InlineData("one__echo", "")]
+    public void An_agent_is_given_the_servers_it_names_and_an_agent_without_a_list_has_them_all(string? tools, string expected)
+    {
+        Write("servers:\n  one:\n    command: a\n  two:\n    command: a\n", null);
+        Write("servers:\n  mine:\n    command: a\n", "billing");
+        var scope = ScopeOf(tools) with { Space = new Enkidu.Core.Spaces.SpaceDefinition(Guid.NewGuid(), "billing", "Bills.", null, null, "") };
+
+        var visible = UseServerTool.Visible(_home.Paths, scope);
+
+        Assert.Equal(expected.Split(',', StringSplitOptions.RemoveEmptyEntries), visible.Select(server => server.Name));
+    }
+
+    [Fact]
+    public void A_turn_without_servers_has_no_tool_for_them_and_one_with_them_names_them_all()
+    {
+        var one = Define(StubMcp.Entry("stub"));
+
+        Assert.Null(UseServerTool.Create([], _servers));
+        var tool = UseServerTool.Create([one, one with { Name = "other" }], _servers)!;
+        Assert.Equal("use_server", tool.Definition.Name);
+        Assert.Equal(
+            ["stub", "other"],
+            tool.Definition.Parameters.GetProperty("properties").GetProperty("name").GetProperty("enum").EnumerateArray().Select(name => name.GetString()));
+    }
+
+    [Fact]
+    public void Starting_a_program_is_asked_about_with_what_it_is_and_what_it_is_given_but_never_a_secret_value()
+    {
+        var server = Define(StubMcp.Entry("stub", "    args: [--quiet]\n    env:\n      KEY: ${STUB_KEY}\n      PLAIN: value\n"));
+        var tool = UseServerTool.Create([server], _servers)!;
+
+        var intent = tool.Examine(JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null));
+
+        Assert.True(intent.MustAsk);
+        Assert.False(intent.AskEvenIfGranted);
+        Assert.StartsWith("Start the MCP server stub? It runs with your rights, as long as Enkidu does.\n", intent.Summary);
+        Assert.Contains($"  command: {StubMcp.Program} --quiet\n", intent.Summary);
+        Assert.Contains("  given these variables: KEY, PLAIN\n", intent.Summary);
+        Assert.DoesNotContain("value", intent.Summary.Replace("variables", ""));
+        Assert.EndsWith("Each call of its tools is asked about too.", intent.Summary);
+    }
+
+    [Fact]
+    public void Calling_a_server_at_an_address_is_asked_about_with_the_address_and_the_names_of_the_headers()
+    {
+        var server = Define("servers:\n  stub:\n    url: https://example.com/mcp\n    headers:\n      Authorization: Bearer ${STUB_TOKEN}\n");
+        var tool = UseServerTool.Create([server with { Space = "billing" }], _servers)!;
+
+        var intent = tool.Examine(JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null));
+
+        Assert.True(intent.MustAsk);
+        Assert.Equal(
+            "Connect to the MCP server stub (space: billing)?\n  address: https://example.com/mcp\n  sent these headers: Authorization\nEach call of its tools is asked about too.",
+            intent.Summary);
+    }
+
+    [Fact]
+    public async Task A_server_that_is_running_is_loaded_without_a_question_and_its_tools_are_added_to_the_turn()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+        var tool = UseServerTool.Create([server], _servers)!;
+        var arguments = JsonElement.Parse("""{"name":"stub"}""");
+        IReadOnlyList<Tool>? added = null;
+        var context = new ToolContext(null, AddTools: tools => added = tools);
+
+        var intent = tool.Examine(arguments, context);
+        var output = await tool.RunAsync(arguments, context, Cancellation);
+
+        Assert.Equal(("Load the tools of the MCP server stub", false), (intent.Summary, intent.MustAsk));
+        Assert.Contains("stub__echo", added!.Select(made => made.Definition.Name));
+        Assert.StartsWith("The MCP server stub is running. These tools are now yours to call:\n- stub__", output.Text);
+        Assert.Contains("- stub__echo: Says the text back.", output.Text);
+        Assert.Contains("- stub__do_it: A tool whose name a model would not accept.", output.Text);
+    }
+
+    [Fact]
+    public async Task Using_a_server_starts_it_and_a_server_that_is_not_there_is_named_with_the_ones_that_are()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        var tool = UseServerTool.Create([server], _servers)!;
+
+        var output = await tool.RunAsync(JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null), Cancellation);
+
+        Assert.True(_servers.IsRunning(server));
+        Assert.Contains("stub__add", output.Text);
+        var unknown = Assert.Throws<ToolException>(() => tool.Examine(JsonElement.Parse("""{"name":"nope"}"""), new ToolContext(null)));
+        Assert.Equal("There is no MCP server named nope. The servers are stub.", unknown.Message);
+        Assert.Throws<ToolException>(() => tool.Examine(JsonElement.Parse("{}"), new ToolContext(null)));
+    }
+}

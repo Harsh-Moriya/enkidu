@@ -138,7 +138,7 @@ public static class CustomTool
         }
     }
 
-    private static string Shown(JsonElement arguments)
+    internal static string Shown(JsonElement arguments)
     {
         var text = arguments.GetRawText();
         return text.Length <= LongestShownCall ? text : $"{text[..LongestShownCall]}... ({text.Length - LongestShownCall} more characters)";

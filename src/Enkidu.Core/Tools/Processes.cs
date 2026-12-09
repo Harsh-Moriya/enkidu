@@ -45,11 +45,12 @@ internal static class Processes
         var output = new CappedText();
         var errors = apart ? new CappedText() : output;
         var readers = Task.WhenAll(PumpAsync(process.StandardOutput, output), PumpAsync(process.StandardError, errors));
-        await GiveAsync(process, input);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
+            // Inside the time limit, as a program that never reads its input would keep a long input waiting.
+            await GiveAsync(process, input, stop.Token);
             await process.WaitForExitAsync(stop.Token);
         }
         catch (OperationCanceledException)
@@ -71,13 +72,13 @@ internal static class Processes
     public static string Seconds(int count) => count == 1 ? "1 second" : $"{count} seconds";
 
     // A program that waits for input meets the end of it, rather than waiting for ever.
-    private static async Task GiveAsync(Process process, string? input)
+    private static async Task GiveAsync(Process process, string? input, CancellationToken cancellationToken)
     {
         try
         {
             if (input is not null)
             {
-                await process.StandardInput.WriteAsync(input);
+                await process.StandardInput.WriteAsync(input.AsMemory(), cancellationToken);
             }
 
             process.StandardInput.Close();

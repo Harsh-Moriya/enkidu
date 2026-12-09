@@ -310,6 +310,19 @@ public sealed class CustomToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tool_that_never_reads_a_long_input_is_stopped_at_its_time_limit_too()
+    {
+        Make("deaf", "Start-Sleep 20", "sleep 20", fields: "timeout_seconds: 1");
+        var clock = Stopwatch.StartNew();
+
+        var result = await CallAsync("deaf", JsonSerializer.Serialize(new { number = new string('x', 500_000) }));
+
+        Assert.True(result.Failed);
+        Assert.StartsWith("The tool was stopped after 1 second.", result.Output);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
     public async Task A_tool_that_was_deleted_after_it_was_read_is_reported_missing()
     {
         var folder = Make("lookup", "Write-Output hi", "echo hi");

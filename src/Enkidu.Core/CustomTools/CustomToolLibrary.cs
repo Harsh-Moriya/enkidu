@@ -227,7 +227,7 @@ public static class CustomToolLibrary
     }
 
     // The keys of Enkidu itself are not for a script to be given, whatever a file says.
-    private static bool IsSecretName(string name) =>
+    internal static bool IsSecretName(string name) =>
         name.Length > 0
         && (char.IsAsciiLetter(name[0]) || name[0] == '_')
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')

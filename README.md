@@ -192,6 +192,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
 | `manage` | Creates, changes, renames and removes spaces and agents, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
+| your own | Programs you wrote, each a folder with a `TOOL.md`, asked about before they first run and whenever they change; see [Custom tools](#custom-tools) |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 
@@ -251,7 +252,7 @@ Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed befor
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, and every call of [`manage`](#creating-and-changing-spaces-and-agents). The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. For all but the first, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), and the first call of a [custom tool](#custom-tools) that is new or has changed. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. For all but the first, `a` allows only that call: they are asked about every time, even in a chat where you allowed the tool.
 
 #### Rules for a space or an agent
 
@@ -331,6 +332,68 @@ Loading a skill is allowed without asking, as the [policy](#approvals) shows, an
 
 Running a skill by name sends the model a message such as `Use the skill weekly-report now: call load_skill with that name first, then follow it.`, with your note added. The message is kept with the chat like any other, and the loading shows as a tool call. A command of the chat, such as `/help`, comes before a skill of the same name, so ask for that skill in words. A skill folder that cannot be used is not listed, and `/skills` says why.
 
+## Custom tools
+
+A custom tool is a program of your own that the model can call, such as a lookup in a system only you can reach. Each is a folder in your home folder, `tools/<name>/`, holding a `TOOL.md` and the script it runs:
+
+```
+---
+name: lookup-invoice
+description: Finds an invoice by its number and returns its status and amount.
+command: [python, lookup.py]
+parameters:
+  type: object
+  properties:
+    number: { type: string, description: The invoice number, such as INV-1042. }
+  required: [number]
+secrets: [INVOICE_API_KEY]
+timeout_seconds: 30
+---
+Notes for people. The model is not shown this part.
+```
+
+| Field | Meaning |
+|---|---|
+| `name`, `description` | As for a [skill](#skills). The name is what the model calls the tool, so it cannot be one of Enkidu's own tools |
+| `command` | The program and its arguments, as a list, run in the tool's folder. A file in the folder is meant before a program of the same name elsewhere, and a path in the folder cannot lead out of it. On Windows a `.cmd` or `.bat` file cannot be run directly, since the arguments could be taken for commands; run it through a program, such as `[pwsh, -File, run.ps1]` |
+| `parameters` | What the model is told the arguments are, as a JSON schema of an object, written as YAML. Optional; without it the tool takes none. Only the names under `required` are checked before the call, and the script does the rest |
+| `secrets` | The names of lines in `secrets.env` the tool is given. Optional. A name that is not set stops the call before the tool starts. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be given |
+| `timeout_seconds` | 1 to 600, and 60 if not given |
+
+The arguments of a call arrive as one JSON object on the tool's standard input, and what it writes to standard output is what the model is told. A tool that exits with anything but 0 has failed, and the model is told its exit code with what it wrote, errors included. What it writes as errors is left out when it succeeds. The tool has your rights, but its environment is that of the [shell](#tools) without any of the keys in `secrets.env`, except the ones it declares, and with `ENKIDU_WORKING_FOLDER` set to the chat's folder. It is stopped, with everything it started, when the time is up or the reply is cancelled. Its output is cut and kept like any other tool's. Like skills, the folders are read again for every message.
+
+**A new or changed tool asks you before it runs, whatever your policy says.** The question names the tool, the command, the secrets and the files, and gives a fingerprint of the whole folder, so you can read the script first:
+
+```
+(lookup-invoice asks for your approval:)
+  Trust and run the custom tool lookup-invoice? It is new.
+  It runs with your rights, and is given only these secrets: INVOICE_API_KEY.
+    command: python lookup.py
+    folder: C:\Users\you\.enkidu\tools\lookup-invoice
+    files: TOOL.md, lookup.py (2 files, 940 bytes, fingerprint 864d93a2)
+  Call: {"number": "INV-1042"}
+y = yes, n = no, a = yes, and do not ask about lookup-invoice again in this chat
+? y
+Invoice INV-1042 is paid, for 128.50 EUR.
+```
+
+A yes trusts the tool as it is, and covers that call. Anything that changes the folder afterwards, whether you, a file tool or a command, makes the next call ask again, and says that the tool has changed. Even then `a` allows only that call. If the folder changes while a question is open, nothing runs, and the model is told so. A tool that is trusted is then asked about like any other, by its name in [your policy](#approvals): unlisted it is asked about, and `allow` stops the questions about calls. A `deny` in a policy file applies to a custom tool too, and a `TOOL.md` cannot give itself a rule. Trust is kept in the database by tool name and space, so renaming a space makes its tools ask again. To take trust away, change the tool or remove its folder.
+
+A folder that holds more than 500 files or 10 MB, or any link, cannot be a tool, since it could not be looked over: keep what a tool installs, such as packages, outside it. Python's `__pycache__` folders do not count.
+
+A tool is run by the program you name, with your rights, and nothing confines it. Read a tool someone else wrote, as you would a program.
+
+```
+enkidu tools    List the custom tools and whether each is trusted, with the folders that were left out and why
+/tools          The same, inside a chat: the tools that chat is given
+```
+
+```
+lookup-invoice  Finds an invoice by its number and returns its status and amount. (new, asks before it runs)
+```
+
+A space can have tools of its own in `spaces/<name>/tools/`. They are given to the chats in that space only, and one with the name of a global tool takes its place there. A tool is given to every agent unless the agent's `tools` field lists tools, in which case it has to name the tool.
+
 ## Agents
 
 An agent is a named helper with its own instructions and, if you like, its own model, reasoning level and tools. Each is a folder in your home folder, `agents/<name>/AGENT.md`, written like a skill: a block of front matter, then what the agent should do.
@@ -392,7 +455,7 @@ Each file may hold up to 6000 characters, about 1500 tokens, since all of it goe
 
 ## Spaces
 
-A space keeps what belongs to one part of your life or work together: instructions, memory, skills, agents and a working folder. Each is a folder in your home folder:
+A space keeps what belongs to one part of your life or work together: instructions, memory, skills, agents, tools and a working folder. Each is a folder in your home folder:
 
 ```
 spaces/work/
@@ -400,6 +463,7 @@ spaces/work/
   MEMORY.md                   What has been learned about it, made when something is first saved
   skills/<name>/SKILL.md      Skills only this space has
   agents/<name>/AGENT.md      Agents only this space has
+  tools/<name>/TOOL.md        Custom tools only this space has
 ```
 
 `SPACE.md` is written like an agent's file:
@@ -661,9 +725,10 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/config.yaml` | Settings, all commented out until you change them. A file from an earlier version does not list the newer ones |
 | `~/.enkidu/USER.md`, `~/.enkidu/ENKIDU.md` | Facts about you, and your instructions. Both are sent to the model with every message, and an edit applies to the next one |
 | `~/.enkidu/skills/<name>/SKILL.md` | Your skills (see [Skills](#skills)) |
+| `~/.enkidu/tools/<name>/TOOL.md` | Your custom tools, each with the script it runs (see [Custom tools](#custom-tools)) |
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
-| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/` and `agents/` (see [Spaces](#spaces)) |
+| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/` and `tools/` (see [Spaces](#spaces)) |
 | `~/.enkidu/removed/` | The folders of removed spaces and agents, each named with the time it was removed. Nothing deletes them |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept) |
@@ -721,6 +786,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in local time, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
+| `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
@@ -807,6 +873,14 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"items":[{"name":"code-word","description":"Tells the secret code word. Use when asked for the code word.","space":null}],"problems":[{"folder":"broken","reason":"SKILL.md must start with a --- block holding name and description."}]}
+```
+
+### Custom tools
+
+`GET /v1/tools` reads the tools folders as they are now. `items` holds the usable tools, by name, and `problems` the folders that were left out and why. `trust` is `trusted` for a tool as it was when you trusted it, `new` for one you have not been asked about, and `changed` for one whose folder is not as it was then. The next call of a tool that is not `trusted` asks first. With `spaceId` the tools are those given to a chat in that space, and `space` names the space a tool belongs to. Without it every tool there is is listed, those of each space included.
+
+```json
+{"items":[{"name":"lookup-invoice","description":"Finds an invoice by its number and returns its status and amount.","space":null,"trust":"trusted","secrets":["INVOICE_API_KEY"]}],"problems":[]}
 ```
 
 ### Agents

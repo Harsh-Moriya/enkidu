@@ -281,10 +281,9 @@ public sealed class OpenRouterModel(
         };
     }
 
-    // Anthropic's models read from a cache only where a request marks the end of what to keep, and Gemini's accept the mark.
-    // The others cache by themselves, and their requests stay as they are.
-    private static bool NeedsBreakpoints(string model) =>
-        model.StartsWith("anthropic/", StringComparison.Ordinal) || model.StartsWith("google/gemini", StringComparison.Ordinal);
+    // Anthropic's models read from a cache only where a request marks the end of what to keep. The others cache by themselves,
+    // and their requests stay as they are: Gemini's cost about five times more per call with the marks than without them.
+    private static bool NeedsBreakpoints(string model) => model.StartsWith("anthropic/", StringComparison.Ordinal);
 
     // The system message ends what stays the same from one reply to the next, with the tools that come before it. The last
     // message ends what the next step has already been sent, so that it reads all of it and keeps only what it adds.

@@ -1,6 +1,4 @@
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using Enkidu.Core.Models;
 
@@ -14,11 +12,6 @@ public static class ShellTool
     private const int LongestSeconds = 600;
 
     private const int LongestCommand = 8000;
-
-    // What a program that has exited may still be writing, and how long its output is waited for.
-    private static readonly TimeSpan OutputGrace = TimeSpan.FromSeconds(1);
-
-    private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(10);
 
     private static readonly ToolDefinition Definition = new(
         "shell",
@@ -51,23 +44,14 @@ public static class ShellTool
     private static ToolIntent Examine(JsonElement arguments, ToolContext context)
     {
         var (command, seconds, folder, _) = Plan(arguments, context);
-        return new ToolIntent($"Run in {folder}, and stop after {Seconds(seconds)}:\n{command}");
+        return new ToolIntent($"Run in {folder}, and stop after {Processes.Seconds(seconds)}:\n{command}");
     }
 
     private static async Task<ToolOutput> RunAsync(
         JsonElement arguments, ToolContext context, Secrets secrets, CancellationToken cancellationToken)
     {
         var (command, seconds, folder, shell) = Plan(arguments, context);
-        var info = new ProcessStartInfo(shell.File)
-        {
-            WorkingDirectory = folder,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            CreateNoWindow = true,
-        };
+        var info = new ProcessStartInfo(shell.File) { WorkingDirectory = folder };
         foreach (var argument in shell.Arguments(command))
         {
             info.ArgumentList.Add(argument);
@@ -79,41 +63,9 @@ public static class ShellTool
             info.Environment.Remove(name);
         }
 
-        using var process = new Process { StartInfo = info };
-        try
-        {
-            process.Start();
-        }
-        catch (Exception exception) when (exception is Win32Exception or IOException)
-        {
-            throw new ToolException($"{shell.File} could not be started: {exception.Message}");
-        }
-
         // A command that waits for input meets the end of it, rather than waiting for ever.
-        process.StandardInput.Close();
-        var output = new CappedText();
-        var readers = Task.WhenAll(PumpAsync(process.StandardOutput, output), PumpAsync(process.StandardError, output));
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
-        try
-        {
-            await process.WaitForExitAsync(stop.Token);
-        }
-        catch (OperationCanceledException)
-        {
-            await EndAsync(process, readers);
-            if (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-
-            throw new ToolException($"The command was stopped after {Seconds(seconds)}. What it had written by then:\n{output}");
-        }
-
-        // Output still to come from a program that has exited is short; a program it started may hold the pipes open.
-        await Task.WhenAny(readers, Task.Delay(OutputGrace, CancellationToken.None));
-        var text = output.ToString();
-        return $"{(text.Length == 0 ? "(No output.)\n" : text)}[Exit code {process.ExitCode}]";
+        var (text, exitCode) = await Processes.RunAsync(info, input: null, seconds, "command", cancellationToken);
+        return $"{(text.Length == 0 ? "(No output.)\n" : text)}[Exit code {exitCode}]";
     }
 
     private static (string Command, int Seconds, string Folder, Shell Shell) Plan(JsonElement arguments, ToolContext context)
@@ -144,39 +96,5 @@ public static class ShellTool
         var shell = Shells.Find() ?? throw new ToolException(
             OperatingSystem.IsWindows() ? "Neither pwsh nor powershell is on the PATH." : "Neither bash nor sh is on the PATH.");
         return (command, seconds, folder, shell);
-    }
-
-    private static string Seconds(int count) => count == 1 ? "1 second" : $"{count} seconds";
-
-    private static async Task PumpAsync(StreamReader reader, CappedText output)
-    {
-        try
-        {
-            while (await reader.ReadLineAsync() is { } line)
-            {
-                output.AddLine(line);
-            }
-        }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
-        {
-            // The pipe was closed under it, as it is when the process ends.
-        }
-    }
-
-    /// <summary>Stops the command and everything it started, and waits for what it had written.</summary>
-    private static async Task EndAsync(Process process, Task readers)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
-        {
-            // It ended by itself in the meantime, or a part of it could not be reached.
-        }
-
-        // Bounded, as a part of the tree that could not be reached would keep it waiting.
-        await Task.WhenAny(process.WaitForExitAsync(CancellationToken.None), Task.Delay(StopGrace));
-        await Task.WhenAny(readers, Task.Delay(OutputGrace, CancellationToken.None));
     }
 }

@@ -211,7 +211,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 trusted,
                 editor,
                 usage,
-                mcp);
+                mcp,
+                secrets);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -354,7 +355,8 @@ public sealed class EnkiduService : IAsyncDisposable
         TrustedTools trusted,
         TeamEditor editor,
         UsageLog usage,
-        McpServers mcp)
+        McpServers mcp,
+        Secrets secrets)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -395,6 +397,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
         app.MapCustomTools(paths, builtInTools, trusted);
+        app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);

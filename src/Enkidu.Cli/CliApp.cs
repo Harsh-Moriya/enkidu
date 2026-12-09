@@ -77,7 +77,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tools(installation), Usage(installation), background, stop,
+            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tools(installation), Mcp(installation), Usage(installation), background, stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -134,6 +134,23 @@ public static class CliApp
             return 0;
         });
         return tools;
+    }
+
+    private static Command Mcp(Installation installation)
+    {
+        var mcp = new Command("mcp", "List the MCP servers you connected, and whether each is running.");
+        mcp.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in McpListing.Lines(await service.ListMcpServersAsync(CancellationToken.None)))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return mcp;
     }
 
     private static Command Agents(Installation installation)

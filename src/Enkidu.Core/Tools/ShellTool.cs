@@ -64,7 +64,7 @@ public static class ShellTool
         }
 
         // A command that waits for input meets the end of it, rather than waiting for ever.
-        var (text, exitCode) = await Processes.RunAsync(info, input: null, seconds, "command", cancellationToken);
+        var (text, _, exitCode) = await Processes.RunAsync(info, input: null, seconds, "command", cancellationToken);
         return $"{(text.Length == 0 ? "(No output.)\n" : text)}[Exit code {exitCode}]";
     }
 

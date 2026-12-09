@@ -2,6 +2,7 @@ using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.CustomTools;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Team;
@@ -98,7 +99,8 @@ public sealed class EnkiduService : IAsyncDisposable
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
-            var editor = new TeamEditor(paths, toolNames, TimeProvider.System);
+            var knownTools = new KnownTools(paths, toolNames);
+            var editor = new TeamEditor(paths, knownTools, TimeProvider.System);
             tools.Add(ManageTool.Create(editor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
@@ -157,6 +159,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
             toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
+            var trusted = new TrustedTools(database, TimeProvider.System);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
@@ -169,7 +172,9 @@ public sealed class EnkiduService : IAsyncDisposable
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
                 scopeFor,
                 usage,
-                scope => !HandOffTargets.Of(paths, scope).IsEmpty);
+                scope => !HandOffTargets.Of(paths, scope).IsEmpty,
+                // The user's tools are read afresh for each turn, so that an edit applies to the next message.
+                scope => [.. CustomToolLibrary.Scan(paths, scope.Space?.Name, toolNames).Tools.Select(tool => CustomTool.Create(tool, secrets, trusted))]);
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             app = BuildApp(
@@ -188,7 +193,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 compactor,
                 images,
                 schemas,
-                toolNames,
+                knownTools,
                 editor,
                 usage);
             await app.StartAsync(cancellationToken);

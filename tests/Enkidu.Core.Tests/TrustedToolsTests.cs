@@ -33,4 +33,27 @@ public sealed class TrustedToolsTests : IDisposable
         Assert.Equal("billing", _trusted.Find("billing", "lookup"));
         Assert.Null(_trusted.Find("jobs", "lookup"));
     }
+
+    [Fact]
+    public void Only_the_version_the_user_was_asked_about_can_be_trusted_by_their_yes()
+    {
+        _trusted.Ask(null, "lookup", "shown");
+
+        Assert.False(_trusted.Accept(null, "lookup", "other"));
+        Assert.False(_trusted.Accept("billing", "lookup", "shown"));
+        Assert.Null(_trusted.Find(null, "lookup"));
+        Assert.True(_trusted.Accept(null, "lookup", "shown"));
+        Assert.Equal("shown", _trusted.Find(null, "lookup"));
+        // One yes is one trust: it is not there for the next time the folder changes.
+        Assert.False(_trusted.Accept(null, "lookup", "shown"));
+    }
+
+    [Fact]
+    public void A_question_that_is_no_longer_open_trusts_nothing()
+    {
+        _trusted.Ask(null, "lookup", "shown");
+        _trusted.Withdraw(null, "lookup");
+
+        Assert.False(_trusted.Accept(null, "lookup", "shown"));
+    }
 }

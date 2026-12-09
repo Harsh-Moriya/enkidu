@@ -17,14 +17,17 @@ internal static class Processes
     /// <param name="input">What it reads from its standard input, then meets the end of it; none if null.</param>
     /// <param name="seconds">How long it may run.</param>
     /// <param name="what">What the user asked for, such as "command", for the message when it is stopped.</param>
+    /// <param name="cancellationToken">Stops it.</param>
+    /// <param name="apart">Whether what it writes as errors is kept apart from the rest, instead of among it in the order written.</param>
     /// <exception cref="ToolException">It could not be started, or ran too long.</exception>
     /// <exception cref="OperationCanceledException">The call was cancelled.</exception>
-    public static async Task<(string Output, int ExitCode)> RunAsync(
-        ProcessStartInfo info, string? input, int seconds, string what, CancellationToken cancellationToken)
+    public static async Task<(string Output, string Errors, int ExitCode)> RunAsync(
+        ProcessStartInfo info, string? input, int seconds, string what, CancellationToken cancellationToken, bool apart = false)
     {
         info.RedirectStandardInput = true;
         info.RedirectStandardOutput = true;
         info.RedirectStandardError = true;
+        info.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         info.StandardOutputEncoding = Encoding.UTF8;
         info.StandardErrorEncoding = Encoding.UTF8;
         info.CreateNoWindow = true;
@@ -40,7 +43,8 @@ internal static class Processes
         }
 
         var output = new CappedText();
-        var readers = Task.WhenAll(PumpAsync(process.StandardOutput, output), PumpAsync(process.StandardError, output));
+        var errors = apart ? new CappedText() : output;
+        var readers = Task.WhenAll(PumpAsync(process.StandardOutput, output), PumpAsync(process.StandardError, errors));
         await GiveAsync(process, input);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
@@ -61,7 +65,7 @@ internal static class Processes
 
         // Output still to come from a program that has exited is short; a program it started may hold the pipes open.
         await Task.WhenAny(readers, Task.Delay(OutputGrace, CancellationToken.None));
-        return (output.ToString(), process.ExitCode);
+        return (output.ToString(), apart ? errors.ToString() : "", process.ExitCode);
     }
 
     public static string Seconds(int count) => count == 1 ? "1 second" : $"{count} seconds";

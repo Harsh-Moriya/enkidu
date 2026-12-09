@@ -218,6 +218,14 @@ public sealed class OpenRouterModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_request_with_no_messages_at_all_is_sent_without_a_mark()
+    {
+        var body = await SentAsync(new ModelRequest("anthropic/claude-haiku-4.5", null, [], []) { Cache = true });
+
+        Assert.DoesNotContain("cache_control", body);
+    }
+
+    [Fact]
     public async Task The_mark_skips_a_last_message_with_no_text_and_goes_on_the_one_before()
     {
         var body = await SentAsync(new ModelRequest(

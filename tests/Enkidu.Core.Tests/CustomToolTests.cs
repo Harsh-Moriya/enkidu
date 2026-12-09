@@ -174,6 +174,22 @@ public sealed class CustomToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_program_in_the_tools_own_folder_is_meant_before_one_of_that_name_elsewhere()
+    {
+        var source = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "whoami.exe") : "/usr/bin/whoami";
+        Assert.SkipUnless(File.Exists(source), "There is no whoami to copy into the tool's folder.");
+        var program = OperatingSystem.IsWindows() ? "probe-whoami.exe" : "probe-whoami";
+        var folder = Make("probe", "exit 0", "exit 0");
+        File.Copy(source, Path.Combine(folder, program));
+        File.WriteAllText(Path.Combine(folder, "TOOL.md"), $"---\nname: probe\ndescription: x\ncommand: [{program}]\n---\n");
+
+        var result = await CallAsync("probe");
+
+        Assert.False(result.Failed);
+        Assert.NotEqual("(No output.)", result.Output);
+    }
+
+    [Fact]
     public async Task A_folder_that_has_grown_too_big_to_be_looked_over_is_refused_when_called()
     {
         var folder = Make("lookup", "Write-Output hi", "echo hi");

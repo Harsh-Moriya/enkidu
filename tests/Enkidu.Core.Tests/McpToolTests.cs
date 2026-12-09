@@ -68,9 +68,35 @@ public sealed class McpToolTests : IAsyncLifetime
     {
         var server = Define(StubMcp.Entry("stub"));
 
-        var tools = McpTool.Create(server, [Described("a.b"), Described("a_b"), Described("a b")], _servers);
+        var tools = McpTool.Create(
+            server, [Described("a.b", "first"), Described("a_b", "second"), Described("a b", "third")], _servers);
 
-        Assert.Equal(["stub__a_b"], tools.Select(tool => tool.Definition.Name));
+        var kept = Assert.Single(tools);
+        Assert.Equal(("stub__a_b", "(From the MCP server stub.) first"), (kept.Definition.Name, kept.Definition.Description));
+    }
+
+    [Fact]
+    public void A_name_is_kept_whole_at_the_most_characters_and_cut_above_them()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        var exact = new string('y', 64 - "stub__".Length);
+
+        var tools = McpTool.Create(server, [Described(exact), Described(exact + "z")], _servers);
+
+        Assert.Equal([$"stub__{exact}"], tools.Select(tool => tool.Definition.Name));
+        Assert.Equal(64, tools[0].Definition.Name.Length);
+    }
+
+    [Fact]
+    public void A_tool_without_a_description_has_its_title_and_without_either_only_the_source()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+
+        var tools = McpTool.Create(
+            server, [new ModelContextProtocol.Protocol.Tool { Name = "titled", Title = "A title", InputSchema = JsonElement.Parse("""{"type":"object"}""") }, Described("bare", null)], _servers);
+
+        Assert.Equal("(From the MCP server stub.) A title", tools[0].Definition.Description);
+        Assert.Equal("(From the MCP server stub.)", tools[1].Definition.Description);
     }
 
     [Fact]
@@ -83,6 +109,7 @@ public sealed class McpToolTests : IAsyncLifetime
 
         Assert.Equal("(From the MCP server stub.) Does it.", tools[0].Definition.Description);
         Assert.Equal($"(From the MCP server stub.) {new string('d', 2000)}", tools[1].Definition.Description);
+        Assert.Equal($"(From the MCP server stub.) {new string('e', 2000)}", McpTool.Create(server, [Described("exact", new string('e', 2000))], _servers)[0].Definition.Description);
         Assert.Equal("(From the MCP server stub.)", tools[2].Definition.Description);
     }
 
@@ -158,6 +185,49 @@ public sealed class McpToolTests : IAsyncLifetime
         Assert.Contains("  given these variables: KEY, PLAIN\n", intent.Summary);
         Assert.DoesNotContain("value", intent.Summary.Replace("variables", ""));
         Assert.EndsWith("Each call of its tools is asked about too.", intent.Summary);
+    }
+
+    [Fact]
+    public void A_program_without_variables_and_an_address_without_headers_have_no_line_for_them()
+    {
+        var program = Define(StubMcp.Entry("stub"));
+        var address = Define("servers:\n  stub:\n    url: https://example.com/mcp\n");
+
+        var local = UseServerTool.Create([program], _servers)!.Examine(JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null));
+        var remote = UseServerTool.Create([address], _servers)!.Examine(JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null));
+
+        Assert.DoesNotContain("variables", local.Summary);
+        Assert.Equal(
+            "Connect to the MCP server stub?\n  address: https://example.com/mcp\nEach call of its tools is asked about too.", remote.Summary);
+    }
+
+    [Fact]
+    public void Loading_a_server_tells_the_model_its_tools_the_start_of_each_description_and_how_many_more_there_are()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        var many = Enumerable.Range(1, 63).Select(number => Described($"t{number}", number == 1 ? new string('d', 101) : number == 2 ? new string('d', 100) : "Short."));
+        var tools = McpTool.Create(server, [.. many, Described("bare", null)], _servers);
+
+        var text = UseServerTool.Describe(server, tools);
+
+        var lines = text.Split('\n');
+        Assert.Equal("The MCP server stub is running. These tools are now yours to call:", lines[0]);
+        Assert.Equal($"- stub__t1: {new string('d', 100)}...", lines[1]);
+        Assert.Equal($"- stub__t2: {new string('d', 100)}", lines[2]);
+        Assert.Equal("- stub__t3: Short.", lines[3]);
+        Assert.Equal(62, lines.Length);
+        Assert.Equal("...and 4 more.", lines[^1]);
+    }
+
+    [Fact]
+    public void A_server_that_has_one_tool_over_the_limit_and_one_without_a_description_and_one_without_tools()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+
+        Assert.EndsWith("\n...and 4 more.", UseServerTool.Describe(server, McpTool.Create(server, [.. Enumerable.Range(1, 64).Select(number => Described($"t{number}"))], _servers)));
+        Assert.DoesNotContain("and", UseServerTool.Describe(server, McpTool.Create(server, [.. Enumerable.Range(1, 60).Select(number => Described($"t{number}"))], _servers)).Split('\n')[^1]);
+        Assert.Equal("The MCP server stub is running, and has no tools.", UseServerTool.Describe(server, []));
+        Assert.EndsWith("- stub__bare: ", UseServerTool.Describe(server, McpTool.Create(server, [Described("bare", null)], _servers)));
     }
 
     [Fact]

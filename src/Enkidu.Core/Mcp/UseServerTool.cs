@@ -83,6 +83,12 @@ public static class UseServerTool
         var described = await servers.StartAsync(server, cancellationToken);
         var tools = McpTool.Create(server, described, servers);
         context.AddTools?.Invoke(tools);
+        return Describe(server, tools);
+    }
+
+    /// <summary>What the model is told once a server is loaded: its tools, each with the start of its description.</summary>
+    internal static string Describe(McpServerDefinition server, IReadOnlyList<Tool> tools)
+    {
         if (tools.Count == 0)
         {
             return $"The MCP server {server.Name} is running, and has no tools.";
@@ -91,7 +97,7 @@ public static class UseServerTool
         var text = new StringBuilder($"The MCP server {server.Name} is running. These tools are now yours to call:");
         foreach (var tool in tools.Take(MostListed))
         {
-            var summary = tool.Definition.Description[(tool.Definition.Description.IndexOf(") ", StringComparison.Ordinal) + 2)..];
+            var summary = tool.Definition.Description[McpTool.Source(server.Name).Length..].TrimStart();
             text.Append($"\n- {tool.Definition.Name}: {(summary.Length <= LongestSummary ? summary : $"{summary[..LongestSummary]}...")}");
         }
 

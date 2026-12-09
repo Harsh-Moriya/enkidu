@@ -39,6 +39,9 @@ public static class McpTool
         return [.. made.Values];
     }
 
+    /// <summary>The words that begin every description, so the model knows whose tool it is.</summary>
+    internal static string Source(string server) => $"(From the MCP server {server}.)";
+
     /// <summary>What the model calls the tool: models take only letters, digits, hyphens and underscores, and so many of them.</summary>
     public static string NameOf(string server, string tool)
     {
@@ -50,6 +53,6 @@ public static class McpTool
     {
         var text = FrontMatter.OneLine(tool.Description ?? tool.Title ?? "");
         text = text.Length <= LongestDescription ? text : text[..LongestDescription];
-        return $"(From the MCP server {server.Name}.) {text}".TrimEnd();
+        return $"{Source(server.Name)} {text}".TrimEnd();
     }
 }

@@ -93,7 +93,9 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("a blank command", "  broken:\n    command: \"  \"\n", "command must be the name of a program")]
     [InlineData("headers on a program", "  broken:\n    command: a\n    headers:\n      X-Key: v\n", "A program is given env")]
     [InlineData("a secret in an argument", "  broken:\n    command: a\n    args: [\"--key=${MY_KEY}\"]\n", "cannot name a secret")]
-    [InlineData("a bad variable name", "  broken:\n    command: a\n    env:\n      \"1BAD\": x\n", "not a valid name")]
+    [InlineData("a bad variable name", "  broken:\n    command: a\n    env:\n      \"1BAD\": x\n", "env has 1BAD, which is not a valid name")]
+    [InlineData("a secret in the second argument", "  broken:\n    command: a\n    args: [fine, \"--key=${MY_KEY}\"]\n", "cannot name a secret")]
+    [InlineData("a zero character in the second argument", "  broken:\n    command: a\n    args: [fine, \"a\\0b\"]\n", "args must be text")]
     [InlineData("a line break in a value", "  broken:\n    command: a\n    env:\n      KEY: \"a\\nb\"\n", "text on one line")]
     [InlineData("one of Enkidu's own secrets", "  broken:\n    command: a\n    env:\n      KEY: ${ENKIDU_API_TOKEN}\n", "one of Enkidu's own")]
     [InlineData("the key to the model", "  broken:\n    command: a\n    env:\n      KEY: ${OPENROUTER_API_KEY}\n", "one of Enkidu's own")]
@@ -101,7 +103,7 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("an address that is not one", "  broken:\n    url: not an address\n", "https address")]
     [InlineData("a password in the address", "  broken:\n    url: https://user:pw@example.com/mcp\n", "cannot hold a name and password")]
     [InlineData("env on a server at an address", "  broken:\n    url: https://example.com/mcp\n    env:\n      A: b\n", "belong to a server with a command")]
-    [InlineData("a bad header name", "  broken:\n    url: https://example.com/mcp\n    headers:\n      \"Bad Name\": x\n", "not a valid name")]
+    [InlineData("a bad header name", "  broken:\n    url: https://example.com/mcp\n    headers:\n      \"Bad Name\": x\n", "headers has Bad Name, which is not a valid name")]
     [InlineData("a limit of zero", "  broken:\n    command: a\n    timeout_seconds: 0\n", "from 1 to 600")]
     [InlineData("a limit that is too long", "  broken:\n    command: a\n    timeout_seconds: 601\n", "from 1 to 600")]
     public void A_server_that_is_wrong_is_left_out_with_the_reason_and_the_others_are_kept(string _, string entry, string reason)
@@ -132,6 +134,14 @@ public sealed class McpConfigTests : IDisposable
         Assert.Equal(600, scan.Servers[0].TimeoutSeconds);
         Assert.Equal(200, scan.Servers[0].Description.Length);
         Assert.Equal(1, scan.Servers[1].TimeoutSeconds);
+    }
+
+    [Fact]
+    public void A_server_without_a_description_has_an_empty_one()
+    {
+        Put("servers:\n  bare:\n    command: a\n");
+
+        Assert.Equal("", Assert.Single(Scan().Servers).Description);
     }
 
     [Fact]

@@ -5,6 +5,23 @@ using ModelContextProtocol.Server;
 
 // A small MCP server for tests. It speaks over standard input and output, or with --http over a loopback address it
 // prints as its first line. With --bearer <token> it refuses requests that do not carry that token.
+if (args.Contains("--fail"))
+{
+    // A program that cannot start says why, at length, and ends.
+    for (var line = 1; line <= 25; line++)
+    {
+        Console.Error.WriteLine($"line {line}");
+    }
+
+    return 1;
+}
+
+if (args.Contains("--hang"))
+{
+    // A program that never answers the first request.
+    await Task.Delay(Timeout.Infinite);
+}
+
 var bearer = args.SkipWhile(argument => argument != "--bearer").Skip(1).FirstOrDefault();
 if (args.Contains("--http"))
 {
@@ -36,6 +53,8 @@ else
     await host.Build().RunAsync();
 }
 
+return 0;
+
 [McpServerToolType]
 internal sealed class StubTools
 {
@@ -50,6 +69,9 @@ internal sealed class StubTools
 
     [McpServerTool(Name = "process_id"), Description("The number of the server's process.")]
     public static string ProcessId() => System.Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    [McpServerTool(Name = "client"), Description("Who the server was called by.")]
+    public static string Client(McpServer server) => $"{server.ClientInfo?.Name} {server.ClientInfo?.Version}";
 
     [McpServerTool(Name = "fail"), Description("Always reports an error.")]
     public static CallToolResult Fail() =>

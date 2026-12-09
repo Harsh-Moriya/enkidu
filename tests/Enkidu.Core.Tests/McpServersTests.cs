@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Enkidu.Contracts;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
@@ -137,6 +138,40 @@ public sealed class McpServersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_a_program_wrote_as_errors_before_it_ended_is_shown_the_last_twenty_lines_of_it()
+    {
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--fail]\n");
+
+        var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+        Assert.Contains(". It said:\nline 6\nline 7\n", failure.Message);
+        Assert.EndsWith($"line 25", failure.Message.TrimEnd('.', ' '));
+        Assert.DoesNotContain($"line 5\n", failure.Message);
+    }
+
+    [Fact]
+    public async Task A_start_the_caller_gives_up_on_is_cancelled_and_not_taken_for_a_failure()
+    {
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--hang]\n");
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var start = _servers.StartAsync(server, cancel.Token);
+
+        await cancel.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => start);
+        Assert.Equal(McpState.NotStarted, _servers.StateOf(server).State);
+    }
+
+    [Fact]
+    public async Task The_server_is_told_who_is_calling()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+
+        Assert.Equal($"enkidu {ProductVersion.Current}", await TextAsync(server, "client"));
+    }
+
+    [Fact]
     public async Task A_call_to_a_server_that_is_not_running_says_how_to_start_it()
     {
         var server = Define(StubMcp.Entry("stub"));
@@ -228,6 +263,7 @@ public sealed class McpServersTests : IAsyncLifetime
         var before = Define(StubMcp.Entry("stub", "    env:\n      SETTING: one\n"));
         await _servers.StartAsync(before, Cancellation);
         var oldProcess = await TextAsync(before, "process_id");
+        using var old = Process.GetProcessById(int.Parse(oldProcess, System.Globalization.CultureInfo.InvariantCulture));
 
         var after = Define(StubMcp.Entry("stub", "    env:\n      SETTING: two\n"));
 
@@ -236,6 +272,8 @@ public sealed class McpServersTests : IAsyncLifetime
         await _servers.StartAsync(after, Cancellation);
         Assert.Equal("two", await TextAsync(after, "environment", new { name = "SETTING" }));
         Assert.NotEqual(oldProcess, await TextAsync(after, "process_id"));
+        // The program that was running is ended, not left behind.
+        Assert.True(old.WaitForExit(10_000));
     }
 
     [Fact]

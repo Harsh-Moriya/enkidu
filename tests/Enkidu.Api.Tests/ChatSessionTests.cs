@@ -301,7 +301,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
         Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
-        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/agent  List the agents, or start a new chat with one: /agent <name>.\n/space  List the spaces, or start a new chat in one: /space <name>, or /space none for no space.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
+        Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/agent  List the agents, or start a new chat with one: /agent <name>.\n/space  List the spaces, or start a new chat in one: /space <name>, or /space none for no space.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/tools  List the custom tools you wrote, and whether each is trusted.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
 
@@ -618,6 +618,21 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Contains(
             "> tidy  Tidy up the folder.\n(Left out: broken. SKILL.md must start with a --- block holding name and description.)\n/<skill-name> [arguments] runs one.\n",
             _screen.Text);
+    }
+
+    [Fact]
+    public async Task Custom_tools_are_listed_with_whether_each_is_trusted_and_say_how_to_add_one_when_there_are_none()
+    {
+        await ChatAsync(_host.Service.Address, "/tools\n/exit\n");
+        var none = _screen.Text;
+        var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.ToolsDirectory, "lookup")).FullName;
+        File.WriteAllText(Path.Combine(folder, "TOOL.md"), "---\nname: lookup\ndescription: Finds an invoice.\ncommand: [python, lookup.py]\n---\n");
+        _screen.Clear();
+
+        await ChatAsync(_host.Service.Address, "/tools\n/exit\n");
+
+        Assert.Contains("> (There are no custom tools. A tool is a folder holding a TOOL.md", none);
+        Assert.Contains("> lookup  Finds an invoice. (new, asks before it runs)\n", _screen.Text);
     }
 
     [Fact]

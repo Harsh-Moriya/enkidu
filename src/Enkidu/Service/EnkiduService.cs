@@ -194,6 +194,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 images,
                 schemas,
                 knownTools,
+                toolNames,
+                trusted,
                 editor,
                 usage);
             await app.StartAsync(cancellationToken);
@@ -334,6 +336,8 @@ public sealed class EnkiduService : IAsyncDisposable
         ImageFiles images,
         ToolSchemas schemas,
         IReadOnlyCollection<string> toolNames,
+        IReadOnlyCollection<string> builtInTools,
+        TrustedTools trusted,
         TeamEditor editor,
         UsageLog usage)
     {
@@ -374,6 +378,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapToolSchemas();
         app.MapModels(catalog, defaultModel);
         app.MapSkills(paths);
+        app.MapCustomTools(paths, builtInTools, trusted);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);

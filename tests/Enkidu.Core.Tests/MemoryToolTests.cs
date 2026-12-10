@@ -32,6 +32,16 @@ public sealed class MemoryToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_long_line_is_shown_whole_in_the_question()
+    {
+        var text = "Prefers " + new string('x', 300) + " and then this ending";
+
+        await RunAsync($$"""{"target":"user","action":"add","text":"{{text}}"}""");
+
+        Assert.Contains($"+ - {text}", Assert.Single(_asked).Summary);
+    }
+
+    [Fact]
     public async Task A_line_is_added_to_the_answering_agents_own_memory_and_its_folder_is_made()
     {
         var result = await RunAsync("""{"target":"agent","action":"add","text":"- Answers in French"}""", agent: "writer");

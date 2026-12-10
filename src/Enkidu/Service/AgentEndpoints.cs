@@ -9,8 +9,8 @@ namespace Enkidu.Service;
 
 internal static class AgentEndpoints
 {
-    /// <param name="toolNames">The tools the service has, so that a name an agent's file gets wrong is reported.</param>
-    public static void MapAgents(this WebApplication app, EnkiduPaths paths, IReadOnlyCollection<string> toolNames) =>
+    /// <param name="knownTools">The tools there are, the user's own and the MCP servers' included, so that a name an agent's file gets wrong is reported.</param>
+    public static void MapAgents(this WebApplication app, EnkiduPaths paths, IReadOnlyCollection<string> knownTools) =>
         app.MapGet(ApiV1.Agents, IResult (Guid? spaceId) =>
         {
             var space = SpaceLibrary.Find(paths, spaceId);
@@ -21,6 +21,7 @@ internal static class AgentEndpoints
 
             // Inside a space its agents go by their own names; outside, every agent is listed and told apart by its space.
             var scan = space is null ? AgentLibrary.ScanAll(paths) : AgentLibrary.Scan(paths, space.Name);
+            var toolNames = knownTools.ToHashSet(StringComparer.Ordinal);
             string Name(AgentDefinition agent) => space is null ? agent.QualifiedName : agent.Name;
             var unknown = scan.Agents
                 .Select(agent => (Agent: agent, Tools: (agent.Tools ?? []).Where(tool => !toolNames.Contains(tool)).ToArray()))

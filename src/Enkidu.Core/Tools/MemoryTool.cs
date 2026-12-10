@@ -48,7 +48,8 @@ public static class MemoryTool
         (arguments, context) =>
         {
             var change = Plan(arguments, context, paths);
-            return new ToolIntent($"{change.Verb} {change.Whose}:\n{Diff.Of(change.Before, change.After)}");
+            // What is remembered goes into every later prompt, so the user is shown all of it.
+            return new ToolIntent($"{change.Verb} {change.Whose}:\n{Diff.Whole(change.Before, change.After)}");
         },
         (arguments, context, _) =>
         {

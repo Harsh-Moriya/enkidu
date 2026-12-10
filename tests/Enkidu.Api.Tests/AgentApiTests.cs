@@ -35,7 +35,11 @@ public sealed class AgentApiTests : IAsyncLifetime
     [Fact]
     public async Task A_file_that_cannot_be_used_and_a_tool_that_does_not_exist_are_reported()
     {
-        Agent("typo", "tools: [read_file, red_file]");
+        // A custom tool and the tools of an MCP server are tools an agent may name too.
+        Agent("typo", "tools: [read_file, red_file, lookup, files__*]");
+        Directory.CreateDirectory(Path.Combine(_host.Paths.ToolsDirectory, "lookup"));
+        File.WriteAllText(Path.Combine(_host.Paths.ToolsDirectory, "lookup", "TOOL.md"), "---\nname: lookup\n---\n");
+        File.WriteAllText(_host.Paths.McpFile, "servers:\n  files:\n    command: a\n");
         Directory.CreateDirectory(Path.Combine(_host.Paths.AgentsDirectory, "broken"));
         File.WriteAllText(Path.Combine(_host.Paths.AgentsDirectory, "broken", "AGENT.md"), "no front matter");
 
@@ -45,6 +49,7 @@ public sealed class AgentApiTests : IAsyncLifetime
         Assert.Equal(
             [("broken", "must start with a ---"), ("typo", "red_file")],
             list.Problems.OrderBy(problem => problem.Folder).Select(problem => (problem.Folder, Part(problem.Reason, "must start with a ---", "red_file"))));
+        Assert.EndsWith("ignored: red_file.", list.Problems.Single(problem => problem.Folder == "typo").Reason);
     }
 
     [Fact]

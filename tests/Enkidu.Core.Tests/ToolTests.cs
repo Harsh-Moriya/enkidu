@@ -156,9 +156,17 @@ public sealed class ToolTests : IDisposable
         finally
         {
             // Taken down one by one, as a loop of links defeats deleting the folder that holds them.
+            // On Linux a link is a file, and one whose target was taken down first cannot be deleted as a folder.
             foreach (var link in links.Where(link => new DirectoryInfo(link).LinkTarget is not null))
             {
-                Directory.Delete(link);
+                if (OperatingSystem.IsWindows())
+                {
+                    Directory.Delete(link);
+                }
+                else
+                {
+                    File.Delete(link);
+                }
             }
 
             Directory.Delete(elsewhere, recursive: true);

@@ -72,6 +72,8 @@ public static class AgentLibrary
                 ReadFolder(paths, space.Name, found, problems);
             }
 
+            found = FrontMatter.WithUniqueIds(
+                found, agent => agent.Id, agent => agent.QualifiedName, FileName, (folder, reason) => problems.Add(new AgentProblem(folder, reason)));
             var lead = found.FirstOrDefault(agent => agent.IsOrchestrator) ?? AgentDefinition.BuiltIn;
             return new AgentScan([lead, .. found.Where(agent => !agent.IsOrchestrator)], problems);
         }
@@ -107,7 +109,7 @@ public static class AgentLibrary
     }
 
     /// <summary>Why a file with this text would be left out; null when it would be read.</summary>
-    internal static string? Problem(string? space, string name, string text) => Load(space, name, text, [], out _).Problem;
+    internal static string? Problem(string? space, string name, string text) => Load(space, name, text, out _).Problem;
 
     /// <summary>The front matter of a new lead agent's file.</summary>
     internal static string OrchestratorTemplate() =>
@@ -144,7 +146,7 @@ public static class AgentLibrary
         try
         {
             var text = SharedFile.ReadAllText(file);
-            var (agent, reason) = Load(space, name, text, found, out var addId);
+            var (agent, reason) = Load(space, name, text, out var addId);
             if (agent is null)
             {
                 problems.Add(new AgentProblem(folder, reason!));
@@ -164,9 +166,8 @@ public static class AgentLibrary
         }
     }
 
-    // The agent, or what is wrong with the file. An id that is missing, or that an earlier agent already has, is made new.
-    private static (AgentDefinition? Agent, string? Problem) Load(
-        string? space, string name, string text, List<AgentDefinition> earlier, out bool addId)
+    // The agent, or what is wrong with the file. An id that is missing is made new.
+    private static (AgentDefinition? Agent, string? Problem) Load(string? space, string name, string text, out bool addId)
     {
         addId = false;
         if (FrontMatter.Split(text) is not { } parts)
@@ -195,7 +196,7 @@ public static class AgentLibrary
             return (null, $"A space cannot have an agent named {AgentDefinition.OrchestratorName}. Give it another name, and name it with lead: in {SpaceLibrary.FileName}.");
         }
 
-        if (FrontMatter.Identify(front!.Id, id => earlier.Any(agent => agent.Id == id)) is not { } identity)
+        if (FrontMatter.Identify(front!.Id) is not { } identity)
         {
             return (null, $"The id \"{front.Id}\" is not a GUID. Remove it and Enkidu adds one.");
         }

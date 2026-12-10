@@ -53,6 +53,8 @@ public static class SpaceLibrary
                 }
             }
 
+            found = FrontMatter.WithUniqueIds(
+                found, space => space.Id, space => space.Name, FileName, (folder, reason) => problems.Add(new SpaceProblem(folder, reason)));
             return new SpaceScan(found, problems);
         }
     }
@@ -62,14 +64,14 @@ public static class SpaceLibrary
         id is { } wanted ? Scan(paths).Spaces.FirstOrDefault(space => space.Id == wanted) : null;
 
     /// <summary>Why a file with this text would be left out; null when it would be read.</summary>
-    internal static string? Problem(string name, string text) => Load(name, text, [], out _).Problem;
+    internal static string? Problem(string name, string text) => Load(name, text, out _).Problem;
 
     private static void Read(string name, string file, List<SpaceDefinition> found, List<SpaceProblem> problems)
     {
         try
         {
             var text = SharedFile.ReadAllText(file);
-            var (space, reason) = Load(name, text, found, out var addId);
+            var (space, reason) = Load(name, text, out var addId);
             if (space is null)
             {
                 problems.Add(new SpaceProblem(name, reason!));
@@ -90,8 +92,7 @@ public static class SpaceLibrary
     }
 
     // The space, or what is wrong with the file.
-    private static (SpaceDefinition? Space, string? Problem) Load(
-        string name, string text, List<SpaceDefinition> earlier, out bool addId)
+    private static (SpaceDefinition? Space, string? Problem) Load(string name, string text, out bool addId)
     {
         addId = false;
         if (FrontMatter.Split(text) is not { } parts)
@@ -115,7 +116,7 @@ public static class SpaceLibrary
             return (null, problem);
         }
 
-        if (FrontMatter.Identify(front!.Id, id => earlier.Any(space => space.Id == id)) is not { } identity)
+        if (FrontMatter.Identify(front!.Id) is not { } identity)
         {
             return (null, $"The id \"{front.Id}\" is not a GUID. Remove it and Enkidu adds one.");
         }

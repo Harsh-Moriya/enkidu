@@ -29,20 +29,31 @@ internal static partial class FrontMatter
 
     public static string OneLine(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
+    /// <summary>The id a file records, or a new one to write into it when it records none; null when what it records is not a GUID.</summary>
+    public static (Guid Id, bool IsNew)? Identify(string? written) =>
+        string.IsNullOrWhiteSpace(written) ? (Guid.CreateVersion7(), true)
+        : Guid.TryParse(written, out var id) ? (id, false)
+        : null;
+
     /// <summary>
-    /// The id a file records, or a new one to write into it when it records none or an earlier file has the same one;
-    /// null when what it records is not a GUID.
+    /// The ones whose id no other has. Each of the rest is reported with the folders that share its id and left out, so
+    /// that neither a folder nor a copy of it takes the other's chats.
     /// </summary>
-    public static (Guid Id, bool IsNew)? Identify(string? written, Func<Guid, bool> taken)
+    /// <param name="folder">How a problem names the folder.</param>
+    /// <param name="report">Told of each folder left out, and why.</param>
+    public static List<T> WithUniqueIds<T>(
+        IReadOnlyList<T> found, Func<T, Guid> id, Func<T, string> folder, string fileName, Action<string, string> report)
     {
-        if (string.IsNullOrWhiteSpace(written))
+        var shared = found.GroupBy(id).Where(group => group.Count() > 1).ToDictionary(group => group.Key, group => group.Select(folder).ToList());
+        foreach (var item in found.Where(item => shared.ContainsKey(id(item))))
         {
-            return (Guid.CreateVersion7(), true);
+            var others = string.Join(", ", shared[id(item)].Where(name => name != folder(item)));
+            report(
+                folder(item),
+                $"Its id is also in the {fileName} of {others}, as when a folder is copied, so neither is used. Remove the id line from the copy, and Enkidu gives it a new one.");
         }
 
-        return Guid.TryParse(written, out var id)
-            ? taken(id) ? (Guid.CreateVersion7(), true) : (id, false)
-            : null;
+        return [.. found.Where(item => !shared.ContainsKey(id(item)))];
     }
 
     /// <summary>The text with the id added to its block, or filled in. Everything else stays as the user wrote it.</summary>

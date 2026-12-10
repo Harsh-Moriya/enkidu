@@ -131,6 +131,13 @@ public sealed class ClaudeCodeModel(
 
             if (!ended)
             {
+                if (failureText is null)
+                {
+                    // The error output is read on its own, and may still be arriving when the reply output ends.
+                    using var drained = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await process.WaitForExitAsync(drained.Token).ContinueWith(_ => { }, TaskScheduler.Default);
+                }
+
                 throw failureText is null
                     ? new ModelException(TurnErrorCodes.ProviderError, "The claude program ended without a reply.", Tail(errors))
                     : Failure(null, failureText);

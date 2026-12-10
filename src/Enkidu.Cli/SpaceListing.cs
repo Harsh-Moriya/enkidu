@@ -8,7 +8,10 @@ internal static class SpaceListing
     /// <summary>What <c>/space</c> takes to start a chat in no space.</summary>
     public const string None = "none";
 
-    public static IEnumerable<string> Lines(SpaceList spaces)
+    /// <summary>A line for each space and each problem, cleared of what would steer the terminal, as the files are anyone's.</summary>
+    public static IEnumerable<string> Lines(SpaceList spaces) => Listed(spaces).Select(TerminalText.Clean);
+
+    private static IEnumerable<string> Listed(SpaceList spaces)
     {
         if (spaces.Items.Count == 0 && spaces.Problems.Count == 0)
         {

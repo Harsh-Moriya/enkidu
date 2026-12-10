@@ -91,24 +91,20 @@ public sealed class ConversationTitles(
 
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
             limit.CancelAfter(TimeLimit);
-            var excerpt = $"First message:\n{Cut(said, LongestExcerpt)}\n\nFirst reply:\n{Cut(replied, LongestExcerpt)}";
-            var request = new ModelRequest(modelId, Instruction, [new ModelMessage(MessageRoles.User, excerpt)], []);
-            var answer = new StringBuilder();
-            await foreach (var output in model.ReplyAsync(request, limit.Token))
-            {
-                if (output is ReplyText text)
-                {
-                    answer.Append(text.Text);
-                }
-                else if (output is ReplyEnd { Usage: { } used })
-                {
-                    usage?.Record(conversationId, turnId: null, UsagePurposes.Title, modelId, used);
-                }
-            }
+            said = Cut(said, LongestExcerpt);
+            replied = Cut(replied, LongestExcerpt);
+            var request = new ModelRequest(
+                modelId, Instruction, [new ModelMessage(MessageRoles.User, $"First message:\n{said}\n\nFirst reply:\n{replied}")], []);
 
-            if (Clean(answer.ToString()) is { } title)
+            // A cheap model asked not to reason now and then titles a chat in a language of its own, such as Chinese for an
+            // English chat. Such a title is asked for once more and otherwise left, so that the next reply tries again.
+            for (var attempt = 0; attempt < 2; attempt++)
             {
-                library.NameIfUnnamed(conversationId, title);
+                if (Clean(await AskAsync(conversationId, request, limit.Token)) is { } title && WrittenAs(title, said + replied))
+                {
+                    library.NameIfUnnamed(conversationId, title);
+                    return;
+                }
             }
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
@@ -126,6 +122,40 @@ public sealed class ConversationTitles(
             }
         }
     }
+
+    private async Task<string> AskAsync(Guid conversationId, ModelRequest request, CancellationToken cancellationToken)
+    {
+        var answer = new StringBuilder();
+        await foreach (var output in model.ReplyAsync(request, cancellationToken))
+        {
+            if (output is ReplyText text)
+            {
+                answer.Append(text.Text);
+            }
+            else if (output is ReplyEnd { Usage: { } used })
+            {
+                usage?.Record(conversationId, turnId: null, UsagePurposes.Title, modelId, used);
+            }
+        }
+
+        return answer.ToString();
+    }
+
+    /// <summary>Whether every letter of the title is of a writing system the chat uses too.</summary>
+    internal static bool WrittenAs(string title, string chat)
+    {
+        var used = chat.EnumerateRunes().Where(Rune.IsLetter).Select(WritingOf).ToHashSet();
+        return title.EnumerateRunes().Where(Rune.IsLetter).All(letter => used.Contains(WritingOf(letter)));
+    }
+
+    // Latin with its accents is one writing system, and so are Chinese, Japanese and Korean, which mix their letters. Each
+    // other one is told apart by its block of 256 code points, which keeps neighbours such as Greek and Cyrillic apart.
+    private static int WritingOf(Rune letter) => letter.Value switch
+    {
+        < 0x250 or (>= 0x1E00 and < 0x1F00) => -1,
+        (>= 0x2E80 and < 0xA000) or (>= 0xAC00 and < 0xD7B0) or (>= 0xF900 and < 0xFB00) or (>= 0xFF00 and < 0xFFF0) or >= 0x20000 => -2,
+        var value => value >> 8,
+    };
 
     // Never inside a character that takes two UTF-16 units.
     private static string Cut(string text, int most)

@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
@@ -29,6 +30,40 @@ public sealed class ConversationTitlesTests : IDisposable
     [InlineData("...")]
     public void An_answer_with_nothing_in_it_is_no_title(string answer) => Assert.Null(ConversationTitles.Clean(answer));
 
+    [Theory]
+    [InlineData("MCP servers README", "Read the README of the servers repository.", true)]
+    [InlineData("Café à Paris", "Where can I get a coffee in Paris?", true)]
+    [InlineData("MCP参考服务器仓库概览", "Read the README of the servers repository.", false)]
+    [InlineData("Model Context Protocol参考服务器", "Read the README of the servers repository.", false)]
+    [InlineData("南瓜の焼き方", "かぼちゃを焼くには? 南瓜", true)]
+    [InlineData("호박 굽기", "호박을 어떻게 굽나요?", true)]
+    [InlineData("Как запечь тыкву", "Как запечь тыкву в духовке?", true)]
+    [InlineData("Roasting a pumpkin", "Как запечь тыкву в духовке?", false)]
+    [InlineData("Как запечь тыкву", "Πώς ψήνω κολοκύθα;", false)]
+    [InlineData("2024: 🎃 #1", "Как запечь тыкву?", true)]
+    public void A_title_is_kept_only_in_a_writing_system_the_chat_uses(string title, string chat, bool kept) =>
+        Assert.Equal(kept, ConversationTitles.WrittenAs(title, chat));
+
+    [Theory]
+    [InlineData(new[] { "MCP参考服务器仓库", "MCP servers README" }, "MCP servers README", 2)]
+    [InlineData(new[] { "MCP参考服务器仓库", "MCP服务器" }, null, 2)]
+    [InlineData(new[] { "MCP servers README", "unused" }, "MCP servers README", 1)]
+    public async Task A_title_in_a_writing_system_the_chat_does_not_use_is_asked_for_once_more(string[] answers, string? title, int asked)
+    {
+        var model = new AnswersInTurn(answers);
+        var chat = _store.Conversations.Create(spaceId: null);
+        var turn = _store.Conversations.PostMessage(chat.Id, "Read the README of the servers repository.")!.TurnId;
+        _store.Conversations.CompleteTurn(
+            chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "It holds the reference MCP servers."), usage: null);
+        var titles = new ConversationTitles(_store.Library, model, "p:cheap", (_, error) => throw error);
+
+        titles.Request(chat.Id);
+        await titles.IdleAsync();
+
+        Assert.Equal(title, _store.Library.Summary(chat.Id)!.Title);
+        Assert.Equal(asked, model.Asked);
+    }
+
     [Fact]
     public void A_long_title_is_cut_and_never_inside_a_character()
     {
@@ -59,5 +94,18 @@ public sealed class ConversationTitlesTests : IDisposable
             connection.QuerySingle<(string, string, long, long, Guid?)>(
                 "SELECT purpose, model, input_tokens, cached_tokens, turn_id FROM usage"));
         Assert.Equal("Greeting", _store.Library.Summary(chat.Id)!.Title);
+    }
+}
+
+// A model that gives the answers it was made with, one per request, whatever it is asked.
+file sealed class AnswersInTurn(string[] answers) : IChatModel
+{
+    public int Asked { get; private set; }
+
+    public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        yield return new ReplyText(answers[Asked++]);
+        yield return new ReplyEnd("stop", null);
     }
 }

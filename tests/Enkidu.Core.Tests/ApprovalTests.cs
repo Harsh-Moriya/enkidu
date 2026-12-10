@@ -52,7 +52,7 @@ public sealed class ApprovalTests : IAsyncLifetime
         var events = await _store.UntilEndOfAsync(id, turn);
 
         Assert.Equal((ApprovalOutcome.Recorded, ApprovalOutcome.AlreadyResolved), (first, second));
-        Assert.Equal((turn, "call-1", "act", "Act on call-1"), (asked.TurnId, asked.CallId, asked.Tool, asked.Summary));
+        Assert.Equal((turn, "call-1", "act", "Act on call-1", true), (asked.TurnId, asked.CallId, asked.Tool, asked.Summary, asked.CanGrant));
         Assert.Equal(
             [EventTypes.ToolStarted, EventTypes.ApprovalRequested, EventTypes.ApprovalResolved, EventTypes.ToolCompleted],
             events.Select(e => e.Type).SkipWhile(type => type != EventTypes.ToolStarted).Take(4));
@@ -86,7 +86,7 @@ public sealed class ApprovalTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_call_that_is_always_asked_about_is_asked_even_where_the_tool_is_allowed_for_the_chat()
+    public async Task A_call_that_is_always_asked_about_is_asked_every_time_and_cannot_allow_the_tool_for_the_chat()
     {
         var model = new ListedModel([Act("call-1"), Act("call-2"), End], Says("Done."));
         var runner = Runner(model, mustAsk: true, askEvenIfGranted: true);
@@ -94,14 +94,17 @@ public sealed class ApprovalTests : IAsyncLifetime
         var turn = Post(runner, id);
         var first = await UntilAskedAsync(id);
 
+        // An answer that would allow the tool for the chat is taken as a plain yes, as it would allow the tool's other calls.
         Approvals.Answer(id, first.ApprovalId, ApprovalAnswers.YesForChat);
         var requests = 0;
         var asked = await _store.UntilAsync(id, e => e.Type == EventTypes.ApprovalRequested && ++requests == 2);
         var second = TemporaryStore.Data<ApprovalRequestedData>(asked[^1]);
         Approvals.Answer(id, second.ApprovalId, ApprovalAnswers.Yes);
-        await _store.UntilEndOfAsync(id, turn);
+        var events = await _store.UntilEndOfAsync(id, turn);
 
-        Assert.True(Conversations.HasGrant(id, "act"));
+        Assert.False(first.CanGrant);
+        Assert.False(Conversations.HasGrant(id, "act"));
+        Assert.All(events.Where(e => e.Type == EventTypes.ApprovalResolved), e => Assert.False(TemporaryStore.Data<ApprovalResolvedData>(e).ForChat));
         Assert.Equal("call-2", second.CallId);
         Assert.Equal(2, _ran.Count);
     }

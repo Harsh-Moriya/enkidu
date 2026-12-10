@@ -133,16 +133,28 @@ public sealed record ContextCompactedData(Guid? TurnId, int Turns, int TokensBef
 /// <param name="Compacted">False when there was nothing to summarize.</param>
 public sealed record CompactResult(bool Compacted, int Turns, int TokensBefore, int TokensAfter);
 
+/// <param name="TurnId">The turn that handed the work over.</param>
+/// <param name="CallId">The call that handed it over.</param>
+/// <param name="ConversationId">The linked chat the work is done in.</param>
+/// <param name="Agent">Who does it.</param>
+/// <param name="Space">Where it is done, if in a space.</param>
+/// <param name="Kind">A hand-off or a sub-agent, one of the conversation kinds.</param>
+public sealed record HandOffStartedData(
+    Guid TurnId, string CallId, Guid ConversationId, string Agent, string? Space, string Kind = ConversationKinds.HandOff);
+
 /// <param name="ApprovalId">What an answer names.</param>
 /// <param name="TurnId">The turn that waits.</param>
 /// <param name="CallId">The call to be allowed.</param>
 /// <param name="Tool">The tool.</param>
 /// <param name="Summary">What the call would do, for the user to judge.</param>
-public sealed record HandOffStartedData(
-    Guid TurnId, string CallId, Guid ConversationId, string Agent, string? Space, string Kind = ConversationKinds.HandOff);
-
+/// <param name="Agent">Who asks, when the call is made in work handed over.</param>
+/// <param name="HandedTo">The chat the work was handed to, when the question is shown in the chat that handed it over.</param>
+/// <param name="CanGrant">
+/// Whether allowing the tool for the rest of the chat applies. A call that is asked about every time, such as a change to
+/// Enkidu's own folders, cannot be: an answer that says so is taken as a plain yes.
+/// </param>
 public sealed record ApprovalRequestedData(
-    Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary, string? Agent = null, Guid? HandedTo = null);
+    Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary, string? Agent = null, Guid? HandedTo = null, bool CanGrant = true);
 
 /// <param name="ApprovalId">The approval that is settled.</param>
 /// <param name="TurnId">The turn that waited.</param>

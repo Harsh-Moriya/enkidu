@@ -803,7 +803,9 @@ internal sealed class ChatSession(
     {
         await ShowRequestAsync(request);
         var span = request.Agent is null ? "chat" : FromSubAgent(request) ? "sub-agent" : "hand-off";
-        await screen.HintAsync($"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}");
+        await screen.HintAsync(request.CanGrant
+            ? $"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}"
+            : "y = yes, n = no (this is asked about every time)");
         while (true)
         {
             var typed = await answer(settled);
@@ -817,7 +819,7 @@ internal sealed class ChatSession(
             {
                 "y" or "yes" => ApprovalAnswers.Yes,
                 "n" or "no" => ApprovalAnswers.No,
-                "a" or "always" => ApprovalAnswers.YesForChat,
+                "a" or "always" when request.CanGrant => ApprovalAnswers.YesForChat,
                 _ => null,
             };
             if (decision is null)

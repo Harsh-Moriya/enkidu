@@ -22,7 +22,7 @@ public enum ApprovalOutcome
 /// <param name="policy">What the user's policy says about a tool for a turn's agent and space, as it stands now.</param>
 public sealed class ApprovalBroker(ConversationStore conversations, Func<string, TurnScope, Ruling> policy)
 {
-    private readonly ConcurrentDictionary<Guid, TaskCompletionSource<bool>> _waiting = new();
+    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<bool> Answer, bool CanGrant)> _waiting = new();
 
     /// <summary>Waits as long as it takes for an answer, if one is needed.</summary>
     /// <returns>Null when the call may go ahead, otherwise why not, written for the model.</returns>
@@ -45,14 +45,17 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
         var approvalId = Guid.CreateVersion7();
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Listed before anyone can hear of it, so that even the quickest answer finds it.
-        _waiting[approvalId] = answer;
+        _waiting[approvalId] = (answer, !intent.AskEvenIfGranted);
         try
         {
             // Work handed over says who is asking, as the question is read in another agent's chat.
             conversations.RequestApproval(
                 conversationId,
                 new ApprovalRequestedData(
-                    approvalId, turnId, call.Id, call.Name, intent.Summary, scope.Caller is null ? null : scope.Agent.QualifiedName));
+                    approvalId, turnId, call.Id, call.Name, intent.Summary, scope.Caller is null ? null : scope.Agent.QualifiedName)
+                {
+                    CanGrant = !intent.AskEvenIfGranted,
+                });
             return await answer.Task.WaitAsync(cancellationToken) ? null : "The user declined this call.";
         }
         finally
@@ -67,10 +70,17 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
     /// <param name="answer">One of <see cref="ApprovalAnswers"/>.</param>
     public ApprovalOutcome Answer(Guid conversationId, Guid approvalId, string answer)
     {
-        var outcome = conversations.AnswerApproval(conversationId, approvalId, answer);
-        if (outcome == ApprovalOutcome.Recorded && _waiting.TryGetValue(approvalId, out var waiting))
+        // A grant would allow the tool's other calls for the rest of the chat, which a question asked every time never offers.
+        var known = _waiting.TryGetValue(approvalId, out var waiting);
+        if (known && !waiting.CanGrant && answer == ApprovalAnswers.YesForChat)
         {
-            waiting.TrySetResult(answer != ApprovalAnswers.No);
+            answer = ApprovalAnswers.Yes;
+        }
+
+        var outcome = conversations.AnswerApproval(conversationId, approvalId, answer);
+        if (outcome == ApprovalOutcome.Recorded && known)
+        {
+            waiting.Answer.TrySetResult(answer != ApprovalAnswers.No);
         }
 
         return outcome;

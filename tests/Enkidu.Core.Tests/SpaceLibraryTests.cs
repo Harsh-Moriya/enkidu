@@ -28,17 +28,18 @@ public sealed class SpaceLibraryTests : IDisposable
     }
 
     [Fact]
-    public void A_copied_space_is_given_an_id_of_its_own()
+    public void Spaces_that_share_an_id_are_both_left_out_and_reported()
     {
         var id = Guid.CreateVersion7();
         Space("first", $"id: {id}\ndescription: One.\n");
         Space("second", $"id: {id}\ndescription: Two.\n");
+        Space("third", "description: Three.\n");
 
-        var spaces = SpaceLibrary.Scan(_home.Paths).Spaces;
+        var scan = SpaceLibrary.Scan(_home.Paths);
 
-        Assert.Equal(id, spaces[0].Id);
-        Assert.NotEqual(id, spaces[1].Id);
-        Assert.Equal(spaces[1].Id, SpaceLibrary.Scan(_home.Paths).Spaces[1].Id);
+        Assert.Equal(["third"], scan.Spaces.Select(space => space.Name));
+        Assert.Equal(["first", "second"], scan.Problems.Select(problem => problem.Folder));
+        Assert.StartsWith("Its id is also in the SPACE.md of second, as when a folder is copied", scan.Problems[0].Reason);
     }
 
     [Theory]

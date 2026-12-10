@@ -476,7 +476,7 @@ Search before you answer. Give every claim a link, and say so when you found non
 
 | Field | Meaning |
 |---|---|
-| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a chat stays with its agent when you rename the folder. Leave it as it is. A folder copied with its `id` is given a new one |
+| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a chat stays with its agent when you rename the folder. Leave it as it is. If you copy a folder, remove the `id` line from the copy: until then neither folder is used, and `enkidu agents` names both, so that the copy cannot take the original's chats |
 | `name` | Required, and the same as the folder's name: lowercase letters, digits and single hyphens, up to 64 characters |
 | `description` | Required, one line of up to 1024 characters |
 | `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
@@ -545,7 +545,7 @@ Run the tests before saying a change works.
 
 | Field | Meaning |
 |---|---|
-| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a chat stays in its space when you rename the folder |
+| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a chat stays in its space when you rename the folder. If you copy a folder, remove the `id` line from the copy: until then neither space is used, and `enkidu spaces` names both |
 | `name` | Required, and the same as the folder's name: lowercase letters, digits and single hyphens, up to 64 characters. `none` is taken |
 | `description` | Required, one line of up to 1024 characters. Say what work belongs there |
 | `lead` | Optional. The agent that answers a chat of the space that names no other: one of the space's agents or one of yours. Without it, `enkidu` |

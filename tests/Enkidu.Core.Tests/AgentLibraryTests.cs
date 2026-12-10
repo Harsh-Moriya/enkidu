@@ -1,4 +1,5 @@
 using Enkidu.Core.Agents;
+using Enkidu.Core.Spaces;
 
 namespace Enkidu.Core.Tests;
 
@@ -127,21 +128,32 @@ public sealed class AgentLibraryTests : IDisposable
     }
 
     [Fact]
-    public void A_copied_folder_with_the_same_id_is_given_a_new_one_and_the_first_keeps_its_own()
+    public void Folders_that_share_an_id_are_both_left_out_until_it_is_removed_from_one()
     {
         var id = Guid.CreateVersion7();
-        var original = Agent("a-writer", $"---\nid: {id}\nname: a-writer\ndescription: Writes.\n---\n");
-        var copy = Agent("b-writer", $"---\nid: {id}\nname: b-writer\ndescription: Writes.\n---\n");
+        // The copy sorts first, and would otherwise take the original's id and chats.
+        Agent("writer", $"---\nid: {id}\nname: writer\ndescription: Writes.\n---\n");
+        var copy = Agent("a-writer", $"---\nid: {id}\nname: a-writer\ndescription: Writes.\n---\n");
+        Agent("billing-writer", $"---\nid: {id}\nname: billing-writer\ndescription: Writes.\n---\n", space: "billing");
 
-        var agents = AgentLibrary.Scan(_home.Paths).Agents;
+        var scan = AgentLibrary.ScanAll(_home.Paths);
 
-        Assert.Equal(id, agents.Single(agent => agent.Name == "a-writer").Id);
-        var changed = agents.Single(agent => agent.Name == "b-writer").Id;
-        Assert.NotEqual(id, changed);
-        Assert.Equal($"---\nid: {changed}\nname: b-writer\ndescription: Writes.\n---\n", File.ReadAllText(copy));
-        Assert.Contains($"id: {id}", File.ReadAllText(original));
-        // Read again, the copy keeps the id it was given.
-        Assert.Equal(changed, AgentLibrary.Scan(_home.Paths).Agents.Single(agent => agent.Name == "b-writer").Id);
+        Assert.DoesNotContain(scan.Agents, agent => agent.Id == id);
+        Assert.Equal(["a-writer", "billing:billing-writer", "writer"], scan.Problems.Select(problem => problem.Folder).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            "Its id is also in the AGENT.md of writer, billing:billing-writer, as when a folder is copied, so neither is used. Remove the id line from the copy, and Enkidu gives it a new one.",
+            scan.Problems.Single(problem => problem.Folder == "a-writer").Reason);
+        // Nothing is written until the user says which is the copy.
+        Assert.Contains($"id: {id}", File.ReadAllText(copy));
+
+        File.WriteAllText(copy, "---\nid:\nname: a-writer\ndescription: Writes.\n---\n");
+        Directory.Delete(Path.Combine(_home.Paths.AgentsDirectoryOf("billing"), "billing-writer"), recursive: true);
+        var agents = AgentLibrary.ScanAll(_home.Paths).Agents;
+
+        Assert.Equal(id, agents.Single(agent => agent.Name == "writer").Id);
+        var given = agents.Single(agent => agent.Name == "a-writer").Id;
+        Assert.NotEqual(id, given);
+        Assert.Equal($"---\nid: {given}\nname: a-writer\ndescription: Writes.\n---\n", File.ReadAllText(copy));
     }
 
     [Fact]
@@ -225,9 +237,16 @@ public sealed class AgentLibraryTests : IDisposable
         Assert.Equal("author", AgentLibrary.Resolve(_home.Paths, before).Name);
     }
 
-    private string Agent(string folder, string content)
+    private string Agent(string folder, string content, string? space = null)
     {
-        var directory = Path.Combine(_home.Paths.AgentsDirectory, folder);
+        if (space is not null)
+        {
+            var spaceFolder = Path.Combine(_home.Paths.SpacesDirectory, space);
+            Directory.CreateDirectory(spaceFolder);
+            File.WriteAllText(Path.Combine(spaceFolder, SpaceLibrary.FileName), $"---\nname: {space}\ndescription: A space.\n---\n");
+        }
+
+        var directory = Path.Combine(_home.Paths.AgentsDirectoryOf(space), folder);
         Directory.CreateDirectory(directory);
         var file = Path.Combine(directory, AgentLibrary.FileName);
         File.WriteAllText(file, content);

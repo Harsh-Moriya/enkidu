@@ -90,7 +90,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var openRouter = OpenRouterAddress(environment, logger);
             List<Tool> tools =
             [
-                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectory),
+                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
                 WriteFileTool.Create(paths),
                 EditFileTool.Create(paths),
                 ShellTool.Create(secrets),

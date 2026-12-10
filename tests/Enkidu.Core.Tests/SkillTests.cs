@@ -157,15 +157,22 @@ public sealed class SkillTests : IDisposable
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(elsewhere, "private");
         var registry = new ToolRegistry(
-            [ReadFileTool.Create(_home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory, _home.Paths.SkillsDirectory)],
+            [ReadFileTool.Create(_home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory, _home.Paths.SkillsDirectoryOf)],
             new Secrets(_home.Paths, _ => null),
             _home.Paths.ToolOutputDirectory);
+        // A space's skills are read without asking in a chat of that space, and asked about from anywhere else.
+        var spaced = Path.Combine(_home.Paths.SkillsDirectoryOf("billing"), "invoice", "notes.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(spaced)!);
+        File.WriteAllText(spaced, "notes");
 
         var read = await registry.RunAsync(Call("read_file", $$"""{"path":{{System.Text.Json.JsonSerializer.Serialize(script)}}}"""), new ToolContext(null), Guid.NewGuid(), Record, Cancellation);
         await registry.RunAsync(Call("read_file", $$"""{"path":{{System.Text.Json.JsonSerializer.Serialize(elsewhere)}}}"""), new ToolContext(null), Guid.NewGuid(), Record, Cancellation);
+        var inSpace = await registry.RunAsync(Call("read_file", $$"""{"path":{{System.Text.Json.JsonSerializer.Serialize(spaced)}}}"""), new ToolContext(null, Space: "billing"), Guid.NewGuid(), Record, Cancellation);
+        await registry.RunAsync(Call("read_file", $$"""{"path":{{System.Text.Json.JsonSerializer.Serialize(spaced)}}}"""), new ToolContext(null, Space: "other"), Guid.NewGuid(), Record, Cancellation);
+        await registry.RunAsync(Call("read_file", $$"""{"path":{{System.Text.Json.JsonSerializer.Serialize(script)}}}"""), new ToolContext(null, Space: "billing"), Guid.NewGuid(), Record, Cancellation);
 
-        Assert.Equal("steps", read.Output);
-        Assert.Equal([false, true], _asked.Select(intent => intent.MustAsk));
+        Assert.Equal(("steps", "notes"), (read.Output, inSpace.Output));
+        Assert.Equal([false, true, false, true, false], _asked.Select(intent => intent.MustAsk));
     }
 
     private void Skill(string folder, string content)

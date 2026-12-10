@@ -33,8 +33,9 @@ public static class UseServerTool
 
         var definition = new ToolDefinition(
             Name,
-            "Starts one of the user's MCP servers if it is not running and adds its tools to this conversation. The system prompt "
-            + "lists the servers. Call it before you need one, and then call the tools it returns by name.",
+            "Starts one of the user's MCP servers if it is not running and gives you its tools for the rest of this reply. The "
+            + "system prompt lists the servers. Call it before you need one, in each reply that needs it, and then call the tools "
+            + "it returns by name.",
             JsonElement.Parse(
                 $$"""
                 {
@@ -45,10 +46,13 @@ public static class UseServerTool
                   "required": ["name"]
                 }
                 """));
+        // The servers the user was asked to start. One that was running when it was looked at, and stopped while the user was
+        // being asked about loading it, is not started on that yes.
+        var asked = new HashSet<string>(StringComparer.Ordinal);
         return new Tool(
             definition,
-            (arguments, _) => Examine(Find(visible, arguments), servers),
-            (arguments, context, cancellationToken) => RunAsync(Find(visible, arguments), servers, context, cancellationToken));
+            (arguments, _) => Examine(Find(visible, arguments), servers, asked),
+            (arguments, context, cancellationToken) => RunAsync(Find(visible, arguments), servers, asked, context, cancellationToken));
     }
 
     private static McpServerDefinition Find(IReadOnlyList<McpServerDefinition> visible, JsonElement arguments)
@@ -58,13 +62,16 @@ public static class UseServerTool
             ?? throw new ToolException($"There is no MCP server named {name}. The servers are {string.Join(", ", visible.Select(server => server.Name))}.");
     }
 
-    private static ToolIntent Examine(McpServerDefinition server, McpServers servers)
+    private static ToolIntent Examine(McpServerDefinition server, McpServers servers, HashSet<string> asked)
     {
         var where = server.Space is null ? "" : $" (space: {server.Space})";
         if (servers.IsRunning(server))
         {
+            asked.Remove(server.Name);
             return new ToolIntent($"Load the tools of the MCP server {server.Name}{where}");
         }
+
+        asked.Add(server.Name);
 
         // Starting a program, or sending a key to an address, is asked about once for as long as the server runs.
         var text = server.IsLocal
@@ -78,8 +85,14 @@ public static class UseServerTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        McpServerDefinition server, McpServers servers, ToolContext context, CancellationToken cancellationToken)
+        McpServerDefinition server, McpServers servers, HashSet<string> asked, ToolContext context, CancellationToken cancellationToken)
     {
+        if (!asked.Contains(server.Name) && !servers.IsRunning(server))
+        {
+            throw new ToolException(
+                $"The MCP server {server.Name} stopped while the user was being asked. Call {Name} with {server.Name} again to start it.");
+        }
+
         var described = await servers.StartAsync(server, cancellationToken);
         var tools = McpTool.Create(server, described, servers);
         context.AddTools?.Invoke(tools);

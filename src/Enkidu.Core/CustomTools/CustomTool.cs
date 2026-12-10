@@ -15,10 +15,11 @@ public static class CustomTool
 
     /// <param name="secrets">Whose names are kept out of the environment of the tool, except those it declares.</param>
     /// <param name="trusted">What the user has said may run.</param>
-    public static Tool Create(CustomToolDefinition tool, Secrets secrets, TrustedTools trusted) => new(
+    /// <param name="report">Told of each run, for the service log.</param>
+    public static Tool Create(CustomToolDefinition tool, Secrets secrets, TrustedTools trusted, Action<ProgramRun>? report = null) => new(
         new ToolDefinition(tool.Name, tool.Description, tool.Parameters),
         (arguments, _) => Examine(tool, arguments, trusted),
-        (arguments, context, cancellationToken) => RunAsync(tool, arguments, context, secrets, trusted, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(tool, arguments, context, secrets, trusted, report, cancellationToken));
 
     private static ToolIntent Examine(CustomToolDefinition tool, JsonElement arguments, TrustedTools trusted)
     {
@@ -55,6 +56,7 @@ public static class CustomTool
         ToolContext context,
         Secrets secrets,
         TrustedTools trusted,
+        Action<ProgramRun>? report,
         CancellationToken cancellationToken)
     {
         // Looked at again, as the files could have been changed while the user was being asked.
@@ -79,7 +81,7 @@ public static class CustomTool
 
         foreach (var name in tool.Secrets)
         {
-            info.Environment[name] = secrets.Find(name) ?? throw new ToolException(
+            info.Environment[name] = secrets.FromFile(name) ?? throw new ToolException(
                 $"The custom tool {tool.Name} needs the secret {name}, which is not set. Add a line {name}=<value> to secrets.env.");
         }
 
@@ -88,7 +90,25 @@ public static class CustomTool
             info.Environment["ENKIDU_WORKING_FOLDER"] = working;
         }
 
-        var (output, errors, exitCode) = await Processes.RunAsync(info, arguments.GetRawText(), tool.TimeoutSeconds, "tool", cancellationToken, apart: true);
+        var clock = Stopwatch.StartNew();
+        var outcome = "could not be started or was stopped at its time limit";
+        string output, errors;
+        int exitCode;
+        try
+        {
+            (output, errors, exitCode) = await Processes.RunAsync(info, arguments.GetRawText(), tool.TimeoutSeconds, "tool", cancellationToken, apart: true);
+            outcome = $"exit code {exitCode}";
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        finally
+        {
+            report?.Invoke(new ProgramRun("custom tool", tool.Name, tool.Space, outcome, clock.Elapsed));
+        }
+
         if (exitCode != 0)
         {
             throw new ToolException(

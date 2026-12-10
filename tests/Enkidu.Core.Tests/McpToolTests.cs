@@ -265,12 +265,35 @@ public sealed class McpToolTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_server_that_stops_between_the_look_and_the_yes_is_not_started_without_a_question()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, Cancellation);
+        var tool = UseServerTool.Create([server], _servers)!;
+        var arguments = JsonElement.Parse("""{"name":"stub"}""");
+
+        var intent = tool.Examine(arguments, new ToolContext(null));
+        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(server, "crash", JsonElement.Parse("{}"), Cancellation));
+        var refused = await Assert.ThrowsAsync<ToolException>(() => tool.RunAsync(arguments, new ToolContext(null), Cancellation));
+
+        Assert.False(intent.MustAsk);
+        Assert.Equal("The MCP server stub stopped while the user was being asked. Call use_server with stub again to start it.", refused.Message);
+        Assert.False(_servers.IsRunning(server));
+        // Looked at again, it is asked about, and that yes starts it.
+        Assert.True(tool.Examine(arguments, new ToolContext(null)).MustAsk);
+        await tool.RunAsync(arguments, new ToolContext(null), Cancellation);
+        Assert.True(_servers.IsRunning(server));
+    }
+
+    [Fact]
     public async Task Using_a_server_starts_it_and_a_server_that_is_not_there_is_named_with_the_ones_that_are()
     {
         var server = Define(StubMcp.Entry("stub"));
         var tool = UseServerTool.Create([server], _servers)!;
+        var arguments = JsonElement.Parse("""{"name":"stub"}""");
 
-        var output = await tool.RunAsync(JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null), Cancellation);
+        Assert.True(tool.Examine(arguments, new ToolContext(null)).MustAsk);
+        var output = await tool.RunAsync(arguments, new ToolContext(null), Cancellation);
 
         Assert.True(_servers.IsRunning(server));
         Assert.Contains("stub__add", output.Text);

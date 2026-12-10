@@ -253,6 +253,7 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.StartsWith("The MCP server stub stopped: ", failure.Message);
         Assert.EndsWith("Call use_server with stub to start it again.", failure.Message);
         Assert.False(_servers.IsRunning(server));
+        Assert.Equal((McpState.Failed, failure.Message), (_servers.StateOf(server).State, _servers.StateOf(server).Error));
         await _servers.StartAsync(server, Cancellation);
         Assert.Equal("echo: back", await TextAsync(server, "echo", new { text = "back" }));
     }
@@ -287,6 +288,53 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.False(_servers.IsRunning(server));
         await _servers.StartAsync(server, Cancellation);
         Assert.Equal("changed-value-000", await TextAsync(server, "environment", new { name = "KEY" }));
+    }
+
+    [Fact]
+    public async Task A_line_added_to_the_secrets_that_the_server_is_not_given_leaves_it_running()
+    {
+        var server = Define(StubMcp.Entry("stub", "    env:\n      KEY: ${STUB_KEY}\n"));
+        await _servers.StartAsync(server, Cancellation);
+
+        File.AppendAllText(_home.Paths.SecretsFile, "UNRELATED_KEY=unrelated-value-111\n");
+
+        Assert.True(_servers.IsRunning(server));
+    }
+
+    [Fact]
+    public async Task A_secret_set_only_outside_the_secrets_file_is_not_given_to_a_server()
+    {
+        Environment.SetEnvironmentVariable("ENKIDU_TEST_ONLY_OUTSIDE", "outside-value-222");
+        try
+        {
+            var server = Define(StubMcp.Entry("stub", "    env:\n      KEY: ${ENKIDU_TEST_ONLY_OUTSIDE}\n"));
+
+            var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, Cancellation));
+
+            Assert.Contains("needs the secret ENKIDU_TEST_ONLY_OUTSIDE, which is not set", failure.Message);
+            Assert.Equal((McpState.Failed, failure.Message), (_servers.StateOf(server).State, _servers.StateOf(server).Error));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("ENKIDU_TEST_ONLY_OUTSIDE", null);
+        }
+    }
+
+    [Fact]
+    public async Task Each_start_and_call_is_reported_with_how_it_ended_and_nothing_it_was_given()
+    {
+        List<ProgramRun> runs = [];
+        await using var servers = new McpServers(new Secrets(_home.Paths, _ => null), run => { lock (runs) { runs.Add(run); } });
+        var server = Define(StubMcp.Entry("stub"));
+
+        await servers.StartAsync(server, Cancellation);
+        await servers.CallAsync(server, "echo", Args(new { text = "private words" }), Cancellation);
+        await Assert.ThrowsAsync<ToolException>(() => servers.CallAsync(server, "fail", Args(new { }), Cancellation));
+
+        Assert.Equal(
+            [("MCP server", "stub", "started with"), ("MCP tool", "stub__echo", "answered"), ("MCP tool", "stub__fail", "reported an error")],
+            runs.Select(run => (run.Kind, run.Name, run.Outcome.StartsWith("started with", StringComparison.Ordinal) ? "started with" : run.Outcome)));
+        Assert.DoesNotContain(runs, run => run.Outcome.Contains("private", StringComparison.Ordinal));
     }
 
     [Fact]

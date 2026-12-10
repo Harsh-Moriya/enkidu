@@ -17,6 +17,8 @@ public sealed class CustomToolTests : IDisposable
     private readonly TrustedTools _trusted;
 
     /// <summary>What the user answers when asked: null is yes, otherwise the reason they give.</summary>
+    private readonly List<ProgramRun> _runs = [];
+
     private Func<ToolIntent, string?> Answer { get; set; } = _ => null;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -61,7 +63,7 @@ public sealed class CustomToolTests : IDisposable
     private IReadOnlyList<Tool> Tools(string? space = null) =>
     [
         .. CustomToolLibrary.Scan(_store.Paths, space, [])
-            .Tools.Select(tool => CustomTool.Create(tool, Secrets, _trusted)),
+            .Tools.Select(tool => CustomTool.Create(tool, Secrets, _trusted, _runs.Add)),
     ];
 
     private Task<ToolResult> CallAsync(string name, string arguments = """{"number":"INV-1"}""", string? space = null) =>
@@ -351,6 +353,10 @@ public sealed class CustomToolTests : IDisposable
         Assert.True(failed.Failed);
         Assert.StartsWith("The custom tool fails failed with exit code 3.\npartial", failed.Output);
         Assert.Contains("oops", failed.Output);
+        // The service log is told how each run ended, and nothing of what it wrote.
+        Assert.Equal(
+            [("custom tool", "warns", "exit code 0"), ("custom tool", "fails", "exit code 3")],
+            _runs.Select(run => (run.Kind, run.Name, run.Outcome)));
     }
 
     [Fact]
@@ -416,6 +422,7 @@ public sealed class CustomToolTests : IDisposable
         Assert.True(result.Failed);
         Assert.StartsWith("The tool was stopped after 1 second.", result.Output);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15));
+        Assert.Equal("could not be started or was stopped at its time limit", Assert.Single(_runs).Outcome);
     }
 
     [Fact]

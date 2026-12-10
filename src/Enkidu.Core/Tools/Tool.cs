@@ -74,5 +74,13 @@ public sealed record ToolImage(string MediaType, byte[] Data);
 /// <param name="Images">The images the model is shown with the output.</param>
 public sealed record ToolResult(string Output, bool Failed, IReadOnlyList<ToolImage>? Images = null);
 
+/// <summary>What the service log is told of a program it ran for the model: never the arguments or the output.</summary>
+/// <param name="Kind">What ran: a custom tool, a tool of an MCP server, or an MCP server starting.</param>
+/// <param name="Name">The tool's name, or the server's.</param>
+/// <param name="Space">The space it belongs to; null for one of everywhere.</param>
+/// <param name="Outcome">How it ended, such as the exit code.</param>
+/// <param name="Duration">How long it took.</param>
+public sealed record ProgramRun(string Kind, string Name, string? Space, string Outcome, TimeSpan Duration);
+
 /// <summary>Why a tool could not do what was asked, written for the model.</summary>
 public sealed class ToolException(string message) : Exception(message);

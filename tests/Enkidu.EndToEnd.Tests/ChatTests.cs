@@ -102,7 +102,7 @@ public sealed class ChatTests : IAsyncLifetime
         var chats = await Task.WhenAll(RunAsync("", []), RunAsync("", []));
         var stop = await RunAsync("", ["stop"]);
 
-        Assert.All(chats, chat => Assert.Equal(0, chat.ExitCode));
+        Assert.All(chats, chat => Assert.True(chat.ExitCode == 0, $"Exit code {chat.ExitCode}: {chat.Errors}"));
         Assert.Equal(0, stop.ExitCode);
     }
 

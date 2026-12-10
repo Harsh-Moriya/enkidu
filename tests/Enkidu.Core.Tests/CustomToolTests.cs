@@ -303,6 +303,57 @@ public sealed class CustomToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tool_whose_file_changed_since_the_reply_began_is_not_asked_about_or_run()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        var tools = Tools();
+        // The command the turn was given is no longer what the fingerprinted file says.
+        File.AppendAllText(Path.Combine(folder, "TOOL.md"), "\nedited");
+
+        var result = await new ToolRegistry([], Secrets, _store.ToolOutputDirectory).RunAsync(
+            new ToolCall("1", "lookup", """{"number":"INV-1"}"""),
+            new ToolContext(_work, Extra: tools),
+            Guid.NewGuid(),
+            (intent, _) =>
+            {
+                _asked.Add(intent);
+                return Task.FromResult<string?>(null);
+            },
+            Cancellation);
+
+        Assert.Equal(
+            "The TOOL.md of the custom tool lookup was changed during this reply, so it was not run. The new version can be called from the next message.",
+            result.Output);
+        Assert.Empty(_asked);
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
+    public async Task A_yes_in_one_chat_trusts_only_what_that_chat_was_shown()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        var arguments = JsonElement.Parse("""{"number":"INV-1"}""");
+        var first = Tools()[0];
+        var second = Tools()[0];
+
+        first.Examine(arguments, new ToolContext(_work));
+        // Another chat is asked about the folder as it is after a change, before the first chat's yes arrives.
+        File.WriteAllText(Path.Combine(folder, "helper.txt"), "changed");
+        second.Examine(arguments, new ToolContext(_work));
+        var refused = await Assert.ThrowsAsync<ToolException>(() => first.RunAsync(arguments, new ToolContext(_work), Cancellation));
+
+        Assert.Contains("changed while the user was being asked, so it was not run", refused.Message);
+        Assert.Null(_trusted.Find(null, "lookup"));
+        Assert.False(File.Exists(marker));
+        // The second chat's yes trusts what it was shown.
+        await second.RunAsync(arguments, new ToolContext(_work), Cancellation);
+        Assert.True(File.Exists(marker));
+        Assert.NotNull(_trusted.Find(null, "lookup"));
+    }
+
+    [Fact]
     public async Task A_call_without_a_required_argument_is_refused_before_anyone_is_asked()
     {
         Make("lookup", "Write-Output hi", "echo hi");
@@ -379,6 +430,22 @@ public sealed class CustomToolTests : IDisposable
         {
             Environment.SetEnvironmentVariable("ENKIDU_T_OTHER", null);
         }
+    }
+
+    [Fact]
+    public async Task Python_is_kept_from_writing_or_reading_compiled_files_in_the_tools_folder()
+    {
+        Make(
+            "python-like",
+            $"Write-Output \"[{Var("PYTHONDONTWRITEBYTECODE")}] [{Var("PYTHONPYCACHEPREFIX")}]\"",
+            $"echo \"[{Var("PYTHONDONTWRITEBYTECODE")}] [{Var("PYTHONPYCACHEPREFIX")}]\"");
+
+        var result = await CallAsync("python-like");
+
+        // The fingerprint leaves __pycache__ out, so a compiled file put there must never be what runs.
+        Assert.StartsWith($"[1] [{Path.Combine(Path.GetTempPath(), "enkidu-no-cache-")}", result.Output);
+        var prefix = result.Output.Trim()[5..^1];
+        Assert.False(Directory.Exists(prefix));
     }
 
     [Fact]

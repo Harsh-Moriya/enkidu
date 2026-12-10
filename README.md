@@ -410,7 +410,10 @@ servers:
     url: https://api.githubcopilot.com/mcp/
     headers:
       Authorization: Bearer ${GITHUB_TOKEN}
+      X-MCP-Readonly: "true"
 ```
+
+`X-MCP-Readonly` asks GitHub's server to offer only tools that read. With a read-only fine-grained token in `secrets.env` as `GITHUB_TOKEN`, the server offered 28 tools and a chat read a public repository's README through `github__get_file_contents`.
 
 | Field | Meaning |
 |---|---|

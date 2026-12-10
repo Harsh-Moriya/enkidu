@@ -243,7 +243,8 @@ public sealed class ClaudeCodeModelTests : IDisposable
     [Fact]
     public async Task A_program_that_says_nothing_for_too_long_is_given_up()
     {
-        var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Model(TimeSpan.FromSeconds(2)), Request("silent")));
+        // Long enough for a busy machine to start the program and let it write down who it is before it falls silent.
+        var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Model(TimeSpan.FromSeconds(5)), Request("silent")));
 
         Assert.Equal(TurnErrorCodes.ProviderTimeout, failure.Code);
         await AssertStoppedAsync(Record()["pid"]!.GetValue<int>());

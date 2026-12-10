@@ -7,7 +7,7 @@ Enkidu is in early development. You can chat in a terminal with language models 
 ## Requirements
 
 - Windows or Linux
-- [.NET SDK 10.0.300](https://dotnet.microsoft.com/download/dotnet/10.0) or a later feature band of .NET 10
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works
 - An [OpenRouter API key](https://openrouter.ai/keys). Replies are billed to it
 - Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
 

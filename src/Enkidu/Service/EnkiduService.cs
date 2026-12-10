@@ -105,7 +105,7 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(ManageTool.Create(editor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
-            var handOffs = new HandOffs(paths, conversations, id => turns.RunQueuedAsync(id), (id, turn) => turns.CancelAsync(id, turn));
+            var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.

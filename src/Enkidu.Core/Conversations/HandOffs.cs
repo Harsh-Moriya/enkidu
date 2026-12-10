@@ -14,9 +14,9 @@ public sealed record HandOffCall(Guid ConversationId, QueuedTurn Turn, TurnScope
 /// <summary>Has work done in a linked conversation, by another agent or a sub-agent, while the call that asked for it waits.</summary>
 /// <param name="paths">Where the agents and spaces are.</param>
 /// <param name="conversations">Where the linked conversation is made.</param>
-/// <param name="run">Answers what is queued in a conversation, and returns when nothing is.</param>
+/// <param name="run">Answers what is queued in a conversation, and returns when the given turn has ended.</param>
 /// <param name="cancel">Ends a turn early.</param>
-public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations, Func<Guid, Task> run, Func<Guid, Guid, Task> cancel)
+public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations, Func<Guid, Guid, Task> run, Func<Guid, Guid, Task> cancel)
 {
     /// <summary>
     /// How many hand-offs and sub-agents one message of the user can lead to, so that agents cannot pass work around
@@ -112,7 +112,7 @@ public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations,
     private async Task<(string Status, string? Reply, string? Error)> UntilDoneAsync(
         Guid conversationId, Guid turnId, CancellationToken cancellationToken)
     {
-        var done = run(conversationId);
+        var done = run(conversationId, turnId);
         try
         {
             await done.WaitAsync(cancellationToken);

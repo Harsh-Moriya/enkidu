@@ -38,6 +38,7 @@ public sealed class SpaceLibraryTests : IDisposable
 
         Assert.Equal(id, spaces[0].Id);
         Assert.NotEqual(id, spaces[1].Id);
+        Assert.Equal(spaces[1].Id, SpaceLibrary.Scan(_home.Paths).Spaces[1].Id);
     }
 
     [Theory]

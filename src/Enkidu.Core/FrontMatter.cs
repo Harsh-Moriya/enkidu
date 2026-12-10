@@ -51,10 +51,11 @@ internal static partial class FrontMatter
         var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
         var end = lines.FindIndex(1, line => line.TrimEnd() == Fence);
-        var blank = lines.FindIndex(1, end - 1, line => BlankId().IsMatch(line));
-        if (blank >= 0)
+        // A blank id is filled in, and one taken by an earlier file is replaced: a second id line would leave the file with two.
+        var written = lines.FindIndex(1, end - 1, line => IdLine().IsMatch(line));
+        if (written >= 0)
         {
-            lines[blank] = $"id: {id}";
+            lines[written] = $"id: {id}";
         }
         else
         {
@@ -64,8 +65,8 @@ internal static partial class FrontMatter
         return string.Join(newline, lines);
     }
 
-    [GeneratedRegex(@"^id\s*:\s*(""""|'')?\s*(#.*)?$")]
-    private static partial Regex BlankId();
+    [GeneratedRegex(@"^id\s*:")]
+    private static partial Regex IdLine();
 
     [GeneratedRegex("^[a-z0-9]+(-[a-z0-9]+)*$")]
     private static partial Regex NamePattern();

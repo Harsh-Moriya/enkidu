@@ -138,8 +138,10 @@ public sealed class AgentLibraryTests : IDisposable
         Assert.Equal(id, agents.Single(agent => agent.Name == "a-writer").Id);
         var changed = agents.Single(agent => agent.Name == "b-writer").Id;
         Assert.NotEqual(id, changed);
-        Assert.Contains($"id: {changed}", File.ReadAllText(copy));
+        Assert.Equal($"---\nid: {changed}\nname: b-writer\ndescription: Writes.\n---\n", File.ReadAllText(copy));
         Assert.Contains($"id: {id}", File.ReadAllText(original));
+        // Read again, the copy keeps the id it was given.
+        Assert.Equal(changed, AgentLibrary.Scan(_home.Paths).Agents.Single(agent => agent.Name == "b-writer").Id);
     }
 
     [Fact]

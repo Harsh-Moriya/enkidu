@@ -5,7 +5,10 @@ namespace Enkidu.Cli;
 /// <summary>How the agents are shown and found.</summary>
 internal static class AgentListing
 {
-    public static IEnumerable<string> Lines(AgentList agents)
+    /// <summary>A line for each agent and each problem, cleared of what would steer the terminal, as the files are anyone's.</summary>
+    public static IEnumerable<string> Lines(AgentList agents) => Listed(agents).Select(TerminalText.Clean);
+
+    private static IEnumerable<string> Listed(AgentList agents)
     {
         foreach (var agent in agents.Items)
         {

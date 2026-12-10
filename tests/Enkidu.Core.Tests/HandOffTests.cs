@@ -160,7 +160,7 @@ public sealed class HandOffTests : IAsyncLifetime
         Space("billing", "");
         var lead = AgentLibrary.Scan(_store.Paths).Agents[0];
         var call = new HandOffCall(Guid.CreateVersion7(), new QueuedTurn(Guid.CreateVersion7(), null, null, null, null, null), new TurnScope(lead), "1", "test:default");
-        var tool = DelegateTool.Create(_store.Paths, new HandOffs(_store.Paths, Conversations, _ => Task.CompletedTask, (_, _) => Task.CompletedTask));
+        var tool = DelegateTool.Create(_store.Paths, new HandOffs(_store.Paths, Conversations, (_, _) => Task.CompletedTask, (_, _) => Task.CompletedTask));
 
         var intent = tool.Examine(
             JsonElement.Parse("""{"space":"billing","task":"Check invoice 42.\nThen say why."}"""), new ToolContext(null, HandOff: call));
@@ -295,6 +295,30 @@ public sealed class HandOffTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_message_added_to_the_linked_chat_does_not_hold_up_the_caller()
+    {
+        Agent("writer");
+        var model = new HeldModel(Delegate("1", agent: "writer", task: "work"));
+        var runner = Runner(model);
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Conversations.PostMessage(id, "go")!.TurnId;
+        runner.Wake(id);
+        var events = await _store.UntilAsync(id, entry => entry.Type == EventTypes.HandOffStarted);
+        var child = TemporaryStore.Data<HandOffStartedData>(events[^1]).ConversationId;
+        await _store.UntilAsync(child, entry => entry.Type == EventTypes.TurnStarted);
+
+        // The user carries on in the linked chat while the handed work is still being done.
+        var extra = Conversations.PostMessage(child, "extra")!.TurnId;
+        runner.Wake(child);
+        model.Release.SetResult();
+        var ended = await _store.UntilEndOfAsync(id, turn);
+
+        Assert.Equal(TurnStatuses.Completed, TemporaryStore.Data<TurnCompletedData>(ended[^1]).Status);
+        Assert.EndsWith("The handed work is done.", Result(ended).Content);
+        Assert.Null(Conversations.Outcome(child, extra).Reply);
+    }
+
+    [Fact]
     public async Task Cancelling_the_caller_ends_the_handed_work_first()
     {
         Agent("writer");
@@ -322,7 +346,7 @@ public sealed class HandOffTests : IAsyncLifetime
     private TurnRunner Runner(IChatModel model)
     {
         var handOffs = new HandOffs(
-            _store.Paths, Conversations, id => _runner!.RunQueuedAsync(id), (id, turn) => _runner!.CancelAsync(id, turn));
+            _store.Paths, Conversations, (id, turn) => _runner!.RunUntilEndOfAsync(id, turn), (id, turn) => _runner!.CancelAsync(id, turn));
         return _runner = new TurnRunner(
             Conversations, _store.Agent(model, DelegateTool.Create(_store.Paths, handOffs)), "test:default", _ => { }, scopes: _store.ScopeFor);
     }
@@ -353,6 +377,34 @@ public sealed class HandOffTests : IAsyncLifetime
     private Guid IdOf(string name) => AgentLibrary.Scan(_store.Paths).Agents.Single(agent => agent.Name == name).Id;
 
     // Hands the work over, then never finishes answering it.
+    // Hands work over on "go", holds the handed turn until let go, never answers "extra", and ends the caller's reply.
+    private sealed class HeldModel(ModelOutput handOver) : IChatModel
+    {
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var last = request.Messages[^1];
+            if (last.Role == MessageRoles.Tool)
+            {
+                yield return new ReplyText("Done.");
+                yield return new ReplyEnd("stop", null);
+                yield break;
+            }
+
+            if (last.Content == "go")
+            {
+                yield return handOver;
+                yield return new ReplyEnd("tool_calls", null);
+                yield break;
+            }
+
+            await (last.Content == "extra" ? Task.Delay(Timeout.Infinite, cancellationToken) : Release.Task.WaitAsync(cancellationToken));
+            yield return new ReplyText("The handed work is done.");
+            yield return new ReplyEnd("stop", null);
+        }
+    }
+
     private sealed class StallingModel(ModelOutput handOver) : IChatModel
     {
         public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)

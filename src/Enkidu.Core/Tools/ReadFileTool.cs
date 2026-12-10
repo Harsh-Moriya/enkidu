@@ -29,14 +29,21 @@ public static class ReadFileTool
 
     /// <param name="ownDirectory">Read without asking, like the working folder: where long outputs are kept.</param>
     /// <param name="secretsDirectory">Where the secrets are kept: reading there is always asked about.</param>
-    /// <param name="skillsDirectory">Read without asking too, as skills refer to files beside them; null when there is none.</param>
-    public static Tool Create(string ownDirectory, string secretsDirectory, string? skillsDirectory = null)
+    /// <param name="skillsDirectoryOf">
+    /// The skills folder of a space, or of everywhere for null. The one of everywhere and the one of the chat's space are
+    /// read without asking too, as skills refer to files beside them. Null when there are none.
+    /// </param>
+    public static Tool Create(string ownDirectory, string secretsDirectory, Func<string?, string>? skillsDirectoryOf = null)
     {
-        string[] own = skillsDirectory is null ? [ownDirectory] : [ownDirectory, skillsDirectory];
+        string[] Own(ToolContext context) => skillsDirectoryOf is null
+            ? [ownDirectory]
+            : context.Space is { } space
+                ? [ownDirectory, skillsDirectoryOf(null), skillsDirectoryOf(space)]
+                : [ownDirectory, skillsDirectoryOf(null)];
         return new(
             Definition,
-            (arguments, context) => Examine(arguments, context, own, secretsDirectory),
-            (arguments, context, cancellationToken) => RunAsync(arguments, context, own, cancellationToken));
+            (arguments, context) => Examine(arguments, context, Own(context), secretsDirectory),
+            (arguments, context, cancellationToken) => RunAsync(arguments, context, Own(context), cancellationToken));
     }
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, string[] ownDirectories, string secretsDirectory)

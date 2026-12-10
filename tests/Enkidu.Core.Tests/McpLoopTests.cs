@@ -111,7 +111,9 @@ public sealed class McpLoopTests : IAsyncLifetime
         var events = await AnswerAsync(model, id);
 
         var result = TemporaryStore.Data<ToolCompletedData>(events.Single(e => e.Type == EventTypes.ToolCompleted));
-        Assert.Equal((true, "There is no tool named stub__echo."), (result.Failed, result.Content));
+        Assert.Equal(
+            (true, "There is no tool named stub__echo in this reply. A tool of an MCP server is given for one reply: call use_server with its server first."),
+            (result.Failed, result.Content));
     }
 
     [Theory]
@@ -161,7 +163,7 @@ public sealed class McpLoopTests : IAsyncLifetime
 
     private Guid Start(ListedModel model, Guid id)
     {
-        Tool[] tools = [ReadFileTool.Create(_store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectory)];
+        Tool[] tools = [ReadFileTool.Create(_store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf)];
         _runner = new TurnRunner(_store.Conversations, _store.Agent(model, tools), "test:default", _ => { }, scopes: _store.ScopeFor);
         var turn = _store.Conversations.PostMessage(id, "use the stub")!.TurnId;
         _runner.Wake(id);

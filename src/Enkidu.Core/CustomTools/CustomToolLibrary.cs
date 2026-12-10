@@ -13,6 +13,7 @@ namespace Enkidu.Core.CustomTools;
 /// <param name="Secrets">The names of the secrets it is given, and no others.</param>
 /// <param name="Folder">The tool's own folder, as a full path.</param>
 /// <param name="Space">The name of the space the tool belongs to; null for one that works everywhere.</param>
+/// <param name="Source">The text of <c>TOOL.md</c> it was read from, so that a later change to the file can be noticed.</param>
 public sealed record CustomToolDefinition(
     string Name,
     string Description,
@@ -21,7 +22,8 @@ public sealed record CustomToolDefinition(
     IReadOnlyList<string> Secrets,
     int TimeoutSeconds,
     string Folder,
-    string? Space = null);
+    string? Space = null,
+    string Source = "");
 
 /// <param name="Folder">The folder's name, with its space in front when it is a space's.</param>
 /// <param name="Reason">What is wrong with it.</param>
@@ -115,14 +117,15 @@ public static class CustomToolLibrary
             var shown = space is null ? name : $"{space}:{name}";
             try
             {
-                var (tool, reason) = Load(name, folder, SharedFile.ReadAllText(Path.Combine(folder, FileName)), reserved);
+                var text = SharedFile.ReadAllText(Path.Combine(folder, FileName));
+                var (tool, reason) = Load(name, folder, text, reserved);
                 if (tool is null)
                 {
                     problems.Add(new ToolProblem(shown, reason!));
                 }
                 else
                 {
-                    tools[name] = tool with { Space = space };
+                    tools[name] = tool with { Space = space, Source = text };
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
@@ -49,7 +50,10 @@ public sealed class ToolRegistry(IReadOnlyList<Tool> tools, Secrets secrets, str
             || (tools.FirstOrDefault(tool => tool.Definition.Name == call.Name)
                 ?? context.Extra?.FirstOrDefault(tool => tool.Definition.Name == call.Name)) is not { } tool)
         {
-            return Failure($"There is no tool named {call.Name}.");
+            // A server's tools are given for one reply, and a later one sees them only in the history.
+            return Failure(call.Name.Contains(McpConfig.Separator, StringComparison.Ordinal)
+                ? $"There is no tool named {call.Name} in this reply. A tool of an MCP server is given for one reply: call {UseServerTool.Name} with its server first."
+                : $"There is no tool named {call.Name}.");
         }
 
         JsonElement arguments;

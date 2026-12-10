@@ -13,7 +13,8 @@ public sealed record ToolFolder(string Hash, IReadOnlyList<string> Files, long B
 
     internal const long MostBytes = 10 * 1024 * 1024;
 
-    // Python writes these when it runs a script, so they would make the folder look changed after every call.
+    // Python writes these when the user runs a script, which would make the folder look changed. A tool's Python is kept
+    // from reading them, so they cannot change what runs.
     private const string CompiledFolder = "__pycache__";
 
     /// <summary>Reads the folder. The problem says why it cannot be a tool: too big, or holding a link to somewhere else.</summary>

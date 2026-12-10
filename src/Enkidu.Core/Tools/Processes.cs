@@ -4,7 +4,10 @@ using System.Text;
 
 namespace Enkidu.Core.Tools;
 
-/// <summary>Runs a program for a tool: what it wrote, how it ended, and everything it started stopped with it.</summary>
+/// <summary>
+/// Runs a program for a tool: what it wrote and how it ended. When it is stopped, at its time limit or by a cancel,
+/// everything it started is stopped with it; what it leaves running after it ends by itself is not.
+/// </summary>
 internal static class Processes
 {
     // What a program that has exited may still be writing, and how long its output is waited for.
@@ -111,7 +114,7 @@ internal static class Processes
         {
             process.Kill(entireProcessTree: true);
         }
-        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or AggregateException)
         {
             // It ended by itself in the meantime, or a part of it could not be reached.
         }

@@ -20,6 +20,12 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     }
 
     /// <summary>
+    /// The value a line of <c>secrets.env</c> gives the name, for a program the user named it for. Only the file counts, as
+    /// its values are the ones <see cref="Redact"/> knows.
+    /// </summary>
+    public string? FromFile(string name) => FindInFile(name);
+
+    /// <summary>
     /// The token as it is set now, so that a changed one applies to a running service.
     /// Stays <paramref name="last"/> while none can be read, such as when the file is being saved.
     /// </summary>

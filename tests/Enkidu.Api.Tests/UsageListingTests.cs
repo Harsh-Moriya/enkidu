@@ -22,6 +22,7 @@ public sealed class UsageListingTests
     [InlineData("d")]
     [InlineData("lately")]
     [InlineData("2026-13-01")]
+    [InlineData("99999999d")]
     public void Anything_else_is_no_start(string text) => Assert.Null(UsageListing.Since(text, Today));
 
     [Theory]
@@ -71,7 +72,7 @@ public sealed class UsageListingTests
         var agentLines = UsageListing.Lines(agents).ToArray();
 
         Assert.StartsWith($"Planning ({chat[^8..]})", chatLines[2]);
-        Assert.StartsWith($"(deleted chat) ({gone[^8..]})", chatLines[3]);
+        Assert.StartsWith($"(untitled or deleted chat) ({gone[^8..]})", chatLines[3]);
         Assert.StartsWith($"(removed agent {gone[^8..]})", agentLines[2]);
     }
 

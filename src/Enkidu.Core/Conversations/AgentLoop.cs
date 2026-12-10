@@ -79,7 +79,6 @@ public sealed class AgentLoop(
             offered.Remove(ManageTool.Name);
         }
 
-        var definitions = tools.DefinitionsFor(offered, custom);
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
         var context = new ToolContext(
@@ -107,7 +106,7 @@ public sealed class AgentLoop(
         var cannotShrink = compactor is null;
         for (var step = 1; ; step++)
         {
-            definitions = tools.DefinitionsFor(offered, custom);
+            var definitions = tools.DefinitionsFor(offered, custom);
             if (!cannotShrink)
             {
                 window = window == 0 ? await compactor!.WindowAsync(modelId, cancellationToken) : window;

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
@@ -15,24 +16,31 @@ public static class CustomTool
 
     /// <param name="secrets">Whose names are kept out of the environment of the tool, except those it declares.</param>
     /// <param name="trusted">What the user has said may run.</param>
-    public static Tool Create(CustomToolDefinition tool, Secrets secrets, TrustedTools trusted) => new(
-        new ToolDefinition(tool.Name, tool.Description, tool.Parameters),
-        (arguments, _) => Examine(tool, arguments, trusted),
-        (arguments, context, cancellationToken) => RunAsync(tool, arguments, context, secrets, trusted, cancellationToken));
+    /// <param name="report">Told of each run, for the service log.</param>
+    public static Tool Create(CustomToolDefinition tool, Secrets secrets, TrustedTools trusted, Action<ProgramRun>? report = null)
+    {
+        // The fingerprint this turn's last question showed. Kept with the turn's own tool, so that a yes in one chat can only
+        // trust what that chat was shown, and null when the tool was trusted as it was looked at.
+        var shown = new StrongBox<string?>();
+        return new(
+            new ToolDefinition(tool.Name, tool.Description, tool.Parameters),
+            (arguments, _) => Examine(tool, arguments, trusted, shown),
+            (arguments, context, cancellationToken) => RunAsync(tool, arguments, context, secrets, trusted, shown, report, cancellationToken));
+    }
 
-    private static ToolIntent Examine(CustomToolDefinition tool, JsonElement arguments, TrustedTools trusted)
+    private static ToolIntent Examine(CustomToolDefinition tool, JsonElement arguments, TrustedTools trusted, StrongBox<string?> shown)
     {
         CheckRequired(tool, arguments);
-        var folder = Read(tool);
+        var folder = ReadUnchanged(tool);
         var call = Shown(arguments);
         if (trusted.Find(tool.Space, tool.Name) == folder.Hash)
         {
-            trusted.Withdraw(tool.Space, tool.Name);
+            shown.Value = null;
             return new ToolIntent($"Run the custom tool {tool.Name}{InSpace(tool)} with:\n{call}");
         }
 
         // Whoever says yes is shown what runs, and only that can be trusted by their yes.
-        trusted.Ask(tool.Space, tool.Name, folder.Hash);
+        shown.Value = folder.Hash;
         var change = trusted.Find(tool.Space, tool.Name) is null ? "It is new." : "It has changed since you trusted it.";
         var gets = tool.Secrets.Count == 0 ? "is given no secrets" : $"is given only these secrets: {string.Join(", ", tool.Secrets)}";
         var files = folder.Files.Count > MostFilesShown
@@ -55,15 +63,26 @@ public static class CustomTool
         ToolContext context,
         Secrets secrets,
         TrustedTools trusted,
+        StrongBox<string?> shown,
+        Action<ProgramRun>? report,
         CancellationToken cancellationToken)
     {
         // Looked at again, as the files could have been changed while the user was being asked.
         var folder = Read(tool);
-        if (trusted.Find(tool.Space, tool.Name) != folder.Hash && !trusted.Accept(tool.Space, tool.Name, folder.Hash))
+        if (trusted.Find(tool.Space, tool.Name) != folder.Hash)
         {
-            throw new ToolException(
-                $"The custom tool {tool.Name} changed while the user was being asked, so it was not run. Call it again, and they will be asked about the new version.");
+            if (shown.Value != folder.Hash)
+            {
+                throw new ToolException(
+                    $"The custom tool {tool.Name} changed while the user was being asked, so it was not run. Call it again, and they will be asked about the new version.");
+            }
+
+            trusted.Trust(tool.Space, tool.Name, folder.Hash);
         }
+
+        // One yes is one trust: it is not there for the next time the folder changes.
+        shown.Value = null;
+        Unchanged(tool);
 
         var info = new ProcessStartInfo(Program(tool)) { WorkingDirectory = tool.Folder };
         foreach (var argument in tool.Command.Skip(1))
@@ -79,7 +98,7 @@ public static class CustomTool
 
         foreach (var name in tool.Secrets)
         {
-            info.Environment[name] = secrets.Find(name) ?? throw new ToolException(
+            info.Environment[name] = secrets.FromFile(name) ?? throw new ToolException(
                 $"The custom tool {tool.Name} needs the secret {name}, which is not set. Add a line {name}=<value> to secrets.env.");
         }
 
@@ -88,7 +107,30 @@ public static class CustomTool
             info.Environment["ENKIDU_WORKING_FOLDER"] = working;
         }
 
-        var (output, errors, exitCode) = await Processes.RunAsync(info, arguments.GetRawText(), tool.TimeoutSeconds, "tool", cancellationToken, apart: true);
+        // The fingerprint leaves out the folder's __pycache__, so Python is kept from running what is there: it writes no
+        // compiled files, and looks for them in a folder that is never made.
+        info.Environment["PYTHONDONTWRITEBYTECODE"] = "1";
+        info.Environment["PYTHONPYCACHEPREFIX"] = Path.Combine(Path.GetTempPath(), $"enkidu-no-cache-{Guid.NewGuid():N}");
+
+        var clock = Stopwatch.StartNew();
+        var outcome = "could not be started or was stopped at its time limit";
+        string output, errors;
+        int exitCode;
+        try
+        {
+            (output, errors, exitCode) = await Processes.RunAsync(info, arguments.GetRawText(), tool.TimeoutSeconds, "tool", cancellationToken, apart: true);
+            outcome = $"exit code {exitCode}";
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        finally
+        {
+            report?.Invoke(new ProgramRun("custom tool", tool.Name, tool.Space, outcome, clock.Elapsed));
+        }
+
         if (exitCode != 0)
         {
             throw new ToolException(
@@ -96,6 +138,24 @@ public static class CustomTool
         }
 
         return output.Length == 0 ? "(No output.)" : output;
+    }
+
+    // The files are fingerprinted first, so that a TOOL.md changed before or after is caught either way, and what the
+    // question shows and what runs are the command and secrets of the files that were fingerprinted.
+    private static ToolFolder ReadUnchanged(CustomToolDefinition tool)
+    {
+        var folder = Read(tool);
+        Unchanged(tool);
+        return folder;
+    }
+
+    private static void Unchanged(CustomToolDefinition tool)
+    {
+        if (SharedFile.ReadAllText(Path.Combine(tool.Folder, CustomToolLibrary.FileName)) != tool.Source)
+        {
+            throw new ToolException(
+                $"The {CustomToolLibrary.FileName} of the custom tool {tool.Name} was changed during this reply, so it was not run. The new version can be called from the next message.");
+        }
     }
 
     private static ToolFolder Read(CustomToolDefinition tool)

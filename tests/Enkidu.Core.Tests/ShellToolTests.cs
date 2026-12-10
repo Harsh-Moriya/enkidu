@@ -107,18 +107,19 @@ public sealed class ShellToolTests : IDisposable
     {
         var marker = Path.Combine(_folder, "marker.txt");
         var shell = Shells.Find()!.File;
-        // The shell started by the command would write the file after the time limit, were it left running.
+        // The shell started by the command would write the file after the time limit, were it left running. The limit leaves a
+        // busy machine time to start the shell and write the first line.
         var inner = OperatingSystem.IsWindows()
-            ? $"& '{shell}' -NoProfile -Command \"Start-Sleep 4; Set-Content '{marker}' late\""
-            : $"{shell} -c 'sleep 4; echo late > {marker}'";
+            ? $"& '{shell}' -NoProfile -Command \"Start-Sleep 9; Set-Content '{marker}' late\""
+            : $"{shell} -c 'sleep 9; echo late > {marker}'";
         var clock = Stopwatch.StartNew();
 
-        var result = await RunAsync($"echo started; {inner}", seconds: 1);
+        var result = await RunAsync($"echo started; {inner}", seconds: 5);
 
         Assert.True(result.Failed);
-        Assert.StartsWith("The command was stopped after 1 second. What it had written by then:\nstarted", result.Output);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(4));
-        await Task.Delay(TimeSpan.FromSeconds(5), Cancellation);
+        Assert.StartsWith("The command was stopped after 5 seconds. What it had written by then:\nstarted", result.Output);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(9));
+        await Task.Delay(TimeSpan.FromSeconds(10) - clock.Elapsed, Cancellation);
         Assert.False(File.Exists(marker));
     }
 

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -21,7 +22,8 @@ public enum McpState
 
 /// <summary>The MCP servers that are running: each is started when first needed and kept until the service stops or its entry changes.</summary>
 /// <param name="secrets">Whose values the entries name, and whose names a started program is not given.</param>
-public sealed class McpServers(Secrets secrets) : IAsyncDisposable
+/// <param name="report">Told of each start and each call, for the service log.</param>
+public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = null) : IAsyncDisposable
 {
     private const int ConnectSeconds = 60;
 
@@ -68,7 +70,19 @@ public sealed class McpServers(Secrets secrets) : IAsyncDisposable
                 await EndAsync(running);
             }
 
-            var started = await ConnectAsync(server, cancellationToken);
+            var clock = Stopwatch.StartNew();
+            Running started;
+            try
+            {
+                started = await ConnectAsync(server, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                Report("MCP server", server, exception is OperationCanceledException ? "cancelled while starting" : "could not be started", clock);
+                throw;
+            }
+
+            Report("MCP server", server, $"started with {started.Tools.Count} tools", clock);
             _running[key] = started;
             _failed.TryRemove(key, out _);
             return started.Tools;
@@ -91,30 +105,44 @@ public sealed class McpServers(Secrets secrets) : IAsyncDisposable
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(server.TimeoutSeconds));
+        var clock = Stopwatch.StartNew();
+        var outcome = "reported an error";
         try
         {
             var result = await running.Client.CallToolAsync(
                 tool,
                 arguments.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value.Clone()),
                 cancellationToken: limit.Token);
+            outcome = result.IsError == true ? outcome : "answered";
             return McpResult.Of(server.Name, result);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            outcome = "timed out";
             throw new ToolException(
                 $"The MCP server {server.Name} did not answer within {Processes.Seconds(server.TimeoutSeconds)}.");
         }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            throw;
+        }
         catch (McpException exception)
         {
+            outcome = "refused the call";
             throw new ToolException($"The MCP server {server.Name} refused the call: {exception.Message}");
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception exception) when (IsGone(exception))
         {
-            // What stopped answering is not kept, so that the next use asks the user before it is started again.
-            _running.TryRemove(new KeyValuePair<(string?, string), Running>(Key(server), running));
-            await EndAsync(running);
-            throw new ToolException(
+            outcome = "stopped";
+            throw await DropAsync(
+                server,
+                running,
                 $"The MCP server {server.Name} stopped: {exception.Message}. Call {UseServerTool.Name} with {server.Name} to start it again.");
+        }
+        finally
+        {
+            Report("MCP tool", server, outcome, clock, tool);
         }
     }
 
@@ -133,30 +161,48 @@ public sealed class McpServers(Secrets secrets) : IAsyncDisposable
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(TimeSpan.FromSeconds(server.TimeoutSeconds));
             var tools = await running.Client.ListToolsAsync(cancellationToken: limit.Token);
-            return [.. tools.Select(tool => tool.ProtocolTool)];
+            IReadOnlyList<ModelContextProtocol.Protocol.Tool> listed = [.. tools.Select(tool => tool.ProtocolTool)];
+            // The listing says how many it has now.
+            _running.TryUpdate(Key(server), running with { Tools = listed }, running);
+            return listed;
         }
-        catch (Exception exception) when (exception is OperationCanceledException or McpException or IOException or InvalidOperationException)
+        catch (Exception exception) when (exception is OperationCanceledException or McpException || IsGone(exception))
         {
             if (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
 
-            _running.TryRemove(new KeyValuePair<(string?, string), Running>(Key(server), running));
-            await EndAsync(running);
-            throw new ToolException($"The MCP server {server.Name} stopped answering: {exception.Message}");
+            throw await DropAsync(server, running, $"The MCP server {server.Name} stopped answering: {exception.Message}");
         }
     }
 
+    // What stopped answering is not kept, so that the next use asks the user before it is started again.
+    private async Task<ToolException> DropAsync(McpServerDefinition server, Running running, string message)
+    {
+        message = secrets.Redact(message);
+        _running.TryRemove(new KeyValuePair<(string?, string), Running>(Key(server), running));
+        _failed[Key(server)] = message;
+        await EndAsync(running);
+        return new ToolException(message);
+    }
+
+    // A server at an address that fails answers with an HTTP error; a program that ended leaves a broken pipe.
+    private static bool IsGone(Exception exception) =>
+        exception is IOException or InvalidOperationException or ObjectDisposedException or HttpRequestException;
+
+    private void Report(string kind, McpServerDefinition server, string outcome, Stopwatch clock, string? tool = null) =>
+        report?.Invoke(new ProgramRun(kind, tool is null ? server.Name : McpTool.NameOf(server.Name, tool), server.Space, outcome, clock.Elapsed));
+
     private async Task<Running> ConnectAsync(McpServerDefinition server, CancellationToken cancellationToken)
     {
-        var print = Print(server, out var environment, out var headers);
         var errors = new Queue<string>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(ConnectSeconds));
         McpClient? client = null;
         try
         {
+            var print = Print(server, out var environment, out var headers);
             IClientTransport transport = server.Command is { } command
                 ? new StdioClientTransport(new StdioClientTransportOptions
                 {
@@ -189,11 +235,23 @@ public sealed class McpServers(Secrets secrets) : IAsyncDisposable
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
             return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)]);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception exception)
         {
+            // A program that was started is ended, whatever stopped the start, the caller giving up included.
             if (client is not null)
             {
-                await client.DisposeAsync();
+                await EndAsync(client);
+            }
+
+            if (exception is OperationCanceledException && cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            if (exception is ToolException missing)
+            {
+                _failed[Key(server)] = missing.Message;
+                throw;
             }
 
             string tail;
@@ -242,7 +300,8 @@ public sealed class McpServers(Secrets secrets) : IAsyncDisposable
         var text = new StringBuilder()
             .Append(server.Command).Append('\0').Append(server.Url).Append('\0')
             .AppendJoin('\u0001', server.Arguments).Append('\0')
-            .AppendJoin('\u0001', environment.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")).Append('\0')
+            // The names kept from the program are left out, so that an unrelated line added to secrets.env changes nothing.
+            .AppendJoin('\u0001', environment.Where(pair => pair.Value is not null).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")).Append('\0')
             .AppendJoin('\u0001', headers.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
@@ -259,11 +318,13 @@ public sealed class McpServers(Secrets secrets) : IAsyncDisposable
         }
     }
 
-    private static async Task EndAsync(Running running)
+    private static Task EndAsync(Running running) => EndAsync(running.Client);
+
+    private static async Task EndAsync(McpClient client)
     {
         try
         {
-            await running.Client.DisposeAsync();
+            await client.DisposeAsync();
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or ObjectDisposedException or McpException)
         {

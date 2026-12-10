@@ -17,6 +17,8 @@ public sealed class CustomToolTests : IDisposable
     private readonly TrustedTools _trusted;
 
     /// <summary>What the user answers when asked: null is yes, otherwise the reason they give.</summary>
+    private readonly List<ProgramRun> _runs = [];
+
     private Func<ToolIntent, string?> Answer { get; set; } = _ => null;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -61,7 +63,7 @@ public sealed class CustomToolTests : IDisposable
     private IReadOnlyList<Tool> Tools(string? space = null) =>
     [
         .. CustomToolLibrary.Scan(_store.Paths, space, [])
-            .Tools.Select(tool => CustomTool.Create(tool, Secrets, _trusted)),
+            .Tools.Select(tool => CustomTool.Create(tool, Secrets, _trusted, _runs.Add)),
     ];
 
     private Task<ToolResult> CallAsync(string name, string arguments = """{"number":"INV-1"}""", string? space = null) =>
@@ -301,6 +303,82 @@ public sealed class CustomToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tool_whose_file_changed_since_the_reply_began_is_not_asked_about_or_run()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        var tools = Tools();
+        // The command the turn was given is no longer what the fingerprinted file says.
+        File.AppendAllText(Path.Combine(folder, "TOOL.md"), "\nedited");
+
+        var result = await new ToolRegistry([], Secrets, _store.ToolOutputDirectory).RunAsync(
+            new ToolCall("1", "lookup", """{"number":"INV-1"}"""),
+            new ToolContext(_work, Extra: tools),
+            Guid.NewGuid(),
+            (intent, _) =>
+            {
+                _asked.Add(intent);
+                return Task.FromResult<string?>(null);
+            },
+            Cancellation);
+
+        Assert.Equal(
+            "The TOOL.md of the custom tool lookup was changed during this reply, so it was not run. The new version can be called from the next message.",
+            result.Output);
+        Assert.Empty(_asked);
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
+    public async Task A_newer_version_trusted_elsewhere_while_a_call_waits_does_not_run_the_command_the_turn_was_given()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        Answer = _ => null;
+        await CallAsync("lookup");
+        File.Delete(marker);
+        var file = Path.Combine(folder, "TOOL.md");
+        Answer = _ =>
+        {
+            // Another chat is shown the edited tool and trusts it before this call's yes arrives.
+            File.AppendAllText(file, "\nedited");
+            _trusted.Trust(null, "lookup", ToolFolder.Read(folder).Folder!.Hash);
+            return null;
+        };
+
+        var result = await CallAsync("lookup");
+
+        Assert.Equal(
+            "The TOOL.md of the custom tool lookup was changed during this reply, so it was not run. The new version can be called from the next message.",
+            result.Output);
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
+    public async Task A_yes_in_one_chat_trusts_only_what_that_chat_was_shown()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        var arguments = JsonElement.Parse("""{"number":"INV-1"}""");
+        var first = Tools()[0];
+        var second = Tools()[0];
+
+        first.Examine(arguments, new ToolContext(_work));
+        // Another chat is asked about the folder as it is after a change, before the first chat's yes arrives.
+        File.WriteAllText(Path.Combine(folder, "helper.txt"), "changed");
+        second.Examine(arguments, new ToolContext(_work));
+        var refused = await Assert.ThrowsAsync<ToolException>(() => first.RunAsync(arguments, new ToolContext(_work), Cancellation));
+
+        Assert.Contains("changed while the user was being asked, so it was not run", refused.Message);
+        Assert.Null(_trusted.Find(null, "lookup"));
+        Assert.False(File.Exists(marker));
+        // The second chat's yes trusts what it was shown.
+        await second.RunAsync(arguments, new ToolContext(_work), Cancellation);
+        Assert.True(File.Exists(marker));
+        Assert.NotNull(_trusted.Find(null, "lookup"));
+    }
+
+    [Fact]
     public async Task A_call_without_a_required_argument_is_refused_before_anyone_is_asked()
     {
         Make("lookup", "Write-Output hi", "echo hi");
@@ -351,6 +429,10 @@ public sealed class CustomToolTests : IDisposable
         Assert.True(failed.Failed);
         Assert.StartsWith("The custom tool fails failed with exit code 3.\npartial", failed.Output);
         Assert.Contains("oops", failed.Output);
+        // The service log is told how each run ended, and nothing of what it wrote.
+        Assert.Equal(
+            [("custom tool", "warns", "exit code 0"), ("custom tool", "fails", "exit code 3")],
+            _runs.Select(run => (run.Kind, run.Name, run.Outcome)));
     }
 
     [Fact]
@@ -373,6 +455,22 @@ public sealed class CustomToolTests : IDisposable
         {
             Environment.SetEnvironmentVariable("ENKIDU_T_OTHER", null);
         }
+    }
+
+    [Fact]
+    public async Task Python_is_kept_from_writing_or_reading_compiled_files_in_the_tools_folder()
+    {
+        Make(
+            "python-like",
+            $"Write-Output \"[{Var("PYTHONDONTWRITEBYTECODE")}] [{Var("PYTHONPYCACHEPREFIX")}]\"",
+            $"echo \"[{Var("PYTHONDONTWRITEBYTECODE")}] [{Var("PYTHONPYCACHEPREFIX")}]\"");
+
+        var result = await CallAsync("python-like");
+
+        // The fingerprint leaves __pycache__ out, so a compiled file put there must never be what runs.
+        Assert.StartsWith($"[1] [{Path.Combine(Path.GetTempPath(), "enkidu-no-cache-")}", result.Output);
+        var prefix = result.Output.Trim()[5..^1];
+        Assert.False(Directory.Exists(prefix));
     }
 
     [Fact]
@@ -416,6 +514,7 @@ public sealed class CustomToolTests : IDisposable
         Assert.True(result.Failed);
         Assert.StartsWith("The tool was stopped after 1 second.", result.Output);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(15));
+        Assert.Equal("could not be started or was stopped at its time limit", Assert.Single(_runs).Outcome);
     }
 
     [Fact]

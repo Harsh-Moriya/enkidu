@@ -89,13 +89,13 @@ public static partial class McpConfig
     public static IReadOnlyList<string> AgentNames(EnkiduPaths paths) =>
         [.. ScanAll(paths).Servers.Select(server => $"{server.Name}{Separator}*").Distinct(StringComparer.Ordinal)];
 
-    /// <summary>Says whether a secret may be named in a server's <c>env</c> or <c>headers</c>.</summary>
+    /// <summary>Says whether a server may have the name: lowercase letters, digits and hyphens, starting with a letter.</summary>
     internal static bool IsName(string name) => name.Length <= LongestName && ServerName().IsMatch(name);
 
     /// <summary>The value with each <c>${NAME}</c> replaced by the secret of that name.</summary>
     /// <exception cref="ToolException">A secret is not set.</exception>
     internal static string Expand(string value, Secrets secrets) =>
-        Reference().Replace(value, match => secrets.Find(match.Groups[1].Value)
+        Reference().Replace(value, match => secrets.FromFile(match.Groups[1].Value)
             ?? throw new ToolException(
                 $"needs the secret {match.Groups[1].Value}, which is not set. Add a line {match.Groups[1].Value}=<value> to secrets.env."));
 

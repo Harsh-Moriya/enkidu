@@ -33,6 +33,7 @@ public sealed class TurnRunner(
     private readonly Dictionary<Guid, Task> _workers = [];
     private readonly HashSet<Guid> _woken = [];
     private readonly Dictionary<Guid, CancellationTokenSource> _answering = [];
+    private readonly Dictionary<Guid, TaskCompletionSource> _ending = [];
     private readonly CancellationTokenSource _stopping = new();
     private bool _stopped;
 
@@ -85,6 +86,31 @@ public sealed class TurnRunner(
     }
 
     /// <summary>
+    /// Wakes a conversation and returns once the turn has ended, or once nothing is waiting in it, as when the runner is
+    /// stopping. Turns queued after it, such as a message the user adds to a chat that holds handed work, are not waited for.
+    /// </summary>
+    public async Task RunUntilEndOfAsync(Guid conversationId, Guid turnId)
+    {
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
+        {
+            _ending[turnId] = ended;
+        }
+
+        try
+        {
+            await Task.WhenAny(ended.Task, RunQueuedAsync(conversationId));
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _ending.Remove(turnId);
+            }
+        }
+    }
+
+    /// <summary>
     /// Ends a turn early, as interrupted. A waiting turn has ended when this returns; a running one is told to
     /// stop. A turn that is over is left as it is.
     /// </summary>
@@ -92,6 +118,7 @@ public sealed class TurnRunner(
     {
         if (conversations.CancelQueuedTurn(conversationId, turnId))
         {
+            Ended(turnId);
             return;
         }
 
@@ -193,6 +220,20 @@ public sealed class TurnRunner(
             lock (_gate)
             {
                 _answering.Remove(turn.TurnId);
+            }
+
+            // Its end is recorded by now, whichever way it went.
+            Ended(turn.TurnId);
+        }
+    }
+
+    private void Ended(Guid turnId)
+    {
+        lock (_gate)
+        {
+            if (_ending.Remove(turnId, out var ended))
+            {
+                ended.TrySetResult();
             }
         }
     }

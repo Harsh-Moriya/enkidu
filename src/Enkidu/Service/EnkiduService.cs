@@ -90,7 +90,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var openRouter = OpenRouterAddress(environment, logger);
             List<Tool> tools =
             [
-                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectory),
+                ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
                 WriteFileTool.Create(paths),
                 EditFileTool.Create(paths),
                 ShellTool.Create(secrets),
@@ -105,7 +105,7 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(ManageTool.Create(editor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
-            var handOffs = new HandOffs(paths, conversations, id => turns.RunQueuedAsync(id), (id, turn) => turns.CancelAsync(id, turn));
+            var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
@@ -161,7 +161,7 @@ public sealed class EnkiduService : IAsyncDisposable
             toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, TimeProvider.System);
-            var mcp = new McpServers(secrets);
+            var mcp = new McpServers(secrets, run => LogRun(logger, run));
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
@@ -179,7 +179,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 // The user's tools are read afresh for each turn, so that an edit applies to the next message.
                 scope =>
                 {
-                    List<Tool> own = [.. CustomToolLibrary.Scan(paths, scope.Space?.Name, toolNames).Tools.Select(tool => CustomTool.Create(tool, secrets, trusted))];
+                    List<Tool> own = [.. CustomToolLibrary.Scan(paths, scope.Space?.Name, toolNames).Tools.Select(tool => CustomTool.Create(tool, secrets, trusted, run => LogRun(logger, run)))];
                     // The servers are named in the prompt, and their tools come when the model asks for a server.
                     if (UseServerTool.Create(UseServerTool.Visible(paths, scope), mcp) is { } useServer)
                     {
@@ -308,6 +308,15 @@ public sealed class EnkiduService : IAsyncDisposable
             rollingInterval: RollingInterval.Day,
             retainedFileCountLimit: LogFilesKept)
         .CreateLogger();
+
+    // Only what ran and how it ended: what it was given and what it said can hold the user's words.
+    private static void LogRun(Logger logger, ProgramRun run) => logger.Information(
+        "Ran the {Kind} {Name} in space {Space}: {Outcome} after {DurationMs} ms",
+        run.Kind,
+        run.Name,
+        run.Space,
+        run.Outcome,
+        (long)run.Duration.TotalMilliseconds);
 
     private static void LogTurn(Logger logger, TurnReport report)
     {

@@ -155,7 +155,7 @@ public sealed class SubAgentTests : IAsyncLifetime
     [Fact]
     public void The_question_about_starting_one_shows_the_whole_task()
     {
-        var tool = SpawnTool.Create(new HandOffs(_store.Paths, Conversations, _ => Task.CompletedTask, (_, _) => Task.CompletedTask));
+        var tool = SpawnTool.Create(new HandOffs(_store.Paths, Conversations, (_, _) => Task.CompletedTask, (_, _) => Task.CompletedTask));
 
         var intent = tool.Examine(JsonElement.Parse("""{"task":"Search the logs.\nSay what you find."}"""), new ToolContext(null));
 
@@ -179,10 +179,10 @@ public sealed class SubAgentTests : IAsyncLifetime
     private TurnRunner Runner(IChatModel model)
     {
         var handOffs = new HandOffs(
-            _store.Paths, Conversations, id => _runner!.RunQueuedAsync(id), (id, turn) => _runner!.CancelAsync(id, turn));
+            _store.Paths, Conversations, (id, turn) => _runner!.RunUntilEndOfAsync(id, turn), (id, turn) => _runner!.CancelAsync(id, turn));
         Tool[] tools =
         [
-            ReadFileTool.Create(_store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectory),
+            ReadFileTool.Create(_store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf),
             LoadSkillTool.Create(_store.Paths),
             MemoryTool.Create(_store.Paths),
             DelegateTool.Create(_store.Paths, handOffs),

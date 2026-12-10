@@ -181,8 +181,12 @@ public sealed class McpConfigTests : IDisposable
     [Fact]
     public void Secrets_in_a_value_are_replaced_and_a_missing_one_is_said()
     {
-        var secrets = new Secrets(_home.Paths, name => name == "GITHUB_TOKEN" ? "ghp_value" : null);
+        Directory.CreateDirectory(_home.Paths.ConfigDirectory);
+        File.WriteAllText(_home.Paths.SecretsFile, "GITHUB_TOKEN=ghp_value\n");
+        // Only secrets.env counts: its values are the ones removed from what the model is told.
+        var secrets = new Secrets(_home.Paths, name => name == "ELSEWHERE" ? "set_outside" : null);
 
+        Assert.Throws<ToolException>(() => McpConfig.Expand("${ELSEWHERE}", secrets));
         Assert.Equal("Bearer ghp_value and ghp_value", McpConfig.Expand("Bearer ${GITHUB_TOKEN} and ${GITHUB_TOKEN}", secrets));
         Assert.Equal("no secret", McpConfig.Expand("no secret", secrets));
         var missing = Assert.Throws<ToolException>(() => McpConfig.Expand("${NOT_SET}", secrets));

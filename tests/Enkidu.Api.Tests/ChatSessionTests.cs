@@ -165,12 +165,13 @@ public sealed class ChatSessionTests : IAsyncLifetime
         await _host.StartAsync(model);
         System.IO.File.WriteAllText(file, "one\ntwo\n\tthree\n");
 
-        await ChatAsync(_host.Service.Address, "edit it\ny\n");
+        // A change to Enkidu's folders is asked about every time, so "a" is not one of the answers.
+        await ChatAsync(_host.Service.Address, "edit it\na\ny\n");
 
         // Each line as it is, with tabs widened and what could hide the rest written as its code.
         Assert.Contains(
             $"(edit_file asks for your approval:)\n  Edit {file}, in Enkidu's own folders, which are always asked about\n  @@ line 2 @@\n"
-            + "    one\n  - two\n  + 2\\u{202E}\n        three\ny = yes, n = no, a = yes, and do not ask about edit_file again in this chat\n",
+            + "    one\n  - two\n  + 2\\u{202E}\n        three\ny = yes, n = no (this is asked about every time)\n",
             _screen.Text);
         Assert.Equal("one\n2‮\n\tthree\n", System.IO.File.ReadAllText(file));
         Assert.Contains("Done.\n", _screen.Text);

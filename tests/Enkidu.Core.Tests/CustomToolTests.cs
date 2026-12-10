@@ -330,6 +330,31 @@ public sealed class CustomToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_newer_version_trusted_elsewhere_while_a_call_waits_does_not_run_the_command_the_turn_was_given()
+    {
+        var marker = Path.Combine(_work, "ran.txt");
+        var folder = Make("lookup", $"Set-Content '{marker}' x", $"echo x > '{marker}'");
+        Answer = _ => null;
+        await CallAsync("lookup");
+        File.Delete(marker);
+        var file = Path.Combine(folder, "TOOL.md");
+        Answer = _ =>
+        {
+            // Another chat is shown the edited tool and trusts it before this call's yes arrives.
+            File.AppendAllText(file, "\nedited");
+            _trusted.Trust(null, "lookup", ToolFolder.Read(folder).Folder!.Hash);
+            return null;
+        };
+
+        var result = await CallAsync("lookup");
+
+        Assert.Equal(
+            "The TOOL.md of the custom tool lookup was changed during this reply, so it was not run. The new version can be called from the next message.",
+            result.Output);
+        Assert.False(File.Exists(marker));
+    }
+
+    [Fact]
     public async Task A_yes_in_one_chat_trusts_only_what_that_chat_was_shown()
     {
         var marker = Path.Combine(_work, "ran.txt");

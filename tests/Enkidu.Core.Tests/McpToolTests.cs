@@ -283,6 +283,11 @@ public sealed class McpToolTests : IAsyncLifetime
         Assert.True(tool.Examine(arguments, new ToolContext(null)).MustAsk);
         await tool.RunAsync(arguments, new ToolContext(null), Cancellation);
         Assert.True(_servers.IsRunning(server));
+        // That earlier question does not cover a later stop: a load looked at while it runs is not asked about.
+        tool.Examine(arguments, new ToolContext(null));
+        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(server, "crash", JsonElement.Parse("{}"), Cancellation));
+        await Assert.ThrowsAsync<ToolException>(() => tool.RunAsync(arguments, new ToolContext(null), Cancellation));
+        Assert.False(_servers.IsRunning(server));
     }
 
     [Fact]

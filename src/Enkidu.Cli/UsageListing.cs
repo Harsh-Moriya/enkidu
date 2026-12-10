@@ -11,7 +11,7 @@ internal static class UsageListing
     public static DateOnly? Since(string text, DateOnly today)
     {
         text = text.Trim();
-        if (text.EndsWith('d') && int.TryParse(text[..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days >= 1)
+        if (text.EndsWith('d') && int.TryParse(text[..^1], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days >= 1 && days <= today.DayNumber + 1)
         {
             return today.AddDays(1 - days);
         }
@@ -52,7 +52,7 @@ internal static class UsageListing
     // A chat is told apart by the end of its id, as in the list of chats, and its title is gone when it was deleted.
     private static string Name(string by, UsageGroup group) => by switch
     {
-        UsageDimensions.Chat => $"{group.Label ?? "(deleted chat)"} ({Tail(group.Key)})",
+        UsageDimensions.Chat => $"{group.Label ?? "(untitled or deleted chat)"} ({Tail(group.Key)})",
         UsageDimensions.Agent => group.Label ?? $"(removed agent {Tail(group.Key)})",
         _ => group.Key,
     };

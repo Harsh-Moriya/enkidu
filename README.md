@@ -83,7 +83,7 @@ The chat says so when the running service was built from different code than the
 
 ## Earlier chats
 
-Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.
+Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title with letters of a writing system the chat does not use, such as Chinese for an English chat, is asked for once more and otherwise left for the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.
 
 ```
 enkidu chats list                       The chats, most recently active first

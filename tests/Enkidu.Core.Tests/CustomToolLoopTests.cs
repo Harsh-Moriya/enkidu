@@ -21,7 +21,7 @@ public sealed class CustomToolLoopTests : IAsyncLifetime
         _store.CustomTools = scope =>
         [
             .. CustomToolLibrary.Scan(_store.Paths, scope.Space?.Name, ["read_file"])
-                .Tools.Select(tool => CustomTool.Create(tool, secrets, trusted)),
+                .Tools.Select(tool => CustomTool.Create(tool, secrets, trusted, Sandbox.ForTests(new SandboxSettings(), [], []))),
         ];
         // The user has trusted the tool as it is, so that no question is waited for.
         var shell = Shells.Find()!;

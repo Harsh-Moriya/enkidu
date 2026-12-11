@@ -70,12 +70,22 @@ public sealed record SandboxRule(SandboxMode Mode, bool Network)
         new((SandboxMode)Math.Max((int)one.Mode, (int)other.Mode), one.Network && other.Network);
 }
 
+/// <summary>What one confined program may reach besides the system's folders.</summary>
+/// <param name="Network">Whether it may reach the network.</param>
+/// <param name="Writable">The folders it may change, as full paths. None of them may be in Enkidu's folders.</param>
+/// <param name="StartIn">Where it starts, one of the folders it sees; null for its empty home folder.</param>
+/// <param name="Own">Folders it may read even inside Enkidu's folders: a custom tool's own folder.</param>
+public sealed record SandboxReach(bool Network, IReadOnlyList<string> Writable, string? StartIn, IReadOnlyList<string>? Own = null);
+
 /// <summary>
 /// Runs programs inside bubblewrap on Linux: they see the system's own folders read-only and the working folder
 /// read-write, and nothing else of the user's, Enkidu's folders least of all. Found out once, when the service starts.
 /// </summary>
 public sealed class Sandbox
 {
+    /// <summary>The home folder of a confined program, empty at each start.</summary>
+    public const string Home = "/tmp/home";
+
     private const int ProbeMilliseconds = 5000;
 
     // Folders of the system that programs need, mounted read-only wherever they are folders; links are made again.
@@ -141,54 +151,86 @@ public sealed class Sandbox
         return new Sandbox(settings, hidden, system, resolver, bubblewrap, scopeRunner, null);
     }
 
+    /// <summary>Says whether a program run under the mode is confined here.</summary>
+    /// <param name="mode">The turn's mode; null runs programs as they are.</param>
+    /// <exception cref="ToolException">The mode requires a sandbox there is not.</exception>
+    public bool Confines(SandboxMode? mode) => mode switch
+    {
+        null or SandboxMode.Off => false,
+        _ when Unavailable is null => true,
+        SandboxMode.Required => throw new ToolException($"This conversation must confine what it runs, and this computer cannot: {Unavailable}"),
+        _ => false,
+    };
+
     /// <summary>
-    /// Has the program run confined when the rule says so, by making it the last part of a bubblewrap command.
+    /// Has a command run confined when the rule says so, with the working folder the one it may change and the rule's
+    /// network.
     /// </summary>
     /// <param name="info">The program as it would run unconfined, in <paramref name="workingFolder"/>.</param>
     /// <param name="rule">The turn's rule; null runs it as it is.</param>
     /// <param name="workingFolder">The one folder it may change, as a full path.</param>
     /// <returns>Whether the program is confined.</returns>
     /// <exception cref="ToolException">The rule requires a sandbox there is not, or the folder is one of Enkidu's own.</exception>
-    public bool Confine(ProcessStartInfo info, SandboxRule? rule, string workingFolder)
+    public bool Confine(ProcessStartInfo info, SandboxRule? rule, string workingFolder) =>
+        Confine(info, rule?.Mode, new SandboxReach(rule?.Network == true, [workingFolder], workingFolder));
+
+    /// <summary>Has the program run confined when the mode says so, by making it the last part of a bubblewrap command.</summary>
+    /// <returns>Whether the program is confined.</returns>
+    /// <exception cref="ToolException">The mode requires a sandbox there is not, or a folder to change is one of Enkidu's own.</exception>
+    public bool Confine(ProcessStartInfo info, SandboxMode? mode, SandboxReach reach)
     {
-        if (rule is null || rule.Mode == SandboxMode.Off)
+        if (Wrap(info.FileName, info.ArgumentList, mode, reach) is not { } wrapped)
         {
             return false;
         }
 
-        if (Unavailable is { } reason)
-        {
-            return rule.Mode == SandboxMode.Required
-                ? throw new ToolException($"This conversation must confine what it runs, and this computer cannot: {reason}")
-                : false;
-        }
-
-        // The folder as the system finds it, since a link to Enkidu's folders would be mounted as what it leads to.
-        var folder = FileReach.Follow(Path.GetFullPath(workingFolder), ["/"]).Target;
-        if (_hidden.Any(hidden => FileReach.IsWithin(folder, hidden) || FileReach.IsWithin(workingFolder, hidden)))
-        {
-            throw new ToolException($"The working folder {workingFolder} is inside Enkidu's own folders, which a confined program cannot reach.");
-        }
-
-        List<string> arguments = [.. Arguments(rule.Network, folder), "--", info.FileName, .. info.ArgumentList];
+        info.FileName = wrapped.Program;
         info.ArgumentList.Clear();
-        if (_scopeRunner is not null)
-        {
-            info.FileName = _scopeRunner;
-            arguments.InsertRange(0, [.. Limits(_settings), _bubblewrap!]);
-        }
-        else
-        {
-            info.FileName = _bubblewrap!;
-        }
-
-        foreach (var argument in arguments)
+        foreach (var argument in wrapped.Arguments)
         {
             info.ArgumentList.Add(argument);
         }
 
         return true;
     }
+
+    /// <summary>The program and arguments that run the program confined; null when the mode runs it as it is.</summary>
+    /// <exception cref="ToolException">The mode requires a sandbox there is not, or a folder to change is one of Enkidu's own.</exception>
+    public (string Program, IReadOnlyList<string> Arguments)? Wrap(
+        string program, IEnumerable<string> arguments, SandboxMode? mode, SandboxReach reach)
+    {
+        if (!Confines(mode))
+        {
+            return null;
+        }
+
+        var writable = new List<string>();
+        foreach (var given in reach.Writable)
+        {
+            // The folder as the system finds it, since a link to Enkidu's folders would be mounted as what it leads to.
+            var folder = Real(given);
+            if (_hidden.Any(hidden => FileReach.IsWithin(folder, hidden) || FileReach.IsWithin(given, hidden)))
+            {
+                throw new ToolException($"The folder {given} is inside Enkidu's own folders, which a confined program cannot reach.");
+            }
+
+            writable.Add(folder);
+        }
+
+        var resolved = new SandboxReach(
+            reach.Network, writable, reach.StartIn is { } start ? Real(start) : null, [.. (reach.Own ?? []).Select(Real)]);
+        List<string> all = [.. Arguments(resolved), "--", program, .. arguments];
+        if (_scopeRunner is null)
+        {
+            return (_bubblewrap!, all);
+        }
+
+        all.InsertRange(0, [.. Limits(_settings), _bubblewrap!]);
+        return (_scopeRunner, all);
+    }
+
+    /// <summary>The folder with every link on the way followed, as a confined program would find it mounted.</summary>
+    public static string Real(string folder) => FileReach.Follow(Path.GetFullPath(folder), ["/"]).Target;
 
     /// <summary>What the model is told about running programs; null when they run as they are.</summary>
     public string? Describe(SandboxRule rule) => (rule.Mode, Unavailable) switch
@@ -202,13 +244,18 @@ public sealed class Sandbox
             + (rule.Network ? "they can reach the network." : "they have no network."),
     };
 
-    /// <summary>The bubblewrap arguments, before the program, for one run in the folder.</summary>
-    internal IReadOnlyList<string> Arguments(bool network, string folder)
+    /// <summary>The bubblewrap arguments, before the program, for one run that reaches the folders as given.</summary>
+    internal IReadOnlyList<string> Arguments(SandboxReach reach)
     {
-        var arguments = Isolated(network, _system);
-        arguments.AddRange(["--tmpfs", "/tmp", "--dir", "/tmp/home", "--setenv", "HOME", "/tmp/home", "--setenv", "TMPDIR", "/tmp"]);
-        arguments.AddRange(["--bind", folder, folder]);
-        List<string> mounted = [.. SystemFolders, folder];
+        var arguments = Isolated(reach.Network, _system);
+        arguments.AddRange(["--tmpfs", "/tmp", "--dir", Home, "--setenv", "HOME", Home, "--setenv", "TMPDIR", "/tmp"]);
+        List<string> mounted = [.. SystemFolders];
+        foreach (var folder in reach.Writable)
+        {
+            arguments.AddRange(["--bind", folder, folder]);
+            mounted.Add(folder);
+        }
+
         foreach (var extra in _settings.ReadOnly ?? [])
         {
             arguments.AddRange(["--ro-bind-try", extra, extra]);
@@ -216,18 +263,24 @@ public sealed class Sandbox
         }
 
         // Name lookups read the file /etc/resolv.conf leads to, which may be outside the folders above.
-        if (network && _resolver is not null)
+        if (reach.Network && _resolver is not null)
         {
             arguments.AddRange(["--ro-bind-try", _resolver, _resolver]);
         }
 
-        // Last, so that they cover whatever a mount above showed of them.
+        // After the mounts above, so that they cover whatever those showed of them.
         foreach (var hidden in _hidden.Where(hidden => mounted.Any(shown => FileReach.IsWithin(hidden, shown))))
         {
             arguments.AddRange(["--tmpfs", hidden]);
         }
 
-        arguments.AddRange(["--chdir", folder]);
+        // Last, as a tool's own folder is inside Enkidu's and would be covered too.
+        foreach (var own in reach.Own ?? [])
+        {
+            arguments.AddRange(["--ro-bind", own, own]);
+        }
+
+        arguments.AddRange(["--chdir", reach.StartIn ?? Home]);
         return arguments;
     }
 

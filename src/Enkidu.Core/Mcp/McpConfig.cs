@@ -14,6 +14,8 @@ namespace Enkidu.Core.Mcp;
 /// <param name="Headers">The headers sent with each request, each value as written: it may name secrets as <c>${NAME}</c>.</param>
 /// <param name="TimeoutSeconds">How long a call may take.</param>
 /// <param name="Space">The name of the space whose file it is; null for one that works everywhere.</param>
+/// <param name="Network">Whether the program, confined, may reach the network.</param>
+/// <param name="Folders">The folders the program, confined, may change, as full paths; it starts in the first.</param>
 public sealed record McpServerDefinition(
     string Name,
     string Description,
@@ -23,7 +25,9 @@ public sealed record McpServerDefinition(
     Uri? Url,
     IReadOnlyDictionary<string, string> Headers,
     int TimeoutSeconds,
-    string? Space = null)
+    string? Space = null,
+    bool Network = false,
+    IReadOnlyList<string>? Folders = null)
 {
     public bool IsLocal => Command is not null;
 }
@@ -38,7 +42,8 @@ public sealed record McpScan(IReadOnlyList<McpServerDefinition> Servers, IReadOn
 
 /// <summary>
 /// The MCP servers in <c>mcp.yaml</c> of the home folder and its spaces:
-/// <c>servers:</c>, then a name for each, with either <c>command</c> (and <c>args</c>, <c>env</c>) or <c>url</c> (and <c>headers</c>),
+/// <c>servers:</c>, then a name for each, with either <c>command</c> (and <c>args</c>, <c>env</c>, <c>folders</c>, <c>network</c>)
+/// or <c>url</c> (and <c>headers</c>),
 /// and optionally <c>description</c> and <c>timeout_seconds</c>.
 /// </summary>
 public static partial class McpConfig
@@ -176,7 +181,9 @@ public static partial class McpConfig
                 entry.Url is { } url ? new Uri(url) : null,
                 entry.Headers ?? [],
                 seconds,
-                space), null);
+                space,
+                entry.Network == true,
+                entry.Folders ?? []), null);
     }
 
     private static string? LocalProblem(McpEntry entry)
@@ -194,6 +201,11 @@ public static partial class McpConfig
         if (entry.Headers is not null)
         {
             return "headers belong to a server with a url. A program is given env.";
+        }
+
+        if (entry.Folders?.Any(folder => folder.Contains('\0') || !Path.IsPathFullyQualified(folder)) == true)
+        {
+            return "folders must be full paths.";
         }
 
         // A secret in an argument would show in the list of running programs.
@@ -221,6 +233,11 @@ public static partial class McpConfig
         if (entry.Args is not null || entry.Env is not null)
         {
             return "args and env belong to a server with a command. A server at an address is given headers.";
+        }
+
+        if (entry.Folders is not null || entry.Network is not null)
+        {
+            return "folders and network belong to a server with a command, which they confine. A server at an address is not run here.";
         }
 
         return Values(entry.Headers, "headers", HeaderName());
@@ -284,5 +301,9 @@ public static partial class McpConfig
         public Dictionary<string, string>? Headers { get; set; }
 
         public int? TimeoutSeconds { get; set; }
+
+        public List<string>? Folders { get; set; }
+
+        public bool? Network { get; set; }
     }
 }

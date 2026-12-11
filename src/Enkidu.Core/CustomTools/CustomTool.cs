@@ -16,19 +16,23 @@ public static class CustomTool
 
     /// <param name="secrets">Whose names are kept out of the environment of the tool, except those it declares.</param>
     /// <param name="trusted">What the user has said may run.</param>
+    /// <param name="sandbox">Confines the tool where the turn's rule says so.</param>
     /// <param name="report">Told of each run, for the service log.</param>
-    public static Tool Create(CustomToolDefinition tool, Secrets secrets, TrustedTools trusted, Action<ProgramRun>? report = null)
+    public static Tool Create(
+        CustomToolDefinition tool, Secrets secrets, TrustedTools trusted, Sandbox sandbox, Action<ProgramRun>? report = null)
     {
         // The fingerprint this turn's last question showed. Kept with the turn's own tool, so that a yes in one chat can only
         // trust what that chat was shown, and null when the tool was trusted as it was looked at.
         var shown = new StrongBox<string?>();
         return new(
             new ToolDefinition(tool.Name, tool.Description, tool.Parameters),
-            (arguments, _) => Examine(tool, arguments, trusted, shown),
-            (arguments, context, cancellationToken) => RunAsync(tool, arguments, context, secrets, trusted, shown, report, cancellationToken));
+            (arguments, context) => Examine(tool, arguments, context, trusted, sandbox, shown),
+            (arguments, context, cancellationToken) =>
+                RunAsync(tool, arguments, context, secrets, trusted, sandbox, shown, report, cancellationToken));
     }
 
-    private static ToolIntent Examine(CustomToolDefinition tool, JsonElement arguments, TrustedTools trusted, StrongBox<string?> shown)
+    private static ToolIntent Examine(
+        CustomToolDefinition tool, JsonElement arguments, ToolContext context, TrustedTools trusted, Sandbox sandbox, StrongBox<string?> shown)
     {
         CheckRequired(tool, arguments);
         var folder = ReadUnchanged(tool);
@@ -48,7 +52,7 @@ public static class CustomTool
             : string.Join(", ", folder.Files);
         return new ToolIntent(
             $"Trust and run the custom tool {tool.Name}{InSpace(tool)}? {change}\n"
-            + $"It runs with your rights, and {gets}.\n"
+            + $"{Rights(tool, context, sandbox)}, and {gets}.\n"
             + $"  command: {string.Join(' ', tool.Command)}\n"
             + $"  folder: {tool.Folder}\n"
             + $"  files: {files} ({Count(folder.Files.Count)}, {Size(folder.Bytes)}, fingerprint {folder.Hash[..8]})\n"
@@ -63,6 +67,7 @@ public static class CustomTool
         ToolContext context,
         Secrets secrets,
         TrustedTools trusted,
+        Sandbox sandbox,
         StrongBox<string?> shown,
         Action<ProgramRun>? report,
         CancellationToken cancellationToken)
@@ -102,7 +107,14 @@ public static class CustomTool
                 $"The custom tool {tool.Name} needs the secret {name}, which is not set. Add a line {name}=<value> to secrets.env.");
         }
 
-        if (context.WorkingDirectory is { } working)
+        // Confined, it reads its own folder and changes only the working folder, which it is told of as it is mounted.
+        var working = context.WorkingDirectory;
+        if (sandbox.Confine(info, context.Sandbox?.Mode, Reach(tool, working)) && working is not null)
+        {
+            working = Sandbox.Real(working);
+        }
+
+        if (working is not null)
         {
             info.Environment["ENKIDU_WORKING_FOLDER"] = working;
         }
@@ -138,6 +150,21 @@ public static class CustomTool
         }
 
         return output.Length == 0 ? "(No output.)" : output;
+    }
+
+    private static SandboxReach Reach(CustomToolDefinition tool, string? working) =>
+        new(tool.Network, working is null ? [] : [working], tool.Folder, [tool.Folder]);
+
+    // What the tool can reach, as the user is told when asked to trust it.
+    private static string Rights(CustomToolDefinition tool, ToolContext context, Sandbox sandbox)
+    {
+        if (!sandbox.Confines(context.Sandbox?.Mode))
+        {
+            return "It runs with your rights";
+        }
+
+        var changes = context.WorkingDirectory is { } working ? $"can change files only in {working}" : "can change no files";
+        return $"It runs confined: it reads its own folder, {changes}, {(tool.Network ? "can reach the network" : "has no network")}";
     }
 
     // The files are fingerprinted first, so that a TOOL.md changed before or after is caught either way, and what the

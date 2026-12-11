@@ -22,8 +22,9 @@ public sealed class McpConfigTests : IDisposable
     [Fact]
     public void A_local_and_a_remote_server_are_read_with_everything_the_file_gives()
     {
+        var folder = OperatingSystem.IsWindows() ? @"C:\srv\files" : "/srv/files";
         Put(
-            """
+            $$"""
             servers:
               files:
                 description: Reads and writes files
@@ -33,6 +34,8 @@ public sealed class McpConfigTests : IDisposable
                   LOG_LEVEL: debug
                   API_KEY: ${FILES_KEY}
                 timeout_seconds: 30
+                folders: ['{{folder}}']
+                network: true
               github:
                 url: https://api.example.com/mcp/
                 headers:
@@ -47,10 +50,14 @@ public sealed class McpConfigTests : IDisposable
         Assert.True(files.IsLocal);
         Assert.Equal(["-y", "@modelcontextprotocol/server-filesystem", "."], files.Arguments);
         Assert.Equal("${FILES_KEY}", files.Environment["API_KEY"]);
+        Assert.Equal([folder], files.Folders);
+        Assert.True(files.Network);
         var github = scan.Servers[1];
         Assert.False(github.IsLocal);
         Assert.Equal(("https://api.example.com/mcp/", McpConfig.DefaultSeconds), (github.Url!.ToString(), github.TimeoutSeconds));
         Assert.Equal("Bearer ${GITHUB_TOKEN}", github.Headers["Authorization"]);
+        Assert.Empty(github.Folders ?? []);
+        Assert.False(github.Network);
     }
 
     [Fact]
@@ -104,6 +111,8 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("a password in the address", "  broken:\n    url: https://user:pw@example.com/mcp\n", "cannot hold a name and password")]
     [InlineData("env on a server at an address", "  broken:\n    url: https://example.com/mcp\n    env:\n      A: b\n", "belong to a server with a command")]
     [InlineData("a bad header name", "  broken:\n    url: https://example.com/mcp\n    headers:\n      \"Bad Name\": x\n", "headers has Bad Name, which is not a valid name")]
+    [InlineData("a folder that is not a full path", "  broken:\n    command: a\n    folders: [docs]\n", "folders must be full paths")]
+    [InlineData("network on a server at an address", "  broken:\n    url: https://example.com/mcp\n    network: true\n", "belong to a server with a command, which they confine")]
     [InlineData("a limit of zero", "  broken:\n    command: a\n    timeout_seconds: 0\n", "from 1 to 600")]
     [InlineData("a limit that is too long", "  broken:\n    command: a\n    timeout_seconds: 601\n", "from 1 to 600")]
     public void A_server_that_is_wrong_is_left_out_with_the_reason_and_the_others_are_kept(string _, string entry, string reason)

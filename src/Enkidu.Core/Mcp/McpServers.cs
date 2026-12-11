@@ -22,8 +22,9 @@ public enum McpState
 
 /// <summary>The MCP servers that are running: each is started when first needed and kept until the service stops or its entry changes.</summary>
 /// <param name="secrets">Whose values the entries name, and whose names a started program is not given.</param>
+/// <param name="sandbox">Confines a started program where the turn's mode says so.</param>
 /// <param name="report">Told of each start and each call, for the service log.</param>
-public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = null) : IAsyncDisposable
+public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null) : IAsyncDisposable
 {
     private const int ConnectSeconds = 60;
 
@@ -35,9 +36,17 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
 
     private readonly ConcurrentDictionary<(string? Space, string Name), string> _failed = new();
 
-    /// <summary>Says whether the server is running as its entry says now, so that using it starts nothing.</summary>
-    public bool IsRunning(McpServerDefinition server) =>
-        _running.TryGetValue(Key(server), out var running) && IsCurrent(running, server);
+    /// <summary>
+    /// Says whether the server is running as its entry and the turn's mode say now, so that using it starts nothing. A
+    /// server started confined by one chat is not running for a chat that would run it as it is, nor the other way round.
+    /// </summary>
+    /// <exception cref="ToolException">The mode requires a sandbox there is not.</exception>
+    public bool IsRunning(McpServerDefinition server, SandboxMode? mode) =>
+        _running.TryGetValue(Key(server), out var running) && IsCurrent(running, server, Confines(server, mode));
+
+    /// <summary>Says whether the server would be started confined under the mode.</summary>
+    /// <exception cref="ToolException">The mode requires a sandbox there is not.</exception>
+    public bool Confines(McpServerDefinition server, SandboxMode? mode) => server.IsLocal && sandbox.Confines(mode);
 
     public (McpState State, string? Error, int? Tools) StateOf(McpServerDefinition server)
     {
@@ -51,8 +60,10 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
 
     /// <summary>Starts the server unless it is running, and says what tools it has.</summary>
     /// <exception cref="ToolException">It could not be started, or did not answer in time.</exception>
-    public async Task<IReadOnlyList<ModelContextProtocol.Protocol.Tool>> StartAsync(McpServerDefinition server, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<ModelContextProtocol.Protocol.Tool>> StartAsync(
+        McpServerDefinition server, SandboxMode? mode, CancellationToken cancellationToken)
     {
+        var confined = Confines(server, mode);
         var key = Key(server);
         var gate = _gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
@@ -60,12 +71,12 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
         {
             if (_running.TryGetValue(key, out var running))
             {
-                if (IsCurrent(running, server))
+                if (IsCurrent(running, server, confined))
                 {
                     return await ListAsync(server, running, cancellationToken);
                 }
 
-                // Its entry changed, or it stopped: the program is ended and started as the entry now says.
+                // Its entry or confinement changed, or it stopped: the program is ended and started as they now say.
                 _running.TryRemove(key, out _);
                 await EndAsync(running);
             }
@@ -74,7 +85,7 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
             Running started;
             try
             {
-                started = await ConnectAsync(server, cancellationToken);
+                started = await ConnectAsync(server, mode, cancellationToken);
             }
             catch (Exception exception)
             {
@@ -95,9 +106,10 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
 
     /// <summary>Calls a tool of a running server.</summary>
     /// <exception cref="ToolException">The server is not running, or the call failed.</exception>
-    public async Task<ToolOutput> CallAsync(McpServerDefinition server, string tool, JsonElement arguments, CancellationToken cancellationToken)
+    public async Task<ToolOutput> CallAsync(
+        McpServerDefinition server, SandboxMode? mode, string tool, JsonElement arguments, CancellationToken cancellationToken)
     {
-        if (!_running.TryGetValue(Key(server), out var running) || !IsCurrent(running, server))
+        if (!_running.TryGetValue(Key(server), out var running) || !IsCurrent(running, server, Confines(server, mode)))
         {
             throw new ToolException(
                 $"The MCP server {server.Name} is not running. Call {UseServerTool.Name} with {server.Name} to start it.");
@@ -194,7 +206,7 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
     private void Report(string kind, McpServerDefinition server, string outcome, Stopwatch clock, string? tool = null) =>
         report?.Invoke(new ProgramRun(kind, tool is null ? server.Name : McpTool.NameOf(server.Name, tool), server.Space, outcome, clock.Elapsed));
 
-    private async Task<Running> ConnectAsync(McpServerDefinition server, CancellationToken cancellationToken)
+    private async Task<Running> ConnectAsync(McpServerDefinition server, SandboxMode? mode, CancellationToken cancellationToken)
     {
         var errors = new Queue<string>();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -203,11 +215,15 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
         try
         {
             var print = Print(server, out var environment, out var headers);
+            // Confined, it can change only the folders its entry lists, and starts in the first.
+            var confined = server.Command is { } program
+                ? sandbox.Wrap(program, server.Arguments, mode, new SandboxReach(server.Network, server.Folders ?? [], server.Folders?.FirstOrDefault()))
+                : null;
             IClientTransport transport = server.Command is { } command
                 ? new StdioClientTransport(new StdioClientTransportOptions
                 {
-                    Command = command,
-                    Arguments = [.. server.Arguments],
+                    Command = confined?.Program ?? command,
+                    Arguments = [.. confined?.Arguments ?? server.Arguments],
                     Name = server.Name,
                     EnvironmentVariables = environment,
                     StandardErrorLines = line =>
@@ -233,7 +249,7 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
                 new McpClientOptions { ClientInfo = new Implementation { Name = "enkidu", Version = ProductVersion.Current } },
                 cancellationToken: limit.Token);
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
-            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)]);
+            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null);
         }
         catch (Exception exception)
         {
@@ -300,17 +316,22 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
         var text = new StringBuilder()
             .Append(server.Command).Append('\0').Append(server.Url).Append('\0')
             .AppendJoin('\u0001', server.Arguments).Append('\0')
+            .Append(server.Network).Append('\0')
+            .AppendJoin('\u0001', server.Folders ?? []).Append('\0')
             // The names kept from the program are left out, so that an unrelated line added to secrets.env changes nothing.
             .AppendJoin('\u0001', environment.Where(pair => pair.Value is not null).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}")).Append('\0')
             .AppendJoin('\u0001', headers.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
-    private bool IsCurrent(Running running, McpServerDefinition server)
+    // Null for confined matches either way, as when listing what runs.
+    private bool IsCurrent(Running running, McpServerDefinition server, bool? confined = null)
     {
         try
         {
-            return !running.Client.Completion.IsCompleted && Print(server, out _, out _) == running.Print;
+            return !running.Client.Completion.IsCompleted
+                && Print(server, out _, out _) == running.Print
+                && (confined is null || running.Confined == confined);
         }
         catch (ToolException)
         {
@@ -334,5 +355,5 @@ public sealed class McpServers(Secrets secrets, Action<ProgramRun>? report = nul
 
     private static (string?, string) Key(McpServerDefinition server) => (server.Space, server.Name);
 
-    private sealed record Running(McpClient Client, string Print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> Tools);
+    private sealed record Running(McpClient Client, string Print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> Tools, bool Confined);
 }

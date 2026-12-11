@@ -41,6 +41,7 @@ public sealed class CustomToolLibraryTests : IDisposable
                   required: [number]
                 secrets: [INVOICE_API_KEY]
                 timeout_seconds: 30
+                network: true
 
                 """));
 
@@ -51,6 +52,7 @@ public sealed class CustomToolLibraryTests : IDisposable
         Assert.Equal(("lookup-invoice", "Finds an invoice.", 30), (tool.Name, tool.Description, tool.TimeoutSeconds));
         Assert.Equal(["python", "lookup.py", "--quiet"], tool.Command);
         Assert.Equal(["INVOICE_API_KEY"], tool.Secrets);
+        Assert.True(tool.Network);
         Assert.Null(tool.Space);
         Assert.Equal(Path.Combine(_home.Paths.ToolsDirectory, "lookup-invoice"), tool.Folder);
         // Plain values keep their kind, so that a model is told a number is a number.
@@ -114,6 +116,7 @@ public sealed class CustomToolLibraryTests : IDisposable
     [InlineData("emptyarg", "---\nname: emptyarg\ndescription: x\ncommand: [a, \"\"]\n---\n", "command must be a list")]
     [InlineData("nulchar", "---\nname: nulchar\ndescription: x\ncommand: [\"a\\u0000b\"]\n---\n", "command must be a list")]
     [InlineData("notype", "---\nname: notype\ndescription: x\ncommand: [a]\nparameters:\n  properties: {}\n---\n", "needs type: object")]
+    [InlineData("badnetwork", "---\nname: badnetwork\ndescription: x\ncommand: [a]\nnetwork: yes\n---\n", "network must be true or false")]
     [InlineData("digitsecret", "---\nname: digitsecret\ndescription: x\ncommand: [a]\nsecrets: [1ST_KEY]\n---\n", "1ST_KEY cannot be given")]
     public void A_file_that_cannot_be_a_tool_is_reported_and_the_others_still_work(string folder, string text, string reason)
     {
@@ -140,6 +143,7 @@ public sealed class CustomToolLibraryTests : IDisposable
         Assert.Equal(["longest", "slowest"], scan.Tools.Select(tool => tool.Name));
         Assert.Equal(600, scan.Tools[1].TimeoutSeconds);
         Assert.Equal(["_PRIVATE_KEY"], scan.Tools[1].Secrets);
+        Assert.False(scan.Tools[1].Network);
         Assert.Equal("toolong", Assert.Single(scan.Problems).Folder);
         Assert.Contains("longer than 1024", scan.Problems[0].Reason);
     }

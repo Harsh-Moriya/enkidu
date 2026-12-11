@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Models;
@@ -11,6 +13,9 @@ public sealed class CustomToolTests : IDisposable
     private readonly TemporaryStore _store = new();
     private readonly string _work = Directory.CreateTempSubdirectory("enkidu-work-").FullName;
     private readonly List<ToolIntent> _asked = [];
+
+    // Found on a Linux computer, so that a turn's rule decides; the turns of most tests have none.
+    private Sandbox _sandbox = Sandbox.ForTests(new SandboxSettings(), [], []);
 
     public CustomToolTests() => _trusted = new TrustedTools(_store.Database, TimeProvider.System);
 
@@ -63,13 +68,14 @@ public sealed class CustomToolTests : IDisposable
     private IReadOnlyList<Tool> Tools(string? space = null) =>
     [
         .. CustomToolLibrary.Scan(_store.Paths, space, [])
-            .Tools.Select(tool => CustomTool.Create(tool, Secrets, _trusted, _runs.Add)),
+            .Tools.Select(tool => CustomTool.Create(tool, Secrets, _trusted, _sandbox, _runs.Add)),
     ];
 
-    private Task<ToolResult> CallAsync(string name, string arguments = """{"number":"INV-1"}""", string? space = null) =>
+    private Task<ToolResult> CallAsync(
+        string name, string arguments = """{"number":"INV-1"}""", string? space = null, SandboxRule? rule = null) =>
         new ToolRegistry([], Secrets, _store.ToolOutputDirectory).RunAsync(
             new ToolCall("1", name, arguments),
-            new ToolContext(_work, Extra: Tools(space)),
+            new ToolContext(_work, Extra: Tools(space), Sandbox: rule),
             Guid.NewGuid(),
             (intent, _) =>
             {
@@ -101,6 +107,66 @@ public sealed class CustomToolTests : IDisposable
         Assert.Contains($"  folder: {Path.Combine(_store.Paths.ToolsDirectory, "lookup")}", question.Summary);
         Assert.Matches(@"  files: TOOL\.md \(1 file, \d+ bytes, fingerprint [0-9a-f]{8}\)", question.Summary);
         Assert.EndsWith("Call: {\"number\":\"INV-1\"}", question.Summary);
+    }
+
+    // The chat allows the network, which gives a tool none unless its TOOL.md asks for it.
+    [Theory]
+    [InlineData("", "has no network")]
+    [InlineData("network: true", "can reach the network")]
+    public async Task A_tool_to_be_confined_is_asked_about_with_what_it_can_reach(string fields, string network)
+    {
+        Make("lookup", "Write-Output hi", "echo hi", fields: fields);
+        Answer = _ => "Not now.";
+
+        await CallAsync("lookup", rule: new SandboxRule(SandboxMode.Auto, Network: true));
+
+        Assert.Contains(
+            $"It runs confined: it reads its own folder, can change files only in {_work}, {network}, and is given no secrets.",
+            Assert.Single(_asked).Summary);
+    }
+
+    [Fact]
+    public async Task Under_required_a_tool_nothing_can_confine_is_refused_before_anyone_is_asked()
+    {
+        Make("lookup", "Write-Output hi", "echo hi");
+        _sandbox = Sandbox.ForTests(new SandboxSettings(), [], [], unavailable: "bwrap is not installed.");
+
+        var result = await CallAsync("lookup", rule: new SandboxRule(SandboxMode.Required, Network: false));
+
+        Assert.True(result.Failed);
+        Assert.Contains("must confine what it runs, and this computer cannot: bwrap is not installed.", result.Output);
+        Assert.Empty(_asked);
+        Assert.Empty(_runs);
+    }
+
+    [Theory]
+    [InlineData("", "refused")]
+    [InlineData("network: true", "connected")]
+    public async Task On_Linux_a_confined_tool_reads_its_folder_changes_only_the_working_folder_and_has_the_network_it_asks_for(
+        string fields, string network)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Programs are confined on Linux only.");
+        _sandbox = Sandbox.Detect(new SandboxSettings(), [_store.Paths.Home, _store.Paths.ConfigDirectory]);
+        Assert.True(_sandbox.Unavailable is null, _sandbox.Unavailable);
+        WriteSecrets("OPENROUTER_API_KEY=sk-very-secret-value\n");
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var folder = Make(
+            "probe",
+            "",
+            $"head -n 2 TOOL.md; cat '{_store.Paths.SecretsFile}'; touch own.txt; echo made > \"$ENKIDU_WORKING_FOLDER/made.txt\"; "
+            + $"(echo hi > /dev/tcp/127.0.0.1/{port}) 2>/dev/null && echo connected || echo refused",
+            fields: fields);
+
+        var result = await CallAsync("probe", rule: new SandboxRule(SandboxMode.Required, Network: false));
+
+        Assert.False(result.Failed, result.Output);
+        Assert.Contains("name: probe", result.Output);
+        Assert.DoesNotContain("sk-very-secret-value", result.Output);
+        Assert.EndsWith($"{network}\n", result.Output);
+        Assert.Equal("made\n", File.ReadAllText(Path.Combine(_work, "made.txt")));
+        Assert.False(File.Exists(Path.Combine(folder, "own.txt")));
     }
 
     [Fact]

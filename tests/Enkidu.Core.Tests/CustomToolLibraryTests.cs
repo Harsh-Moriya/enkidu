@@ -136,7 +136,7 @@ public sealed class CustomToolLibraryTests : IDisposable
     {
         Put("longest", Tool("longest", description: new string('d', 1024)));
         Put("toolong", Tool("toolong", description: new string('d', 1025)));
-        Put("slowest", Tool("slowest", "command: [sub/run.sh]\ntimeout_seconds: 600\nsecrets: [_PRIVATE_KEY]\n"));
+        Put("slowest", Tool("slowest", "command: [sub/run.sh]\ntimeout_seconds: 600\nsecrets: [_PRIVATE_KEY]\nnetwork: false\n"));
 
         var scan = Scan();
 

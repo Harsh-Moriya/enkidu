@@ -72,10 +72,10 @@ public sealed class CustomToolTests : IDisposable
     ];
 
     private Task<ToolResult> CallAsync(
-        string name, string arguments = """{"number":"INV-1"}""", string? space = null, SandboxRule? rule = null) =>
+        string name, string arguments = """{"number":"INV-1"}""", string? space = null, SandboxRule? rule = null, string? working = "") =>
         new ToolRegistry([], Secrets, _store.ToolOutputDirectory).RunAsync(
             new ToolCall("1", name, arguments),
-            new ToolContext(_work, Extra: Tools(space), Sandbox: rule),
+            new ToolContext(working == "" ? _work : working, Extra: Tools(space), Sandbox: rule),
             Guid.NewGuid(),
             (intent, _) =>
             {
@@ -167,6 +167,36 @@ public sealed class CustomToolTests : IDisposable
         Assert.EndsWith($"{network}\n", result.Output);
         Assert.Equal("made\n", File.ReadAllText(Path.Combine(_work, "made.txt")));
         Assert.False(File.Exists(Path.Combine(folder, "own.txt")));
+    }
+
+    // A link to the working folder leads nowhere inside, so the tool is told where the folder is mounted.
+    [Fact]
+    public async Task On_Linux_a_confined_tool_is_told_the_real_working_folder_and_without_one_changes_nothing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Programs are confined on Linux only.");
+        _sandbox = Sandbox.Detect(new SandboxSettings(), [_store.Paths.Home, _store.Paths.ConfigDirectory]);
+        Assert.True(_sandbox.Unavailable is null, _sandbox.Unavailable);
+        var link = Path.Combine(Path.GetTempPath(), $"enkidu-link-{Guid.NewGuid():N}");
+        Directory.CreateSymbolicLink(link, _work);
+        try
+        {
+            Make("probe", "", "echo \"folder=${ENKIDU_WORKING_FOLDER:-none}\"; echo made > \"${ENKIDU_WORKING_FOLDER:-.}/made.txt\" || true");
+            var rule = new SandboxRule(SandboxMode.Required, Network: false);
+
+            var linked = await CallAsync("probe", rule: rule, working: link);
+            var none = await CallAsync("probe", rule: rule, working: null);
+
+            Assert.False(linked.Failed, linked.Output);
+            Assert.StartsWith($"folder={_work}\n", linked.Output);
+            Assert.Equal("made\n", File.ReadAllText(Path.Combine(_work, "made.txt")));
+            Assert.False(none.Failed, none.Output);
+            Assert.StartsWith("folder=none\n", none.Output);
+            Assert.False(File.Exists(Path.Combine(_store.Paths.ToolsDirectory, "probe", "made.txt")));
+        }
+        finally
+        {
+            File.Delete(link);
+        }
     }
 
     [Fact]

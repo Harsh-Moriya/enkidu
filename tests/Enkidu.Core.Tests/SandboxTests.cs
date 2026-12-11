@@ -196,6 +196,20 @@ public sealed class SandboxTests : IDisposable
     }
 
     [Fact]
+    public void A_working_folder_that_leads_into_Enkidus_folders_through_a_link_is_refused()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var inside = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "spaces", "work")).FullName;
+        var link = Path.Combine(_folder, "work");
+        Directory.CreateSymbolicLink(link, inside);
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], []);
+
+        var refused = Assert.Throws<ToolException>(() => sandbox.Confine(Program(), new SandboxRule(SandboxMode.Auto, false), link));
+
+        Assert.Contains("inside Enkidu's own folders", refused.Message);
+    }
+
+    [Fact]
     public void A_working_folder_inside_Enkidus_own_folders_is_refused()
     {
         var inside = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "spaces", "work")).FullName;

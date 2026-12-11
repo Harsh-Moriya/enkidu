@@ -125,6 +125,7 @@ public sealed class SandboxTests : IDisposable
 
         Assert.True(sandbox.Confine(info, new SandboxRule(SandboxMode.Auto, false), _folder));
 
+        Assert.True(sandbox.HasLimits);
         Assert.Equal("/usr/bin/systemd-run", info.FileName);
         var arguments = Joined(info.ArgumentList);
         Assert.StartsWith("--user --scope --quiet --collect -p MemoryMax=300M -p TasksMax=40 -- /usr/bin/bwrap --unshare-all ", arguments);
@@ -135,9 +136,11 @@ public sealed class SandboxTests : IDisposable
     public void Without_a_user_systemd_manager_the_program_runs_in_bubblewrap_alone()
     {
         var info = Program();
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [], []);
 
-        Sandbox.ForTests(new SandboxSettings(), [], []).Confine(info, new SandboxRule(SandboxMode.Required, false), _folder);
+        sandbox.Confine(info, new SandboxRule(SandboxMode.Required, false), _folder);
 
+        Assert.False(sandbox.HasLimits);
         Assert.Equal("/usr/bin/bwrap", info.FileName);
         Assert.Equal("--unshare-all", info.ArgumentList[0]);
     }

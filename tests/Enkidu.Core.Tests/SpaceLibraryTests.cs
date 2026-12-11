@@ -32,6 +32,7 @@ public sealed class SpaceLibraryTests : IDisposable
     [InlineData("", null, null)]
     [InlineData("sandbox: required\nsandbox_network: true\n", SandboxMode.Required, true)]
     [InlineData("sandbox: off\nsandbox_network: false\n", SandboxMode.Off, false)]
+    [InlineData("sandbox: auto\n", SandboxMode.Auto, null)]
     public void A_space_may_set_its_sandbox_and_network(string front, SandboxMode? mode, bool? network)
     {
         Space("work", $"description: Work.\n{front}");

@@ -142,6 +142,14 @@ public sealed class SystemPromptTests : IDisposable
         Assert.All(at, position => Assert.True(position > 0));
     }
 
+    [Fact]
+    public void What_the_model_is_told_of_the_sandbox_follows_the_working_folder()
+    {
+        var prompt = SystemPrompt.Build(_home.Paths, new FixedTime(), "/projects/site", sandbox: "Commands are confined.");
+
+        Assert.EndsWith("a relative path starts there. Commands are confined. Today is 2026-03-04.", prompt);
+    }
+
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);
 
     private sealed class FixedTime(int day = 4) : TimeProvider

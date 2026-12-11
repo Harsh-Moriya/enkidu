@@ -16,6 +16,13 @@ public static class HomeBootstrap
         # claude:
         #   path: /full/path/to/claude  # only when it is not found on its own
         #   models: [claude-fable-5-2]  # offered besides opus, sonnet and haiku
+        #
+        # sandbox:  # Linux with bubblewrap; a space's SPACE.md can say sandbox and sandbox_network
+        #   mode: auto  # auto confines where it can, required refuses to run unconfined, off never confines
+        #   network: false
+        #   read_only: []  # more folders commands may read, such as /home/me/.nvm
+        #   memory_mb: 2048
+        #   processes: 512
 
         """;
 

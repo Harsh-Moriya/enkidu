@@ -36,10 +36,11 @@ public static class ShellTool
             """));
 
     /// <param name="secrets">Whose names are kept out of the environment of the command, so that it cannot use them.</param>
-    public static Tool Create(Secrets secrets) => new(
+    /// <param name="sandbox">Confines the command where the conversation's rule says so.</param>
+    public static Tool Create(Secrets secrets, Sandbox sandbox) => new(
         Definition,
         (arguments, context) => Examine(arguments, context),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, secrets, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, secrets, sandbox, cancellationToken));
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context)
     {
@@ -48,7 +49,7 @@ public static class ShellTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, Secrets secrets, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, Secrets secrets, Sandbox sandbox, CancellationToken cancellationToken)
     {
         var (command, seconds, folder, shell) = Plan(arguments, context);
         var info = new ProcessStartInfo(shell.File) { WorkingDirectory = folder };
@@ -63,6 +64,7 @@ public static class ShellTool
             info.Environment.Remove(name);
         }
 
+        sandbox.Confine(info, context.Sandbox, folder);
         // A command that waits for input meets the end of it, rather than waiting for ever.
         var (text, _, exitCode) = await Processes.RunAsync(info, input: null, seconds, "command", cancellationToken);
         return $"{(text.Length == 0 ? "(No output.)\n" : text)}[Exit code {exitCode}]";

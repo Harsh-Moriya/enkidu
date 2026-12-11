@@ -28,7 +28,10 @@ public sealed class ServiceTests : IDisposable
         var status = await client.GetFromJsonAsync<ServiceStatus>(ApiV1.Status, Cancellation);
 
         Assert.Equal("127.0.0.1", service.Address.Host);
-        Assert.Equal(new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId), status);
+        Assert.Equal((ProductVersion.Current, ApiV1.Version, Environment.ProcessId), (status!.Version, status.ApiVersion, status.ProcessId));
+        Assert.Equal(("auto", false, 2048, 512), (status.Sandbox!.Mode, status.Sandbox.Network, status.Sandbox.MemoryMb, status.Sandbox.Processes));
+        Assert.Equal(OperatingSystem.IsLinux(), status.Sandbox.Available);
+        Assert.Equal(OperatingSystem.IsLinux() ? null : "Programs are confined on Linux only.", status.Sandbox.Reason);
         Assert.True(File.Exists(_home.Paths.ConfigFile));
         Assert.True(File.Exists(_home.Paths.DatabaseFile));
     }

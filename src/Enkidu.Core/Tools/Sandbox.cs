@@ -1,0 +1,321 @@
+using System.Diagnostics;
+using Enkidu.Core.Conversations;
+
+namespace Enkidu.Core.Tools;
+
+/// <summary>Whether programs run for the model are confined. The order matters: a higher value is stricter.</summary>
+public enum SandboxMode
+{
+    /// <summary>Never confined.</summary>
+    Off,
+
+    /// <summary>Confined where the computer can do it, and run as they are elsewhere.</summary>
+    Auto,
+
+    /// <summary>Confined, or not run at all.</summary>
+    Required,
+}
+
+/// <summary>The words the files use for <see cref="SandboxMode"/>.</summary>
+public static class SandboxModes
+{
+    public const string Names = "auto, required or off";
+
+    /// <summary>The mode a word names; null for no word or one that names none.</summary>
+    public static SandboxMode? Parse(string? word) => word?.Trim() switch
+    {
+        "auto" => SandboxMode.Auto,
+        "required" => SandboxMode.Required,
+        "off" => SandboxMode.Off,
+        _ => null,
+    };
+
+    public static string Name(SandboxMode mode) => mode.ToString().ToLowerInvariant();
+}
+
+/// <summary>The <c>sandbox</c> section of <c>config.yaml</c>.</summary>
+/// <param name="Mode">Applies to chats whose space says nothing; a space cannot loosen <see cref="SandboxMode.Required"/>.</param>
+/// <param name="Network">Whether confined programs may reach the network, where a space says nothing.</param>
+/// <param name="ReadOnly">More folders confined programs can read, as full paths.</param>
+/// <param name="MemoryMegabytes">The most memory one run and its children may use together.</param>
+/// <param name="Processes">The most processes one run may have at once.</param>
+public sealed record SandboxSettings(
+    SandboxMode Mode = SandboxMode.Auto,
+    bool Network = false,
+    IReadOnlyList<string>? ReadOnly = null,
+    int MemoryMegabytes = 2048,
+    int Processes = 512);
+
+/// <summary>How the programs of one turn are run.</summary>
+/// <param name="Mode">Whether they are confined.</param>
+/// <param name="Network">Whether, confined, they may reach the network.</param>
+public sealed record SandboxRule(SandboxMode Mode, bool Network)
+{
+    /// <summary>
+    /// The space's settings over the global ones, except that a global <see cref="SandboxMode.Required"/> is final. Handed
+    /// work takes the stricter of its own rule and its caller's. A space that cannot be read gets the global mode, with no
+    /// network, since what it says is not known.
+    /// </summary>
+    public static SandboxRule For(SandboxSettings global, TurnScope scope)
+    {
+        var own = scope.Incomplete
+            ? new SandboxRule(global.Mode, Network: false)
+            : new SandboxRule(
+                global.Mode == SandboxMode.Required ? SandboxMode.Required : scope.Space?.Sandbox ?? global.Mode,
+                scope.Space?.SandboxNetwork ?? global.Network);
+        return scope.Caller is { } caller ? Stricter(own, For(global, caller)) : own;
+    }
+
+    private static SandboxRule Stricter(SandboxRule one, SandboxRule other) =>
+        new((SandboxMode)Math.Max((int)one.Mode, (int)other.Mode), one.Network && other.Network);
+}
+
+/// <summary>
+/// Runs programs inside bubblewrap on Linux: they see the system's own folders read-only and the working folder
+/// read-write, and nothing else of the user's, Enkidu's folders least of all. Found out once, when the service starts.
+/// </summary>
+public sealed class Sandbox
+{
+    private const int ProbeMilliseconds = 5000;
+
+    // Folders of the system that programs need, mounted read-only wherever they are folders; links are made again.
+    private static readonly string[] SystemFolders = ["/usr", "/etc", "/opt"];
+
+    private static readonly string[] SystemLinks = ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"];
+
+    private readonly SandboxSettings _settings;
+    private readonly IReadOnlyList<string> _hidden;
+    private readonly IReadOnlyList<string> _system;
+    private readonly string? _resolver;
+    private readonly string? _bubblewrap;
+    private readonly string? _scopeRunner;
+
+    private Sandbox(
+        SandboxSettings settings,
+        IReadOnlyList<string> hidden,
+        IReadOnlyList<string> system,
+        string? resolver,
+        string? bubblewrap,
+        string? scopeRunner,
+        string? unavailable)
+    {
+        _settings = settings;
+        _hidden = hidden;
+        _system = system;
+        _resolver = resolver;
+        _bubblewrap = bubblewrap;
+        _scopeRunner = scopeRunner;
+        Unavailable = unavailable;
+    }
+
+    /// <summary>Why programs cannot be confined on this computer; null when they can.</summary>
+    public string? Unavailable { get; }
+
+    /// <summary>Whether a confined run is held to the memory and process limits.</summary>
+    public bool HasLimits => _scopeRunner is not null;
+
+    public SandboxSettings Settings => _settings;
+
+    /// <summary>Looks for bubblewrap and a user systemd manager, and tries each once.</summary>
+    /// <param name="hidden">Folders no confined program may see: Enkidu's home and config folders.</param>
+    public static Sandbox Detect(SandboxSettings settings, IReadOnlyList<string> hidden)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return new Sandbox(settings, hidden, [], null, null, null, "Programs are confined on Linux only.");
+        }
+
+        var system = SystemMounts();
+        var resolver = Resolver();
+        if (OnPath("bwrap") is not { } bubblewrap)
+        {
+            return new Sandbox(settings, hidden, system, resolver, null, null, "bwrap is not installed. On Debian and Ubuntu: sudo apt install bubblewrap.");
+        }
+
+        if (Try(bubblewrap, [.. Isolated(network: false, system), "--", "true"]) is { } failure)
+        {
+            return new Sandbox(settings, hidden, system, resolver, null, null, $"bwrap could not make a sandbox here: {failure}");
+        }
+
+        var scopeRunner = OnPath("systemd-run") is { } runner && Try(runner, [.. Limits(settings), "true"]) is null ? runner : null;
+        return new Sandbox(settings, hidden, system, resolver, bubblewrap, scopeRunner, null);
+    }
+
+    /// <summary>
+    /// Has the program run confined when the rule says so, by making it the last part of a bubblewrap command.
+    /// </summary>
+    /// <param name="info">The program as it would run unconfined, in <paramref name="workingFolder"/>.</param>
+    /// <param name="rule">The turn's rule; null runs it as it is.</param>
+    /// <param name="workingFolder">The one folder it may change, as a full path.</param>
+    /// <returns>Whether the program is confined.</returns>
+    /// <exception cref="ToolException">The rule requires a sandbox there is not, or the folder is one of Enkidu's own.</exception>
+    public bool Confine(ProcessStartInfo info, SandboxRule? rule, string workingFolder)
+    {
+        if (rule is null || rule.Mode == SandboxMode.Off)
+        {
+            return false;
+        }
+
+        if (Unavailable is { } reason)
+        {
+            return rule.Mode == SandboxMode.Required
+                ? throw new ToolException($"This conversation must confine what it runs, and this computer cannot: {reason}")
+                : false;
+        }
+
+        // The folder as the system finds it, since a link to Enkidu's folders would be mounted as what it leads to.
+        var folder = FileReach.Follow(Path.GetFullPath(workingFolder), ["/"]).Target;
+        if (_hidden.Any(hidden => FileReach.IsWithin(folder, hidden) || FileReach.IsWithin(workingFolder, hidden)))
+        {
+            throw new ToolException($"The working folder {workingFolder} is inside Enkidu's own folders, which a confined program cannot reach.");
+        }
+
+        List<string> arguments = [.. Arguments(rule.Network, folder), "--", info.FileName, .. info.ArgumentList];
+        info.ArgumentList.Clear();
+        if (_scopeRunner is not null)
+        {
+            info.FileName = _scopeRunner;
+            arguments.InsertRange(0, [.. Limits(_settings), _bubblewrap!]);
+        }
+        else
+        {
+            info.FileName = _bubblewrap!;
+        }
+
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        return true;
+    }
+
+    /// <summary>What the model is told about running programs; null when they run as they are.</summary>
+    public string? Describe(SandboxRule rule) => (rule.Mode, Unavailable) switch
+    {
+        (SandboxMode.Off, _) => null,
+        (SandboxMode.Required, not null) =>
+            "This conversation must confine what it runs, and this computer cannot, so the shell will refuse every command.",
+        (SandboxMode.Auto, not null) => null,
+        _ => "Commands run with shell are confined: they can change files only in the working folder, they see the system's "
+            + "programs but none of the user's other files, they start with an empty home folder that is lost afterwards, and "
+            + (rule.Network ? "they can reach the network." : "they have no network."),
+    };
+
+    /// <summary>The bubblewrap arguments, before the program, for one run in the folder.</summary>
+    internal IReadOnlyList<string> Arguments(bool network, string folder)
+    {
+        var arguments = Isolated(network, _system);
+        arguments.AddRange(["--tmpfs", "/tmp", "--dir", "/tmp/home", "--setenv", "HOME", "/tmp/home", "--setenv", "TMPDIR", "/tmp"]);
+        arguments.AddRange(["--bind", folder, folder]);
+        List<string> mounted = [.. SystemFolders, folder];
+        foreach (var extra in _settings.ReadOnly ?? [])
+        {
+            arguments.AddRange(["--ro-bind-try", extra, extra]);
+            mounted.Add(extra);
+        }
+
+        // Name lookups read the file /etc/resolv.conf leads to, which may be outside the folders above.
+        if (network && _resolver is not null)
+        {
+            arguments.AddRange(["--ro-bind-try", _resolver, _resolver]);
+        }
+
+        // Last, so that they cover whatever a mount above showed of them.
+        foreach (var hidden in _hidden.Where(hidden => mounted.Any(shown => FileReach.IsWithin(hidden, shown))))
+        {
+            arguments.AddRange(["--tmpfs", hidden]);
+        }
+
+        arguments.AddRange(["--chdir", folder]);
+        return arguments;
+    }
+
+    /// <summary>A sandbox as if found on a Linux computer with this layout, or found missing for the reason given.</summary>
+    internal static Sandbox ForTests(
+        SandboxSettings settings,
+        IReadOnlyList<string> hidden,
+        IReadOnlyList<string> system,
+        string? resolver = null,
+        bool limits = false,
+        string? unavailable = null) =>
+        unavailable is null
+            ? new(settings, hidden, system, resolver, "/usr/bin/bwrap", limits ? "/usr/bin/systemd-run" : null, null)
+            : new(settings, hidden, system, resolver, null, null, unavailable);
+
+    private static List<string> Isolated(bool network, IReadOnlyList<string> system)
+    {
+        List<string> arguments = ["--unshare-all", .. network ? ["--share-net"] : Array.Empty<string>(), "--die-with-parent", "--new-session"];
+        arguments.AddRange(system);
+        arguments.AddRange(["--proc", "/proc", "--dev", "/dev"]);
+        return arguments;
+    }
+
+    private static string[] Limits(SandboxSettings settings) =>
+    [
+        "--user", "--scope", "--quiet", "--collect",
+        "-p", $"MemoryMax={settings.MemoryMegabytes}M", "-p", $"TasksMax={settings.Processes}", "--",
+    ];
+
+    // The read-only mounts of the system's folders, with the merged /bin and /lib links of newer systems made again as links.
+    private static List<string> SystemMounts()
+    {
+        var arguments = new List<string>();
+        foreach (var folder in SystemFolders)
+        {
+            arguments.AddRange(["--ro-bind-try", folder, folder]);
+        }
+
+        foreach (var path in SystemLinks)
+        {
+            if (new FileInfo(path).LinkTarget is { } target)
+            {
+                arguments.AddRange(["--symlink", target, path]);
+            }
+            else if (Directory.Exists(path))
+            {
+                arguments.AddRange(["--ro-bind", path, path]);
+            }
+        }
+
+        return arguments;
+    }
+
+    private static string? Resolver()
+    {
+        var resolved = FileReach.Follow("/etc/resolv.conf", ["/"]).Target;
+        return resolved == "/etc/resolv.conf" ? null : resolved;
+    }
+
+    private static string? OnPath(string name) =>
+        (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Select(directory => Path.Combine(directory, name))
+            .FirstOrDefault(File.Exists);
+
+    // Null when the program ran and ended well; otherwise what went wrong.
+    private static string? Try(string program, IEnumerable<string> arguments)
+    {
+        var info = new ProcessStartInfo(program) { RedirectStandardError = true, RedirectStandardOutput = true, UseShellExecute = false };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        try
+        {
+            using var process = Process.Start(info)!;
+            var errors = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(ProbeMilliseconds))
+            {
+                process.Kill(entireProcessTree: true);
+                return $"it did not end within {ProbeMilliseconds / 1000} seconds.";
+            }
+
+            return process.ExitCode == 0 ? null : errors.Result.Trim() is { Length: > 0 } text ? text : $"exit code {process.ExitCode}.";
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException)
+        {
+            return exception.Message;
+        }
+    }
+}

@@ -29,9 +29,10 @@ public static class SystemPrompt
     /// <param name="targets">Who work can be handed to, listed by name and description; null for nobody.</param>
     /// <param name="subAgent">Whether the reply is the job of a sub-agent, which is told so.</param>
     /// <param name="servers">The MCP servers the reply may use, listed by name; null for none.</param>
+    /// <param name="sandbox">What the model is told about how its commands are confined; null for nothing.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
-        HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null)
+        HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -52,7 +53,7 @@ public static class SystemPrompt
             agent is null ? null : Section($"What you have learned as {agent.Name}, from MEMORY.md", paths.AgentMemoryFile(agent.Name, agent.Space)),
             subAgent ? Job : null,
             // Last, so that the part that changes from day to day follows the parts that do not.
-            $"# Where you are\n\nThe computer runs {system}. {folder} Today is {today}.",
+            $"# Where you are\n\nThe computer runs {system}. {folder}{(sandbox is null ? "" : $" {sandbox}")} Today is {today}.",
         ];
         return string.Join("\n\n", parts.OfType<string>());
     }

@@ -22,7 +22,9 @@ internal static class SpaceListing
         {
             var lead = space.Lead is null ? "" : $" [lead: {space.Lead}]";
             var folder = space.WorkingDirectory is null ? "" : $" [{space.WorkingDirectory}]";
-            yield return $"{space.Name}  {space.Description}{lead}{folder}";
+            var sandbox = space.Sandbox is null ? "" : $" [sandbox: {space.Sandbox}]";
+            var network = space.SandboxNetwork switch { true => " [network]", false => " [no network]", null => "" };
+            yield return $"{space.Name}  {space.Description}{lead}{folder}{sandbox}{network}";
         }
 
         foreach (var problem in spaces.Problems)

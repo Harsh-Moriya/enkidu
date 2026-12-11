@@ -2,6 +2,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Tools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -14,7 +15,14 @@ internal static class SpaceEndpoints
         {
             var scan = SpaceLibrary.Scan(paths);
             return TypedResults.Ok(new SpaceList(
-                [.. scan.Spaces.Select(space => new SpaceInfo(space.Id, space.Name, space.Description, space.Lead, space.WorkingFolder))],
+                [.. scan.Spaces.Select(space => new SpaceInfo(
+                    space.Id,
+                    space.Name,
+                    space.Description,
+                    space.Lead,
+                    space.WorkingFolder,
+                    space.Sandbox is { } mode ? SandboxModes.Name(mode) : null,
+                    space.SandboxNetwork))],
                 [.. scan.Problems, .. scan.Spaces.SelectMany(space => Faults(paths, space))]));
         });
 

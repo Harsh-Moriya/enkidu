@@ -1,4 +1,5 @@
 using Enkidu.Core.Models;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core;
 
@@ -9,13 +10,15 @@ namespace Enkidu.Core;
 /// <param name="Reasoning"><c>off</c> or <c>default</c> for every model; null when the file says neither.</param>
 /// <param name="ClaudePath">Where the <c>claude</c> executable is, when it is not found on its own.</param>
 /// <param name="ClaudeModels">Names of Claude models to offer besides the built-in ones.</param>
+/// <param name="Sandbox">How programs run for the model are confined; the defaults when null.</param>
 public sealed record EnkiduConfig(
     int ServicePort,
     string DefaultModel,
     string CheapModel,
     string? Reasoning,
     string? ClaudePath = null,
-    IReadOnlyList<string>? ClaudeModels = null)
+    IReadOnlyList<string>? ClaudeModels = null,
+    SandboxSettings? Sandbox = null)
 {
     public const int DefaultServicePort = 47318;
 
@@ -45,7 +48,8 @@ public sealed record EnkiduConfig(
             ModelId("model.cheap", document?.Model?.Cheap ?? BuiltInCheapModel, paths),
             reasoning,
             document?.Claude?.Path,
-            ClaudeModelNames(document?.Claude?.Models, paths));
+            ClaudeModelNames(document?.Claude?.Models, paths),
+            SandboxOf(document?.Sandbox, paths));
     }
 
     /// <summary>Whether a model is asked to answer without reasoning first.</summary>
@@ -66,6 +70,40 @@ public sealed record EnkiduConfig(
         return names ?? [];
     }
 
+    private static SandboxSettings SandboxOf(SandboxSection? section, EnkiduPaths paths)
+    {
+        var defaults = new SandboxSettings();
+        if (section is null)
+        {
+            return defaults;
+        }
+
+        if (section.Mode is not null && SandboxModes.Parse(section.Mode) is null)
+        {
+            throw new InvalidDataException($"sandbox.mode in {paths.ConfigFile} must be {SandboxModes.Names}, not \"{section.Mode}\".");
+        }
+
+        foreach (var folder in section.ReadOnly ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(folder) || !Path.IsPathFullyQualified(folder.Trim()))
+            {
+                throw new InvalidDataException($"sandbox.read_only in {paths.ConfigFile} must list full paths, not \"{folder}\".");
+            }
+        }
+
+        if (section.MemoryMb is < 1 || section.Processes is < 1)
+        {
+            throw new InvalidDataException($"sandbox.memory_mb and sandbox.processes in {paths.ConfigFile} must be at least 1.");
+        }
+
+        return new SandboxSettings(
+            SandboxModes.Parse(section.Mode) ?? defaults.Mode,
+            section.Network ?? defaults.Network,
+            [.. (section.ReadOnly ?? []).Select(folder => Path.TrimEndingDirectorySeparator(folder.Trim()))],
+            section.MemoryMb ?? defaults.MemoryMegabytes,
+            section.Processes ?? defaults.Processes);
+    }
+
     private static string ModelId(string setting, string value, EnkiduPaths paths) =>
         ModelRouter.TrySplit(value, out _, out _)
             ? value
@@ -79,6 +117,8 @@ public sealed record EnkiduConfig(
         public ModelSection? Model { get; set; }
 
         public ClaudeSection? Claude { get; set; }
+
+        public SandboxSection? Sandbox { get; set; }
     }
 
     private sealed class ServiceSection
@@ -100,5 +140,18 @@ public sealed record EnkiduConfig(
         public string? Path { get; set; }
 
         public List<string>? Models { get; set; }
+    }
+
+    private sealed class SandboxSection
+    {
+        public string? Mode { get; set; }
+
+        public bool? Network { get; set; }
+
+        public List<string>? ReadOnly { get; set; }
+
+        public int? MemoryMb { get; set; }
+
+        public int? Processes { get; set; }
     }
 }

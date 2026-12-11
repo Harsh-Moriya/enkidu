@@ -80,6 +80,8 @@ public sealed class EnkiduService : IAsyncDisposable
             var config = EnkiduConfig.Load(paths);
             var secrets = new Secrets(paths, environment);
             var token = secrets.GetOrCreateApiToken();
+            var sandbox = Sandbox.Detect(config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory]);
+            LogSandbox(logger, sandbox);
             database.Migrate();
             var events = new EventLog(database, TimeProvider.System);
             var images = new ImageFiles(paths.AttachmentsDirectory);
@@ -93,7 +95,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 ReadFileTool.Create(paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
                 WriteFileTool.Create(paths),
                 EditFileTool.Create(paths),
-                ShellTool.Create(secrets),
+                ShellTool.Create(secrets, sandbox),
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
                 MemoryTool.Create(paths),
@@ -169,7 +171,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 approvals,
                 (folder, scope) => SystemPrompt.Build(
                     paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
-                    UseServerTool.Visible(paths, scope)),
+                    UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope))),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
@@ -187,7 +189,8 @@ public sealed class EnkiduService : IAsyncDisposable
                     }
 
                     return own;
-                });
+                },
+                scope => SandboxRule.For(sandbox.Settings, scope));
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             app = BuildApp(
@@ -212,7 +215,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 editor,
                 usage,
                 mcp,
-                secrets);
+                secrets,
+                sandbox);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -309,6 +313,27 @@ public sealed class EnkiduService : IAsyncDisposable
             retainedFileCountLimit: LogFilesKept)
         .CreateLogger();
 
+    private static SandboxStatus StatusOf(Sandbox sandbox) => new(
+        SandboxModes.Name(sandbox.Settings.Mode),
+        sandbox.Settings.Network,
+        sandbox.Unavailable is null,
+        sandbox.Unavailable,
+        sandbox.HasLimits,
+        sandbox.Settings.MemoryMegabytes,
+        sandbox.Settings.Processes);
+
+    private static void LogSandbox(Logger logger, Sandbox sandbox)
+    {
+        if (sandbox.Unavailable is { } reason)
+        {
+            logger.Information("Programs run for the model are not confined: {Reason}", reason);
+        }
+        else
+        {
+            logger.Information("Programs run for the model are confined by bwrap, {Limits}", sandbox.HasLimits ? "with limits" : "without memory and process limits");
+        }
+    }
+
     // Only what ran and how it ended: what it was given and what it said can hold the user's words.
     private static void LogRun(Logger logger, ProgramRun run) => logger.Information(
         "Ran the {Kind} {Name} in space {Space}: {Outcome} after {DurationMs} ms",
@@ -365,7 +390,8 @@ public sealed class EnkiduService : IAsyncDisposable
         TeamEditor editor,
         UsageLog usage,
         McpServers mcp,
-        Secrets secrets)
+        Secrets secrets,
+        Sandbox sandbox)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -390,7 +416,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.UseStatusCodePages();
         app.RequireBearerToken(token, schemas);
 
-        app.MapGet(ApiV1.Status, () => new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId));
+        app.MapGet(ApiV1.Status, () => new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId, StatusOf(sandbox)));
         app.MapPost(ApiV1.StopService, (HttpResponse response, IHostApplicationLifetime lifetime) =>
         {
             logger.Information("Stop requested through the API");

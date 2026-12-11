@@ -1,3 +1,5 @@
+using Enkidu.Core.Tools;
+
 namespace Enkidu.Core.Tests;
 
 public sealed class EnkiduConfigTests : IDisposable
@@ -44,6 +46,39 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal(
             (EnkiduConfig.BuiltInDefaultModel, EnkiduConfig.BuiltInCheapModel), (untouched.DefaultModel, untouched.CheapModel));
         Assert.Equal(("openrouter:vendor/name:free", "other:small"), (changed.DefaultModel, changed.CheapModel));
+    }
+
+    [Fact]
+    public void The_sandbox_is_auto_without_network_until_the_settings_say_otherwise()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        var untouched = EnkiduConfig.Load(_home.Paths).Sandbox!;
+        var folder = OperatingSystem.IsWindows() ? @"C:\node\" : "/opt/node/";
+        File.WriteAllText(
+            _home.Paths.ConfigFile,
+            $"sandbox:\n  mode: required\n  network: true\n  read_only: ['{folder}']\n  memory_mb: 512\n  processes: 64\n");
+
+        var changed = EnkiduConfig.Load(_home.Paths).Sandbox!;
+
+        Assert.Equal((SandboxMode.Auto, false, 2048, 512), (untouched.Mode, untouched.Network, untouched.MemoryMegabytes, untouched.Processes));
+        Assert.Empty(untouched.ReadOnly ?? []);
+        Assert.Equal((SandboxMode.Required, true, 512, 64), (changed.Mode, changed.Network, changed.MemoryMegabytes, changed.Processes));
+        Assert.Equal([folder[..^1]], changed.ReadOnly!);
+    }
+
+    [Theory]
+    [InlineData("sandbox:\n  mode: strict\n", "sandbox.mode")]
+    [InlineData("sandbox:\n  read_only: [node]\n", "sandbox.read_only")]
+    [InlineData("sandbox:\n  memory_mb: 0\n", "sandbox.memory_mb")]
+    [InlineData("sandbox:\n  processes: 0\n", "sandbox.processes")]
+    public void A_sandbox_setting_that_cannot_be_used_is_refused(string yaml, string setting)
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, yaml);
+
+        var refused = Assert.Throws<InvalidDataException>(() => EnkiduConfig.Load(_home.Paths));
+
+        Assert.Contains(setting, refused.Message);
     }
 
     [Theory]

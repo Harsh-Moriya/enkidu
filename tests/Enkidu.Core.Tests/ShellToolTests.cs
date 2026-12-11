@@ -16,7 +16,7 @@ public sealed class ShellToolTests : IDisposable
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     private ToolRegistry Registry => new(
-        [ShellTool.Create(new Secrets(_home.Paths, Environment.GetEnvironmentVariable))],
+        [ShellTool.Create(new Secrets(_home.Paths, Environment.GetEnvironmentVariable), Sandbox.ForTests(new SandboxSettings(), [], []))],
         new Secrets(_home.Paths, _ => null),
         _home.Paths.ToolOutputDirectory);
 

@@ -17,6 +17,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="scopes">Gives the agent and space a turn is answered in, whose tools, reasoning and instructions apply to it; null gives the lead agent with every tool, in no space.</param>
 /// <param name="canHandOver">Says whether a turn has anyone to hand work to, without which it is not offered the tool; null never offers it.</param>
 /// <param name="customTools">Makes the user's own tools for a turn, as they are now; null offers none.</param>
+/// <param name="sandbox">Says how a turn's programs are confined; null runs them as they are.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
@@ -28,7 +29,8 @@ public sealed class AgentLoop(
     Func<QueuedTurn, TurnScope>? scopes = null,
     UsageLog? usage = null,
     Func<TurnScope, bool>? canHandOver = null,
-    Func<TurnScope, IReadOnlyList<Tool>>? customTools = null)
+    Func<TurnScope, IReadOnlyList<Tool>>? customTools = null,
+    Func<TurnScope, SandboxRule>? sandbox = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -90,6 +92,7 @@ public sealed class AgentLoop(
             scope.Space?.Name,
             agent.Space,
             Extra: custom,
+            Sandbox: sandbox?.Invoke(scope),
             AddTools: loaded =>
             {
                 // A server's tools are listed from the next step on; a tool made again takes the place of its old self.

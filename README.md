@@ -8,6 +8,7 @@ Enkidu is in early development. You can chat in a terminal with language models 
 
 - Windows or Linux
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works
+- On Linux, [bubblewrap](https://github.com/containers/bubblewrap) for the [sandbox](#sandbox), recommended
 - An [OpenRouter API key](https://openrouter.ai/keys). Replies are billed to it
 - Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
 
@@ -298,12 +299,52 @@ The model is told which file refused a call: `The user's policy does not allow w
 
 The calls listed above as always asked about are asked about here too, and so is changing any of these files. Read a `policy.yaml` you got from someone else before you use it, as it can allow what your global file would ask about.
 
-Tools run with your account's rights. Approvals decide what runs, and do not confine it. **A `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. To make that harder to misuse, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. It can still find them in the files. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running.
+Approvals decide what runs, and do not confine it. On Linux with bubblewrap installed, `shell` commands run in a [sandbox](#sandbox). Elsewhere, and where the sandbox is off, **a `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. Either way, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running, except in the sandbox, which ends with the command.
 
 - The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
 - Output longer than 30,000 characters is cut to its start and end. The whole of it is kept in `state/tool-output/` in the home folder, where the model can read the rest.
 - A reply that is still calling tools after 25 steps is ended.
+
+### Sandbox
+
+On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.com/containers/bubblewrap) when it is installed (`sudo apt install bubblewrap` on Debian and Ubuntu). A confined command:
+
+- can change files only in the chat's working folder, at the same path as outside;
+- sees the system's own folders (`/usr`, `/etc`, `/opt` and the `/bin` and `/lib` folders) read-only, and none of your other files: not your home folder, not Enkidu's home folder and not `secrets.env`, even when the working folder contains them;
+- starts with an empty `HOME` and `/tmp`, which are lost when it ends;
+- has no network unless a setting allows it;
+- shares at most 2048 MB of memory and 512 processes with what it starts, where a user systemd manager is running (`systemd-run --user`); without one there are no limits besides the time limit.
+
+Programs you keep in your home folder, such as a Node.js installed with nvm, are not there unless you list their folder under `read_only`. A chat whose working folder is inside Enkidu's own folders cannot use the confined shell.
+
+The sandbox is set in `config.yaml`, and a space can change it in its `SPACE.md`:
+
+```yaml
+sandbox:
+  mode: auto         # auto, required or off
+  network: false     # whether confined commands may reach the network
+  read_only: []      # more folders they may read, such as /home/me/.nvm
+  memory_mb: 2048
+  processes: 512
+```
+
+| Mode | Meaning |
+|---|---|
+| `auto` | The default. Commands are confined where bubblewrap works, and run with your rights where it does not, such as on Windows |
+| `required` | Commands are confined, or refused where they cannot be. In `config.yaml` it is final: no space can turn the sandbox off |
+| `off` | Commands run with your rights |
+
+Work handed to another agent or space, and a sub-agent's job, keeps the stricter setting of the two chats, and the network only if both allow it. A chat whose space cannot be read uses the global mode without network. The settings are read when the service starts, so stop it after changing `config.yaml`; a space's settings apply from its next message.
+
+`enkidu status` shows whether the sandbox is on, and why not:
+
+```
+enkidu 0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f, service process 888, API version 1
+Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
+```
+
+This release confines `shell` only. Custom tools and MCP servers still run with your rights.
 
 ## Skills
 
@@ -553,6 +594,8 @@ Run the tests before saying a change works.
 | `description` | Required, one line of up to 1024 characters. Say what work belongs there |
 | `lead` | Optional. The agent that answers a chat of the space that names no other: one of the space's agents or one of yours. Without it, `enkidu` |
 | `working_folder` | Optional, a full path. Chats of the space work there, wherever you start them from. Without it they work in the folder you are in |
+| `sandbox` | Optional, `auto`, `required` or `off`: whether the space's commands run in the [sandbox](#sandbox). Without it, `config.yaml` decides. A global `required` cannot be turned off here |
+| `sandbox_network` | Optional, `true` or `false`: whether its confined commands may reach the network. Without it, `config.yaml` decides |
 
 ```
 enkidu spaces                    List the spaces, and what cannot be used or followed with the reason
@@ -840,12 +883,12 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 ```
 
 ```json
-{"version":"0.1.0+77526f7a0f3d1617c63aa3b950559aaa9acb978c","apiVersion":1,"processId":17784}
+{"version":"0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f","apiVersion":1,"processId":888,"sandbox":{"mode":"auto","network":false,"available":true,"reason":null,"limits":true,"memoryMb":2048,"processes":512}}
 ```
 
 | Request | Result |
 |---|---|
-| `GET /v1/status` | `200` with the version, API version and process id |
+| `GET /v1/status` | `200` with the version, API version, process id and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
@@ -973,10 +1016,10 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Spaces
 
-`GET /v1/spaces` reads the spaces folder as it is now. `items` holds the usable spaces by name, and `problems` the folders that were left out and why, or a `lead` or `working_folder` of a listed space that cannot be followed. A `null` lead or working directory means the space sets none. A chat names its space with `spaceId` when it is created, and stays in it; `GET /v1/conversations` and `GET /v1/conversations/{id}` return it.
+`GET /v1/spaces` reads the spaces folder as it is now. `items` holds the usable spaces by name, and `problems` the folders that were left out and why, or a `lead` or `working_folder` of a listed space that cannot be followed. A `null` lead or working directory means the space sets none. `sandbox` and `sandboxNetwork` are what its `SPACE.md` says about the [sandbox](#sandbox), `null` when it leaves them to `config.yaml`. A chat names its space with `spaceId` when it is created, and stays in it; `GET /v1/conversations` and `GET /v1/conversations/{id}` return it.
 
 ```json
-{"items":[{"id":"01a25122-0d72-7d8b-94fd-d71741e0fecf","name":"work","description":"The billing service and its on-call notes.","lead":"reviewer","workingDirectory":"C:\\code\\billing"}],"problems":[]}
+{"items":[{"id":"01a25122-0d72-7d8b-94fd-d71741e0fecf","name":"work","description":"The billing service and its on-call notes.","lead":"reviewer","workingDirectory":"C:\\code\\billing","sandbox":null,"sandboxNetwork":null}],"problems":[]}
 ```
 
 ### Changing spaces and agents

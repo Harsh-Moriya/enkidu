@@ -1,6 +1,7 @@
 using Enkidu.Core.Agents;
 using Enkidu.Core.Skills;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Tests;
 
@@ -27,6 +28,20 @@ public sealed class SpaceLibraryTests : IDisposable
         Assert.Null(SpaceLibrary.Find(_home.Paths, id: null));
     }
 
+    [Theory]
+    [InlineData("", null, null)]
+    [InlineData("sandbox: required\nsandbox_network: true\n", SandboxMode.Required, true)]
+    [InlineData("sandbox: off\nsandbox_network: false\n", SandboxMode.Off, false)]
+    [InlineData("sandbox: auto\n", SandboxMode.Auto, null)]
+    public void A_space_may_set_its_sandbox_and_network(string front, SandboxMode? mode, bool? network)
+    {
+        Space("work", $"description: Work.\n{front}");
+
+        var space = Assert.Single(SpaceLibrary.Scan(_home.Paths).Spaces);
+
+        Assert.Equal((mode, network), (space.Sandbox, space.SandboxNetwork));
+    }
+
     [Fact]
     public void Spaces_that_share_an_id_are_both_left_out_and_reported()
     {
@@ -49,6 +64,8 @@ public sealed class SpaceLibraryTests : IDisposable
     [InlineData("work", "description: x\nworking_folder: code/billing\n", "must be a full path")]
     [InlineData("work", "id: 7\ndescription: x\n", "not a GUID")]
     [InlineData("work", "description: [\n", "not valid YAML")]
+    [InlineData("work", "description: x\nsandbox: maybe\n", "sandbox must be auto, required or off, not \"maybe\"")]
+    [InlineData("work", "description: x\nsandbox_network: often\n", "not valid YAML")]
     public void A_file_that_cannot_be_used_is_left_out_with_the_reason(string name, string front, string reason)
     {
         Space(name, front);

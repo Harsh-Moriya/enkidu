@@ -74,10 +74,24 @@ public static class CliApp
         background.SetAction((_, _) => serve());
         var stop = new Command("stop", "Stop the running service.");
         stop.SetAction((_, _) => StopAsync(installation));
+        var status = new Command("status", "Show the running service, starting it if needed, and whether it confines what it runs.");
+        status.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            var found = await service.FindStatusAsync(CancellationToken.None)
+                ?? throw new ServiceException("The service stopped answering.");
+            foreach (var line in StatusListing.Lines(found).Select(TerminalText.Clean))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tools(installation), Mcp(installation), Usage(installation), background, stop,
+            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));

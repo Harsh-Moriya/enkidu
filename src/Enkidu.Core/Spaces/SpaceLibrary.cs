@@ -1,4 +1,5 @@
 using Enkidu.Contracts;
+using Enkidu.Core.Tools;
 using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -11,7 +12,17 @@ namespace Enkidu.Core.Spaces;
 /// <param name="Lead">The name of the agent that answers a chat that names none; null for the lead agent.</param>
 /// <param name="WorkingFolder">The folder the space's chats work in, as a full path; null leaves it to whoever starts the chat.</param>
 /// <param name="Body">The space's instructions: what follows the front matter. May be empty.</param>
-public sealed record SpaceDefinition(Guid Id, string Name, string Description, string? Lead, string? WorkingFolder, string Body);
+/// <param name="Sandbox">Whether its chats confine the programs they run; null leaves it to <c>config.yaml</c>.</param>
+/// <param name="SandboxNetwork">Whether those programs may reach the network; null leaves it to <c>config.yaml</c>.</param>
+public sealed record SpaceDefinition(
+    Guid Id,
+    string Name,
+    string Description,
+    string? Lead,
+    string? WorkingFolder,
+    string Body,
+    SandboxMode? Sandbox = null,
+    bool? SandboxNetwork = null);
 
 /// <param name="Spaces">The usable spaces, by name.</param>
 /// <param name="Problems">The folders left out, by name.</param>
@@ -124,7 +135,10 @@ public static class SpaceLibrary
         addId = identity.IsNew;
         var lead = string.IsNullOrWhiteSpace(front.Lead) ? null : front.Lead.Trim();
         var folder = string.IsNullOrWhiteSpace(front.WorkingFolder) ? null : front.WorkingFolder.Trim();
-        return (new SpaceDefinition(identity.Id, name, FrontMatter.OneLine(front.Description!), lead, folder, parts.Body), null);
+        return (
+            new SpaceDefinition(
+                identity.Id, name, FrontMatter.OneLine(front.Description!), lead, folder, parts.Body, SandboxModes.Parse(front.Sandbox), front.SandboxNetwork),
+            null);
     }
 
     private static string? Check(string name, SpaceFront? front)
@@ -159,9 +173,14 @@ public static class SpaceLibrary
             return $"The description is longer than {LongestDescription} characters.";
         }
 
-        return !string.IsNullOrWhiteSpace(front.WorkingFolder) && !Path.IsPathFullyQualified(front.WorkingFolder.Trim())
-            ? $"The working_folder must be a full path, not \"{front.WorkingFolder.Trim()}\"."
-            : null;
+        if (!string.IsNullOrWhiteSpace(front.WorkingFolder) && !Path.IsPathFullyQualified(front.WorkingFolder.Trim()))
+        {
+            return $"The working_folder must be a full path, not \"{front.WorkingFolder.Trim()}\".";
+        }
+
+        return front.Sandbox is null || SandboxModes.Parse(front.Sandbox) is not null
+            ? null
+            : $"sandbox must be {SandboxModes.Names}, not \"{front.Sandbox}\".";
     }
 
     private sealed class SpaceFront
@@ -175,5 +194,9 @@ public static class SpaceLibrary
         public string? Lead { get; set; }
 
         public string? WorkingFolder { get; set; }
+
+        public string? Sandbox { get; set; }
+
+        public bool? SandboxNetwork { get; set; }
     }
 }

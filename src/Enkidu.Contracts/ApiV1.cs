@@ -36,6 +36,12 @@ public static class ApiV1
     /// <summary>GET lists the spaces. POST makes one, and on one space PATCH and DELETE do as for agents.</summary>
     public const string Spaces = "/v1/spaces";
 
+    /// <summary>
+    /// GET: the tasks, with whether each is held, released or done, when it would next run and its newest run
+    /// (<c>?spaceId=</c> for the tasks as they are inside a space), and the task files left out with the reason.
+    /// </summary>
+    public const string Tasks = "/v1/tasks";
+
     public static string Agent(string name) => $"{Agents}/{Uri.EscapeDataString(name)}";
 
     public static string Space(string name) => $"{Spaces}/{Uri.EscapeDataString(name)}";

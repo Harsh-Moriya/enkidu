@@ -1,0 +1,73 @@
+using System.Globalization;
+using Enkidu.Contracts;
+using Enkidu.Core;
+using Enkidu.Core.Agents;
+using Enkidu.Core.Spaces;
+using Enkidu.Core.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace Enkidu.Service;
+
+internal static class TaskEndpoints
+{
+    public static void MapTasks(this WebApplication app, EnkiduPaths paths, TaskStore store, TimeProvider time) =>
+        app.MapGet(ApiV1.Tasks, IResult (Guid? spaceId) =>
+        {
+            var space = SpaceLibrary.Find(paths, spaceId);
+            if (spaceId is not null && space is null)
+            {
+                return ApiProblems.UnknownSpace();
+            }
+
+            // Inside a space its tasks go by their own names; outside, every task is listed and told apart by its space.
+            var scan = space is null ? TaskLibrary.ScanAll(paths) : TaskLibrary.Scan(paths, space.Name);
+            string Name(TaskDefinition task) => space is null ? task.QualifiedName : task.Name;
+            var statuses = store.Statuses();
+            var lastRuns = store.LastRuns();
+            var now = time.GetUtcNow();
+            var items = scan.Tasks
+                .Select(task =>
+                {
+                    var status = statuses.GetValueOrDefault(task.Id, TaskStatuses.Held);
+                    return new TaskInfo(
+                        task.Id,
+                        Name(task),
+                        task.Title,
+                        task.Prompt,
+                        task.IsRecurring ? TaskKinds.Recurring : TaskKinds.Once,
+                        status,
+                        task.Agent,
+                        task.Space,
+                        task.Cron,
+                        task.At?.ToString("s", CultureInfo.InvariantCulture),
+                        task.TimeZone,
+                        task.IsRecurring ? task.CatchUp.ToString().ToLowerInvariant() : null,
+                        status == TaskStatuses.Done ? null : TaskTiming.NextDue(task, now, time.LocalTimeZone),
+                        lastRuns.GetValueOrDefault(task.Id));
+                })
+                .OrderBy(item => item.Name, StringComparer.Ordinal)
+                .ToList();
+            return TypedResults.Ok(new TaskList(items, [.. scan.Problems, .. UnknownAgents(paths, scan.Tasks, Name)]));
+        });
+
+    // A task is kept when it names an agent that does not exist, so that the agent can be made after it.
+    private static IEnumerable<TaskProblem> UnknownAgents(EnkiduPaths paths, IReadOnlyList<TaskDefinition> tasks, Func<TaskDefinition, string> name)
+    {
+        var agentsBySpace = new Dictionary<string, HashSet<string>>();
+        foreach (var task in tasks.Where(task => task.Agent is not null))
+        {
+            var key = task.Space ?? "";
+            if (!agentsBySpace.TryGetValue(key, out var agents))
+            {
+                agents = [.. AgentLibrary.Scan(paths, task.Space).Agents.Select(agent => agent.Name)];
+                agentsBySpace[key] = agents;
+            }
+
+            if (!agents.Contains(task.Agent!))
+            {
+                yield return new TaskProblem(name(task), $"There is no agent named {task.Agent}, so the lead agent will have to choose one.");
+            }
+        }
+    }
+}

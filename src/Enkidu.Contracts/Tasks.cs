@@ -1,6 +1,77 @@
 namespace Enkidu.Contracts;
 
-/// <summary>What is wrong with a task file. The task is left out of the list.</summary>
+/// <summary>Whether a task is waiting for the user, may run, or has finished for good.</summary>
+public static class TaskStatuses
+{
+    /// <summary>Nothing runs until the user releases it. What a task is before anything is said about it.</summary>
+    public const string Held = "held";
+
+    /// <summary>It runs at once if it has no time, and at its time or times if it has.</summary>
+    public const string Released = "released";
+
+    /// <summary>A one-off task that ran well.</summary>
+    public const string Done = "done";
+}
+
+/// <summary>Whether a task runs once or goes on recurring.</summary>
+public static class TaskKinds
+{
+    public const string Once = "once";
+
+    public const string Recurring = "recurring";
+}
+
+/// <summary>One time a task was started, or was due and not started.</summary>
+/// <param name="Id">The run's id.</param>
+/// <param name="Status">queued, running, completed, failed, skipped or stopped.</param>
+/// <param name="Reason">Why it failed, was skipped or was stopped.</param>
+/// <param name="ConversationId">The run's chat; null once the chat is deleted, and while a queued run has none yet.</param>
+/// <param name="DueAt">The time a timed task was due; null for a run the user asked for.</param>
+public sealed record TaskRunInfo(
+    Guid Id,
+    string Status,
+    string? Reason,
+    Guid? ConversationId,
+    DateTimeOffset? DueAt,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? EndedAt);
+
+/// <summary>A task the user can release.</summary>
+/// <param name="Id">The task's permanent id, kept in its file; what its state and runs record.</param>
+/// <param name="Name">The file's name, and <c>space:name</c> for a space's task listed outside its space.</param>
+/// <param name="Title">What the task is, on one line.</param>
+/// <param name="Prompt">What the agent is asked to do.</param>
+/// <param name="Kind">One of <see cref="TaskKinds"/>: recurring when it has a cron.</param>
+/// <param name="Status">One of <see cref="TaskStatuses"/>.</param>
+/// <param name="Agent">The agent that does it; null leaves it to the lead agent to hand it on.</param>
+/// <param name="Space">The space it belongs to; null for a task that works everywhere.</param>
+/// <param name="Cron">A five-field cron expression; set for a recurring task.</param>
+/// <param name="At">The date and time of a one-off timed task, <c>yyyy-MM-ddTHH:mm:ss</c> in <paramref name="TimeZone"/>.</param>
+/// <param name="TimeZone">The time zone of <paramref name="Cron"/> or <paramref name="At"/>; null is the service machine's own.</param>
+/// <param name="CatchUp">once or skip, for a recurring task: what to do about runs missed while the service was not running.</param>
+/// <param name="NextDue">When it would next run if it were released; null for a task with no time, a one-off whose time has passed and a task that is done.</param>
+/// <param name="LastRun">The newest run, if there has been one.</param>
+public sealed record TaskInfo(
+    Guid Id,
+    string Name,
+    string Title,
+    string Prompt,
+    string Kind,
+    string Status,
+    string? Agent,
+    string? Space,
+    string? Cron,
+    string? At,
+    string? TimeZone,
+    string? CatchUp,
+    DateTimeOffset? NextDue,
+    TaskRunInfo? LastRun);
+
+/// <summary>What is wrong with a task file. The task is left out of the list, unless the reason says its fault is ignored.</summary>
 /// <param name="Name">The task's name, <c>space:name</c> for a space's.</param>
-/// <param name="Reason">What is wrong with the file.</param>
+/// <param name="Reason">What is wrong with the file, or with the agent it names.</param>
 public sealed record TaskProblem(string Name, string Reason);
+
+/// <param name="Items">The tasks by name.</param>
+public sealed record TaskList(IReadOnlyList<TaskInfo> Items, IReadOnlyList<TaskProblem> Problems);

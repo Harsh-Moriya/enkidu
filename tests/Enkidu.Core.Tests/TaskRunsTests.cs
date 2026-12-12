@@ -50,6 +50,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Equal("Released the task tidy. It was started.", said);
         Assert.Equal(started, [run.Id]);
         Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Null(run.Reason);
         Assert.Equal(TaskStatuses.Done, Status(task));
         var message = Said(run.ConversationId!.Value);
         Assert.Contains("Task: Tidy up\n\nSort the downloads folder.", message.ReplaceLineEndings("\n"));

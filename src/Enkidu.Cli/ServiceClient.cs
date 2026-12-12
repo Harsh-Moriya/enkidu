@@ -260,13 +260,18 @@ internal sealed class ServiceClient : IDisposable
 
     /// <summary>Creates, changes or removes a space or an agent, and returns what the service says was done.</summary>
     /// <exception cref="ServiceException">The change cannot be made, and why.</exception>
-    public async Task<string> ChangeDefinitionAsync(
-        HttpMethod method, string address, DefinitionChange? change, CancellationToken cancellationToken)
+    public Task<string> ChangeDefinitionAsync(
+        HttpMethod method, string address, DefinitionChange? change, CancellationToken cancellationToken) =>
+        ChangeAsync(method, address, change is null ? null : JsonContent.Create(change, Json.DefinitionChange), cancellationToken);
+
+    /// <summary>Creates, changes or removes a task, and returns what the service says was done.</summary>
+    /// <exception cref="ServiceException">The change cannot be made, and why.</exception>
+    public Task<string> ChangeTaskAsync(HttpMethod method, string address, TaskChange? change, CancellationToken cancellationToken) =>
+        ChangeAsync(method, address, change is null ? null : JsonContent.Create(change, Json.TaskChange), cancellationToken);
+
+    private async Task<string> ChangeAsync(HttpMethod method, string address, HttpContent? content, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, address)
-        {
-            Content = change is null ? null : JsonContent.Create(change, Json.DefinitionChange),
-        };
+        using var request = new HttpRequestMessage(method, address) { Content = content };
         using var response = await _http.SendAsync(request, cancellationToken);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
         {

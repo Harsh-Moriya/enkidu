@@ -39,8 +39,12 @@ public static class ApiV1
     /// <summary>
     /// GET: the tasks, with whether each is held, released or done, when it would next run and its newest run
     /// (<c>?spaceId=</c> for the tasks as they are inside a space), and the task files left out with the reason.
+    /// POST: makes a task, from a <see cref="TaskChange"/> that names it.
     /// </summary>
     public const string Tasks = "/v1/tasks";
+
+    /// <summary>PATCH: changes or renames a task, from a <see cref="TaskChange"/>. DELETE: removes it, keeping its file.</summary>
+    public static string Task(string name) => $"{Tasks}/{Uri.EscapeDataString(name)}";
 
     public static string Agent(string name) => $"{Agents}/{Uri.EscapeDataString(name)}";
 

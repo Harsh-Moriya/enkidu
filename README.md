@@ -672,6 +672,57 @@ y = yes, n = no, a = yes, and do not ask about manage again in this chat
 
 Every call is asked about: neither `a` nor `manage: allow` in a [policy](#approvals) skips the question, and `manage: deny` turns the tool off. Only your own agents have it, not those of a space, and not while doing [handed work](#handing-work-over); one with a `tools` list needs `manage` in it. In a chat of a space it changes only that space and its agents. Instructions it writes can be up to 8,000 characters.
 
+## Tasks
+
+A task is a piece of work for an agent, written down once: a title, what to do, and, if you like, when. It is either **recurring**, with a `cron` time that repeats, or **one-off**, with an `at` time or with no time at all. A task is **held** until it is released, so adding one never starts anything. `enkidu tasks` lists them with their state, and when each would next run.
+
+The service does not run tasks yet. It reads, lists, adds, changes and removes them, and remembers whether each is held, released or done. You never have to edit the files, but you can read them.
+
+A task is one file, `tasks/<name>.md` in the home folder, or `spaces/<space>/tasks/<name>.md` for a task of a space. The front matter says what it is and when, and the text after it is what the agent is asked to do:
+
+```
+---
+id: 01a26aa5-902f-7ad6-b338-4ec685efa06c
+name: report
+title: Weekly status report
+cron: '0 9 * * 1'
+timezone: Europe/London
+catch_up: skip
+---
+
+Write the weekly status report from the notes in the project folder.
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | Must be the file's name without `.md`: lowercase letters, digits and single hyphens, at most 64 characters |
+| `title` | What the task is, on one line, at most 200 characters. Required |
+| `agent` | The agent that does it. Without one, the lead agent chooses. A name that no agent has is listed as a problem, and the task is kept |
+| `cron` | Five fields (minute, hour, day of month, month, day of week), as in `0 9 * * 1` for every Monday at 9. Makes the task recurring. Quote it, since YAML reads `*` at the start as something else |
+| `at` | `yyyy-MM-ddTHH:mm`, or with `:ss`, and no offset: the time one run is wanted. Not together with `cron`. A time that falls in the hour a clock skips forward is taken as just after it |
+| `timezone` | The time zone of `cron` or `at`, such as `Europe/London`. Without one, the computer's |
+| `catch_up` | For a recurring task, `once` (the default) to run one time for the times missed while the service was off, or `skip` to wait for the next. A task with no `cron` cannot have it |
+| `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a task keeps its state when you rename the file. If you copy a file, remove the `id` line from the copy: until then neither file is used, and `enkidu tasks` names both |
+
+The text must not be empty. A file that cannot be used is left out of the list, with the reason. Fields that are not in the table are ignored.
+
+```
+enkidu tasks add report --title "Weekly status report" --prompt "Write it." --cron "0 9 * * 1" --timezone Europe/London
+enkidu tasks add tidy --title "Tidy the downloads folder" --prompt "Sort it." --release
+enkidu tasks edit report --catch-up skip --unset timezone
+enkidu tasks rename report weekly
+enkidu tasks remove weekly
+```
+
+A task of a space is written `space:name`. `add` and `edit` take `--title`, `--prompt`, `--agent`, `--cron`, `--at`, `--timezone` and `--catch-up`; `add` needs the title and the prompt.
+
+- `add` leaves the task held, unless you add `--release`. An agent you name must exist.
+- `edit` changes only what you name, and keeps the other lines and comments of the file. `--unset` takes `agent`, `cron`, `at`, `timezone` or `catch-up` out, and may be repeated. A task is made released when it is added, not by editing it.
+- `rename` keeps the task's state and history. A name that is taken is refused.
+- `remove` asks first (`--yes` skips the question), then moves the file into `removed/` in the home folder. Move it back to undo it. Removing a released task stops it from running.
+
+In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
+
 ## Handing work over
 
 The lead agent can pass a task to another agent, or to a space, and use what comes back. Ask it about something that belongs to a space and it can have the space's lead look into it there, with the space's instructions, memory, skills and working folder:
@@ -854,8 +905,9 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/mcp.yaml` | Your MCP servers (see [MCP servers](#mcp-servers)) |
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
-| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/` and `tools/` (see [Spaces](#spaces)) |
-| `~/.enkidu/removed/` | The folders of removed spaces and agents, each named with the time it was removed. Nothing deletes them |
+| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/`, `tasks/` and `tools/` (see [Spaces](#spaces)) |
+| `~/.enkidu/tasks/<name>.md` | Your tasks, one file each (see [Tasks](#tasks)) |
+| `~/.enkidu/removed/` | The folders of removed spaces and agents and the files of removed tasks, each named with the time it was removed. Nothing deletes them |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept). Each run of a custom tool and each start and call of an MCP server is logged with its name, space, how it ended and how long it took, never with its arguments or output |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
@@ -1042,6 +1094,28 @@ The reply says what was done, and what that opens:
 
 ```json
 {"message":"Changed the agent researcher, in agents/researcher/AGENT.md.\nIt has every tool, as far as your policy allows."}
+```
+
+### Tasks
+
+`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `lastRun` is the newest run, when there is one. `?spaceId=` lists the tasks as they are inside a space, by their own names.
+
+```json
+{"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null}],"problems":[]}
+```
+
+### Changing tasks
+
+These do what the [commands](#tasks) do. In an address, a task of a space is `space:name`. A `POST` body needs `name`, `title` and `prompt`, and may have `released: true` to make the task released when it is made. `POST` and `PATCH` take any of `title`, `prompt`, `agent`, `cron`, `at`, `timezone` and `catchUp`; a field left out is not changed. A `PATCH` can also have `unset`, a list of the settings to take out of the file by their names there, such as `catch_up`; or `name`, on its own, to rename. `DELETE` takes no body and does not ask.
+
+```json
+{"message":"Created the task report, in tasks/report.md. It starts held: nothing runs until you release it."}
+```
+
+A task that would not be read back is refused with a `400` and the reason, a name that is taken with a `409`, and a task or space that is not there with a `404`:
+
+```json
+{"type":"https://tools.ietf.org/html/rfc9110#section-15.5.1","title":"Bad Request","status":400,"detail":"The cron \"nonsense\" is not a five-field cron expression: minute, hour, day of month, month, day of week.","code":"invalid_request","traceId":"00-f38916a317587f7ef647dfb03a3c432a-194f966b22e9dea9-00"}
 ```
 
 ### Usage in the API

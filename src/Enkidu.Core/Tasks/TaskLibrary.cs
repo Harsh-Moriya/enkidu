@@ -100,6 +100,9 @@ public static class TaskLibrary
             [.. all.Problems.Where(problem => !problem.Name.Contains(':') || (space is not null && problem.Name.StartsWith($"{space}:", StringComparison.Ordinal)))]);
     }
 
+    /// <summary>Why a file with this text would be left out; null when it would be read.</summary>
+    internal static string? Problem(string? space, string name, string text) => Load(space, name, text, out _).Problem;
+
     private static void ReadFolder(EnkiduPaths paths, string? space, List<TaskDefinition> found, List<TaskProblem> problems)
     {
         var directory = paths.TasksDirectoryOf(space);

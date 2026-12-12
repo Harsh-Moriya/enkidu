@@ -4,6 +4,7 @@ using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
 using static Enkidu.Core.Tests.ListedModel;
@@ -15,7 +16,7 @@ public sealed class ManageToolTests : IDisposable
     private readonly TemporaryStore _store = new();
     private readonly Tool _tool;
 
-    public ManageToolTests() => _tool = ManageTool.Create(new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System));
+    public ManageToolTests() => _tool = ManageTool.Create(new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System), new TaskEditor(_store.Paths, new TaskStore(_store.Database, TimeProvider.System), TimeProvider.System));
 
     public void Dispose() => _store.Dispose();
 
@@ -109,6 +110,82 @@ public sealed class ManageToolTests : IDisposable
 
         Assert.Equal("keeper", SpaceLibrary.Scan(_store.Paths).Spaces.Single().Lead);
         Assert.Equal(["keeper"], AgentLibrary.Scan(_store.Paths, "billing").Agents.Single(agent => agent.Name == "checker").DelegatesTo);
+    }
+
+    [Theory]
+    [InlineData(true, "It starts released", TaskStatuses.Released)]
+    [InlineData(false, "It starts held", null)]
+    public async Task A_task_is_asked_about_with_whether_it_starts_released_and_only_then_written(bool released, string said, string? status)
+    {
+        var arguments = JsonSerializer.SerializeToElement(new
+        {
+            action = "create", kind = "task", name = "morning-summary", title = "Summarize the inbox", prompt = "Summarize it.",
+            cron = "0 8 * * *", timezone = "Europe/London", released,
+        });
+
+        var intent = _tool.Examine(arguments, new ToolContext(null));
+        var before = File.Exists(Path.Combine(_store.Paths.TasksDirectory, "morning-summary.md"));
+        var result = await _tool.RunAsync(arguments, new ToolContext(null), TestContext.Current.CancellationToken);
+
+        Assert.True(intent is { MustAsk: true, AskEvenIfGranted: true });
+        Assert.StartsWith("Create tasks/morning-summary.md:\n@@ new file @@\n+ ---\n+ name: morning-summary", intent.Summary);
+        Assert.Contains(said, intent.Summary);
+        Assert.False(before);
+        Assert.StartsWith("Created the task morning-summary", result.Text);
+        var task = Assert.Single(TaskLibrary.ScanAll(_store.Paths).Tasks);
+        Assert.Equal(status, new TaskStore(_store.Database, TimeProvider.System).Statuses().GetValueOrDefault(task.Id));
+    }
+
+    [Fact]
+    public async Task A_task_can_be_changed_renamed_and_removed_through_the_tool()
+    {
+        var context = new ToolContext(null);
+        string[] calls =
+        [
+            """{"action":"create","kind":"task","name":"report","title":"Report","prompt":"Do it."}""",
+            """{"action":"edit","kind":"task","name":"report","cron":"0 9 * * 1","catch_up":"skip"}""",
+            """{"action":"rename","kind":"task","name":"report","new_name":"weekly-report"}""",
+        ];
+
+        foreach (var call in calls)
+        {
+            await _tool.RunAsync(JsonElement.Parse(call), context, TestContext.Current.CancellationToken);
+        }
+
+        var task = Assert.Single(TaskLibrary.ScanAll(_store.Paths).Tasks);
+        Assert.Equal(("weekly-report", "0 9 * * 1", CatchUp.Skip), (task.Name, task.Cron, task.CatchUp));
+
+        await _tool.RunAsync(
+            JsonElement.Parse("""{"action":"remove","kind":"task","name":"weekly-report"}"""), context, TestContext.Current.CancellationToken);
+
+        Assert.Empty(TaskLibrary.ScanAll(_store.Paths).Tasks);
+    }
+
+    [Fact]
+    public async Task In_a_space_chat_only_the_spaces_own_tasks_can_be_changed_and_a_bare_name_means_one_of_them()
+    {
+        Make("billing");
+        var context = new ToolContext(null, Space: "billing");
+
+        await _tool.RunAsync(
+            JsonElement.Parse("""{"action":"create","kind":"task","name":"invoices","title":"Invoices","prompt":"Send them."}"""),
+            context,
+            TestContext.Current.CancellationToken);
+        var refused = Assert.Throws<ToolException>(() => _tool.Examine(
+            JsonElement.Parse("""{"action":"remove","kind":"task","name":"other:invoices"}"""), context));
+
+        Assert.Equal("billing", Assert.Single(TaskLibrary.ScanAll(_store.Paths).Tasks).Space);
+        Assert.Contains("only tasks it can change", refused.Message);
+    }
+
+    [Fact]
+    public void A_released_that_is_not_true_or_false_is_refused_before_the_user_is_asked()
+    {
+        var arguments = JsonElement.Parse("""{"action":"create","kind":"task","name":"x","title":"T","prompt":"P","released":"yes"}""");
+
+        var refused = Assert.Throws<ToolException>(() => _tool.Examine(arguments, new ToolContext(null)));
+
+        Assert.Contains("released must be true or false", refused.Message);
     }
 
     [Theory]

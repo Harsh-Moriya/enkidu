@@ -42,20 +42,9 @@ internal static class TeamCommands
         remove.SetAction(async (result, _) =>
         {
             var name = result.GetValue(removeName)!;
-            if (!result.GetValue(yes))
+            if (!result.GetValue(yes) && !await ConfirmRemovalAsync(what, name, "folder", openOutput()))
             {
-                if (Console.IsInputRedirected)
-                {
-                    throw new ServiceException("Removing asks first, and there is no one to ask. Add --yes to remove anyway.");
-                }
-
-                var output = openOutput();
-                await output.WriteAsync($"Remove the {what} {TerminalText.Clean(name)}? Its folder is kept in removed/. [y/N] ");
-                if (Console.ReadLine()?.Trim().ToLowerInvariant() is not ("y" or "yes"))
-                {
-                    await output.WriteLineAsync("Not removed.");
-                    return 1;
-                }
+                return 1;
             }
 
             return await RunAsync(service => service.ChangeDefinitionAsync(HttpMethod.Delete, Address(name), null, CancellationToken.None));
@@ -80,7 +69,26 @@ internal static class TeamCommands
         }
     }
 
-    private static Argument<string> NameArgument(string description) => new("name") { Description = description };
+    /// <summary>Asks whether to remove, unless there is no one to ask.</summary>
+    /// <exception cref="ServiceException">Nobody can be asked.</exception>
+    public static async Task<bool> ConfirmRemovalAsync(string what, string name, string kept, TextWriter output)
+    {
+        if (Console.IsInputRedirected)
+        {
+            throw new ServiceException("Removing asks first, and there is no one to ask. Add --yes to remove anyway.");
+        }
+
+        await output.WriteAsync($"Remove the {what} {TerminalText.Clean(name)}? Its {kept} is kept in removed/. [y/N] ");
+        if (Console.ReadLine()?.Trim().ToLowerInvariant() is "y" or "yes")
+        {
+            return true;
+        }
+
+        await output.WriteLineAsync("Not removed.");
+        return false;
+    }
+
+    public static Argument<string> NameArgument(string description) => new("name") { Description = description };
 
     // Adds the options for the fields of a file, and returns what reads them back as the change they ask for.
     private static Func<ParseResult, DefinitionChange> Fields(Command command, bool agent, bool creating)

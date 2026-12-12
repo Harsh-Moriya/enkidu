@@ -1,13 +1,14 @@
 using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
 
 namespace Enkidu.Core.Tools;
 
 /// <summary>
-/// The tool <c>manage</c>: spaces and agents created and changed as the user asks in a chat. The model chooses the
-/// values; <see cref="TeamEditor"/> writes the files. Every call is put to the user.
+/// The tool <c>manage</c>: spaces, agents and tasks created and changed as the user asks in a chat. The model chooses the
+/// values; <see cref="TeamEditor"/> and <see cref="TaskEditor"/> write the files. Every call is put to the user.
 /// </summary>
 public static class ManageTool
 {
@@ -18,21 +19,25 @@ public static class ManageTool
 
     private static readonly ToolDefinition Definition = new(
         Name,
-        "Creates, changes, renames and removes the user's spaces and agents. Use it only when the user asks for that, and "
-        + "never write SPACE.md or AGENT.md yourself. Before creating one, ask the user about whatever they have not said "
-        + "and you cannot tell: for a space what work belongs there, its working folder, instructions and a lead agent; "
-        + "for an agent what it is for, how it should work, and whether it needs only some tools. Do not make up a folder "
-        + "or a model. It checks that folders and names exist, so do not check them first. The user is shown the exact "
-        + "change and asked to allow it. In a chat of a space it changes only that space and its agents. "
-        + "\"edit\" changes only the fields given, except that instructions replaces all of them, so read the file first.",
+        "Creates, changes, renames and removes the user's spaces, agents and tasks. Use it only when the user asks for that, "
+        + "and never write SPACE.md, AGENT.md or a task file yourself. Before creating one, ask the user about whatever they "
+        + "have not said and you cannot tell: for a space what work belongs there, its working folder, instructions and a "
+        + "lead agent; for an agent what it is for, how it should work, and whether it needs only some tools; for a task what "
+        + "it is to do, and when. Do not make up a folder or a model. It checks that folders and names exist, so do not "
+        + "check them first. The user is shown the exact change and asked to allow it. In a chat of a space it changes only "
+        + "that space, its agents and its tasks. \"edit\" changes only the fields given, except that instructions (of a "
+        + "space or agent) and prompt (of a task) replace all of them, so read the file first. A task is held until it is "
+        + "released, and then runs: at once if it has no time, at its time if it has one (at, once; or cron, over and "
+        + "over). Make a task released only when the user asked for it to run, such as \"every morning at 8, do ...\"; "
+        + "when they only asked to add or note a task, leave released out. A released task is not changed that way later.",
         JsonElement.Parse(
             """
             {
               "type": "object",
               "properties": {
                 "action": { "type": "string", "enum": ["create", "edit", "rename", "remove"] },
-                "kind": { "type": "string", "enum": ["space", "agent"] },
-                "name": { "type": "string", "description": "Lowercase letters, digits and hyphens. space:name for an agent of a space." },
+                "kind": { "type": "string", "enum": ["space", "agent", "task"] },
+                "name": { "type": "string", "description": "Lowercase letters, digits and hyphens. space:name for an agent or task of a space." },
                 "new_name": { "type": "string", "description": "For rename." },
                 "description": { "type": "string", "description": "What it is for, on one line. Required for create." },
                 "instructions": { "type": "string" },
@@ -43,23 +48,34 @@ public static class ManageTool
                 "tools": { "type": "array", "items": { "type": "string" }, "description": "An agent's tools. Leave out to give it all." },
                 "delegates_to": { "type": "array", "items": { "type": "string" }, "description": "Agents an agent may hand work to." },
                 "delegates_to_spaces": { "type": "array", "items": { "type": "string" }, "description": "Spaces an agent may hand work to." },
+                "title": { "type": "string", "description": "A task: what it is, on one line. Required for create." },
+                "prompt": { "type": "string", "description": "A task: what the agent is asked to do. Required for create." },
+                "agent": { "type": "string", "description": "A task: the agent that does it. Leave out to let the lead agent choose." },
+                "cron": { "type": "string", "description": "A task: five fields, such as \"0 8 * * 1-5\", to run over and over." },
+                "at": { "type": "string", "description": "A task: yyyy-MM-ddTHH:mm in its time zone, to run once at that time." },
+                "timezone": { "type": "string", "description": "A task: the time zone of cron or at, such as Europe/London. Leave out for this computer's." },
+                "catch_up": { "type": "string", "enum": ["once", "skip"], "description": "A recurring task: whether to run once for times missed while off, or skip them." },
+                "released": { "type": "boolean", "description": "For create of a task: true only if the user asked for it to run. Otherwise leave out and it is held." },
                 "unset": { "type": "array", "items": { "type": "string" }, "description": "For edit: fields to take out of the file." }
               },
               "required": ["action", "kind", "name"]
             }
             """));
 
-    public static Tool Create(TeamEditor editor) => new(
+    /// <summary>A change as asked for: what it would do, to show the user, and doing it.</summary>
+    private sealed record Change(Func<TeamPlan> Plan, Func<string> Make);
+
+    public static Tool Create(TeamEditor editor, TaskEditor tasks) => new(
         Definition,
         (arguments, context) =>
         {
-            var plan = Planned(arguments, context);
-            return Refusing(() => new ToolIntent(plan(editor).Summary, MustAsk: true, AskEvenIfGranted: true));
+            var change = Planned(arguments, context, editor, tasks);
+            return Refusing(() => new ToolIntent(change.Plan().Summary, MustAsk: true, AskEvenIfGranted: true));
         },
         (arguments, context, _) =>
         {
-            var plan = Planned(arguments, context);
-            return Task.FromResult<ToolOutput>(Refusing(() => editor.Make(plan)));
+            var change = Planned(arguments, context, editor, tasks);
+            return Task.FromResult<ToolOutput>(Refusing(change.Make));
         });
 
     private static T Refusing<T>(Func<T> work)
@@ -79,16 +95,23 @@ public static class ManageTool
     }
 
     // What the arguments ask for, as it is to be asked of the editor.
-    private static Func<TeamEditor, TeamPlan> Planned(JsonElement arguments, ToolContext context)
+    private static Change Planned(JsonElement arguments, ToolContext context, TeamEditor editor, TaskEditor tasks)
     {
         var action = ToolArguments.Text(arguments, "action", "create, edit, rename or remove");
-        var kind = ToolArguments.Text(arguments, "kind", "space or agent") switch
+        var kindName = ToolArguments.Text(arguments, "kind", "space, agent or task");
+        if (kindName is not ("space" or "agent" or "task"))
         {
-            "space" => TeamKind.Space,
-            "agent" => TeamKind.Agent,
-            _ => throw new ToolException("kind must be space or agent."),
-        };
-        var name = Within(context.Space, kind, action, ToolArguments.Text(arguments, "name", "which one").Trim());
+            throw new ToolException("kind must be space, agent or task.");
+        }
+
+        var name = Within(context.Space, kindName, action, ToolArguments.Text(arguments, "name", "which one").Trim());
+        if (kindName == "task")
+        {
+            var plan = PlannedTask(arguments, action, name);
+            return new Change(() => plan(tasks), () => tasks.Make(plan));
+        }
+
+        var kind = kindName == "space" ? TeamKind.Space : TeamKind.Agent;
         var change = new DefinitionChange(
             Description: Given(arguments, "description"),
             Instructions: Given(arguments, "instructions"),
@@ -105,7 +128,7 @@ public static class ManageTool
             throw new ToolException($"instructions can be at most {LongestInstructions} characters.");
         }
 
-        return action switch
+        Func<TeamEditor, TeamPlan> team = action switch
         {
             "create" => editor => editor.Create(kind, name, change),
             "edit" => editor => editor.Edit(kind, name, change),
@@ -113,20 +136,54 @@ public static class ManageTool
             "remove" => editor => editor.Remove(kind, name),
             _ => throw new ToolException("action must be create, edit, rename or remove."),
         };
+        return new Change(() => team(editor), () => editor.Make(team));
 
         static Func<TeamEditor, TeamPlan> Renaming(TeamKind kind, string name, string newName) =>
             editor => editor.Edit(kind, name, new DefinitionChange(newName));
     }
 
+    private static Func<TaskEditor, TeamPlan> PlannedTask(JsonElement arguments, string action, string name)
+    {
+        var change = new TaskChange(
+            Title: Given(arguments, "title"),
+            Prompt: Given(arguments, "prompt"),
+            Agent: Given(arguments, "agent"),
+            Cron: Given(arguments, "cron"),
+            At: Given(arguments, "at"),
+            TimeZone: Given(arguments, "timezone"),
+            CatchUp: Given(arguments, "catch_up"),
+            Unset: Listed(arguments, "unset") is { Count: > 0 } unset ? unset : null,
+            Released: arguments.TryGetProperty("released", out var released) ? released.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                JsonValueKind.Null => null,
+                _ => throw new ToolException("released must be true or false."),
+            } : null);
+        if (change.Prompt?.Length > LongestInstructions)
+        {
+            throw new ToolException($"prompt can be at most {LongestInstructions} characters.");
+        }
+
+        return action switch
+        {
+            "create" => editor => editor.Create(name, change),
+            "edit" => editor => editor.Edit(name, change),
+            "rename" => editor => editor.Edit(name, new TaskChange(ToolArguments.Text(arguments, "new_name", "what it is to be called").Trim())),
+            "remove" => editor => editor.Remove(name),
+            _ => throw new ToolException("action must be create, edit, rename or remove."),
+        };
+    }
+
     // A chat of a space changes only that space and its agents, and there a bare name means one of the space's.
-    private static string Within(string? space, TeamKind kind, string action, string name)
+    private static string Within(string? space, string kind, string action, string name)
     {
         if (space is null)
         {
             return name;
         }
 
-        if (kind == TeamKind.Space)
+        if (kind == "space")
         {
             return name == space && action != "create"
                 ? name
@@ -136,7 +193,7 @@ public static class ManageTool
         var own = name.Contains(':') ? name : $"{space}:{name}";
         return own.StartsWith($"{space}:", StringComparison.Ordinal)
             ? own
-            : throw new ToolException($"This chat is in the space {space}, so the only agents it can change are the space's own.");
+            : throw new ToolException($"This chat is in the space {space}, so the only {kind}s it can change are the space's own.");
     }
 
     // Some models send an empty text for what they mean to leave out.

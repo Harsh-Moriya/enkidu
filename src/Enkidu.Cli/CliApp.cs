@@ -187,7 +187,7 @@ public static class CliApp
 
     private static Command Tasks(Installation installation)
     {
-        var tasks = new Command("tasks", "List the tasks, whether each is held or released, and when each would next run.");
+        var tasks = new Command("tasks", "List the tasks, whether each is held or released, and when each would next run, or add and change them.");
         tasks.SetAction(async (_, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
@@ -199,6 +199,7 @@ public static class CliApp
 
             return 0;
         });
+        TaskCommands.Add(tasks, installation, OpenOutput);
         return tasks;
     }
 

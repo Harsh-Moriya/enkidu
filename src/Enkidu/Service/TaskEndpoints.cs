@@ -11,7 +11,15 @@ namespace Enkidu.Service;
 
 internal static class TaskEndpoints
 {
-    public static void MapTasks(this WebApplication app, EnkiduPaths paths, TaskStore store, TimeProvider time) =>
+    public static void MapTasks(this WebApplication app, EnkiduPaths paths, TaskStore store, TaskEditor editor, TimeProvider time)
+    {
+        app.MapPost(ApiV1.Tasks, (TaskChange request) => string.IsNullOrWhiteSpace(request.Name)
+            ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "name is required.")
+            : TeamEndpoints.Result(() => editor.Make(tasks => tasks.Create(request.Name, request)), StatusCodes.Status201Created));
+        app.MapPatch($"{ApiV1.Tasks}/{{name}}", (string name, TaskChange request) =>
+            TeamEndpoints.Result(() => editor.Make(tasks => tasks.Edit(name, request))));
+        app.MapDelete($"{ApiV1.Tasks}/{{name}}", (string name) =>
+            TeamEndpoints.Result(() => editor.Make(tasks => tasks.Remove(name))));
         app.MapGet(ApiV1.Tasks, IResult (Guid? spaceId) =>
         {
             var space = SpaceLibrary.Find(paths, spaceId);
@@ -50,6 +58,7 @@ internal static class TaskEndpoints
                 .ToList();
             return TypedResults.Ok(new TaskList(items, [.. scan.Problems, .. UnknownAgents(paths, scan.Tasks, Name)]));
         });
+    }
 
     // A task is kept when it names an agent that does not exist, so that the agent can be made after it.
     private static IEnumerable<TaskProblem> UnknownAgents(EnkiduPaths paths, IReadOnlyList<TaskDefinition> tasks, Func<TaskDefinition, string> name)

@@ -5,8 +5,21 @@ using Enkidu.Core.Storage;
 namespace Enkidu.Core.Tasks;
 
 /// <summary>What the database records about tasks: whether each is held, released or done, and how its runs went.</summary>
-public sealed class TaskStore(Database database)
+public sealed class TaskStore(Database database, TimeProvider time)
 {
+    /// <summary>Makes the task held, released or done, whatever it was.</summary>
+    /// <param name="status">One of <see cref="TaskStatuses"/>.</param>
+    public void SetStatus(Guid taskId, string status)
+    {
+        using var connection = database.Open();
+        connection.Execute(
+            """
+            INSERT INTO task_states (task_id, status, changed_at) VALUES (@taskId, @status, @now)
+            ON CONFLICT (task_id) DO UPDATE SET status = excluded.status, changed_at = excluded.changed_at
+            """,
+            new { taskId, status, now = time.GetUtcNow() });
+    }
+
     /// <summary>The status of each task that has one. A task with none is held.</summary>
     public IReadOnlyDictionary<Guid, string> Statuses()
     {

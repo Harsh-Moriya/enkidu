@@ -148,6 +148,7 @@ public sealed class SystemPromptTests : IDisposable
         var prompt = SystemPrompt.Build(_home.Paths, new FixedTime(), "/projects/site", sandbox: "Commands are confined.");
 
         Assert.EndsWith("a relative path starts there. Commands are confined. Today is 2026-03-04.", prompt);
+        Assert.EndsWith("a relative path starts there. Today is 2026-03-04.", Build("/projects/site"));
     }
 
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);

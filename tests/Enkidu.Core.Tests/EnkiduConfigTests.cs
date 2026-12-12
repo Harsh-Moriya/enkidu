@@ -66,6 +66,18 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal([folder[..^1]], changed.ReadOnly!);
     }
 
+    [Fact]
+    public void A_sandbox_section_may_name_only_what_it_changes_and_the_limits_may_be_as_low_as_one()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        File.WriteAllText(_home.Paths.ConfigFile, "sandbox:\n  memory_mb: 1\n  processes: 1\n");
+
+        var loaded = EnkiduConfig.Load(_home.Paths).Sandbox!;
+
+        Assert.Equal((SandboxMode.Auto, 1, 1), (loaded.Mode, loaded.MemoryMegabytes, loaded.Processes));
+        Assert.Empty(loaded.ReadOnly!);
+    }
+
     [Theory]
     [InlineData("sandbox:\n  mode: strict\n", "sandbox.mode")]
     [InlineData("sandbox:\n  read_only: [node]\n", "sandbox.read_only")]

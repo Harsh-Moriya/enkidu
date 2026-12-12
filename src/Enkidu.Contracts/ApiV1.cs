@@ -46,6 +46,21 @@ public static class ApiV1
     /// <summary>PATCH: changes or renames a task, from a <see cref="TaskChange"/>. DELETE: removes it, keeping its file.</summary>
     public static string Task(string name) => $"{Tasks}/{Uri.EscapeDataString(name)}";
 
+    /// <summary>POST: releases every held or done task, and starts those with no time (<c>?spaceId=</c> for those of one space).</summary>
+    public const string ReleaseAllTasks = "/v1/tasks/release-all";
+
+    /// <summary>POST: releases a task. It starts at once if it has no time.</summary>
+    public static string ReleaseTask(string name) => $"{Task(name)}/release";
+
+    /// <summary>POST: holds a task, so that no new run starts. A run that is going finishes.</summary>
+    public static string HoldTask(string name) => $"{Task(name)}/hold";
+
+    /// <summary>POST: runs a task now, whatever its state, and leaves its state as it is until the run ends.</summary>
+    public static string RunTask(string name) => $"{Task(name)}/run";
+
+    /// <summary>GET: the task's runs, newest first.</summary>
+    public static string TaskRuns(string name) => $"{Task(name)}/runs";
+
     public static string Agent(string name) => $"{Agents}/{Uri.EscapeDataString(name)}";
 
     public static string Space(string name) => $"{Spaces}/{Uri.EscapeDataString(name)}";

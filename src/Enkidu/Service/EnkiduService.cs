@@ -196,6 +196,11 @@ public sealed class EnkiduService : IAsyncDisposable
                 scope => SandboxRule.For(sandbox.Settings, scope));
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
+            var taskRuns = new TaskRuns(
+                paths, taskStates, conversations, turns, (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
+            // A service that died left runs going; they ended with it.
+            taskRuns.InterruptLeftRuns();
+            taskEditor.Released = taskRuns.StartIfUntimed;
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -221,7 +226,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 secrets,
                 sandbox,
                 taskStates,
-                taskEditor);
+                taskEditor,
+                taskRuns);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -398,7 +404,8 @@ public sealed class EnkiduService : IAsyncDisposable
         Secrets secrets,
         Sandbox sandbox,
         TaskStore tasks,
-        TaskEditor taskEditor)
+        TaskEditor taskEditor,
+        TaskRuns taskRuns)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -414,7 +421,7 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.Services.ConfigureHttpJsonOptions(
             options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ContractsJsonContext.Default));
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
-        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, events, titles));
+        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, taskRuns, events, titles));
         builder.Services.AddToolSchemas(schemas);
         builder.Services.AddSingleton<IHostedService>(new McpShutdown(mcp));
 
@@ -443,7 +450,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, taskEditor, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, taskRuns, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

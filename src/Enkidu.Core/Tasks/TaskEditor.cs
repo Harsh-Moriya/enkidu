@@ -20,6 +20,9 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
 
     private static readonly string[] Removable = ["agent", "cron", "at", "timezone", "catch_up"];
 
+    /// <summary>Told of a task that was made released, so that one with no time is started at once.</summary>
+    public Action<Guid>? Released { get; set; }
+
     /// <summary>Makes a plan and carries it out, with nothing else changing in between.</summary>
     /// <exception cref="TeamException">The change cannot be made.</exception>
     public string Make(Func<TaskEditor, TeamPlan> plan)
@@ -62,7 +65,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
         Verify(target, text);
         var released = change.Released == true;
         var starts = released
-            ? "It starts released: it runs at once if it has no time, and otherwise at its time."
+            ? "It starts released: it runs at once if it has no time, and otherwise when its time comes."
             : "It starts held: nothing runs until you release it.";
         return new TeamPlan(
             $"Create {Shown(target.File)}:\n{Diff.Whole(text)}\n{starts}",
@@ -74,6 +77,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
                 if (released)
                 {
                     store.SetStatus(id, TaskStatuses.Released);
+                    Released?.Invoke(id);
                 }
 
                 return $"Created the task {target.Shown}, in {Shown(target.File)}. {starts}";

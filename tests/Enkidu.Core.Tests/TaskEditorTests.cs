@@ -46,7 +46,7 @@ public sealed class TaskEditorTests : IDisposable
     {
         var plan = _editor.Create("report", new(Title: "Report", Prompt: "Do.", At: "2099-01-01T09:00", Released: true));
 
-        Assert.EndsWith("It starts released: it runs at once if it has no time, and otherwise at its time.", plan.Summary);
+        Assert.EndsWith("It starts released: it runs at once if it has no time, and otherwise when its time comes.", plan.Summary);
         Assert.Empty(_states.Statuses());
 
         _editor.Make(_ => plan);

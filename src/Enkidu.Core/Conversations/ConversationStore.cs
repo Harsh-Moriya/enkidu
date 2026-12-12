@@ -60,16 +60,17 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
-    public Conversation Create(Guid? spaceId, string? workingDirectory = null, Guid? agentId = null)
+    /// <param name="title">The conversation's title; null leaves it to be named like any other.</param>
+    public Conversation Create(Guid? spaceId, string? workingDirectory = null, Guid? agentId = null, string? title = null)
     {
         var conversation = new Conversation(Guid.CreateVersion7(), spaceId, time.GetUtcNow(), workingDirectory, agentId);
         using var connection = database.Open();
         connection.Execute(
             """
-            INSERT INTO conversations (id, space_id, working_dir, agent_id, created_at, updated_at)
-            VALUES (@Id, @SpaceId, @WorkingDirectory, @AgentId, @CreatedAt, @CreatedAt)
+            INSERT INTO conversations (id, space_id, working_dir, agent_id, title, created_at, updated_at)
+            VALUES (@Id, @SpaceId, @WorkingDirectory, @AgentId, @title, @CreatedAt, @CreatedAt)
             """,
-            conversation);
+            new { conversation.Id, conversation.SpaceId, conversation.WorkingDirectory, conversation.AgentId, title, conversation.CreatedAt });
         return conversation;
     }
 

@@ -193,6 +193,31 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Tasks_are_added_changed_renamed_and_removed_from_the_command_line()
+    {
+        var added = await RunAsync("", ["tasks", "add", "report", "--title", "Weekly report", "--prompt", "Write it.", "--cron", "0 9 * * 1", "--timezone", "Europe/London"]);
+        var released = await RunAsync("", ["tasks", "add", "later", "--title", "Later", "--prompt", "Do it.", "--at", "2099-01-01T09:00", "--release"]);
+        var changed = await RunAsync("", ["tasks", "edit", "report", "--catch-up", "skip", "--unset", "timezone"]);
+        var renamed = await RunAsync("", ["tasks", "rename", "report", "weekly"]);
+        var listed = await RunAsync("", ["tasks"]);
+        var asking = await RunAsync("", ["tasks", "remove", "later"]);
+        var removed = await RunAsync("", ["tasks", "remove", "later", "--yes"]);
+        var refused = await RunAsync("", ["tasks", "add", "weekly", "--title", "Again", "--prompt", "Again."]);
+
+        Assert.Equal([0, 0, 0, 0, 0], new[] { added, released, changed, renamed, removed }.Select(run => run.ExitCode));
+        Assert.Contains("Created the task report, in tasks/report.md. It starts held", added.Output);
+        Assert.Contains("It starts released", released.Output);
+        Assert.Contains("later  released  at 2099-01-01T09:00:00", listed.Output);
+        Assert.Contains("weekly  held  cron 0 9 * * 1", listed.Output);
+        Assert.Equal(1, asking.ExitCode);
+        Assert.Contains("--yes", asking.Errors);
+        Assert.Contains("Its file is now removed/", removed.Output);
+        Assert.Equal(1, refused.ExitCode);
+        Assert.Contains("There is already a task at tasks/weekly.md.", refused.Errors);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
+    [Fact]
     public async Task A_chat_is_started_in_a_space_by_naming_it_or_one_of_its_agents()
     {
         var space = Path.Combine(_home.Paths.SpacesDirectory, "work");

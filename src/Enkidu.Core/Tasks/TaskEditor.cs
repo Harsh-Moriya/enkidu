@@ -89,7 +89,10 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
             throw Invalid("Whether a task is released is said when it is made, and not by changing it.");
         }
 
-        if (change.Name is { } asked && asked != target.Name)
+        // In a space's own files its tasks go by their bare names, so space:name given there means the same task.
+        if (change.Name is { } given
+            && (target.Space is not null && given.StartsWith($"{target.Space}:", StringComparison.Ordinal) ? given[(target.Space.Length + 1)..] : given) is var asked
+            && asked != target.Name)
         {
             return change with { Name = null } == new TaskChange()
                 ? Rename(target, asked)

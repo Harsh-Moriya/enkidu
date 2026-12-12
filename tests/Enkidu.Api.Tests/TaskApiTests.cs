@@ -145,6 +145,66 @@ public sealed class TaskApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
     }
 
+    [Fact]
+    public async Task Tasks_are_made_changed_renamed_and_removed_through_the_api_and_one_made_released_is_released()
+    {
+        using var made = await _host.Client.PostAsJsonAsync(
+            ApiV1.Tasks, new TaskChange("report", "Report", "Write it.", Cron: "0 9 * * 1", TimeZone: "Europe/London"), Cancellation);
+        using var released = await _host.Client.PostAsJsonAsync(
+            ApiV1.Tasks, new TaskChange("later", "Later", "Do it.", At: "2099-01-01T09:00", Released: true), Cancellation);
+        using var changed = await _host.Client.PatchAsJsonAsync(ApiV1.Task("report"), new TaskChange(Title: "Weekly report", Unset: ["timezone"]), Cancellation);
+        using var renamed = await _host.Client.PatchAsJsonAsync(ApiV1.Task("report"), new TaskChange("weekly"), Cancellation);
+        var list = await ListAsync();
+        using var removed = await _host.Client.DeleteAsync(ApiV1.Task("later"), Cancellation);
+        var left = await ListAsync();
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK],
+            [made.StatusCode, released.StatusCode, changed.StatusCode, renamed.StatusCode, removed.StatusCode]);
+        Assert.Equal(["later", "weekly"], list.Items.Select(task => task.Name));
+        Assert.Equal((TaskStatuses.Released, "Do it."), (list.Items[0].Status, list.Items[0].Prompt));
+        Assert.Equal(("Weekly report", TaskStatuses.Held, null), (list.Items[1].Title, list.Items[1].Status, list.Items[1].TimeZone));
+        Assert.Equal("weekly", Assert.Single(left.Items).Name);
+        var said = await removed.Content.ReadFromJsonAsync<DefinitionResult>(Cancellation);
+        Assert.Contains("It is released, so removing it stops it from running.", said!.Message);
+        Assert.True(File.Exists(Directory.GetFiles(Path.Combine(_host.Paths.Home, "removed"), "*-task-later.md").Single()));
+    }
+
+    [Theory]
+    [InlineData("POST", "/v1/tasks", """{"title":"T","prompt":"P"}""", HttpStatusCode.BadRequest, "invalid_request")]
+    [InlineData("POST", "/v1/tasks", """{"name":"x","title":"T","prompt":"P","cron":"nonsense"}""", HttpStatusCode.BadRequest, "invalid_request")]
+    [InlineData("POST", "/v1/tasks", """{"name":"nowhere:x","title":"T","prompt":"P"}""", HttpStatusCode.NotFound, "not_found")]
+    [InlineData("PATCH", "/v1/tasks/nowhere", """{"title":"T"}""", HttpStatusCode.NotFound, "not_found")]
+    [InlineData("DELETE", "/v1/tasks/nowhere", null, HttpStatusCode.NotFound, "not_found")]
+    [InlineData("DELETE", "/v1/tasks/%2E%2E", null, HttpStatusCode.NotFound, "not_found")]
+    public async Task What_cannot_be_done_to_a_task_says_why_with_a_code(string method, string path, string? body, HttpStatusCode status, string code)
+    {
+        using var request = new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = body is null ? null : new StringContent(body, null, "application/json"),
+        };
+
+        using var response = await _host.Client.SendAsync(request, Cancellation);
+
+        Assert.Equal(status, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(Cancellation);
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task A_name_that_is_taken_is_a_conflict_and_the_client_says_why()
+    {
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        await service.ChangeTaskAsync(HttpMethod.Post, ApiV1.Tasks, new TaskChange("report", "Report", "Do."), Cancellation);
+
+        using var again = await _host.Client.PostAsJsonAsync(ApiV1.Tasks, new TaskChange("report", "Report", "Do."), Cancellation);
+        var refused = await Assert.ThrowsAsync<ServiceException>(() =>
+            service.ChangeTaskAsync(HttpMethod.Post, ApiV1.Tasks, new TaskChange("report", "Report", "Do."), Cancellation));
+
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Contains("There is already a task at tasks/report.md.", refused.Message);
+    }
+
     private void WriteTask(string name, string front, string prompt, string? space = null)
     {
         var directory = _host.Paths.TasksDirectoryOf(space);

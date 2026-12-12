@@ -105,7 +105,9 @@ public sealed class EnkiduService : IAsyncDisposable
             List<string> toolNames = [];
             var knownTools = new KnownTools(paths, toolNames);
             var editor = new TeamEditor(paths, knownTools, TimeProvider.System);
-            tools.Add(ManageTool.Create(editor));
+            var taskStates = new TaskStore(database, TimeProvider.System);
+            var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
+            tools.Add(ManageTool.Create(editor, taskEditor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
@@ -218,7 +220,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 mcp,
                 secrets,
                 sandbox,
-                new TaskStore(database, TimeProvider.System));
+                taskStates,
+                taskEditor);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -394,7 +397,8 @@ public sealed class EnkiduService : IAsyncDisposable
         McpServers mcp,
         Secrets secrets,
         Sandbox sandbox,
-        TaskStore tasks)
+        TaskStore tasks,
+        TaskEditor taskEditor)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -439,7 +443,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

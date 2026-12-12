@@ -37,7 +37,9 @@ public static class CustomTool
         CheckRequired(tool, arguments);
         var folder = ReadUnchanged(tool);
         var call = Shown(arguments);
-        if (trusted.Find(tool.Space, tool.Name) == folder.Hash)
+        var confined = sandbox.Confines(context.Sandbox?.Mode);
+        var before = trusted.Find(tool.Space, tool.Name);
+        if (TrustedTools.Covers(before, folder.Hash, confined))
         {
             shown.Value = null;
             return new ToolIntent($"Run the custom tool {tool.Name}{InSpace(tool)} with:\n{call}");
@@ -45,7 +47,9 @@ public static class CustomTool
 
         // Whoever says yes is shown what runs, and only that can be trusted by their yes.
         shown.Value = folder.Hash;
-        var change = trusted.Find(tool.Space, tool.Name) is null ? "It is new." : "It has changed since you trusted it.";
+        var change = before is null ? "It is new."
+            : before == folder.Hash + TrustedTools.ConfinedMark ? "You trusted it only to run confined."
+            : "It has changed since you trusted it.";
         var gets = tool.Secrets.Count == 0 ? "is given no secrets" : $"is given only these secrets: {string.Join(", ", tool.Secrets)}";
         var files = folder.Files.Count > MostFilesShown
             ? $"{string.Join(", ", folder.Files.Take(MostFilesShown))} and {folder.Files.Count - MostFilesShown} more"
@@ -74,7 +78,8 @@ public static class CustomTool
     {
         // Looked at again, as the files could have been changed while the user was being asked.
         var folder = Read(tool);
-        if (trusted.Find(tool.Space, tool.Name) != folder.Hash)
+        var confined = sandbox.Confines(context.Sandbox?.Mode);
+        if (!TrustedTools.Covers(trusted.Find(tool.Space, tool.Name), folder.Hash, confined))
         {
             if (shown.Value != folder.Hash)
             {
@@ -82,7 +87,7 @@ public static class CustomTool
                     $"The custom tool {tool.Name} changed while the user was being asked, so it was not run. Call it again, and they will be asked about the new version.");
             }
 
-            trusted.Trust(tool.Space, tool.Name, folder.Hash);
+            trusted.Trust(tool.Space, tool.Name, confined ? folder.Hash + TrustedTools.ConfinedMark : folder.Hash);
         }
 
         // One yes is one trust: it is not there for the next time the folder changes.

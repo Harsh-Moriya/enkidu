@@ -6,6 +6,17 @@ namespace Enkidu.Core.CustomTools;
 /// <summary>The custom tools the user said may run, each as the folder was when they said it.</summary>
 public sealed class TrustedTools(Database database, TimeProvider time)
 {
+    /// <summary>Follows the fingerprint in what is stored when the user said yes to a tool that runs confined.</summary>
+    public const string ConfinedMark = "+confined";
+
+    /// <summary>
+    /// Says whether what is stored covers a run of the folder with this fingerprint. A tool trusted after a question that
+    /// said it runs confined is trusted for confined runs only; one trusted as running with the user's rights also covers a
+    /// confined run, which can do less.
+    /// </summary>
+    public static bool Covers(string? stored, string hash, bool confined) =>
+        stored == hash || (confined && stored == hash + ConfinedMark);
+
     /// <summary>The fingerprint of the folder the user trusted; null when they have not trusted the tool.</summary>
     /// <param name="space">The name of the space the tool belongs to; null for one that works everywhere.</param>
     public string? Find(string? space, string name)

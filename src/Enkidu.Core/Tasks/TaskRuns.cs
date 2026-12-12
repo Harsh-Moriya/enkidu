@@ -286,6 +286,6 @@ public sealed class TaskRuns(
         {task.Prompt}
         """
         + (handOn
-            ? "\n\nHand this to the agent in your team that is best suited to it, with the delegate tool, and report what it did. Do it yourself only if there is none."
+            ? "\n\nHand this to the agent in your team that is best suited to it, with the delegate tool, and report what it did. Do it yourself if there is none. Do not create or change agents or settings unless the task asks for that."
             : "");
 }

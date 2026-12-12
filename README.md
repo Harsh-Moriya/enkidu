@@ -676,7 +676,7 @@ Every call is asked about: neither `a` nor `manage: allow` in a [policy](#approv
 
 A task is a piece of work for an agent, written down once: a title, what to do, and, if you like, when. It is either **recurring**, with a `cron` time that repeats, or **one-off**, with an `at` time or with no time at all. A task is **held** until it is released, so adding one never starts anything. `enkidu tasks` lists them with their state, and when each would next run.
 
-You never have to edit the files, but you can read them. Releasing, holding and running a task are described [below](#releasing-and-running-tasks). The service does not start a task at its time yet: a released task with a `cron` or `at` is recorded as released, and runs only when you run it.
+You never have to edit the files, but you can read them. Releasing, holding and running a task are described [below](#releasing-and-running-tasks). A released task with a `cron` or `at` is started by the service when its time comes, as long as the service is running: [see below](#when-a-timed-task-runs).
 
 A task is one file, `tasks/<name>.md` in the home folder, or `spaces/<space>/tasks/<name>.md` for a task of a space. The front matter says what it is and when, and the text after it is what the agent is asked to do:
 
@@ -732,7 +732,7 @@ enkidu tasks runs tidy           List its runs, newest first, with the chat of e
 ```
 
 - **A run is a chat.** It is made in the task's space, with the space's working folder, and is named after the task's title. It is answered by the `agent` the task names. Without one, it goes to the lead agent (or the space's lead), which is told to hand the work to the agent in your team best suited to it with `delegate`, and to report what was done. The message tells the agent that nobody is watching, so it should not ask questions. `enkidu tasks runs` and `GET /v1/tasks/{name}/runs` give the chat of each run, so you can read what happened, or carry on in it. A task that names an agent there is not is left to the lead agent.
-- **Release** starts a task with no time (no `cron` and no `at`) at once. A task with a time is only recorded as released. Releasing a task that is released already does nothing, so it does not run twice. Releasing a one-off task that is done runs it again.
+- **Release** starts a task with no time (no `cron` and no `at`) at once. A task with a time is recorded as released and starts when its time comes, and the answer says when that is. Releasing a task that is released already does nothing, so it does not run twice. Releasing a one-off task that is done runs it again.
 - **Release-all** releases the tasks that are held, and leaves the done ones. At most two runs go at once; the others wait their turn, shown as `queued`.
 - **Hold** stops new runs. A run that is going finishes, and a one-off task is then done, or held again with the reason.
 - **Run** works on a held task too. It leaves a recurring task's state as it is. A one-off task that runs well is done, so running it again takes another `run` or `release`.
@@ -741,7 +741,19 @@ enkidu tasks runs tidy           List its runs, newest first, with the chat of e
 - **If the service stops** while a run goes, the run is recorded as `stopped`, and the chat is kept.
 - A call that needs your approval waits for you, as in any chat: the run stays `running` until you answer in its chat.
 
-In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. A task made released with no time starts at once. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
+In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. A task made released with no time starts at once.
+
+### When a timed task runs
+
+The service looks at its released tasks about once a minute, or sooner if one is due sooner, and starts a run for each one whose time has come. The run is made as for `enkidu tasks run`, and it records the time it was due, which `enkidu tasks runs` shows.
+
+- **Recurring tasks** run at each time their `cron` gives, in the task's `timezone` or the computer's. They keep going until you hold them. A run does not change the task's state.
+- **One-off tasks with an `at`** run once at that time, and are then done. If the service was not running at that time, the task runs as soon as the service is up again.
+- **Missed times.** A recurring task whose times passed while the service was stopped runs once for them, as soon as the service is up again, or not at all if it has `catch_up: skip`.
+- **Time that passed before a release is not owed.** A task released after its time has passed does not run for it: a recurring one waits for its next time, and a one-off task with an `at` already gone does not start by itself, and the answer says so. `enkidu tasks run` runs it whenever you want.
+- **Holding** a task stops its runs, and the times it was held for are not made up when it is released again.
+- **A run never overlaps the one before it.** If a time comes while the last run is still going, it is recorded as `skipped`.
+- The service has to be running for any of this. Starting it with your login is a later step; until then it is started by the first command you run, and `enkidu stop` ends it. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
 
 ## Handing work over
 

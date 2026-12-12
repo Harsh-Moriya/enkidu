@@ -514,6 +514,59 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_time_that_is_exactly_now_is_due_for_a_recurring_task_and_for_a_one_off_one_released_at_that_moment()
+    {
+        var daily = Write("daily", "Daily", "Do it.", cron: "0 8 * * *");
+        var meeting = Write("meeting", "Meeting", "Do it.", at: "2030-01-01T08:00");
+        _time.Now = At(1, 8);
+        _runs.Release(_runs.Find("meeting"));
+        _time.Now = At(1, 7);
+        _runs.Release(_runs.Find("daily"));
+        _time.Now = At(1, 8);
+        var schedule = NewSchedule();
+
+        schedule.Scan();
+        var every = await EndedAsync(daily);
+        var once = await EndedAsync(meeting);
+
+        Assert.Equal((At(1, 8), At(1, 8)), (every.DueAt, once.DueAt));
+    }
+
+    [Fact]
+    public async Task A_one_off_task_moved_to_a_later_time_after_it_ran_is_run_again_when_released()
+    {
+        var task = Write("meeting", "Meeting", "Do it.", at: "2030-01-01T08:00");
+        _runs.Release(_runs.Find("meeting"));
+        _time.Now = At(1, 8, 0, 5);
+        NewSchedule().Scan();
+        await EndedAsync(task);
+        Write("meeting", "Meeting", "Do it.", at: "2030-01-01T10:00", id: task);
+        _time.Now = At(1, 9);
+        _runs.Release(_runs.Find("meeting"));
+
+        _time.Now = At(1, 10, 0, 5);
+        NewSchedule().Scan();
+        var run = await EndedAsync(task, expectedRuns: 2);
+
+        Assert.Equal(At(1, 10), run.DueAt);
+    }
+
+    [Fact]
+    public void The_schedule_waits_for_the_next_due_time_but_never_less_than_a_second()
+    {
+        Write("daily", "Daily", "Do it.", cron: "0 8 * * *");
+        _runs.Release(_runs.Find("daily"));
+        var schedule = NewSchedule();
+
+        _time.Now = At(1, 7, 59, 59).AddMilliseconds(800);
+        var close = schedule.Scan();
+        _time.Now = At(1, 7, 59, 58);
+        var near = schedule.Scan();
+
+        Assert.Equal((TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)), (close, near));
+    }
+
+    [Fact]
     public void A_one_off_task_released_after_its_time_has_passed_does_not_start_by_itself()
     {
         var task = Write("meeting", "Meeting", "Do it.", at: "2030-01-01T06:00");
@@ -630,11 +683,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     private Guid Write(
-        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null)
+        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null, Guid? id = null)
     {
         var folder = space is null ? _store.Paths.TasksDirectory : _store.Paths.TasksDirectoryOf(space);
         Directory.CreateDirectory(folder);
-        var id = Guid.CreateVersion7();
+        id ??= Guid.CreateVersion7();
         var front = string.Concat(
             $"id: {id}\nname: {name}\ntitle: {title}\n",
             agent is null ? "" : $"agent: {agent}\n",
@@ -642,7 +695,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
             at is null ? "" : $"at: {at}\n",
             catchUp is null ? "" : $"catch_up: {catchUp}\n");
         File.WriteAllText(Path.Combine(folder, $"{name}.md"), $"---\n{front}---\n{prompt}\n");
-        return id;
+        return id.Value;
     }
 
     private Guid Space(string name, string folder, string? lead)

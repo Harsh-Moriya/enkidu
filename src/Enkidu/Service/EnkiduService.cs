@@ -218,7 +218,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 mcp,
                 secrets,
                 sandbox,
-                new TaskStore(database));
+                new TaskStore(database, TimeProvider.System));
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.

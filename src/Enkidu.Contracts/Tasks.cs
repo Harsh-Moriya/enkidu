@@ -75,3 +75,29 @@ public sealed record TaskProblem(string Name, string Reason);
 
 /// <param name="Items">The tasks by name.</param>
 public sealed record TaskList(IReadOnlyList<TaskInfo> Items, IReadOnlyList<TaskProblem> Problems);
+
+/// <summary>
+/// What to write in a task's file. Whatever is null stays as it is. Whether a task is released is said when it is made and
+/// not when it is changed.
+/// </summary>
+/// <param name="Name">The name of a new task, <c>space:name</c> for a space's, or the new name of one being renamed.</param>
+/// <param name="Title">What the task is, on one line.</param>
+/// <param name="Prompt">What the agent is asked to do, in place of what it is asked now.</param>
+/// <param name="Agent">The agent that does it.</param>
+/// <param name="Cron">A five-field cron expression, to make the task recurring.</param>
+/// <param name="At">The date and time of a one-off timed task, <c>yyyy-MM-ddTHH:mm</c> in the task's time zone.</param>
+/// <param name="TimeZone">The time zone of <paramref name="Cron"/> or <paramref name="At"/>, such as <c>Europe/London</c>.</param>
+/// <param name="CatchUp">once or skip, for a recurring task.</param>
+/// <param name="Unset">Fields to take out of the file, by the names the file gives them, such as <c>catch_up</c>.</param>
+/// <param name="Released">When making a task: whether it starts released. It starts held when this is not true.</param>
+public sealed record TaskChange(
+    string? Name = null,
+    string? Title = null,
+    string? Prompt = null,
+    string? Agent = null,
+    string? Cron = null,
+    string? At = null,
+    string? TimeZone = null,
+    string? CatchUp = null,
+    IReadOnlyList<string>? Unset = null,
+    bool? Released = null);

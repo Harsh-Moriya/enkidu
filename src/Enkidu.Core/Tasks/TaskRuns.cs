@@ -220,12 +220,12 @@ public sealed class TaskRuns(
                     await turns.CancelAsync(conversationId, turnId);
                 }
 
-                store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, error ?? "It was stopped before it finished.", taskStatus: null);
+                store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, error ?? "It was stopped before it finished.", AfterFailure(task));
                 break;
         }
     }
 
-    // A one-off task that failed is held again, so that the user releases it when ready. A recurring one tries again at its next time.
+    // A one-off task that failed or was stopped is held again, so that the user releases it when ready. A recurring one tries again at its next time.
     private static string? AfterFailure(TaskDefinition task) => task.IsRecurring ? null : TaskStatuses.Held;
 
     // The reason the run cannot be made, or null when its chat is made and its first message posted.

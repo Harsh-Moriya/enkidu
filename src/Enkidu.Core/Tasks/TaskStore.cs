@@ -7,6 +7,9 @@ namespace Enkidu.Core.Tasks;
 /// <summary>What the database records about tasks: whether each is held, released or done, and how its runs went.</summary>
 public sealed class TaskStore(Database database, TimeProvider time)
 {
+    // A run is started only when none is going, which is decided and recorded together.
+    private readonly Lock _queueing = new();
+
     /// <summary>Makes the task held, released or done, whatever it was.</summary>
     /// <param name="status">One of <see cref="TaskStatuses"/>.</param>
     public void SetStatus(Guid taskId, string status)
@@ -18,6 +21,113 @@ public sealed class TaskStore(Database database, TimeProvider time)
             ON CONFLICT (task_id) DO UPDATE SET status = excluded.status, changed_at = excluded.changed_at
             """,
             new { taskId, status, now = time.GetUtcNow() });
+    }
+
+    /// <summary>
+    /// Records a run that is to start, unless one of the task is still queued or going, in which case it records one
+    /// that was skipped. Two runs of a task never overlap.
+    /// </summary>
+    /// <param name="dueAt">The time a timed task was due; null for a run the user asked for.</param>
+    /// <returns>The run's id, and whether it was skipped.</returns>
+    public (Guid Id, bool Skipped) QueueRun(Guid taskId, DateTimeOffset? dueAt)
+    {
+        lock (_queueing)
+        {
+            using var connection = database.Open();
+            var skipped = connection.ExecuteScalar<bool>(
+                "SELECT EXISTS (SELECT 1 FROM task_runs WHERE task_id = @taskId AND status IN (@queued, @running))",
+                new { taskId, queued = TaskRunStatuses.Queued, running = TaskRunStatuses.Running });
+            var id = Guid.CreateVersion7();
+            var now = time.GetUtcNow();
+            connection.Execute(
+                """
+                INSERT INTO task_runs (id, task_id, due_at, status, reason, created_at, ended_at)
+                VALUES (@id, @taskId, @dueAt, @status, @reason, @now, @ended)
+                """,
+                new
+                {
+                    id,
+                    taskId,
+                    dueAt,
+                    status = skipped ? TaskRunStatuses.Skipped : TaskRunStatuses.Queued,
+                    reason = skipped ? "An earlier run of this task was still going." : null,
+                    now,
+                    ended = skipped ? now : (DateTimeOffset?)null,
+                });
+            return (id, skipped);
+        }
+    }
+
+    /// <summary>Records that a queued run has its chat and is going.</summary>
+    public void StartRun(Guid runId, Guid conversationId)
+    {
+        using var connection = database.Open();
+        connection.Execute(
+            "UPDATE task_runs SET status = @running, conversation_id = @conversationId, started_at = @now WHERE id = @runId AND status = @queued",
+            new { runId, conversationId, now = time.GetUtcNow(), running = TaskRunStatuses.Running, queued = TaskRunStatuses.Queued });
+    }
+
+    /// <summary>
+    /// Records how a run ended and, in the same step, the status its task is left in. A run that has ended already is
+    /// left as it is.
+    /// </summary>
+    /// <param name="status">One of <see cref="TaskRunStatuses"/>, other than queued and running.</param>
+    /// <param name="reason">Why it failed or was stopped.</param>
+    /// <param name="taskStatus">The task's new status; null leaves it as it is.</param>
+    public void EndRun(Guid runId, Guid taskId, string status, string? reason, string? taskStatus)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        var now = time.GetUtcNow();
+        var ended = connection.Execute(
+            "UPDATE task_runs SET status = @status, reason = @reason, ended_at = @now WHERE id = @runId AND status IN (@queued, @running)",
+            new { runId, status, reason, now, queued = TaskRunStatuses.Queued, running = TaskRunStatuses.Running },
+            transaction);
+        if (ended > 0 && taskStatus is not null)
+        {
+            connection.Execute(
+                """
+                INSERT INTO task_states (task_id, status, changed_at) VALUES (@taskId, @taskStatus, @now)
+                ON CONFLICT (task_id) DO UPDATE SET status = excluded.status, changed_at = excluded.changed_at
+                """,
+                new { taskId, taskStatus, now },
+                transaction);
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>Ends the runs a service that died left going or waiting, as stopped.</summary>
+    public void InterruptRuns()
+    {
+        using var connection = database.Open();
+        connection.Execute(
+            "UPDATE task_runs SET status = @stopped, reason = @reason, ended_at = @now WHERE status IN (@queued, @running)",
+            new
+            {
+                stopped = TaskRunStatuses.Stopped,
+                reason = "The service stopped before it finished.",
+                now = time.GetUtcNow(),
+                queued = TaskRunStatuses.Queued,
+                running = TaskRunStatuses.Running,
+            });
+    }
+
+    /// <summary>The runs of a task, newest first.</summary>
+    public IReadOnlyList<TaskRunInfo> Runs(Guid taskId, int most)
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection
+                .Query<RunRow>(
+                    """
+                    SELECT id, task_id, conversation_id, due_at, status, reason, created_at, started_at, ended_at
+                    FROM task_runs WHERE task_id = @taskId ORDER BY created_at DESC, id DESC LIMIT @most
+                    """,
+                    new { taskId, most })
+                .Select(row => new TaskRunInfo(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt)),
+        ];
     }
 
     /// <summary>The status of each task that has one. A task with none is held.</summary>

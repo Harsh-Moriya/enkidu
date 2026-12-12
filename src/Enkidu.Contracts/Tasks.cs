@@ -13,6 +13,25 @@ public static class TaskStatuses
     public const string Done = "done";
 }
 
+/// <summary>How a run of a task stands.</summary>
+public static class TaskRunStatuses
+{
+    /// <summary>Waiting for its turn: only so many runs go at once.</summary>
+    public const string Queued = "queued";
+
+    public const string Running = "running";
+
+    public const string Completed = "completed";
+
+    public const string Failed = "failed";
+
+    /// <summary>It was due, or asked for, while an earlier run of the task was still going.</summary>
+    public const string Skipped = "skipped";
+
+    /// <summary>The service stopped, or the run was stopped.</summary>
+    public const string Stopped = "stopped";
+}
+
 /// <summary>Whether a task runs once or goes on recurring.</summary>
 public static class TaskKinds
 {
@@ -101,3 +120,11 @@ public sealed record TaskChange(
     string? CatchUp = null,
     IReadOnlyList<string>? Unset = null,
     bool? Released = null);
+
+/// <summary>What was done by releasing, holding or running a task, or by releasing them all.</summary>
+/// <param name="Message">What was done, and anything about it worth knowing.</param>
+/// <param name="Runs">The runs that were started or recorded as skipped, newest information in <c>GET /v1/tasks/{name}/runs</c>.</param>
+public sealed record TaskActionResult(string Message, IReadOnlyList<Guid> Runs);
+
+/// <param name="Items">The task's runs, newest first.</param>
+public sealed record TaskRunList(IReadOnlyList<TaskRunInfo> Items);

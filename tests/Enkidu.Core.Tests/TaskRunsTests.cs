@@ -1,0 +1,576 @@
+using System.Runtime.CompilerServices;
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
+using Enkidu.Core.Spaces;
+using Enkidu.Core.Tasks;
+using Enkidu.Core.Team;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class TaskRunsTests : IAsyncLifetime
+{
+    private readonly TemporaryStore _store = new();
+    private readonly TaskStore _states;
+    private readonly TaskModel _model = new();
+    private readonly TurnRunner _turns;
+    private readonly TaskRuns _runs;
+    private readonly List<Exception> _broken = [];
+
+    public TaskRunsTests()
+    {
+        _states = new TaskStore(_store.Database, TimeProvider.System);
+        _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
+        _turns = new TurnRunner(_store.Conversations, _store.Agent(_model), "test:default", _ => { }, scopes: _store.ScopeFor);
+        _runs = new TaskRuns(_store.Paths, _states, _store.Conversations, _turns, (_, error) => _broken.Add(error));
+    }
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        _model.Open();
+        _runs.StopStarting();
+        await _turns.StopAsync();
+        await _runs.StopAsync();
+        _store.Dispose();
+    }
+
+    [Fact]
+    public async Task A_released_task_with_no_time_runs_at_once_through_the_lead_and_is_done()
+    {
+        var task = Write("tidy", "Tidy up", "Sort the downloads folder.");
+
+        var (said, started) = _runs.Release(_runs.Find("tidy"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal("Released the task tidy. It was started.", said);
+        Assert.Equal(started, [run.Id]);
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Null(run.Reason);
+        Assert.Equal(TaskStatuses.Done, Status(task));
+        var message = Said(run.ConversationId!.Value);
+        Assert.Contains("Task: Tidy up\n\nSort the downloads folder.", message.ReplaceLineEndings("\n"));
+        Assert.Contains("nobody is watching", message);
+        Assert.Contains("Hand this to the agent in your team", message);
+        Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
+    }
+
+    [Fact]
+    public async Task A_task_that_names_an_agent_is_done_by_it_without_being_told_to_hand_it_on()
+    {
+        var agent = Agent("researcher");
+        var task = Write("compare", "Compare", "Compare three.", agent: "researcher");
+
+        var (said, _) = _runs.Run(_runs.Find("compare"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal("Started a run of the task compare.", said);
+        Assert.Equal(agent, AgentOf(run.ConversationId!.Value));
+        Assert.DoesNotContain("Hand this to", Said(run.ConversationId.Value));
+    }
+
+    [Fact]
+    public async Task A_task_that_names_an_agent_there_is_not_is_left_to_the_lead_agent()
+    {
+        var task = Write("compare", "Compare", "Compare three.", agent: "nobody");
+
+        _runs.Run(_runs.Find("compare"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Null(AgentOf(run.ConversationId!.Value));
+        Assert.Contains("Hand this to", Said(run.ConversationId.Value));
+    }
+
+    [Fact]
+    public async Task A_task_of_a_space_runs_in_the_space_with_its_folder_and_its_lead()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_store.Paths.Home, "billing code")).FullName;
+        var space = Space("billing", folder, lead: "clerk");
+        var clerk = Agent("clerk", "billing");
+        var task = Write("invoices", "Invoices", "Send them.", space: "billing");
+
+        _runs.Run(_runs.Find("billing:invoices"));
+        var run = await EndedAsync(task);
+
+        using var connection = _store.Database.Open();
+        var chat = connection.QuerySingle<(string SpaceId, string WorkingDir, string AgentId)>(
+            "SELECT space_id AS SpaceId, working_dir AS WorkingDir, agent_id AS AgentId FROM conversations WHERE id = @id", new { id = run.ConversationId });
+        Assert.Equal((space, folder, clerk), (Guid.Parse(chat.SpaceId), chat.WorkingDir, Guid.Parse(chat.AgentId)));
+    }
+
+    [Fact]
+    public async Task A_one_off_task_that_fails_is_held_again_with_the_reason_on_its_run()
+    {
+        var task = Write("tidy", "Tidy up", "FAIL");
+        _runs.Release(_runs.Find("tidy"));
+
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Failed, TaskStatuses.Held), (run.Status, Status(task)));
+        Assert.Contains("The model refused.", run.Reason);
+    }
+
+    [Fact]
+    public async Task A_recurring_task_keeps_its_state_after_a_good_run_and_after_a_failed_one()
+    {
+        var good = Write("good", "Good", "Do it.", cron: "0 8 * * *");
+        var bad = Write("bad", "Bad", "FAIL", cron: "0 8 * * *");
+        _runs.Release(_runs.Find("good"));
+        _runs.Release(_runs.Find("bad"));
+
+        var goodRun = await EndedAsync(good, expectedRuns: 0);
+        var badRun = await EndedAsync(bad, expectedRuns: 0);
+        _runs.Run(_runs.Find("good"));
+        var ran = await EndedAsync(good);
+        _runs.Run(_runs.Find("bad"));
+        var failed = await EndedAsync(bad);
+
+        Assert.Null(goodRun);
+        Assert.Null(badRun);
+        Assert.Equal((TaskRunStatuses.Completed, TaskRunStatuses.Failed), (ran.Status, failed.Status));
+        Assert.Equal((TaskStatuses.Released, TaskStatuses.Released), (Status(good), Status(bad)));
+    }
+
+    [Fact]
+    public async Task A_timed_task_is_released_without_a_run_and_run_now_leaves_a_held_recurring_task_held()
+    {
+        var timed = Write("later", "Later", "Do it.", at: "2099-01-01T09:00");
+        var held = Write("weekly", "Weekly", "Do it.", cron: "0 9 * * 1");
+
+        var (said, started) = _runs.Release(_runs.Find("later"));
+        _runs.Run(_runs.Find("weekly"));
+        var run = await EndedAsync(held);
+
+        Assert.Equal("Released the task later. It does not run until its time.", said);
+        Assert.Empty(started);
+        Assert.Equal(TaskStatuses.Released, Status(timed));
+        Assert.Empty(_states.Runs(timed, 10));
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Held), (run.Status, Status(held)));
+    }
+
+    [Fact]
+    public async Task Running_a_held_one_off_task_marks_it_done_when_it_goes_well()
+    {
+        var task = Write("tidy", "Tidy up", "Do it.");
+
+        _runs.Run(_runs.Find("tidy"));
+        await EndedAsync(task);
+
+        Assert.Equal(TaskStatuses.Done, Status(task));
+    }
+
+    [Fact]
+    public async Task Releasing_twice_does_not_run_it_twice_and_a_run_while_one_goes_is_skipped_with_the_reason()
+    {
+        _model.Close();
+        var task = Write("tidy", "Tidy up", "HOLD");
+        _runs.Release(_runs.Find("tidy"));
+        await _model.EnteredAsync(1);
+        Assert.Null(_states.Runs(task, 1).Single().EndedAt);
+        _states.SetStatus(task, TaskStatuses.Held);
+        var whileGoing = _runs.Release(_runs.Find("tidy"));
+        var again = _runs.Release(_runs.Find("tidy"));
+        var (skippedSaid, skipped) = _runs.Run(_runs.Find("tidy"));
+        _model.Open();
+        await EndedAsync(task);
+
+        Assert.Equal(("The task tidy is released already.", 0), (again.Message, again.Runs.Count));
+        Assert.Equal("The task tidy was not run. An earlier run is still going, so this one was skipped.", skippedSaid);
+        Assert.Equal("Released the task tidy. An earlier run is still going, so this one was skipped.", whileGoing.Message);
+        var runs = _states.Runs(task, 10);
+        Assert.Equal([TaskRunStatuses.Skipped, TaskRunStatuses.Skipped, TaskRunStatuses.Completed], runs.Select(run => run.Status));
+        Assert.Equal("An earlier run of this task was still going.", runs[0].Reason);
+        Assert.NotNull(runs[0].EndedAt);
+        Assert.Null(runs[0].ConversationId);
+        Assert.Equal(skipped.Single(), runs[0].Id);
+        Assert.Equal(whileGoing.Runs.Single(), runs[1].Id);
+    }
+
+    [Fact]
+    public async Task A_task_that_is_done_is_run_again_when_released_by_name_and_left_alone_by_release_all()
+    {
+        var task = Write("tidy", "Tidy up", "Do it.");
+        _runs.Release(_runs.Find("tidy"));
+        await EndedAsync(task);
+
+        var all = _runs.ReleaseAll(TaskLibrary.ScanAll(_store.Paths).Tasks);
+        var again = _runs.Release(_runs.Find("tidy"));
+        await EndedAsync(task, expectedRuns: 2);
+
+        Assert.Equal(("No task is held.", 0), (all.Message, all.Runs.Count));
+        Assert.Equal("Released the task tidy. It was started.", again.Message);
+        Assert.Equal(2, _states.Runs(task, 10).Count);
+        Assert.Equal(TaskStatuses.Done, Status(task));
+    }
+
+    [Fact]
+    public async Task A_run_that_is_stopped_ends_as_stopped_and_a_one_off_task_is_held_again()
+    {
+        _model.Close();
+        var task = Write("tidy", "Tidy up", "HOLD");
+        _runs.Release(_runs.Find("tidy"));
+        await _model.EnteredAsync(1);
+        var chat = _states.Runs(task, 1).Single().ConversationId!.Value;
+        Guid turn;
+        using (var connection = _store.Database.Open())
+        {
+            turn = Guid.Parse(connection.QuerySingle<string>("SELECT id FROM turns WHERE conversation_id = @chat", new { chat }));
+        }
+
+        await _turns.CancelAsync(chat, turn);
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Stopped, TaskStatuses.Held), (run.Status, Status(task)));
+        Assert.Equal("It was stopped before it finished.", run.Reason);
+    }
+
+    [Fact]
+    public async Task A_run_that_breaks_in_a_way_that_is_not_the_agents_fails_with_a_reason_and_is_reported()
+    {
+        var task = Write("tidy", "Tidy up", "Do it.");
+        using (var connection = _store.Database.Open())
+        {
+            connection.Execute("CREATE TRIGGER refuse BEFORE INSERT ON conversations BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        }
+
+        _runs.Release(_runs.Find("tidy"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Failed, "The run could not be carried out.", TaskStatuses.Held), (run.Status, run.Reason, Status(task)));
+        Assert.Contains("refused", Assert.Single(_broken).Message);
+    }
+
+    [Fact]
+    public async Task A_space_whose_lead_is_not_an_agent_leaves_its_tasks_to_the_lead_agent()
+    {
+        Space("billing", Directory.CreateDirectory(Path.Combine(_store.Paths.Home, "code")).FullName, lead: "ghost");
+        var task = Write("invoices", "Invoices", "Send them.", space: "billing");
+
+        _runs.Run(_runs.Find("billing:invoices"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Null(AgentOf(run.ConversationId!.Value));
+    }
+
+    [Fact]
+    public async Task Release_all_says_task_for_one_and_the_editor_callback_starts_only_the_task_it_names()
+    {
+        var first = Write("first", "First", "Do it.");
+        var second = Write("second", "Second", "Do it.");
+
+        var (said, started) = _runs.ReleaseAll([_runs.Find("first")]);
+        await EndedAsync(first);
+        _states.SetStatus(second, TaskStatuses.Released);
+        _runs.StartIfUntimed(second);
+        await EndedAsync(second);
+
+        Assert.Equal("Released 1 task, and started 1. At most 2 run at once.", said);
+        Assert.Single(started);
+        Assert.Single(_states.Runs(first, 10));
+        Assert.Single(_states.Runs(second, 10));
+    }
+
+    [Fact]
+    public void A_run_that_has_ended_is_not_ended_again_and_leaves_its_tasks_state_alone()
+    {
+        var task = Guid.NewGuid();
+        var (run, _) = _states.QueueRun(task, dueAt: null);
+        _states.EndRun(run, task, TaskRunStatuses.Completed, null, TaskStatuses.Done);
+
+        _states.EndRun(run, task, TaskRunStatuses.Failed, "Too late.", TaskStatuses.Held);
+
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (_states.Runs(task, 1).Single().Status, Status(task)));
+    }
+
+    [Fact]
+    public async Task Hold_stops_new_runs_and_says_when_it_was_held_already()
+    {
+        var task = Write("weekly", "Weekly", "Do it.", cron: "0 9 * * 1");
+        _runs.Release(_runs.Find("weekly"));
+
+        var held = _runs.Hold(_runs.Find("weekly"));
+        var again = _runs.Hold(_runs.Find("weekly"));
+
+        Assert.Equal("Held the task weekly. A run that is going finishes.", held);
+        Assert.Equal("The task weekly is held already.", again);
+        Assert.Equal(TaskStatuses.Held, Status(task));
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Release_all_releases_what_is_not_released_and_starts_no_more_than_two_runs_at_once()
+    {
+        _model.Close();
+        var ids = new[] { "one", "two", "three", "four" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        var timed = Write("timed", "Timed", "Do it.", cron: "0 9 * * 1");
+        var already = Write("already", "Already", "HOLD");
+        _states.SetStatus(already, TaskStatuses.Released);
+
+        var (said, started) = _runs.ReleaseAll(TaskLibrary.ScanAll(_store.Paths).Tasks);
+        await _model.EnteredAsync(2);
+        await Task.Delay(300, Cancellation);
+
+        Assert.Equal("Released 5 tasks, and started 4. At most 2 run at once.", said);
+        Assert.Equal(4, started.Count);
+        Assert.Equal(2, _model.InFlight);
+        Assert.Equal(2, ids.Count(id => _states.Runs(id, 1).Single().Status == TaskRunStatuses.Running));
+        Assert.Equal(2, ids.Count(id => _states.Runs(id, 1).Single().Status == TaskRunStatuses.Queued));
+        Assert.Equal(TaskStatuses.Released, Status(timed));
+        Assert.Empty(_states.Runs(already, 1));
+        _model.Open();
+        foreach (var id in ids)
+        {
+            await EndedAsync(id);
+        }
+
+        Assert.All(ids, id => Assert.Equal(TaskStatuses.Done, Status(id)));
+        Assert.Equal("No task is held.", _runs.ReleaseAll(TaskLibrary.ScanAll(_store.Paths).Tasks).Message);
+        Assert.Equal(2, _model.MostInFlight);
+    }
+
+    [Fact]
+    public async Task A_run_that_cannot_be_made_fails_with_the_reason_and_the_task_is_held()
+    {
+        Space("billing", Path.Combine(_store.Paths.Home, "gone"), lead: null);
+        var task = Write("invoices", "Invoices", "Send them.", space: "billing");
+
+        _runs.Release(_runs.Find("billing:invoices"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Failed, run.Status);
+        Assert.Contains("is not a folder on this computer", run.Reason);
+        Assert.Null(run.ConversationId);
+        Assert.Equal(TaskStatuses.Held, Status(task));
+        Assert.Empty(_broken);
+        Assert.Equal(0, Count("conversations"));
+    }
+
+    [Fact]
+    public async Task Runs_left_going_by_a_service_that_died_are_ended_as_stopped()
+    {
+        var left = _states.QueueRun(Guid.NewGuid(), dueAt: null).Id;
+        var going = _states.QueueRun(Guid.NewGuid(), dueAt: null).Id;
+        _states.StartRun(going, _store.Conversations.Create(spaceId: null).Id);
+
+        _runs.InterruptLeftRuns();
+
+        using var connection = _store.Database.Open();
+        var rows = connection.Query<(string Id, string Status, string Reason)>(
+            "SELECT id AS Id, status AS Status, reason AS Reason FROM task_runs").ToList();
+        Assert.All(rows, row => Assert.Equal((TaskRunStatuses.Stopped, "The service stopped before it finished."), (row.Status, row.Reason)));
+        Assert.Equal(2, rows.Count);
+        Assert.Contains(rows, row => Guid.Parse(row.Id) == left);
+        Assert.Contains(rows, row => Guid.Parse(row.Id) == going);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Runs_that_are_waiting_for_a_place_are_stopped_when_the_service_stops()
+    {
+        _model.Close();
+        var ids = new[] { "one", "two", "three" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        foreach (var name in new[] { "one", "two", "three" })
+        {
+            _runs.Run(_runs.Find(name));
+        }
+
+        await _model.EnteredAsync(2);
+        _runs.StopStarting();
+        _model.Open();
+        await _turns.StopAsync();
+        await _runs.StopAsync();
+
+        var all = ids.Select(id => _states.Runs(id, 1).Single()).ToList();
+        var waiting = all.Single(run => run.ConversationId is null);
+        Assert.Equal((TaskRunStatuses.Stopped, "The service stopped before it started."), (waiting.Status, waiting.Reason));
+        Assert.All(all, run => Assert.NotNull(run.EndedAt));
+        Assert.Equal(2, Count("conversations"));
+    }
+
+    [Fact]
+    public async Task A_task_made_released_with_no_time_starts_at_once_and_one_with_a_time_does_not()
+    {
+        var editor = new TaskEditor(_store.Paths, _states, TimeProvider.System) { Released = _runs.StartIfUntimed };
+
+        editor.Make(maker => maker.Create("tidy", new(Title: "Tidy", Prompt: "Do it.", Released: true)));
+        editor.Make(maker => maker.Create("weekly", new(Title: "Weekly", Prompt: "Do it.", Cron: "0 9 * * 1", Released: true)));
+        editor.Make(maker => maker.Create("held", new(Title: "Held", Prompt: "Do it.")));
+        var tasks = TaskLibrary.ScanAll(_store.Paths).Tasks.ToDictionary(task => task.Name, task => task.Id);
+        var run = await EndedAsync(tasks["tidy"]);
+
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Empty(_states.Runs(tasks["weekly"], 1));
+        Assert.Empty(_states.Runs(tasks["held"], 1));
+    }
+
+    [Fact]
+    public void A_task_that_is_not_there_is_not_found()
+    {
+        var refused = Assert.Throws<TeamException>(() => _runs.Find("nobody"));
+
+        Assert.Equal((ErrorCodes.NotFound, "There is no task named nobody."), (refused.Code, refused.Message));
+    }
+
+    // The run's newest row once it has ended, waiting for it to; null when it never had one.
+    private async Task<TaskRunInfo> EndedAsync(Guid taskId, int expectedRuns = 1)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            var runs = _states.Runs(taskId, 10);
+            if (expectedRuns == 0)
+            {
+                return runs.FirstOrDefault()!;
+            }
+
+            if (runs.Count >= expectedRuns && runs.All(run => run.Status is not (TaskRunStatuses.Queued or TaskRunStatuses.Running)))
+            {
+                return runs[0];
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException("The run did not end.");
+    }
+
+    private int Count(string table)
+    {
+        using var connection = _store.Database.Open();
+        return connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {table}");
+    }
+
+    private string Status(Guid taskId) => _states.Statuses().GetValueOrDefault(taskId, TaskStatuses.Held);
+
+    private string Said(Guid conversationId)
+    {
+        using var connection = _store.Database.Open();
+        var turn = Guid.Parse(connection.QuerySingle<string>("SELECT id FROM turns WHERE conversation_id = @conversationId", new { conversationId }));
+        return _store.Conversations.History(conversationId, turn)[0].Content;
+    }
+
+    private string? Title(Guid conversationId)
+    {
+        using var connection = _store.Database.Open();
+        return connection.QuerySingle<string?>("SELECT title FROM conversations WHERE id = @conversationId", new { conversationId });
+    }
+
+    private Guid? AgentOf(Guid conversationId)
+    {
+        using var connection = _store.Database.Open();
+        return connection.QuerySingle<string?>("SELECT agent_id FROM conversations WHERE id = @conversationId", new { conversationId }) is { } id
+            ? Guid.Parse(id)
+            : null;
+    }
+
+    private Guid Write(string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null)
+    {
+        var folder = space is null ? _store.Paths.TasksDirectory : _store.Paths.TasksDirectoryOf(space);
+        Directory.CreateDirectory(folder);
+        var id = Guid.CreateVersion7();
+        var front = string.Concat(
+            $"id: {id}\nname: {name}\ntitle: {title}\n",
+            agent is null ? "" : $"agent: {agent}\n",
+            cron is null ? "" : $"cron: \"{cron}\"\n",
+            at is null ? "" : $"at: {at}\n");
+        File.WriteAllText(Path.Combine(folder, $"{name}.md"), $"---\n{front}---\n{prompt}\n");
+        return id;
+    }
+
+    private Guid Space(string name, string folder, string? lead)
+    {
+        var id = Guid.CreateVersion7();
+        var directory = Directory.CreateDirectory(Path.Combine(_store.Paths.SpacesDirectory, name)).FullName;
+        File.WriteAllText(
+            Path.Combine(directory, SpaceLibrary.FileName),
+            $"---\nid: {id}\nname: {name}\ndescription: A space.\nworking_folder: '{folder}'\n{(lead is null ? "" : $"lead: {lead}\n")}---\n");
+        return id;
+    }
+
+    private Guid Agent(string name, string? space = null)
+    {
+        var id = Guid.CreateVersion7();
+        var directory = Directory.CreateDirectory(Path.Combine(_store.Paths.AgentsDirectoryOf(space), name)).FullName;
+        File.WriteAllText(Path.Combine(directory, "AGENT.md"), $"---\nid: {id}\nname: {name}\ndescription: An agent.\n---\n");
+        return id;
+    }
+
+    // Answers "Done." unless the message says FAIL, and holds an answer to HOLD while the gate is closed.
+    private sealed class TaskModel : IChatModel
+    {
+        private readonly object _lock = new();
+        private TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _entered;
+        private int _inFlight;
+
+        public int InFlight => Volatile.Read(ref _inFlight);
+
+        public int MostInFlight { get; private set; }
+
+        public void Close()
+        {
+            lock (_lock)
+            {
+                if (_gate.Task.IsCompleted)
+                {
+                    _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                }
+            }
+        }
+
+        public void Open()
+        {
+            lock (_lock)
+            {
+                _gate.TrySetResult();
+            }
+        }
+
+        public async Task EnteredAsync(int count)
+        {
+            for (var attempt = 0; attempt < 600 && Volatile.Read(ref _entered) < count; attempt++)
+            {
+                await Task.Delay(50, TestContext.Current.CancellationToken);
+            }
+
+            Assert.True(Volatile.Read(ref _entered) >= count, "The model was not asked as often as expected.");
+        }
+
+        public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var said = request.Messages[0].Content;
+            if (said.Contains("FAIL", StringComparison.Ordinal))
+            {
+                throw new ModelException(TurnErrorCodes.ProviderError, "The model refused.");
+            }
+
+            if (said.Contains("HOLD", StringComparison.Ordinal))
+            {
+                TaskCompletionSource gate;
+                lock (_lock)
+                {
+                    gate = _gate;
+                    MostInFlight = Math.Max(MostInFlight, Interlocked.Increment(ref _inFlight));
+                }
+
+                Interlocked.Increment(ref _entered);
+                try
+                {
+                    await gate.Task.WaitAsync(cancellationToken);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _inFlight);
+                }
+            }
+
+            yield return new ReplyText("Done.");
+            yield return new ReplyEnd("stop", null);
+        }
+    }
+}

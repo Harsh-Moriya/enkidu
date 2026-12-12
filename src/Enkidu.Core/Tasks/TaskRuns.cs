@@ -1,0 +1,278 @@
+using Enkidu.Contracts;
+using Enkidu.Core.Agents;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Spaces;
+using Enkidu.Core.Team;
+
+namespace Enkidu.Core.Tasks;
+
+/// <summary>
+/// Releases, holds and runs tasks. A run is an ordinary chat in the task's space, answered by the agent the task names or
+/// by the lead agent, which hands the work on. A one-off task is done when its run goes well, and held again, with the
+/// reason on its run, when it does not.
+/// </summary>
+/// <param name="paths">Where the tasks, spaces and agents are.</param>
+/// <param name="store">Where the state of tasks and their runs are kept.</param>
+/// <param name="conversations">Where the chat of a run is made.</param>
+/// <param name="turns">Answers the chat.</param>
+/// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
+public sealed class TaskRuns(
+    EnkiduPaths paths, TaskStore store, ConversationStore conversations, TurnRunner turns, Action<Guid, Exception> failed)
+{
+    /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
+    internal const int MostAtOnce = 2;
+
+    private readonly SemaphoreSlim _slots = new(MostAtOnce);
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly Lock _gate = new();
+    private readonly HashSet<Task> _following = [];
+
+    /// <summary>Finds a task by its name, <c>space:name</c> for a task of a space.</summary>
+    /// <exception cref="TeamException">There is no such task.</exception>
+    public TaskDefinition Find(string name) =>
+        TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.QualifiedName == name)
+        ?? throw new TeamException(ErrorCodes.NotFound, $"There is no task named {name}.");
+
+    /// <summary>
+    /// Makes a task released, and starts it if it has no time. A task that is released already is left alone, so that
+    /// releasing twice does not run it twice.
+    /// </summary>
+    /// <returns>What was done, and the run that was started.</returns>
+    public (string Message, IReadOnlyList<Guid> Runs) Release(TaskDefinition task)
+    {
+        if (store.Statuses().GetValueOrDefault(task.Id) == TaskStatuses.Released)
+        {
+            return ($"The task {task.QualifiedName} is released already.", []);
+        }
+
+        store.SetStatus(task.Id, TaskStatuses.Released);
+        return Released(task);
+    }
+
+    /// <summary>The task is released and has just been made so: it starts if it has no time.</summary>
+    private (string Message, IReadOnlyList<Guid> Runs) Released(TaskDefinition task)
+    {
+        if (IsTimed(task))
+        {
+            return ($"Released the task {task.QualifiedName}. It does not run until its time.", []);
+        }
+
+        var run = Start(task, dueAt: null);
+        return ($"Released the task {task.QualifiedName}. {(run.Skipped ? Skipped : "It was started.")}", [run.Id]);
+    }
+
+    /// <summary>
+    /// Makes a task held, so that no new run of it starts. A run that is going finishes; a one-off task is then done, or
+    /// held with the reason.
+    /// </summary>
+    public string Hold(TaskDefinition task)
+    {
+        if (store.Statuses().GetValueOrDefault(task.Id, TaskStatuses.Held) == TaskStatuses.Held)
+        {
+            return $"The task {task.QualifiedName} is held already.";
+        }
+
+        store.SetStatus(task.Id, TaskStatuses.Held);
+        return $"Held the task {task.QualifiedName}. A run that is going finishes.";
+    }
+
+    /// <summary>Runs a task now, whether it is held or released, and leaves its state as it is.</summary>
+    public (string Message, IReadOnlyList<Guid> Runs) Run(TaskDefinition task)
+    {
+        var run = Start(task, dueAt: null);
+        return (run.Skipped ? $"The task {task.QualifiedName} was not run. {Skipped}" : $"Started a run of the task {task.QualifiedName}.", [run.Id]);
+    }
+
+    /// <summary>Releases every task that is held, and starts those with no time. A task that is done stays done.</summary>
+    public (string Message, IReadOnlyList<Guid> Runs) ReleaseAll(IEnumerable<TaskDefinition> tasks)
+    {
+        var statuses = store.Statuses();
+        List<Guid> runs = [];
+        var released = 0;
+        foreach (var task in tasks.Where(task => statuses.GetValueOrDefault(task.Id, TaskStatuses.Held) == TaskStatuses.Held))
+        {
+            store.SetStatus(task.Id, TaskStatuses.Released);
+            runs.AddRange(Released(task).Runs);
+            released++;
+        }
+
+        return (
+            released == 0
+                ? "No task is held."
+                : $"Released {released} {(released == 1 ? "task" : "tasks")}, and started {runs.Count}. At most {MostAtOnce} run at once.",
+            runs);
+    }
+
+    /// <summary>Starts the task with the given id if it is released and has no time, as a task made released is.</summary>
+    public void StartIfUntimed(Guid taskId)
+    {
+        if (TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId) is { } task && !IsTimed(task))
+        {
+            Start(task, dueAt: null);
+        }
+    }
+
+    /// <summary>Ends the runs a service that died left going.</summary>
+    public void InterruptLeftRuns() => store.InterruptRuns();
+
+    /// <summary>Stops runs that are waiting for their turn from starting. Call before the turns are stopped.</summary>
+    public void StopStarting() => _stopping.Cancel();
+
+    /// <summary>Waits for the runs to be recorded as they ended. Call after the turns are stopped.</summary>
+    public async Task StopAsync()
+    {
+        Task[] following;
+        lock (_gate)
+        {
+            following = [.. _following];
+        }
+
+        await Task.WhenAll(following);
+    }
+
+    private static bool IsTimed(TaskDefinition task) => task.Cron is not null || task.At is not null;
+
+    private const string Skipped = "An earlier run is still going, so this one was skipped.";
+
+    private (Guid Id, bool Skipped) Start(TaskDefinition task, DateTimeOffset? dueAt)
+    {
+        var run = store.QueueRun(task.Id, dueAt);
+        if (run.Skipped)
+        {
+            return run;
+        }
+
+        Task following = Task.CompletedTask;
+        lock (_gate)
+        {
+            // The follower outlives the caller, so it must not carry the caller's context, such as a request's trace.
+            using (ExecutionContext.SuppressFlow())
+            {
+                following = Task.Run(() => FollowAsync(task, run.Id));
+            }
+
+            _following.Add(following);
+        }
+
+        _ = following.ContinueWith(
+            ended =>
+            {
+                lock (_gate)
+                {
+                    _following.Remove(ended);
+                }
+            },
+            TaskScheduler.Default);
+        return run;
+    }
+
+    private async Task FollowAsync(TaskDefinition task, Guid runId)
+    {
+        try
+        {
+            await _slots.WaitAsync(_stopping.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", taskStatus: null);
+            return;
+        }
+
+        try
+        {
+            await RunAsync(task, runId);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            failed(runId, exception);
+            store.EndRun(runId, task.Id, TaskRunStatuses.Failed, "The run could not be carried out.", AfterFailure(task));
+        }
+        finally
+        {
+            _slots.Release();
+        }
+    }
+
+    private async Task RunAsync(TaskDefinition task, Guid runId)
+    {
+        var begun = Begin(task, out var conversationId, out var turnId);
+        if (begun is not null)
+        {
+            store.EndRun(runId, task.Id, TaskRunStatuses.Failed, begun, AfterFailure(task));
+            return;
+        }
+
+        store.StartRun(runId, conversationId);
+        await turns.RunUntilEndOfAsync(conversationId, turnId);
+        var (status, _, error) = conversations.Outcome(conversationId, turnId);
+        switch (status)
+        {
+            case TurnStatuses.Completed:
+                store.EndRun(runId, task.Id, TaskRunStatuses.Completed, null, task.IsRecurring ? null : TaskStatuses.Done);
+                break;
+            case TurnStatuses.Failed:
+                store.EndRun(runId, task.Id, TaskRunStatuses.Failed, error ?? "The agent could not finish.", AfterFailure(task));
+                break;
+            default:
+                // Still waiting means the service is stopping, and it must not be answered once it is running again.
+                if (status == TurnStatuses.Queued)
+                {
+                    await turns.CancelAsync(conversationId, turnId);
+                }
+
+                store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, error ?? "It was stopped before it finished.", AfterFailure(task));
+                break;
+        }
+    }
+
+    // A one-off task that failed or was stopped is held again, so that the user releases it when ready. A recurring one tries again at its next time.
+    private static string? AfterFailure(TaskDefinition task) => task.IsRecurring ? null : TaskStatuses.Held;
+
+    // The reason the run cannot be made, or null when its chat is made and its first message posted.
+    private string? Begin(TaskDefinition task, out Guid conversationId, out Guid turnId)
+    {
+        conversationId = turnId = Guid.Empty;
+        SpaceDefinition? space = null;
+        if (task.Space is { } spaceName)
+        {
+            space = SpaceLibrary.Scan(paths).Spaces.FirstOrDefault(listed => listed.Name == spaceName);
+            if (space is null)
+            {
+                return $"The space {spaceName} cannot be used.";
+            }
+        }
+
+        if (space?.WorkingFolder is { } folder && !Directory.Exists(folder))
+        {
+            return $"The working folder of the space {space.Name}, {folder}, is not a folder on this computer.";
+        }
+
+        // A named agent that cannot be found leaves the work to the lead agent, as the task list says it will.
+        var agents = AgentLibrary.Scan(paths, task.Space).Agents;
+        var agent = task.Agent is { } named
+            ? agents.FirstOrDefault(listed => listed.Name == named)
+            : space?.Lead is { } lead ? agents.FirstOrDefault(listed => listed.Name == lead) : null;
+        var created = conversations.Create(
+            space?.Id,
+            space?.WorkingFolder is { } own ? Path.GetFullPath(own) : null,
+            // The lead agent is recorded as none, so that its file can be replaced without leaving chats behind.
+            agent is { IsOrchestrator: false } ? agent.Id : null,
+            ConversationTitles.Clean(task.Title));
+        conversationId = created.Id;
+        turnId = conversations.PostMessage(created.Id, Framed(task, handOn: task.Agent is null || agent is null))!.TurnId;
+        return null;
+    }
+
+    // The agent is told that nobody is watching, as a task is not started by a message from the user.
+    private static string Framed(TaskDefinition task, bool handOn) =>
+        $"""
+        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching, so do not ask questions: use your best judgement, and say plainly in your last message anything you could not do.
+
+        Task: {task.Title}
+
+        {task.Prompt}
+        """
+        + (handOn
+            ? "\n\nHand this to the agent in your team that is best suited to it, with the delegate tool, and report what it did. Do it yourself only if there is none."
+            : "");
+}

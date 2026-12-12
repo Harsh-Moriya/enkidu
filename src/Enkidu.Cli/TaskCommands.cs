@@ -48,6 +48,7 @@ internal static class TaskCommands
             return await RunAsync(service => service.ChangeTaskAsync(HttpMethod.Delete, ApiV1.Task(name), null, CancellationToken.None));
         });
 
+        AddStateCommands(group, installation, openOutput);
         group.Subcommands.Add(add);
         group.Subcommands.Add(edit);
         group.Subcommands.Add(rename);
@@ -65,6 +66,58 @@ internal static class TaskCommands
 
             return 0;
         }
+    }
+
+    private static void AddStateCommands(Command group, Installation installation, Func<TextWriter> openOutput)
+    {
+        Command Acting(string name, string description, Func<string, string> address)
+        {
+            var task = TeamCommands.NameArgument("The task.");
+            var command = new Command(name, description) { task };
+            command.SetAction(async (result, _) =>
+            {
+                using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+                return await SayAsync(await service.ActOnTasksAsync(address(result.GetValue(task)!), CancellationToken.None), openOutput());
+            });
+            return command;
+        }
+
+        group.Subcommands.Add(Acting("release", "Release a task. It starts at once if it has no time.", ApiV1.ReleaseTask));
+        group.Subcommands.Add(Acting("hold", "Hold a task, so that no new run starts. A run that is going finishes.", ApiV1.HoldTask));
+        group.Subcommands.Add(Acting("run", "Run a task now, whether it is held or released.", ApiV1.RunTask));
+
+        var releaseAll = new Command("release-all", "Release every task that is held. Those with no time start, two at a time.");
+        releaseAll.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            return await SayAsync(await service.ActOnTasksAsync(ApiV1.ReleaseAllTasks, CancellationToken.None), openOutput());
+        });
+        group.Subcommands.Add(releaseAll);
+
+        var runsTask = TeamCommands.NameArgument("The task.");
+        var runs = new Command("runs", "List the runs of a task, newest first, with the chat of each.") { runsTask };
+        runs.SetAction(async (result, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = openOutput();
+            foreach (var line in TaskListing.RunLines(await service.ListTaskRunsAsync(result.GetValue(runsTask)!, CancellationToken.None), TimeZoneInfo.Local))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        group.Subcommands.Add(runs);
+    }
+
+    private static async Task<int> SayAsync(TaskActionResult done, TextWriter output)
+    {
+        foreach (var line in done.Message.Split('\n'))
+        {
+            await output.WriteLineAsync(TerminalText.Clean(line));
+        }
+
+        return 0;
     }
 
     // Adds the options for the fields of a file, and returns what reads them back as the change they ask for.

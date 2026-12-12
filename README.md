@@ -676,7 +676,7 @@ Every call is asked about: neither `a` nor `manage: allow` in a [policy](#approv
 
 A task is a piece of work for an agent, written down once: a title, what to do, and, if you like, when. It is either **recurring**, with a `cron` time that repeats, or **one-off**, with an `at` time or with no time at all. A task is **held** until it is released, so adding one never starts anything. `enkidu tasks` lists them with their state, and when each would next run.
 
-The service does not run tasks yet. It reads, lists, adds, changes and removes them, and remembers whether each is held, released or done. You never have to edit the files, but you can read them.
+You never have to edit the files, but you can read them. Releasing, holding and running a task are described [below](#releasing-and-running-tasks). The service does not start a task at its time yet: a released task with a `cron` or `at` is recorded as released, and runs only when you run it.
 
 A task is one file, `tasks/<name>.md` in the home folder, or `spaces/<space>/tasks/<name>.md` for a task of a space. The front matter says what it is and when, and the text after it is what the agent is asked to do:
 
@@ -721,7 +721,27 @@ A task of a space is written `space:name`. `add` and `edit` take `--title`, `--p
 - `rename` keeps the task's state and history. A name that is taken is refused.
 - `remove` asks first (`--yes` skips the question), then moves the file into `removed/` in the home folder. Move it back to undo it. Removing a released task stops it from running.
 
-In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
+## Releasing and running tasks
+
+```
+enkidu tasks release tidy        Release a task. It starts at once if it has no time
+enkidu tasks hold tidy           Hold it: no new run starts
+enkidu tasks run tidy            Run it now, whether it is held or released
+enkidu tasks release-all         Release every held task
+enkidu tasks runs tidy           List its runs, newest first, with the chat of each
+```
+
+- **A run is a chat.** It is made in the task's space, with the space's working folder, and is named after the task's title. It is answered by the `agent` the task names. Without one, it goes to the lead agent (or the space's lead), which is told to hand the work to the agent in your team best suited to it with `delegate`, and to report what was done. The message tells the agent that nobody is watching, so it should not ask questions. `enkidu tasks runs` and `GET /v1/tasks/{name}/runs` give the chat of each run, so you can read what happened, or carry on in it. A task that names an agent there is not is left to the lead agent.
+- **Release** starts a task with no time (no `cron` and no `at`) at once. A task with a time is only recorded as released. Releasing a task that is released already does nothing, so it does not run twice. Releasing a one-off task that is done runs it again.
+- **Release-all** releases the tasks that are held, and leaves the done ones. At most two runs go at once; the others wait their turn, shown as `queued`.
+- **Hold** stops new runs. A run that is going finishes, and a one-off task is then done, or held again with the reason.
+- **Run** works on a held task too. It leaves a recurring task's state as it is. A one-off task that runs well is done, so running it again takes another `run` or `release`.
+- **Two runs of one task never overlap.** A run asked for while one goes is recorded as `skipped`, with the reason.
+- **A one-off task that fails** goes back to held, so that you release it again when ready. Its newest run says why, in `enkidu tasks` and in `enkidu tasks runs`. A recurring task keeps its state after a failed run.
+- **If the service stops** while a run goes, the run is recorded as `stopped`, and the chat is kept.
+- A call that needs your approval waits for you, as in any chat: the run stays `running` until you answer in its chat.
+
+In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. A task made released with no time starts at once. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
 
 ## Handing work over
 
@@ -1102,6 +1122,20 @@ The reply says what was done, and what that opens:
 
 ```json
 {"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null}],"problems":[]}
+```
+
+### Releasing and running tasks in the API
+
+`POST /v1/tasks/{name}/release`, `/hold` and `/run` do what the [commands](#releasing-and-running-tasks) do, and `POST /v1/tasks/release-all` releases every held task (`?spaceId=` for the tasks seen inside a space). A name that is not there is a `404`. The reply says what was done, and lists the runs that were started or skipped:
+
+```json
+{"message":"Released the task again. It was started.","runs":["01a26ac3-c6cf-79b1-8d00-759df6e269da"]}
+```
+
+`GET /v1/tasks/{name}/runs` lists the task's 50 newest runs. `status` is `queued`, `running`, `completed`, `failed`, `skipped` or `stopped`, `reason` says why a run failed, was skipped or was stopped, and `conversationId` is its chat, `null` while it is queued and after the chat is deleted:
+
+```json
+{"items":[{"id":"01a26ac3-c6cf-79b1-8d00-759df6e269da","status":"completed","reason":null,"conversationId":"01a26ac3-c6ef-733b-a063-f07b0e3d30d9","dueAt":null,"createdAt":"2026-12-12T14:59:05.0393102+00:00","startedAt":"2026-12-12T14:59:05.1096477+00:00","endedAt":"2026-12-12T14:59:09.9699305+00:00"}]}
 ```
 
 ### Changing tasks

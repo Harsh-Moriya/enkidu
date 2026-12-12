@@ -25,6 +25,16 @@ public sealed class TaskLibraryTests : IDisposable
         Assert.Null(task.At);
     }
 
+    [Theory]
+    [InlineData("once", CatchUp.Once)]
+    [InlineData("skip", CatchUp.Skip)]
+    public void A_recurring_task_catches_up_once_or_skips_the_runs_it_missed(string written, CatchUp expected)
+    {
+        Task("report", $"---\nname: report\ntitle: Report\ncron: \"0 8 * * *\"\ncatch_up: {written}\n---\nDo it.");
+
+        Assert.Equal(expected, Assert.Single(TaskLibrary.ScanAll(_home.Paths).Tasks).CatchUp);
+    }
+
     [Fact]
     public void A_task_with_no_time_has_no_agent_and_catches_up_once_by_default()
     {
@@ -100,6 +110,7 @@ public sealed class TaskLibraryTests : IDisposable
 
     [Theory]
     [InlineData("no front matter", "must start with a ---")]
+    [InlineData("---\nname: bad\ntitle: T\ncron: */5 * * * *\n---\nDo.", "not valid YAML")]
     [InlineData("---\ntitle: T\n---\nDo.", "has no name")]
     [InlineData("---\nname: other\ntitle: T\n---\nDo.", "must be the same as the file's")]
     [InlineData("---\nname: bad\ntitle:\n---\nDo.", "has no title")]
@@ -136,6 +147,18 @@ public sealed class TaskLibraryTests : IDisposable
 
         Assert.Equal(usable, scan.Tasks.Count == 1);
         Assert.Equal(usable, scan.Problems.Count == 0);
+        Assert.All(scan.Problems, problem => Assert.Contains("longer than 200 characters", problem.Reason));
+    }
+
+    [Fact]
+    public void A_name_that_is_not_lowercase_words_joined_by_hyphens_is_refused()
+    {
+        Task("Bad_Name", "---\nname: Bad_Name\ntitle: T\n---\nDo.");
+
+        var problem = Assert.Single(TaskLibrary.ScanAll(_home.Paths).Problems);
+
+        Assert.Equal("Bad_Name", problem.Name);
+        Assert.Contains("lowercase letters, digits and single hyphens", problem.Reason);
     }
 
     [Fact]
@@ -162,10 +185,10 @@ public sealed class TaskLibraryTests : IDisposable
         var inSpace = TaskLibrary.Scan(_home.Paths, "billing").Tasks;
         var outside = TaskLibrary.Scan(_home.Paths, null).Tasks;
 
-        Assert.Equal(["audit", "cleanup", "report", "report"], all.Select(task => task.Name).Order(StringComparer.Ordinal));
+        // Those that work everywhere come first, each folder by name, then each space's in the order of the spaces.
+        Assert.Equal(["cleanup", "report", "billing:report", "other:audit"], all.Select(task => task.QualifiedName));
         Assert.Equal([("cleanup", "Everywhere cleanup"), ("report", "Billing")], inSpace.Select(task => (task.Name, task.Title)));
         Assert.Equal(["cleanup", "report"], outside.Select(task => task.Name));
-        Assert.Equal("other:audit", all.Single(task => task.Name == "audit").QualifiedName);
     }
 
     [Fact]

@@ -171,7 +171,6 @@ public static class TaskLibrary
         }
 
         addId = identity.IsNew;
-        DateTime? at = front.At is null ? null : ParseAt(front.At);
         return (new TaskDefinition(
             identity.Id,
             name,
@@ -179,7 +178,7 @@ public static class TaskLibrary
             parts.Body,
             front.Agent?.Trim(),
             front.Cron,
-            at,
+            ParseAt(front.At),
             front.Timezone,
             front.CatchUp == "skip" ? CatchUp.Skip : CatchUp.Once,
             space), null);
@@ -255,7 +254,7 @@ public static class TaskLibrary
         return front.CatchUp is null or "once" or "skip" ? null : $"The catch_up must be once or skip, not \"{front.CatchUp}\".";
     }
 
-    private static DateTime? ParseAt(string text) =>
+    private static DateTime? ParseAt(string? text) =>
         DateTime.TryParseExact(text, AtFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;
 
     private sealed class TaskFront

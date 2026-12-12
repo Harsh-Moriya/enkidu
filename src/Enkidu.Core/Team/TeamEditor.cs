@@ -117,7 +117,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         }
 
         Verify(target, after);
-        var opens = Opens(target, Front(before), change);
+        var opens = Opens(target, FrontMatterEdit.Front(before), change);
         return new TeamPlan(
             $"Change {Shown(target.File)}:\n{Diff.Whole(before.ReplaceLineEndings("\n"), after.ReplaceLineEndings("\n"))}{Lines(opens)}",
             () =>
@@ -186,7 +186,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
                 _ => new DefinitionChange(DelegatesToSpaces: names),
             };
             var text = Rewrite(SharedFile.ReadAllText(reference.File), change);
-            if (Readable(text) is null)
+            if (FrontMatterEdit.Readable(text) is null)
             {
                 updates.Add((reference.File, reference.Key, text));
             }
@@ -424,98 +424,12 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         return fields.Where(field => field.Value is not null).Select(field => (field.Key, field.Value!));
     }
 
-    // Only the fields named are written. Every other line, the user's comments included, stays as it was.
-    private static string Rewrite(string text, DefinitionChange change, string? newName = null)
-    {
-        if (FrontMatter.Split(text) is null)
-        {
-            throw Invalid($"The file does not start with a {FrontMatter.Fence} block. Mend it by hand first.");
-        }
-
-        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
-        if (newName is not null)
-        {
-            Set(lines, "name", Written("name", newName));
-        }
-
-        foreach (var (key, value) in Fields(change))
-        {
-            Set(lines, key, Written(key, value));
-        }
-
-        foreach (var key in change.Unset ?? [])
-        {
-            Set(lines, key, []);
-        }
-
-        if (change.Instructions is { } instructions)
-        {
-            var body = instructions.ReplaceLineEndings("\n").Trim();
-            lines.RemoveRange(End(lines) + 1, lines.Count - End(lines) - 1);
-            lines.AddRange(body.Length == 0 ? [""] : ["", .. body.Split('\n'), ""]);
-        }
-
-        return string.Join(newline, lines);
-    }
-
-    private static int End(List<string> lines) => lines.FindIndex(1, line => line.TrimEnd() == FrontMatter.Fence);
-
-    // A field is its line and the indented or listed lines that carry on from it.
-    private static void Set(List<string> lines, string key, string[] replacement)
-    {
-        var end = End(lines);
-        var start = lines.FindIndex(1, end - 1, line => line.StartsWith(key, StringComparison.Ordinal) && line[key.Length..].TrimStart().StartsWith(':'));
-        if (start < 0)
-        {
-            lines.InsertRange(end, replacement);
-            return;
-        }
-
-        var after = start + 1;
-        for (var index = after; index < end; index++)
-        {
-            var line = lines[index];
-            if (line.StartsWith(' ') || line.StartsWith('\t') || line == "-" || line.StartsWith("- ", StringComparison.Ordinal))
-            {
-                after = index + 1;
-            }
-            else if (line.Trim().Length > 0)
-            {
-                break;
-            }
-        }
-
-        lines.RemoveRange(start, after - start);
-        lines.InsertRange(start, replacement);
-    }
-
-    // Quoted whenever YAML would otherwise read the text as something else.
-    private static string[] Written(string key, object value) =>
-        new SerializerBuilder().WithQuotingNecessaryStrings().Build()
-            .Serialize(new Dictionary<string, object> { [key] = value }).ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
-
-    private static Dictionary<string, object?>? Front(string text)
-    {
-        try
-        {
-            return FrontMatter.Split(text) is { } parts
-                ? new DeserializerBuilder().WithDuplicateKeyChecking().Build().Deserialize<Dictionary<string, object?>?>(parts.Front)
-                : null;
-        }
-        catch (YamlException)
-        {
-            return null;
-        }
-    }
-
-    // A field written in a way Set does not recognise would end up in the file twice.
-    private static string? Readable(string text) =>
-        Front(text) is null ? "The file is written in a way that cannot be changed safely. Change it by hand." : null;
+    private static string Rewrite(string text, DefinitionChange change, string? newName = null) =>
+        FrontMatterEdit.Rewrite(text, Fields(change), change.Unset, change.Instructions, newName);
 
     private static void Verify(Target target, string text)
     {
-        var problem = Readable(text) ?? (target.Kind == TeamKind.Space
+        var problem = FrontMatterEdit.Readable(text) ?? (target.Kind == TeamKind.Space
             ? SpaceLibrary.Problem(target.Name, text)
             : AgentLibrary.Problem(target.Space, target.Name, text));
         if (problem is not null)

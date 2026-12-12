@@ -242,7 +242,7 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Contains("This task has not run.", before.Output);
         Assert.Contains("Released the task tidy. It was started.", released.Output);
         Assert.Contains("The task weekly is released already.", again.Output);
-        Assert.Contains("Released the task weekly. It does not run until its time.", timed.Output);
+        Assert.Contains("Released the task weekly. It next runs at ", timed.Output);
         Assert.Contains("Held the task weekly.", held.Output);
         Assert.Equal(0, ran.ExitCode);
         Assert.Matches(@"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d  completed  chat [0-9a-f-]{36}\r?$", runs);

@@ -11,6 +11,7 @@ namespace Enkidu.Core.Tests;
 
 public sealed class TaskRunsTests : IAsyncLifetime
 {
+    private readonly ManualTime _time = new();
     private readonly TemporaryStore _store = new();
     private readonly TaskStore _states;
     private readonly TaskModel _model = new();
@@ -20,10 +21,10 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
     public TaskRunsTests()
     {
-        _states = new TaskStore(_store.Database, TimeProvider.System);
+        _states = new TaskStore(_store.Database, _time);
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
         _turns = new TurnRunner(_store.Conversations, _store.Agent(_model), "test:default", _ => { }, scopes: _store.ScopeFor);
-        _runs = new TaskRuns(_store.Paths, _states, _store.Conversations, _turns, (_, error) => _broken.Add(error));
+        _runs = new TaskRuns(_store.Paths, _states, _store.Conversations, _turns, _time, (_, error) => _broken.Add(error));
     }
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -146,7 +147,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         _runs.Run(_runs.Find("weekly"));
         var run = await EndedAsync(held);
 
-        Assert.Equal("Released the task later. It does not run until its time.", said);
+        Assert.Equal("Released the task later. It next runs at 2099-01-01 09:00 +00:00.", said);
         Assert.Empty(started);
         Assert.Equal(TaskStatuses.Released, Status(timed));
         Assert.Empty(_states.Runs(timed, 10));
@@ -409,6 +410,166 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Empty(_states.Runs(tasks["held"], 1));
     }
 
+    private TaskSchedule NewSchedule() => new(_store.Paths, _states, _runs, _time, (_, error) => _broken.Add(error));
+
+    private DateTimeOffset At(int day, int hour, int minute = 0, int second = 0) => new(2030, 1, day, hour, minute, second, TimeSpan.Zero);
+
+    [Fact]
+    public async Task A_released_recurring_task_runs_at_each_due_time_and_never_twice_for_one()
+    {
+        var task = Write("daily", "Daily", "Do it.", cron: "0 8 * * *");
+        var held = Write("never", "Never released", "Do it.", cron: "* * * * *");
+        _runs.Release(_runs.Find("daily"));
+        var schedule = NewSchedule();
+
+        var early = schedule.Scan();
+        _time.Now = At(1, 7, 59, 30);
+        var soon = schedule.Scan();
+        Assert.Empty(_states.Runs(task, 10));
+        _time.Now = At(1, 8, 0, 10);
+        schedule.Scan();
+        var first = await EndedAsync(task);
+        schedule.Scan();
+        _time.Now = At(2, 8, 0, 5);
+        schedule.Scan();
+        var second = await EndedAsync(task, expectedRuns: 2);
+
+        Assert.Equal((TaskSchedule.LongestWait, TimeSpan.FromSeconds(30)), (early, soon));
+        Assert.Equal(((DateTimeOffset?)At(1, 8), TaskRunStatuses.Completed), (first.DueAt, first.Status));
+        Assert.Equal(At(2, 8), second.DueAt);
+        Assert.Equal(2, _states.Runs(task, 10).Count);
+        Assert.Equal(TaskStatuses.Released, Status(task));
+        Assert.Empty(_states.Runs(held, 10));
+    }
+
+    [Fact]
+    public async Task The_time_a_task_was_held_for_is_not_owed_when_it_is_released_again()
+    {
+        var task = Write("daily", "Daily", "Do it.", cron: "0 8 * * *");
+        _runs.Release(_runs.Find("daily"));
+        _time.Now = At(1, 7, 30);
+        _runs.Hold(_runs.Find("daily"));
+        _time.Now = At(1, 9);
+        _runs.Release(_runs.Find("daily"));
+        var schedule = NewSchedule();
+
+        _time.Now = At(1, 9, 5);
+        schedule.Scan();
+        Assert.Empty(_states.Runs(task, 10));
+        _time.Now = At(2, 8, 0, 5);
+        schedule.Scan();
+        var run = await EndedAsync(task);
+
+        Assert.Equal(At(2, 8), run.DueAt);
+    }
+
+    [Fact]
+    public async Task Runs_missed_while_the_service_was_down_make_one_run_or_none_as_the_task_says()
+    {
+        var once = Write("once", "Once", "Do it.", cron: "0 8 * * *");
+        var skip = Write("skip", "Skip", "Do it.", cron: "0 8 * * *", catchUp: "skip");
+        _runs.Release(_runs.Find("once"));
+        _runs.Release(_runs.Find("skip"));
+        _time.Now = At(3, 10);
+        var schedule = NewSchedule();
+
+        schedule.Scan();
+        var caught = await EndedAsync(once);
+        _time.Now = At(4, 8, 0, 5);
+        schedule.Scan();
+        var next = await EndedAsync(skip);
+        await EndedAsync(once, expectedRuns: 2);
+
+        Assert.Equal(At(3, 8), caught.DueAt);
+        Assert.Equal(At(4, 8), next.DueAt);
+        Assert.Single(_states.Runs(skip, 10));
+        Assert.Equal(2, _states.Runs(once, 10).Count);
+    }
+
+    [Fact]
+    public async Task A_one_off_task_runs_once_at_its_time_even_if_the_service_was_down_then_and_is_done()
+    {
+        var task = Write("meeting", "Meeting", "Do it.", at: "2030-01-01T09:00");
+        var late = Write("late", "Late", "Do it.", at: "2030-01-01T09:30");
+        _runs.Release(_runs.Find("meeting"));
+        _runs.Release(_runs.Find("late"));
+        var schedule = NewSchedule();
+
+        _time.Now = At(1, 8, 59);
+        schedule.Scan();
+        Assert.Empty(_states.Runs(task, 10));
+        _time.Now = At(1, 9, 0, 5);
+        schedule.Scan();
+        var run = await EndedAsync(task);
+        _time.Now = At(1, 12);
+        var restarted = NewSchedule();
+        restarted.Scan();
+        restarted.Scan();
+        var caught = await EndedAsync(late);
+
+        Assert.Equal(((DateTimeOffset?)At(1, 9), TaskRunStatuses.Completed, TaskStatuses.Done), (run.DueAt, run.Status, Status(task)));
+        Assert.Equal(((DateTimeOffset?)At(1, 9, 30), TaskStatuses.Done), (caught.DueAt, Status(late)));
+        Assert.Single(_states.Runs(task, 10));
+        Assert.Single(_states.Runs(late, 10));
+    }
+
+    [Fact]
+    public void A_one_off_task_released_after_its_time_has_passed_does_not_start_by_itself()
+    {
+        var task = Write("meeting", "Meeting", "Do it.", at: "2030-01-01T06:00");
+
+        var (said, started) = _runs.Release(_runs.Find("meeting"));
+        _time.Now = At(1, 8);
+        NewSchedule().Scan();
+
+        Assert.Equal("Released the task meeting. Its time has passed, so it does not start by itself: run it if you want it done.", said);
+        Assert.Empty(started);
+        Assert.Empty(_states.Runs(task, 10));
+    }
+
+    [Fact]
+    public async Task A_due_time_that_comes_while_the_last_run_goes_is_skipped_and_not_made_up()
+    {
+        var task = Write("minutely", "Minutely", "HOLD", cron: "* * * * *");
+        _runs.Release(_runs.Find("minutely"));
+        var schedule = NewSchedule();
+
+        _time.Now = At(1, 7, 1, 10);
+        schedule.Scan();
+        await _model.EnteredAsync(1);
+        _time.Now = At(1, 7, 2, 10);
+        schedule.Scan();
+        _time.Now = At(1, 7, 2, 30);
+        schedule.Scan();
+        var skipped = _states.Runs(task, 10);
+        _model.Open();
+        await EndedAsync(task, expectedRuns: 2);
+        _time.Now = At(1, 7, 3, 10);
+        schedule.Scan();
+        var last = await EndedAsync(task, expectedRuns: 3);
+
+        Assert.Equal([TaskRunStatuses.Skipped, TaskRunStatuses.Running], skipped.Select(run => run.Status));
+        Assert.Equal(At(1, 7, 2), skipped[0].DueAt);
+        Assert.Equal((TaskRunStatuses.Completed, (DateTimeOffset?)At(1, 7, 3)), (last.Status, last.DueAt));
+    }
+
+    [Fact]
+    public async Task The_schedule_starts_what_is_due_when_it_begins_and_stops_looking_when_stopped()
+    {
+        var task = Write("daily", "Daily", "Do it.", cron: "0 7 * * *");
+        _time.Now = At(1, 6, 59);
+        _runs.Release(_runs.Find("daily"));
+        _time.Now = At(1, 7, 0, 30);
+        var schedule = NewSchedule();
+
+        schedule.Start();
+        var run = await EndedAsync(task);
+        await schedule.StopAsync();
+
+        Assert.Equal(((DateTimeOffset?)At(1, 7), TaskRunStatuses.Completed), (run.DueAt, run.Status));
+        Assert.Empty(_broken);
+    }
+
     [Fact]
     public void A_task_that_is_not_there_is_not_found()
     {
@@ -468,7 +629,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
             : null;
     }
 
-    private Guid Write(string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null)
+    private Guid Write(
+        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null)
     {
         var folder = space is null ? _store.Paths.TasksDirectory : _store.Paths.TasksDirectoryOf(space);
         Directory.CreateDirectory(folder);
@@ -477,7 +639,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
             $"id: {id}\nname: {name}\ntitle: {title}\n",
             agent is null ? "" : $"agent: {agent}\n",
             cron is null ? "" : $"cron: \"{cron}\"\n",
-            at is null ? "" : $"at: {at}\n");
+            at is null ? "" : $"at: {at}\n",
+            catchUp is null ? "" : $"catch_up: {catchUp}\n");
         File.WriteAllText(Path.Combine(folder, $"{name}.md"), $"---\n{front}---\n{prompt}\n");
         return id;
     }
@@ -498,6 +661,16 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var directory = Directory.CreateDirectory(Path.Combine(_store.Paths.AgentsDirectoryOf(space), name)).FullName;
         File.WriteAllText(Path.Combine(directory, "AGENT.md"), $"---\nid: {id}\nname: {name}\ndescription: An agent.\n---\n");
         return id;
+    }
+
+    // Stands still until a test moves it, and keeps the time zone out of the results.
+    private sealed class ManualTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2030, 1, 1, 7, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
     }
 
     // Answers "Done." unless the message says FAIL, and holds an answer to HOLD while the gate is closed.

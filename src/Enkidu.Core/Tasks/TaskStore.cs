@@ -137,6 +137,24 @@ public sealed class TaskStore(Database database, TimeProvider time)
         return connection.Query<StateRow>("SELECT task_id, status FROM task_states").ToDictionary(row => row.TaskId, row => row.Status);
     }
 
+    /// <summary>
+    /// For each released task: when it was released, and the newest due time that any of its runs was made for, which is
+    /// how the scheduler knows what has been done already.
+    /// </summary>
+    public IReadOnlyDictionary<Guid, (DateTimeOffset ReleasedAt, DateTimeOffset? LastDue)> Released()
+    {
+        using var connection = database.Open();
+        return connection
+            .Query<ReleasedRow>(
+                """
+                SELECT s.task_id AS TaskId, s.changed_at AS ReleasedAt,
+                       (SELECT MAX(r.due_at) FROM task_runs r WHERE r.task_id = s.task_id) AS LastDue
+                FROM task_states s WHERE s.status = @released
+                """,
+                new { released = TaskStatuses.Released })
+            .ToDictionary(row => row.TaskId, row => (row.ReleasedAt, row.LastDue));
+    }
+
     /// <summary>The newest run of each task that has had one.</summary>
     public IReadOnlyDictionary<Guid, TaskRunInfo> LastRuns()
     {
@@ -160,6 +178,15 @@ public sealed class TaskStore(Database database, TimeProvider time)
         public Guid TaskId { get; set; }
 
         public string Status { get; set; } = "";
+    }
+
+    private sealed class ReleasedRow
+    {
+        public Guid TaskId { get; set; }
+
+        public DateTimeOffset ReleasedAt { get; set; }
+
+        public DateTimeOffset? LastDue { get; set; }
     }
 
     private sealed class RunRow

@@ -8,10 +8,12 @@ namespace Enkidu.Service;
 /// Ends running turns, then event streams, before the server starts waiting for open requests.
 /// Followers receive the interrupted turns, and their streams do not hold the server open.
 /// </summary>
-internal sealed class ConversationShutdown(TurnRunner turns, TaskRuns taskRuns, EventLog events, ConversationTitles? titles) : IHostedLifecycleService
+internal sealed class ConversationShutdown(
+    TurnRunner turns, TaskSchedule schedule, TaskRuns taskRuns, EventLog events, ConversationTitles? titles) : IHostedLifecycleService
 {
     public async Task StoppingAsync(CancellationToken cancellationToken)
     {
+        await schedule.StopAsync();
         taskRuns.StopStarting();
         await turns.StopAsync();
         await taskRuns.StopAsync();

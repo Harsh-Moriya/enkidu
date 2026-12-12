@@ -15,9 +15,15 @@ namespace Enkidu.Core.Tasks;
 /// <param name="store">Where the state of tasks and their runs are kept.</param>
 /// <param name="conversations">Where the chat of a run is made.</param>
 /// <param name="turns">Answers the chat.</param>
+/// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
 public sealed class TaskRuns(
-    EnkiduPaths paths, TaskStore store, ConversationStore conversations, TurnRunner turns, Action<Guid, Exception> failed)
+    EnkiduPaths paths,
+    TaskStore store,
+    ConversationStore conversations,
+    TurnRunner turns,
+    TimeProvider time,
+    Action<Guid, Exception> failed)
 {
     /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
     internal const int MostAtOnce = 2;
@@ -54,7 +60,11 @@ public sealed class TaskRuns(
     {
         if (IsTimed(task))
         {
-            return ($"Released the task {task.QualifiedName}. It does not run until its time.", []);
+            return (
+                TaskTiming.NextDue(task, time.GetUtcNow(), time.LocalTimeZone) is { } due
+                    ? $"Released the task {task.QualifiedName}. It next runs at {due.ToOffset(time.LocalTimeZone.GetUtcOffset(due)):yyyy-MM-dd HH:mm zzz}."
+                    : $"Released the task {task.QualifiedName}. Its time has passed, so it does not start by itself: run it if you want it done.",
+                []);
         }
 
         var run = Start(task, dueAt: null);
@@ -111,6 +121,9 @@ public sealed class TaskRuns(
             Start(task, dueAt: null);
         }
     }
+
+    /// <summary>Starts the run of a timed task that is due, recording the time it was due. An earlier run still going makes it skipped.</summary>
+    public void StartDue(TaskDefinition task, DateTimeOffset dueAt) => Start(task, dueAt);
 
     /// <summary>Ends the runs a service that died left going.</summary>
     public void InterruptLeftRuns() => store.InterruptRuns();

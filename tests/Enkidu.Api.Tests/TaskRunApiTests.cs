@@ -47,7 +47,7 @@ public sealed class TaskRunApiTests : IAsyncLifetime
         using var missing = await _host.Client.PostAsync(ApiV1.ReleaseTask("nobody"), content: null, Cancellation);
         using var noRuns = await _host.Client.GetAsync(ApiV1.TaskRuns("nobody"), Cancellation);
 
-        Assert.Equal("Released the task weekly. It does not run until its time.", (await releasedFirst.Content.ReadFromJsonAsync<TaskActionResult>(Cancellation))!.Message);
+        Assert.StartsWith("Released the task weekly. It next runs at ", (await releasedFirst.Content.ReadFromJsonAsync<TaskActionResult>(Cancellation))!.Message);
         Assert.Equal("Held the task weekly. A run that is going finishes.", (await held.Content.ReadFromJsonAsync<TaskActionResult>(Cancellation))!.Message);
         Assert.Equal(TaskStatuses.Held, task.Status);
         Assert.Equal([HttpStatusCode.NotFound, HttpStatusCode.NotFound], [missing.StatusCode, noRuns.StatusCode]);

@@ -36,7 +36,7 @@ internal static class CustomToolEndpoints
                     }
 
                     var asked = trusted.Find(tool.Space, tool.Name);
-                    var state = asked == folder.Hash ? ToolTrust.Trusted : asked is null ? ToolTrust.New : ToolTrust.Changed;
+                    var state = TrustedTools.Covers(asked, folder.Hash, confined: true) ? ToolTrust.Trusted : asked is null ? ToolTrust.New : ToolTrust.Changed;
                     items.Add(new CustomToolInfo(tool.Name, tool.Description, tool.Space, state, tool.Secrets));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

@@ -31,7 +31,9 @@ public sealed class ToolApiTests : IAsyncLifetime
         Tool(null, "fresh");
         var trusted = Tool(null, "known");
         var changed = Tool(null, "edited");
+        var confined = Tool(null, "caged");
         Trust(null, "known", trusted);
+        Trust(null, "caged", confined, TrustedTools.ConfinedMark);
         Trust(null, "edited", changed);
         File.AppendAllText(Path.Combine(changed, "TOOL.md"), "\nMore notes.");
         Directory.CreateDirectory(Path.Combine(_host.Paths.ToolsDirectory, "broken"));
@@ -40,7 +42,7 @@ public sealed class ToolApiTests : IAsyncLifetime
         var list = await ListAsync(ApiV1.Tools);
 
         Assert.Equal(
-            ["edited:changed", "fresh:new", "known:trusted"],
+            ["caged:trusted", "edited:changed", "fresh:new", "known:trusted"],
             list.Items.Select(tool => $"{tool.Name}:{tool.Trust}"));
         Assert.All(
             list.Items,
@@ -90,10 +92,10 @@ public sealed class ToolApiTests : IAsyncLifetime
         return folder;
     }
 
-    private void Trust(string? space, string name, string folder)
+    private void Trust(string? space, string name, string folder, string mark = "")
     {
         using var database = new Database(_host.Paths.DatabaseFile);
-        new TrustedTools(database, TimeProvider.System).Trust(space, name, ToolFolder.Read(folder).Folder!.Hash);
+        new TrustedTools(database, TimeProvider.System).Trust(space, name, ToolFolder.Read(folder).Folder!.Hash + mark);
     }
 
     private void Space(string name)

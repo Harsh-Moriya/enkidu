@@ -125,6 +125,35 @@ public sealed class CustomToolTests : IDisposable
             Assert.Single(_asked).Summary);
     }
 
+    // The tool may not start under the stand-in sandbox, which does not matter: what is stored is settled before it runs.
+    [Fact]
+    public async Task A_yes_to_a_confined_tool_does_not_cover_a_run_with_the_users_rights_but_the_other_way_round_it_does()
+    {
+        Make("lookup", "Write-Output hi", "echo hi");
+        var confined = new SandboxRule(SandboxMode.Auto, Network: false);
+        var unconfined = new SandboxRule(SandboxMode.Off, Network: false);
+
+        await CallAsync("lookup", rule: confined);
+        var storedConfined = _trusted.Find(null, "lookup")!;
+        _asked.Clear();
+        await CallAsync("lookup", rule: confined);
+        var again = Assert.Single(_asked);
+        _asked.Clear();
+        await CallAsync("lookup", rule: unconfined);
+        var question = Assert.Single(_asked);
+        var storedUnconfined = _trusted.Find(null, "lookup")!;
+        _asked.Clear();
+        await CallAsync("lookup", rule: confined);
+        var covered = Assert.Single(_asked);
+
+        Assert.EndsWith("+confined", storedConfined);
+        Assert.False(again.MustAsk);
+        Assert.True(question.MustAsk);
+        Assert.StartsWith("Trust and run the custom tool lookup? You trusted it only to run confined.\nIt runs with your rights,", question.Summary);
+        Assert.Equal(storedConfined[..^"+confined".Length], storedUnconfined);
+        Assert.False(covered.MustAsk);
+    }
+
     [Fact]
     public async Task Under_required_a_tool_nothing_can_confine_is_refused_before_anyone_is_asked()
     {

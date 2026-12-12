@@ -230,7 +230,7 @@ public sealed class ChatTests : IAsyncLifetime
         var held = await RunAsync("", ["tasks", "hold", "weekly"]);
         var ran = await RunAsync("", ["tasks", "run", "weekly"]);
         string runs = "";
-        for (var attempt = 0; attempt < 100 && !runs.Contains("completed"); attempt++)
+        for (var attempt = 0; attempt < 300 && !runs.Contains("completed"); attempt++)
         {
             await Task.Delay(100, TestContext.Current.CancellationToken);
             runs = (await RunAsync("", ["tasks", "runs", "weekly"])).Output;

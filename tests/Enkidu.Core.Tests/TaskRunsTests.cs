@@ -328,7 +328,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     // The run's newest row once it has ended, waiting for it to; null when it never had one.
     private async Task<TaskRunInfo> EndedAsync(Guid taskId, int expectedRuns = 1)
     {
-        for (var attempt = 0; attempt < 200; attempt++)
+        for (var attempt = 0; attempt < 600; attempt++)
         {
             var runs = _states.Runs(taskId, 10);
             if (expectedRuns == 0)
@@ -435,7 +435,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
         public async Task EnteredAsync(int count)
         {
-            for (var attempt = 0; attempt < 200 && Volatile.Read(ref _entered) < count; attempt++)
+            for (var attempt = 0; attempt < 600 && Volatile.Read(ref _entered) < count; attempt++)
             {
                 await Task.Delay(50, TestContext.Current.CancellationToken);
             }

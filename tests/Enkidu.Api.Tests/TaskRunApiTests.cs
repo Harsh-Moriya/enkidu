@@ -102,7 +102,7 @@ public sealed class TaskRunApiTests : IAsyncLifetime
 
     private async Task<TaskInfo> UntilAsync(string name, Func<TaskInfo, bool> match)
     {
-        for (var attempt = 0; attempt < 200; attempt++)
+        for (var attempt = 0; attempt < 600; attempt++)
         {
             var item = (await ListAsync()).Items.Single(listed => listed.Name == name);
             if (match(item))

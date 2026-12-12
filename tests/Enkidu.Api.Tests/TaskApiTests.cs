@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Enkidu.Cli;
 using Enkidu.Contracts;
 using Enkidu.Core.Storage;
 
@@ -120,6 +121,17 @@ public sealed class TaskApiTests : IAsyncLifetime
 
         Assert.Equal(["everywhere:", "inside:work"], inside.Items.Select(task => $"{task.Name}:{task.Space}"));
         Assert.Equal(["everywhere:", "work:inside:work"], all.Items.Select(task => $"{task.Name}:{task.Space}"));
+    }
+
+    [Fact]
+    public async Task The_client_the_tasks_command_uses_lists_what_the_service_does()
+    {
+        WriteTask("report", "title: Report", "Do.");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+
+        var list = await service.ListTasksAsync(Cancellation);
+
+        Assert.Equal(["report"], list.Items.Select(task => task.Name));
     }
 
     [Fact]

@@ -13,19 +13,32 @@ public static class TaskTiming
     /// <param name="local">The time zone of a task that names none.</param>
     public static DateTimeOffset? NextDue(TaskDefinition task, DateTimeOffset after, TimeZoneInfo local)
     {
-        var zone = task.TimeZone is { } id ? TimeZoneInfo.FindSystemTimeZoneById(id) : local;
-        if (task.Cron is { } cron)
+        if (task.Cron is not null)
         {
-            return CronExpression.Parse(cron, CronFormat.Standard).GetNextOccurrence(after, zone);
+            return NextOccurrence(task, after, local);
         }
 
-        if (task.At is { } at)
-        {
-            // In the hour that does not exist the zone gives its standard offset, which puts the time after the gap.
-            var due = new DateTimeOffset(at, zone.GetUtcOffset(at));
-            return due > after ? due : null;
-        }
-
-        return null;
+        return AtTime(task, local) is { } due && due > after ? due : null;
     }
+
+    /// <summary>The first occurrence of a recurring task after a moment; null for a task with no <c>cron</c>.</summary>
+    public static DateTimeOffset? NextOccurrence(TaskDefinition task, DateTimeOffset after, TimeZoneInfo local) =>
+        task.Cron is { } cron
+            ? CronExpression.Parse(cron, CronFormat.Standard).GetNextOccurrence(after, ZoneOf(task, local))
+            : null;
+
+    /// <summary>The time of a one-off timed task, whether or not it has passed; null for a task with no <c>at</c>.</summary>
+    public static DateTimeOffset? AtTime(TaskDefinition task, TimeZoneInfo local)
+    {
+        if (task.At is not { } at)
+        {
+            return null;
+        }
+
+        // In the hour that does not exist the zone gives its standard offset, which puts the time after the gap.
+        return new DateTimeOffset(at, ZoneOf(task, local).GetUtcOffset(at));
+    }
+
+    private static TimeZoneInfo ZoneOf(TaskDefinition task, TimeZoneInfo local) =>
+        task.TimeZone is { } id ? TimeZoneInfo.FindSystemTimeZoneById(id) : local;
 }

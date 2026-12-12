@@ -197,7 +197,9 @@ public sealed class EnkiduService : IAsyncDisposable
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             var taskRuns = new TaskRuns(
-                paths, taskStates, conversations, turns, (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
+                paths, taskStates, conversations, turns, TimeProvider.System, (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
+            var taskSchedule = new TaskSchedule(
+                paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.
             taskRuns.InterruptLeftRuns();
             taskEditor.Released = taskRuns.StartIfUntimed;
@@ -227,7 +229,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 sandbox,
                 taskStates,
                 taskEditor,
-                taskRuns);
+                taskRuns,
+                taskSchedule);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -236,6 +239,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns.Wake(conversationId);
             }
 
+            taskSchedule.Start();
             var service = new EnkiduService(paths, app, database, logger, instanceLock);
             new ServiceRecord(service.Address, Environment.ProcessId).Save(paths);
             logger.Information(
@@ -405,7 +409,8 @@ public sealed class EnkiduService : IAsyncDisposable
         Sandbox sandbox,
         TaskStore tasks,
         TaskEditor taskEditor,
-        TaskRuns taskRuns)
+        TaskRuns taskRuns,
+        TaskSchedule taskSchedule)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -421,7 +426,7 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.Services.ConfigureHttpJsonOptions(
             options => options.SerializerOptions.TypeInfoResolverChain.Insert(0, ContractsJsonContext.Default));
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
-        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, taskRuns, events, titles));
+        builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, taskSchedule, taskRuns, events, titles));
         builder.Services.AddToolSchemas(schemas);
         builder.Services.AddSingleton<IHostedService>(new McpShutdown(mcp));
 

@@ -45,6 +45,8 @@ public sealed class FileBoundaryTests : IDisposable
 
         Assert.True(result.Failed);
         Assert.Contains($"{file} is outside the working folder", result.Output);
+        Assert.DoesNotContain("which leads to", result.Output);
+        Assert.Contains(tool == "read_file" ? "read only that folder" : "change only files in it", result.Output);
         Assert.Empty(_asked);
         Assert.Equal("private", File.ReadAllText(file));
     }

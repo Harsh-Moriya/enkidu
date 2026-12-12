@@ -228,7 +228,9 @@ public sealed class SandboxTests : IDisposable
 
         Assert.Null(available.Describe(new SandboxRule(SandboxMode.Off, true)));
         Assert.Null(missing.Describe(new SandboxRule(SandboxMode.Auto, true)));
-        Assert.Contains("they have no network. The file tools keep to the working folder too", available.Describe(new SandboxRule(SandboxMode.Auto, false)));
+        var confined = available.Describe(new SandboxRule(SandboxMode.Auto, false));
+        Assert.StartsWith("Commands run with shell are confined: they can change files only in the working folder, they see the system's programs but none of the user's other files, they start with an empty home folder that is lost afterwards, and they have no network.", confined);
+        Assert.Contains("they have no network. The file tools keep to the working folder too", confined);
         Assert.Contains("they can reach the network. The file tools keep", available.Describe(new SandboxRule(SandboxMode.Required, true)));
         var refused = missing.Describe(new SandboxRule(SandboxMode.Required, false));
         Assert.Contains("the shell will refuse every command. The file tools keep to the working folder too", refused);

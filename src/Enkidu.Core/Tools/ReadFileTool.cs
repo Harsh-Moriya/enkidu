@@ -125,11 +125,8 @@ public static class ReadFileTool
 
     private static (string Target, bool Inside) Reach(string file, ToolContext context, string[] ownDirectories, Sandbox sandbox)
     {
-        // A turn that keeps to its working folder also follows links under the folders the user listed as readable.
-        var bounded = sandbox.Bounds(context.Sandbox?.Mode);
-        List<string> folders = [.. context.WorkingDirectory is { } folder ? [folder] : Array.Empty<string>(), .. ownDirectories, .. bounded ? sandbox.ReadOnly : []];
-        var reach = FileReach.Follow(file, folders);
-        if (bounded)
+        var reach = FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, .. ownDirectories] : ownDirectories);
+        if (sandbox.Bounds(context.Sandbox?.Mode))
         {
             sandbox.Keep(reach.Target == file ? file : $"{file}, which leads to {reach.Target}", reach.Target, context.WorkingDirectory, ownDirectories, changing: false);
         }

@@ -27,7 +27,7 @@ public sealed class TaskRunApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, released.StatusCode);
         var said = (await released.Content.ReadFromJsonAsync<TaskActionResult>(Cancellation))!;
-        Assert.Equal("Released the task tidy. it was started.", said.Message);
+        Assert.Equal("Released the task tidy. It was started.", said.Message);
         Assert.Equal(TaskStatuses.Done, task.Status);
         var run = Assert.Single(runs.Items);
         Assert.Equal((said.Runs.Single(), TaskRunStatuses.Completed), (run.Id, run.Status));

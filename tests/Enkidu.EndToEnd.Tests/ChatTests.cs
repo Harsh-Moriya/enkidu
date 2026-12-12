@@ -240,7 +240,7 @@ public sealed class ChatTests : IAsyncLifetime
         var listed = await RunAsync("", ["tasks"]);
 
         Assert.Contains("This task has not run.", before.Output);
-        Assert.Contains("Released the task tidy. it was started.", released.Output);
+        Assert.Contains("Released the task tidy. It was started.", released.Output);
         Assert.Contains("The task weekly is released already.", again.Output);
         Assert.Contains("Released the task weekly. It does not run until its time.", timed.Output);
         Assert.Contains("Held the task weekly.", held.Output);

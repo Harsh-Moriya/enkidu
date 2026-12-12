@@ -58,7 +58,7 @@ public sealed class TaskRuns(
         }
 
         var run = Start(task, dueAt: null);
-        return ($"Released the task {task.QualifiedName}. {Said(run)}", [run.Id]);
+        return ($"Released the task {task.QualifiedName}. {(run.Skipped ? Skipped : "It was started.")}", [run.Id]);
     }
 
     /// <summary>
@@ -80,7 +80,7 @@ public sealed class TaskRuns(
     public (string Message, IReadOnlyList<Guid> Runs) Run(TaskDefinition task)
     {
         var run = Start(task, dueAt: null);
-        return ($"The task {task.QualifiedName}: {Said(run)}", [run.Id]);
+        return (run.Skipped ? $"The task {task.QualifiedName} was not run. {Skipped}" : $"Started a run of the task {task.QualifiedName}.", [run.Id]);
     }
 
     /// <summary>Releases every task that is held, and starts those with no time. A task that is done stays done.</summary>
@@ -132,8 +132,7 @@ public sealed class TaskRuns(
 
     private static bool IsTimed(TaskDefinition task) => task.Cron is not null || task.At is not null;
 
-    private static string Said((Guid Id, bool Skipped) run) =>
-        run.Skipped ? "an earlier run is still going, so this one was skipped." : "it was started.";
+    private const string Skipped = "An earlier run is still going, so this one was skipped.";
 
     private (Guid Id, bool Skipped) Start(TaskDefinition task, DateTimeOffset? dueAt)
     {

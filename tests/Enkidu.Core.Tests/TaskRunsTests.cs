@@ -47,7 +47,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var (said, started) = _runs.Release(_runs.Find("tidy"));
         var run = await EndedAsync(task);
 
-        Assert.Equal("Released the task tidy. it was started.", said);
+        Assert.Equal("Released the task tidy. It was started.", said);
         Assert.Equal(started, [run.Id]);
         Assert.Equal(TaskRunStatuses.Completed, run.Status);
         Assert.Equal(TaskStatuses.Done, Status(task));
@@ -64,9 +64,10 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var agent = Agent("researcher");
         var task = Write("compare", "Compare", "Compare three.", agent: "researcher");
 
-        _runs.Run(_runs.Find("compare"));
+        var (said, _) = _runs.Run(_runs.Find("compare"));
         var run = await EndedAsync(task);
 
+        Assert.Equal("Started a run of the task compare.", said);
         Assert.Equal(agent, AgentOf(run.ConversationId!.Value));
         Assert.DoesNotContain("Hand this to", Said(run.ConversationId.Value));
     }
@@ -171,11 +172,12 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await _model.EnteredAsync(1);
 
         var again = _runs.Release(_runs.Find("tidy"));
-        var (_, skipped) = _runs.Run(_runs.Find("tidy"));
+        var (skippedSaid, skipped) = _runs.Run(_runs.Find("tidy"));
         _model.Open();
         await EndedAsync(task);
 
         Assert.Equal(("The task tidy is released already.", 0), (again.Message, again.Runs.Count));
+        Assert.Equal("The task tidy was not run. An earlier run is still going, so this one was skipped.", skippedSaid);
         var runs = _states.Runs(task, 10);
         Assert.Equal([TaskRunStatuses.Skipped, TaskRunStatuses.Completed], runs.Select(run => run.Status));
         Assert.Equal("An earlier run of this task was still going.", runs[0].Reason);
@@ -194,7 +196,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await EndedAsync(task, expectedRuns: 2);
 
         Assert.Equal(("No task is held.", 0), (all.Message, all.Runs.Count));
-        Assert.Equal("Released the task tidy. it was started.", again.Message);
+        Assert.Equal("Released the task tidy. It was started.", again.Message);
         Assert.Equal(2, _states.Runs(task, 10).Count);
         Assert.Equal(TaskStatuses.Done, Status(task));
     }

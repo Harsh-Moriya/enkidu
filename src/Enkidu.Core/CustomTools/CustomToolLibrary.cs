@@ -228,7 +228,7 @@ public static class CustomToolLibrary
             return (null, $"timeout_seconds must be a whole number from 1 to {LongestSeconds}.");
         }
 
-        var network = Scalar(front, "network");
+        var network = Scalar(front, "network")?.ToLowerInvariant();
         if (network is not (null or "true" or "false"))
         {
             return (null, "network must be true or false.");

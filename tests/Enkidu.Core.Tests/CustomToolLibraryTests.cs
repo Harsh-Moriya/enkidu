@@ -61,6 +61,18 @@ public sealed class CustomToolLibraryTests : IDisposable
             JsonSerializer.Serialize(tool.Parameters));
     }
 
+    [Theory]
+    [InlineData("True", true)]
+    [InlineData("FALSE", false)]
+    public void The_network_field_is_a_boolean_in_any_case(string written, bool expected)
+    {
+        Put("online", Tool("online", $"command: [a]\nnetwork: {written}\n"));
+
+        var tool = Assert.Single(Scan().Tools);
+
+        Assert.Equal(expected, tool.Network);
+    }
+
     [Fact]
     public void A_tool_that_gives_no_parameters_takes_none_and_gets_the_default_time()
     {

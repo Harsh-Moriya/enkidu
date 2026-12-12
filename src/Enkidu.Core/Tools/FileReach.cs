@@ -34,6 +34,20 @@ internal static class FileReach
         throw new ToolException($"{file} passes through too many links.");
     }
 
+    /// <summary>The folder with every link on the way followed, as the system finds it.</summary>
+    public static string Real(string folder)
+    {
+        var full = Path.GetFullPath(folder);
+        return Follow(full, [Path.GetPathRoot(full)!]).Target;
+    }
+
+    /// <summary>
+    /// The folders, each with where it really is when a link leads elsewhere. A folder reached through a link is also
+    /// reached by the path of what the link leads to, which a comparison of text would take for another place.
+    /// </summary>
+    public static string[] WithReal(IEnumerable<string> folders) =>
+        [.. folders.SelectMany(folder => Real(folder) is var real && real != Path.GetFullPath(folder) ? new[] { folder, real } : [folder])];
+
     /// <summary>Whether the path is the folder or below it, judged by the text of the two.</summary>
     public static bool IsWithin(string path, string folder)
     {

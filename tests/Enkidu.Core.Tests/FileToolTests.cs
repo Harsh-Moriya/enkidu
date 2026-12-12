@@ -28,6 +28,29 @@ public sealed class FileToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_change_in_Enkidus_folders_is_always_asked_about_by_where_a_link_to_them_really_leads()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var real = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_folder), "dotfiles", "enkidu")).FullName;
+        var link = Path.Combine(_folder, "home-link");
+        Directory.CreateSymbolicLink(link, real);
+        var paths = new EnkiduPaths(link, _home.Paths.ConfigDirectory);
+        var registry = new ToolRegistry(
+            [WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), paths)], new Secrets(paths, _ => null), paths.ToolOutputDirectory);
+
+        await registry.RunAsync(
+            new ToolCall("1", "write_file", JsonSerializer.Serialize(new { path = Path.Combine(real, "policies.yaml"), content = "deny: []" })),
+            new ToolContext(Path.GetDirectoryName(real)),
+            Guid.NewGuid(),
+            Allow,
+            Cancellation);
+
+        var intent = Assert.Single(_asked);
+        Assert.True(intent.MustAsk);
+        Assert.Contains("in Enkidu's own folders", intent.Summary);
+    }
+
+    [Fact]
     public async Task A_new_file_is_shown_as_added_lines_and_written_with_the_folders_it_needs()
     {
         var result = await WriteAsync(new { path = "src/deep/new.txt", content = "one\ntwo\n" });

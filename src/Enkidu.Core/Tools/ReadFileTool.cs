@@ -55,7 +55,7 @@ public static class ReadFileTool
         _ = (ToolArguments.Count(arguments, "offset", 1), ToolArguments.Count(arguments, "limit", 1));
         var (target, inside) = Reach(file, context, ownDirectories, sandbox);
         var leads = target == file ? "" : $", which leads to {target}";
-        if (FileReach.IsWithin(target, secretsDirectory))
+        if (FileReach.WithReal([secretsDirectory]).Any(folder => FileReach.IsWithin(target, folder)))
         {
             return new ToolIntent($"Read {file}{leads}, in the folder that holds Enkidu's secrets, which is always asked about", MustAsk: true, AskEvenIfGranted: true);
         }

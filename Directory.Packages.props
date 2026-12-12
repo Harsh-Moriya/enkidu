@@ -5,6 +5,7 @@
 
   <ItemGroup>
     <PackageVersion Include="AngleSharp" Version="1.11.0" />
+    <PackageVersion Include="Cronos" Version="0.13.0" />
     <PackageVersion Include="Dapper" Version="2.1.100" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />

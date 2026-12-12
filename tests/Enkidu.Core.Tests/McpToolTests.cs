@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
@@ -11,7 +12,7 @@ public sealed class McpToolTests : IAsyncLifetime
     private readonly TemporaryHome _home = new();
     private readonly McpServers _servers;
 
-    public McpToolTests() => _servers = new McpServers(new Secrets(_home.Paths, _ => null));
+    public McpToolTests() => _servers = new McpServers(new Secrets(_home.Paths, _ => null), Sandbox.ForTests(new SandboxSettings(), [], []));
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -132,7 +133,7 @@ public sealed class McpToolTests : IAsyncLifetime
     public async Task A_tool_runs_a_call_on_its_server_by_the_name_the_server_gave()
     {
         var server = Define(StubMcp.Entry("stub"));
-        var described = await _servers.StartAsync(server, Cancellation);
+        var described = await _servers.StartAsync(server, null, Cancellation);
         var tool = McpTool.Create(server, described, _servers).Single(made => made.Definition.Name == "stub__do_it");
 
         var output = await tool.RunAsync(JsonElement.Parse("{}"), new ToolContext(null), Cancellation);
@@ -185,6 +186,36 @@ public sealed class McpToolTests : IAsyncLifetime
         Assert.Contains("  given these variables: KEY, PLAIN\n", intent.Summary);
         Assert.DoesNotContain("value", intent.Summary.Replace("variables", ""));
         Assert.EndsWith("Each call of its tools is asked about too.", intent.Summary);
+    }
+
+    // The chat allows the network, which gives a server none unless its entry asks for it.
+    [Theory]
+    [InlineData("", "can change no files, has no network")]
+    [InlineData("    folders: ['{0}']\n    network: true\n", "can change files only in {0}, can reach the network")]
+    public void A_program_to_be_confined_is_asked_about_with_what_it_can_reach(string fields, string reach)
+    {
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetTempPath());
+        var server = Define(StubMcp.Entry("stub", string.Format(CultureInfo.InvariantCulture, fields, folder)));
+
+        var intent = UseServerTool.Create([server], _servers)!.Examine(
+            JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null, Sandbox: new SandboxRule(SandboxMode.Auto, Network: true)));
+
+        Assert.StartsWith(
+            $"Start the MCP server stub? It runs confined: it {string.Format(CultureInfo.InvariantCulture, reach, folder)}, as long as Enkidu does.\n",
+            intent.Summary);
+    }
+
+    [Fact]
+    public async Task Under_required_a_program_nothing_can_confine_is_refused_before_anyone_is_asked()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await using var servers = new McpServers(
+            new Secrets(_home.Paths, _ => null), Sandbox.ForTests(new SandboxSettings(), [], [], unavailable: "bwrap is not installed."));
+
+        var refused = Assert.Throws<ToolException>(() => UseServerTool.Create([server], servers)!.Examine(
+            JsonElement.Parse("""{"name":"stub"}"""), new ToolContext(null, Sandbox: new SandboxRule(SandboxMode.Required, Network: false))));
+
+        Assert.Contains("must confine what it runs, and this computer cannot: bwrap is not installed.", refused.Message);
     }
 
     [Fact]
@@ -248,7 +279,7 @@ public sealed class McpToolTests : IAsyncLifetime
     public async Task A_server_that_is_running_is_loaded_without_a_question_and_its_tools_are_added_to_the_turn()
     {
         var server = Define(StubMcp.Entry("stub"));
-        await _servers.StartAsync(server, Cancellation);
+        await _servers.StartAsync(server, null, Cancellation);
         var tool = UseServerTool.Create([server], _servers)!;
         var arguments = JsonElement.Parse("""{"name":"stub"}""");
         IReadOnlyList<Tool>? added = null;
@@ -268,26 +299,26 @@ public sealed class McpToolTests : IAsyncLifetime
     public async Task A_server_that_stops_between_the_look_and_the_yes_is_not_started_without_a_question()
     {
         var server = Define(StubMcp.Entry("stub"));
-        await _servers.StartAsync(server, Cancellation);
+        await _servers.StartAsync(server, null, Cancellation);
         var tool = UseServerTool.Create([server], _servers)!;
         var arguments = JsonElement.Parse("""{"name":"stub"}""");
 
         var intent = tool.Examine(arguments, new ToolContext(null));
-        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(server, "crash", JsonElement.Parse("{}"), Cancellation));
+        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(server, null, "crash", JsonElement.Parse("{}"), Cancellation));
         var refused = await Assert.ThrowsAsync<ToolException>(() => tool.RunAsync(arguments, new ToolContext(null), Cancellation));
 
         Assert.False(intent.MustAsk);
         Assert.Equal("The MCP server stub stopped while the user was being asked. Call use_server with stub again to start it.", refused.Message);
-        Assert.False(_servers.IsRunning(server));
+        Assert.False(_servers.IsRunning(server, null));
         // Looked at again, it is asked about, and that yes starts it.
         Assert.True(tool.Examine(arguments, new ToolContext(null)).MustAsk);
         await tool.RunAsync(arguments, new ToolContext(null), Cancellation);
-        Assert.True(_servers.IsRunning(server));
+        Assert.True(_servers.IsRunning(server, null));
         // That earlier question does not cover a later stop: a load looked at while it runs is not asked about.
         tool.Examine(arguments, new ToolContext(null));
-        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(server, "crash", JsonElement.Parse("{}"), Cancellation));
+        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(server, null, "crash", JsonElement.Parse("{}"), Cancellation));
         await Assert.ThrowsAsync<ToolException>(() => tool.RunAsync(arguments, new ToolContext(null), Cancellation));
-        Assert.False(_servers.IsRunning(server));
+        Assert.False(_servers.IsRunning(server, null));
     }
 
     [Fact]
@@ -300,7 +331,7 @@ public sealed class McpToolTests : IAsyncLifetime
         Assert.True(tool.Examine(arguments, new ToolContext(null)).MustAsk);
         var output = await tool.RunAsync(arguments, new ToolContext(null), Cancellation);
 
-        Assert.True(_servers.IsRunning(server));
+        Assert.True(_servers.IsRunning(server, null));
         Assert.Contains("stub__add", output.Text);
         var unknown = Assert.Throws<ToolException>(() => tool.Examine(JsonElement.Parse("""{"name":"nope"}"""), new ToolContext(null)));
         Assert.Equal("There is no MCP server named nope. The servers are stub.", unknown.Message);

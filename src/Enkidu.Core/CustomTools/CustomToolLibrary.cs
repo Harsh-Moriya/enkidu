@@ -14,6 +14,7 @@ namespace Enkidu.Core.CustomTools;
 /// <param name="Folder">The tool's own folder, as a full path.</param>
 /// <param name="Space">The name of the space the tool belongs to; null for one that works everywhere.</param>
 /// <param name="Source">The text of <c>TOOL.md</c> it was read from, so that a later change to the file can be noticed.</param>
+/// <param name="Network">Whether, confined, it may reach the network.</param>
 public sealed record CustomToolDefinition(
     string Name,
     string Description,
@@ -23,7 +24,8 @@ public sealed record CustomToolDefinition(
     int TimeoutSeconds,
     string Folder,
     string? Space = null,
-    string Source = "");
+    string Source = "",
+    bool Network = false);
 
 /// <param name="Folder">The folder's name, with its space in front when it is a space's.</param>
 /// <param name="Reason">What is wrong with it.</param>
@@ -35,7 +37,7 @@ public sealed record CustomToolScan(IReadOnlyList<CustomToolDefinition> Tools, I
 
 /// <summary>
 /// The custom tools in the home folder and its spaces: <c>tools/&lt;name&gt;/TOOL.md</c>, a front matter block holding
-/// <c>name</c>, <c>description</c>, <c>command</c>, and optionally <c>parameters</c>, <c>secrets</c> and <c>timeout_seconds</c>,
+/// <c>name</c>, <c>description</c>, <c>command</c>, and optionally <c>parameters</c>, <c>secrets</c>, <c>timeout_seconds</c> and <c>network</c>,
 /// and then notes for people, which the model is not shown.
 /// </summary>
 public static class CustomToolLibrary
@@ -226,7 +228,13 @@ public static class CustomToolLibrary
             return (null, $"timeout_seconds must be a whole number from 1 to {LongestSeconds}.");
         }
 
-        return (new CustomToolDefinition(name, description, parameters.Schema, command, secrets, seconds, folder), null);
+        var network = Scalar(front, "network");
+        if (network is not (null or "true" or "false"))
+        {
+            return (null, "network must be true or false.");
+        }
+
+        return (new CustomToolDefinition(name, description, parameters.Schema, command, secrets, seconds, folder, Network: network == "true"), null);
     }
 
     // The keys of Enkidu itself are not for a script to be given, whatever a file says.

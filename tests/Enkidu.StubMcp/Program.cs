@@ -105,4 +105,46 @@ internal sealed class StubTools
 
     [McpServerTool(Name = "do.it"), Description("A tool whose name a model would not accept.")]
     public static string DoIt() => "done it";
+
+    [McpServerTool(Name = "read"), Description("The text of a file, or why it cannot be read.")]
+    public static string Read(string path)
+    {
+        try
+        {
+            return File.ReadAllText(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"unreadable: {exception.Message}";
+        }
+    }
+
+    [McpServerTool(Name = "write"), Description("Writes the text to a file, and says whether it could.")]
+    public static string Write(string path, string text)
+    {
+        try
+        {
+            File.WriteAllText(path, text);
+            return "written";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"unwritable: {exception.Message}";
+        }
+    }
+
+    [McpServerTool(Name = "connect"), Description("Says whether a connection to a port of this computer can be made.")]
+    public static async Task<string> Connect(int port, CancellationToken cancellationToken)
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port, cancellationToken);
+            return "connected";
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            return "refused";
+        }
+    }
 }

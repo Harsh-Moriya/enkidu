@@ -51,7 +51,7 @@ public static class UseServerTool
         var asked = new HashSet<string>(StringComparer.Ordinal);
         return new Tool(
             definition,
-            (arguments, _) => Examine(Find(visible, arguments), servers, asked),
+            (arguments, context) => Examine(Find(visible, arguments), servers, asked, context.Sandbox?.Mode),
             (arguments, context, cancellationToken) => RunAsync(Find(visible, arguments), servers, asked, context, cancellationToken));
     }
 
@@ -62,10 +62,10 @@ public static class UseServerTool
             ?? throw new ToolException($"There is no MCP server named {name}. The servers are {string.Join(", ", visible.Select(server => server.Name))}.");
     }
 
-    private static ToolIntent Examine(McpServerDefinition server, McpServers servers, HashSet<string> asked)
+    private static ToolIntent Examine(McpServerDefinition server, McpServers servers, HashSet<string> asked, SandboxMode? mode)
     {
         var where = server.Space is null ? "" : $" (space: {server.Space})";
-        if (servers.IsRunning(server))
+        if (servers.IsRunning(server, mode))
         {
             asked.Remove(server.Name);
             return new ToolIntent($"Load the tools of the MCP server {server.Name}{where}");
@@ -75,7 +75,7 @@ public static class UseServerTool
 
         // Starting a program, or sending a key to an address, is asked about once for as long as the server runs.
         var text = server.IsLocal
-            ? new StringBuilder($"Start the MCP server {server.Name}{where}? It runs with your rights, as long as Enkidu does.\n")
+            ? new StringBuilder($"Start the MCP server {server.Name}{where}? {Rights(server, servers, mode)}, as long as Enkidu does.\n")
                 .Append($"  command: {string.Join(' ', [server.Command!, .. server.Arguments])}\n")
                 .Append(server.Environment.Count == 0 ? "" : $"  given these variables: {string.Join(", ", server.Environment.Keys)}\n")
             : new StringBuilder($"Connect to the MCP server {server.Name}{where}?\n")
@@ -87,16 +87,29 @@ public static class UseServerTool
     private static async Task<ToolOutput> RunAsync(
         McpServerDefinition server, McpServers servers, HashSet<string> asked, ToolContext context, CancellationToken cancellationToken)
     {
-        if (!asked.Contains(server.Name) && !servers.IsRunning(server))
+        var mode = context.Sandbox?.Mode;
+        if (!asked.Contains(server.Name) && !servers.IsRunning(server, mode))
         {
             throw new ToolException(
                 $"The MCP server {server.Name} stopped while the user was being asked. Call {Name} with {server.Name} again to start it.");
         }
 
-        var described = await servers.StartAsync(server, cancellationToken);
+        var described = await servers.StartAsync(server, mode, cancellationToken);
         var tools = McpTool.Create(server, described, servers);
         context.AddTools?.Invoke(tools);
         return Describe(server, tools);
+    }
+
+    // What the program can reach, as the user is told when asked to start it.
+    private static string Rights(McpServerDefinition server, McpServers servers, SandboxMode? mode)
+    {
+        if (!servers.Confines(server, mode))
+        {
+            return "It runs with your rights";
+        }
+
+        var changes = server.Folders is { Count: > 0 } folders ? $"can change files only in {string.Join(", ", folders)}" : "can change no files";
+        return $"It runs confined: it {changes}, {(server.Network ? "can reach the network" : "has no network")}";
     }
 
     /// <summary>What the model is told once a server is loaded: its tools, each with the start of its description.</summary>

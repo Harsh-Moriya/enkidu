@@ -77,7 +77,7 @@ public sealed class SandboxTests : IDisposable
     [Fact]
     public void Without_network_the_folder_is_the_one_writable_mount_and_Enkidus_folders_are_not_mentioned()
     {
-        var arguments = Joined(Layout().Arguments(network: false, "/home/me/project"));
+        var arguments = Joined(Layout().Arguments(new SandboxReach(false, ["/home/me/project"], "/home/me/project")));
 
         Assert.StartsWith("--unshare-all --die-with-parent --new-session --ro-bind /usr /usr --proc /proc --dev /dev ", arguments);
         Assert.Contains(" --tmpfs /tmp --dir /tmp/home --setenv HOME /tmp/home --setenv TMPDIR /tmp --bind /home/me/project /home/me/project ", arguments);
@@ -93,7 +93,7 @@ public sealed class SandboxTests : IDisposable
     [Fact]
     public void With_network_the_namespace_is_shared_and_the_resolver_file_is_mounted()
     {
-        var arguments = Joined(Layout().Arguments(network: true, "/home/me/project"));
+        var arguments = Joined(Layout().Arguments(new SandboxReach(true, ["/home/me/project"], "/home/me/project")));
 
         Assert.StartsWith("--unshare-all --share-net --die-with-parent ", arguments);
         Assert.Contains(" --ro-bind-try /mnt/wsl/resolv.conf /mnt/wsl/resolv.conf ", arguments);
@@ -102,9 +102,30 @@ public sealed class SandboxTests : IDisposable
     [Fact]
     public void Enkidus_folders_under_a_mount_are_covered_after_every_mount()
     {
-        var arguments = Joined(Layout().Arguments(network: false, "/home/me"));
+        var arguments = Joined(Layout().Arguments(new SandboxReach(false, ["/home/me"], "/home/me")));
 
         Assert.EndsWith($" --bind /home/me /home/me --ro-bind-try /opt/tools /opt/tools --tmpfs {Home} --tmpfs {Config} --chdir /home/me", arguments);
+    }
+
+    [Fact]
+    public void A_tools_own_folder_is_shown_after_Enkidus_folders_are_covered_so_that_it_stays_readable()
+    {
+        var arguments = Joined(Layout().Arguments(new SandboxReach(false, ["/home/me", "/srv/data"], $"{Home}/tools/lookup", [$"{Home}/tools/lookup"])));
+
+        Assert.EndsWith(
+            $" --bind /home/me /home/me --bind /srv/data /srv/data --ro-bind-try /opt/tools /opt/tools --tmpfs {Home} --tmpfs {Config} "
+            + $"--ro-bind {Home}/tools/lookup {Home}/tools/lookup --chdir {Home}/tools/lookup",
+            arguments);
+    }
+
+    [Fact]
+    public void A_program_with_no_folder_to_change_starts_in_its_empty_home()
+    {
+        var arguments = Joined(Layout().Arguments(new SandboxReach(false, [], null)));
+
+        Assert.DoesNotContain("--bind ", arguments);
+        Assert.DoesNotContain("--tmpfs " + Home, arguments);
+        Assert.EndsWith(" --ro-bind-try /opt/tools /opt/tools --chdir /tmp/home", arguments);
     }
 
     [Fact]
@@ -112,7 +133,7 @@ public sealed class SandboxTests : IDisposable
     {
         var sandbox = Sandbox.ForTests(new SandboxSettings(ReadOnly: ["/home/me/.config"]), [Home, Config], ["--ro-bind", "/usr", "/usr"]);
 
-        var arguments = Joined(sandbox.Arguments(network: false, "/srv/work"));
+        var arguments = Joined(sandbox.Arguments(new SandboxReach(false, ["/srv/work"], "/srv/work")));
 
         Assert.EndsWith($" --ro-bind-try /home/me/.config /home/me/.config --tmpfs {Config} --chdir /srv/work", arguments);
     }
@@ -172,6 +193,20 @@ public sealed class SandboxTests : IDisposable
 
         Assert.Equal("bash", info.FileName);
         Assert.Equal("This conversation must confine what it runs, and this computer cannot: bwrap is not installed.", refused.Message);
+    }
+
+    [Fact]
+    public void A_working_folder_that_leads_into_Enkidus_folders_through_a_link_is_refused()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var inside = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "spaces", "work")).FullName;
+        var link = Path.Combine(_folder, "work");
+        Directory.CreateSymbolicLink(link, inside);
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], []);
+
+        var refused = Assert.Throws<ToolException>(() => sandbox.Confine(Program(), new SandboxRule(SandboxMode.Auto, false), link));
+
+        Assert.Contains("inside Enkidu's own folders", refused.Message);
     }
 
     [Fact]

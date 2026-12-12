@@ -18,7 +18,7 @@ public sealed class McpLoopTests : IAsyncLifetime
     public McpLoopTests()
     {
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
-        _servers = new McpServers(new Secrets(_store.Paths, _ => null));
+        _servers = new McpServers(new Secrets(_store.Paths, _ => null), Sandbox.ForTests(new SandboxSettings(), [], []));
         _store.CustomTools = scope => UseServerTool.Create(UseServerTool.Visible(_store.Paths, scope), _servers) is { } tool ? [tool] : [];
         Directory.CreateDirectory(_store.Paths.Home);
         File.WriteAllText(_store.Paths.McpFile, StubMcp.Entry("stub", "    description: Test tools\n"));
@@ -49,7 +49,7 @@ public sealed class McpLoopTests : IAsyncLifetime
     [Fact]
     public async Task The_tools_of_a_server_come_to_the_turn_when_the_model_loads_it_and_not_before()
     {
-        await _servers.StartAsync(Stub, Cancellation);
+        await _servers.StartAsync(Stub, null, Cancellation);
         var model = LoadsThenCalls();
         var id = _store.Conversations.Create(spaceId: null, workingDirectory: _store.Paths.Home).Id;
 
@@ -74,12 +74,12 @@ public sealed class McpLoopTests : IAsyncLifetime
         var turn = Start(model, id);
 
         var asked = TemporaryStore.Data<ApprovalRequestedData>((await _store.UntilAsync(id, e => e.Type == EventTypes.ApprovalRequested))[^1]);
-        Assert.False(_servers.IsRunning(Stub));
+        Assert.False(_servers.IsRunning(Stub, null));
         Assert.StartsWith("Start the MCP server stub?", asked.Summary);
         _store.Approvals.Answer(id, asked.ApprovalId, ApprovalAnswers.Yes);
         var events = await _store.UntilEndOfAsync(id, turn);
 
-        Assert.True(_servers.IsRunning(Stub));
+        Assert.True(_servers.IsRunning(Stub, null));
         Assert.Equal("echo: hi", TemporaryStore.Data<ToolCompletedData>(events.Last(e => e.Type == EventTypes.ToolCompleted)).Content);
         // The call of the tool was not asked about, as the policy allows it, so the question was asked once.
         Assert.Single(events, e => e.Type == EventTypes.ApprovalRequested);
@@ -96,7 +96,7 @@ public sealed class McpLoopTests : IAsyncLifetime
         _store.Approvals.Answer(id, asked.ApprovalId, ApprovalAnswers.No);
         var events = await _store.UntilEndOfAsync(id, turn);
 
-        Assert.False(_servers.IsRunning(Stub));
+        Assert.False(_servers.IsRunning(Stub, null));
         var result = TemporaryStore.Data<ToolCompletedData>(events.Single(e => e.Type == EventTypes.ToolCompleted));
         Assert.Equal((true, "The user declined this call."), (result.Failed, result.Content));
     }
@@ -104,7 +104,7 @@ public sealed class McpLoopTests : IAsyncLifetime
     [Fact]
     public async Task A_tool_of_a_server_that_was_never_loaded_is_not_one_the_model_has()
     {
-        await _servers.StartAsync(Stub, Cancellation);
+        await _servers.StartAsync(Stub, null, Cancellation);
         var model = new ListedModel([Calls("1", "stub__echo", """{"text":"hi"}"""), new ReplyEnd("tool_calls", null)], Says("Done."));
         var id = _store.Conversations.Create(spaceId: null, workingDirectory: _store.Paths.Home).Id;
 
@@ -136,7 +136,7 @@ public sealed class McpLoopTests : IAsyncLifetime
     [Fact]
     public async Task Loading_a_server_again_replaces_its_tools_and_lists_each_once()
     {
-        await _servers.StartAsync(Stub, Cancellation);
+        await _servers.StartAsync(Stub, null, Cancellation);
         var model = new ListedModel(
             [Calls("1", "use_server", """{"name":"stub"}"""), Calls("2", "use_server", """{"name":"stub"}"""), new ReplyEnd("tool_calls", null)],
             Says("Done."));

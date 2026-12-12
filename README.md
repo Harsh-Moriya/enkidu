@@ -299,7 +299,7 @@ The model is told which file refused a call: `The user's policy does not allow w
 
 The calls listed above as always asked about are asked about here too, and so is changing any of these files. Read a `policy.yaml` you got from someone else before you use it, as it can allow what your global file would ask about.
 
-Approvals decide what runs, and do not confine it. On Linux with bubblewrap installed, `shell` commands run in a [sandbox](#sandbox). Elsewhere, and where the sandbox is off, **a `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. Either way, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running, except in the sandbox, which ends with the command.
+Approvals decide what runs, and do not confine it. On Linux with bubblewrap installed, `shell` commands, custom tools and the MCP servers Enkidu starts run in a [sandbox](#sandbox). Elsewhere, and where the sandbox is off, **a `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. Either way, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running, except in the sandbox, which ends with the command.
 
 - The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
@@ -317,6 +317,13 @@ On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.co
 - shares at most 2048 MB of memory and 512 processes with what it starts, where a user systemd manager is running (`systemd-run --user`); without one there are no limits besides the time limit.
 
 Programs you keep in your home folder, such as a Node.js installed with nvm, are not there unless you list their folder under `read_only`. A chat whose working folder is inside Enkidu's own folders cannot use the confined shell.
+
+[Custom tools](#custom-tools) and the [MCP servers](#mcp-servers) Enkidu starts are confined the same way, by the chat's mode, with two differences:
+
+- **What they can change.** A custom tool can also read its own folder, starts there, and can change only the chat's working folder (none if the chat has none). An MCP server can change only the folders its `mcp.yaml` entry lists under `folders`, and starts in the first of them.
+- **The network.** They get it only from `network: true` in their own `TOOL.md` or `mcp.yaml` entry, never from the chat or `config.yaml`.
+
+The question that asks you to trust a tool or start a server says what it can reach. A server is shared by the chats that use it, so one started confined is started again, with a new question, for a chat that runs it with your rights, and the other way round. A server at an address runs elsewhere and is not confined.
 
 The sandbox is set in `config.yaml`, and a space can change it in its `SPACE.md`:
 
@@ -344,7 +351,7 @@ enkidu 0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f, service process 888, API 
 Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
 ```
 
-This release confines `shell` only. Custom tools and MCP servers still run with your rights.
+The file tools are not confined yet: a `read_file` or `write_file` you allow reaches whatever you can.
 
 ## Skills
 
@@ -401,8 +408,9 @@ Notes for people. The model is not shown this part.
 | `parameters` | What the model is told the arguments are, as a JSON schema of an object, written as YAML. Optional; without it the tool takes none. Only the names under `required` are checked before the call, and the script does the rest |
 | `secrets` | The names of lines in `secrets.env` the tool is given. Optional. A name that is not set stops the call before the tool starts. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be given |
 | `timeout_seconds` | 1 to 600, and 60 if not given |
+| `network` | Optional, `true` or `false`: whether the tool may reach the network when it runs in the [sandbox](#sandbox). `false` if not given |
 
-The arguments of a call arrive as one JSON object on the tool's standard input, and what it writes to standard output is what the model is told. A tool that exits with anything but 0 has failed, and the model is told its exit code with what it wrote, errors included. What it writes as errors is left out when it succeeds. The tool has your rights, but its environment is that of the [shell](#tools) without any of the keys in `secrets.env`, except the ones it declares, and with `ENKIDU_WORKING_FOLDER` set to the chat's folder. It is stopped, with everything it started, when the time is up or the reply is cancelled. A program it leaves running after it ends by itself is not stopped. Its output is cut and kept like any other tool's. Like skills, the folders are read again for every message.
+The arguments of a call arrive as one JSON object on the tool's standard input, and what it writes to standard output is what the model is told. A tool that exits with anything but 0 has failed, and the model is told its exit code with what it wrote, errors included. What it writes as errors is left out when it succeeds. The tool has your rights, or runs in the [sandbox](#sandbox), and its environment is that of the [shell](#tools) without any of the keys in `secrets.env`, except the ones it declares, and with `ENKIDU_WORKING_FOLDER` set to the chat's folder. It is stopped, with everything it started, when the time is up or the reply is cancelled. A program it leaves running after it ends by itself is not stopped. Its output is cut and kept like any other tool's. Like skills, the folders are read again for every message.
 
 **A new or changed tool asks you before it runs, whatever your policy says.** The question names the tool, the command, the secrets and the files, and gives a fingerprint of the whole folder, so you can read the script first:
 
@@ -419,11 +427,13 @@ y = yes, n = no, a = yes, and do not ask about lookup-invoice again in this chat
 Invoice INV-1042 is paid, for 128.50 EUR.
 ```
 
+Where the chat's tools are confined, the second line says what the tool can reach instead, such as `It runs confined: it reads its own folder, can change files only in /home/you/billing, has no network, and is given only these secrets: INVOICE_API_KEY.`
+
 A yes trusts the tool as it is, and covers that call. Anything that changes the folder afterwards, whether you, a file tool or a command, makes the next call ask again, and says that the tool has changed. Even then `a` allows only that call. If the folder changes while a question is open, nothing runs, and the model is told so. A yes trusts only what that question showed, so a question in another chat about a newer version is not answered by it. A `TOOL.md` changed while a reply is being written is not used until the next message. A tool that is trusted is then asked about like any other, by its name in [your policy](#approvals): unlisted it is asked about, and `allow` stops the questions about calls. A `deny` in a policy file applies to a custom tool too, and a `TOOL.md` cannot give itself a rule. Trust is kept in the database by tool name and space, so renaming a space makes its tools ask again. To take trust away, change the tool or remove its folder.
 
 A folder that holds more than 500 files or 10 MB, or any link, cannot be a tool, since it could not be looked over: keep what a tool installs, such as packages, outside it. Python's `__pycache__` folders do not count, and a tool's Python is kept from writing or reading them (`PYTHONDONTWRITEBYTECODE` and `PYTHONPYCACHEPREFIX` are set), so what they hold never runs.
 
-A tool is run by the program you name, with your rights, and nothing confines it. Read a tool someone else wrote, as you would a program.
+Outside the sandbox, a tool is run by the program you name, with your rights, and nothing confines it. Read a tool someone else wrote, as you would a program.
 
 ```
 enkidu tools    List the custom tools and whether each is trusted, with the folders that were left out and why
@@ -464,8 +474,10 @@ servers:
 | `url`, `headers` | The address of a server that is running, and what is sent with each request, such as a key. It must be `https`, or `http` for an address on this computer. A header value may name a secret as `${NAME}` |
 | `description` | A line the model is told about the server. Optional, at most 200 characters |
 | `timeout_seconds` | How long one call may take: 1 to 600, and 60 if not given |
+| `folders` | For a program, the folders it may change when it runs in the [sandbox](#sandbox), as full paths. It starts in the first. Optional; without it, it can change nothing outside its empty temporary home |
+| `network` | For a program, `true` or `false`: whether it may reach the network in the sandbox. `false` if not given. A program started with `npx` or `uvx` downloads its package, so it needs `true` |
 
-A server has either `command` or `url`. Secrets are named only in `env` and `headers`, never in `args`, since anyone on the computer can read the arguments of a running program. A secret that is not set stops the server from starting and says which line to add to `secrets.env`. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be named. A program is started with your rights and your environment, but without any of the keys in `secrets.env` except the ones its `env` names.
+A server has either `command` or `url`. Secrets are named only in `env` and `headers`, never in `args`, since anyone on the computer can read the arguments of a running program. A secret that is not set stops the server from starting and says which line to add to `secrets.env`. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be named. A program is started with your rights and your environment, or in the [sandbox](#sandbox), but without any of the keys in `secrets.env` except the ones its `env` names. Confined, its start question says what it can reach, such as `Start the MCP server files? It runs confined: it can change files only in /home/you/notes, can reach the network, as long as Enkidu does.`
 
 **The model is told only the names of the servers, not their tools**, so a server you do not use costs one line of the prompt. When a request needs one, the model calls `use_server`, which starts the server if it is not running and gives the model its tools for the rest of that reply. A later reply that needs them calls `use_server` again, which costs no question while the server is still running. Starting a program, or sending a key to an address, is **asked about once for as long as the service keeps the server running**, whatever your policy says; `a` stops the question for the rest of that chat. A server is kept running until the service stops, and is started again, with a new question, when its entry or one of its secrets changes or it stops by itself.
 

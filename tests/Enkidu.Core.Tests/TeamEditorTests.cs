@@ -2,6 +2,7 @@ using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Team;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Tests;
 
@@ -74,6 +75,22 @@ public sealed class TeamEditorTests : IDisposable
         Assert.Equal(
             $"---\r\n{Id}\r\n# mine\r\nname: writer\r\ndescription: New words.\r\ntools:\r\n- web_search\r\n# kept\r\ncolor: blue\r\n---\r\nBody.\r\n",
             File.ReadAllText(file));
+    }
+
+    // The sandbox is the user's to set by hand, as the policy is: no change can name it, and an edit leaves it alone.
+    [Fact]
+    public void An_edit_keeps_a_spaces_sandbox_settings_and_no_change_can_set_them()
+    {
+        var file = WriteFile(
+            Path.Combine(Paths.SpacesDirectory, "work", "SPACE.md"),
+            $"---\n{Id}\nname: work\ndescription: Old.\nsandbox: required\nsandbox_network: false\n---\nBody.\n");
+
+        Edit(TeamKind.Space, "work", new(Description: "New."));
+
+        Assert.Equal($"---\n{Id}\nname: work\ndescription: New.\nsandbox: required\nsandbox_network: false\n---\nBody.\n", File.ReadAllText(file));
+        var space = Space("work");
+        Assert.Equal((SandboxMode.Required, false), (space.Sandbox, space.SandboxNetwork));
+        Assert.DoesNotContain(typeof(DefinitionChange).GetProperties(), property => property.Name.Contains("Sandbox", StringComparison.OrdinalIgnoreCase));
     }
 
     [Theory]

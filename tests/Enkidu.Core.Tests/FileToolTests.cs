@@ -17,7 +17,7 @@ public sealed class FileToolTests : IDisposable
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     private ToolRegistry Registry => new(
-        [WriteFileTool.Create(_home.Paths), EditFileTool.Create(_home.Paths)],
+        [WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _home.Paths), EditFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _home.Paths)],
         new Secrets(_home.Paths, _ => null),
         _home.Paths.ToolOutputDirectory);
 
@@ -271,7 +271,7 @@ public sealed class FileToolTests : IDisposable
     public async Task An_edit_is_made_to_the_file_as_it_is_when_it_runs_and_not_as_it_was_when_shown()
     {
         Write("moving.txt", "keep\nwanted\n");
-        var tool = EditFileTool.Create(_home.Paths);
+        var tool = EditFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _home.Paths);
         using var arguments = JsonDocument.Parse("""{"path":"moving.txt","old_text":"wanted","new_text":"changed"}""");
         var context = new ToolContext(_folder);
         _ = tool.Examine(arguments.RootElement, context);

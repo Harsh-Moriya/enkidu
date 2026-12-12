@@ -25,22 +25,22 @@ public static class EditFileTool
             }
             """));
 
-    public static Tool Create(EnkiduPaths paths) => new(
+    public static Tool Create(Sandbox sandbox, EnkiduPaths paths) => new(
         Definition,
-        (arguments, context) => Examine(arguments, context, paths),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, cancellationToken));
+        (arguments, context) => Examine(arguments, context, paths, sandbox),
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, cancellationToken));
 
-    private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths)
+    private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
-        var edit = Plan(arguments, context, paths);
+        var edit = Plan(arguments, context, paths, sandbox);
         return new ToolIntent($"Edit {edit.File}{edit.Note}\n{Diff.Of(edit.Before, edit.After)}", edit.MustAsk, edit.Guarded);
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, EnkiduPaths paths, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, CancellationToken cancellationToken)
     {
         // Worked out again from the file as it is now, as it may have changed since the user was asked.
-        var edit = Plan(arguments, context, paths);
+        var edit = Plan(arguments, context, paths, sandbox);
         await FileChange.WriteAsync(edit.Target, edit.After, edit.Encoding, cancellationToken);
         return $"Edited {edit.File}.";
     }
@@ -48,7 +48,7 @@ public static class EditFileTool
     private sealed record Change(
         string File, string Target, string Note, bool MustAsk, bool Guarded, string Before, string After, Encoding Encoding);
 
-    private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths)
+    private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
         var file = ToolArguments.FilePath(arguments, context, "the file to change");
         var oldText = ToolArguments.Text(arguments, "old_text", "the text to replace");
@@ -63,7 +63,7 @@ public static class EditFileTool
             throw new ToolException("old_text and new_text are the same, so nothing would change.");
         }
 
-        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths);
+        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths, sandbox);
         var (before, encoding) = FileChange.Read(target, file, strict: true);
         // Models write line breaks as \n, whatever the file uses.
         if (before.Contains("\r\n") && !oldText.Contains('\r'))

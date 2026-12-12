@@ -182,7 +182,7 @@ public sealed class SubAgentTests : IAsyncLifetime
             _store.Paths, Conversations, (id, turn) => _runner!.RunUntilEndOfAsync(id, turn), (id, turn) => _runner!.CancelAsync(id, turn));
         Tool[] tools =
         [
-            ReadFileTool.Create(_store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf),
+            ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf),
             LoadSkillTool.Create(_store.Paths),
             MemoryTool.Create(_store.Paths),
             DelegateTool.Create(_store.Paths, handOffs),

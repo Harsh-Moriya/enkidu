@@ -27,13 +27,14 @@ public static class ReadFileTool
             }
             """));
 
+    /// <param name="sandbox">Decides whether a turn keeps to its working folder, and what else it may read.</param>
     /// <param name="ownDirectory">Read without asking, like the working folder: where long outputs are kept.</param>
     /// <param name="secretsDirectory">Where the secrets are kept: reading there is always asked about.</param>
     /// <param name="skillsDirectoryOf">
     /// The skills folder of a space, or of everywhere for null. The one of everywhere and the one of the chat's space are
     /// read without asking too, as skills refer to files beside them. Null when there are none.
     /// </param>
-    public static Tool Create(string ownDirectory, string secretsDirectory, Func<string?, string>? skillsDirectoryOf = null)
+    public static Tool Create(Sandbox sandbox, string ownDirectory, string secretsDirectory, Func<string?, string>? skillsDirectoryOf = null)
     {
         string[] Own(ToolContext context) => skillsDirectoryOf is null
             ? [ownDirectory]
@@ -42,16 +43,17 @@ public static class ReadFileTool
                 : [ownDirectory, skillsDirectoryOf(null)];
         return new(
             Definition,
-            (arguments, context) => Examine(arguments, context, Own(context), secretsDirectory),
-            (arguments, context, cancellationToken) => RunAsync(arguments, context, Own(context), cancellationToken));
+            (arguments, context) => Examine(arguments, context, Own(context), secretsDirectory, sandbox),
+            (arguments, context, cancellationToken) => RunAsync(arguments, context, Own(context), sandbox, cancellationToken));
     }
 
-    private static ToolIntent Examine(JsonElement arguments, ToolContext context, string[] ownDirectories, string secretsDirectory)
+    private static ToolIntent Examine(
+        JsonElement arguments, ToolContext context, string[] ownDirectories, string secretsDirectory, Sandbox sandbox)
     {
         var file = ToolArguments.FilePath(arguments, context, "the file to read");
         // Checked here too, so that nobody is asked to allow a call that cannot work.
         _ = (ToolArguments.Count(arguments, "offset", 1), ToolArguments.Count(arguments, "limit", 1));
-        var (target, inside) = Reach(file, context, ownDirectories);
+        var (target, inside) = Reach(file, context, ownDirectories, sandbox);
         var leads = target == file ? "" : $", which leads to {target}";
         if (FileReach.IsWithin(target, secretsDirectory))
         {
@@ -68,13 +70,13 @@ public static class ReadFileTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, string[] ownDirectories, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, string[] ownDirectories, Sandbox sandbox, CancellationToken cancellationToken)
     {
         var file = ToolArguments.FilePath(arguments, context, "the file to read");
         var offset = ToolArguments.Count(arguments, "offset", 1);
         var limit = ToolArguments.Count(arguments, "limit", 1);
         // What is opened is where the links were followed to, so that it is what was examined.
-        var target = Reach(file, context, ownDirectories).Target;
+        var target = Reach(file, context, ownDirectories, sandbox).Target;
         if (Directory.Exists(target))
         {
             throw new ToolException($"{file} is a folder, not a file.");
@@ -121,8 +123,16 @@ public static class ReadFileTool
         return $"(Lines {first} to {last} of {count}.)\n{string.Join('\n', lines[(first - 1)..last])}";
     }
 
-    private static (string Target, bool Inside) Reach(string file, ToolContext context, string[] ownDirectories) =>
-        FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, .. ownDirectories] : ownDirectories);
+    private static (string Target, bool Inside) Reach(string file, ToolContext context, string[] ownDirectories, Sandbox sandbox)
+    {
+        var reach = FileReach.Follow(file, context.WorkingDirectory is { } folder ? [folder, .. ownDirectories] : ownDirectories);
+        if (sandbox.Bounds(context.Sandbox?.Mode))
+        {
+            sandbox.Keep(reach.Target == file ? file : $"{file}, which leads to {reach.Target}", reach.Target, context.WorkingDirectory, ownDirectories, changing: false);
+        }
+
+        return reach;
+    }
 
     private static ToolOutput Image(string file, string mediaType, byte[] content, ToolContext context)
     {

@@ -157,7 +157,7 @@ public sealed class SkillTests : IDisposable
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(elsewhere, "private");
         var registry = new ToolRegistry(
-            [ReadFileTool.Create(_home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory, _home.Paths.SkillsDirectoryOf)],
+            [ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory, _home.Paths.SkillsDirectoryOf)],
             new Secrets(_home.Paths, _ => null),
             _home.Paths.ToolOutputDirectory);
         // A space's skills are read without asking in a chat of that space, and asked about from anywhere else.

@@ -37,6 +37,14 @@ internal sealed class ApiTestHost : IAsyncDisposable
         bool realCatalog = false)
     {
         await StopAsync();
+        // These tests work in the home folder, which a confined chat may not use, and are not about the sandbox, which has
+        // its own tests. A test that writes its own config keeps it.
+        if (!File.Exists(Paths.ConfigFile))
+        {
+            Directory.CreateDirectory(Paths.Home);
+            File.WriteAllText(Paths.ConfigFile, "sandbox:\n  mode: off\n");
+        }
+
         _service = await EnkiduService.StartAsync(
             Paths, environment ?? (_ => null), port: 0, model, titleModel, realCatalog ? null : catalog ?? CatalogModels.Standard(), Cancellation);
         _client = new HttpClient { BaseAddress = _service.Address };

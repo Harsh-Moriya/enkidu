@@ -86,7 +86,8 @@ public sealed class ClaudeProviderApiTests : IAsyncLifetime
     [Fact]
     public async Task A_call_the_model_makes_runs_in_the_service_after_approval_and_its_result_goes_back_to_the_program()
     {
-        await StartAsync($"claude:\n  path: '{Stub}'");
+        // The file is outside the chat's folder, which a confined chat would refuse, and this is about the route of a call.
+        await StartAsync($"claude:\n  path: '{Stub}'\nsandbox:\n  mode: off");
         var chat = await ChooseClaudeAsync();
         var file = Path.Combine(Path.GetTempPath(), $"enkidu-claude-{Guid.NewGuid():N}.txt");
         await File.WriteAllTextAsync(file, "kumquat wisdom", Cancellation);

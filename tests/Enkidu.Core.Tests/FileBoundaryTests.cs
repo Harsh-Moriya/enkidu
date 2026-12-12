@@ -1,0 +1,215 @@
+using System.Text.Json;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tools;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class FileBoundaryTests : IDisposable
+{
+    private readonly TemporaryHome _home = new();
+    private readonly string _folder = Directory.CreateTempSubdirectory("enkidu-work-").FullName;
+    private readonly string _elsewhere = Directory.CreateTempSubdirectory("enkidu-elsewhere-").FullName;
+    private readonly string _listed = Directory.CreateTempSubdirectory("enkidu-listed-").FullName;
+
+    /// <summary>What each call that was examined said it would do, and so was put to the user.</summary>
+    private readonly List<ToolIntent> _asked = [];
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    // A sandbox as found on a Linux computer where bwrap works, with one folder the user listed as readable.
+    private Sandbox Working => Sandbox.ForTests(
+        new SandboxSettings(ReadOnly: [_listed]), [_home.Paths.Home, _home.Paths.ConfigDirectory], []);
+
+    private Sandbox Missing => Sandbox.ForTests(
+        new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], unavailable: "bwrap is not installed.");
+
+    public void Dispose()
+    {
+        _home.Dispose();
+        foreach (var folder in new[] { _folder, _elsewhere, _listed })
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("read_file")]
+    [InlineData("write_file")]
+    [InlineData("edit_file")]
+    public async Task A_path_outside_the_working_folder_is_refused_without_a_question_where_programs_are_confined(string tool)
+    {
+        var file = Path.Combine(_elsewhere, "notes.txt");
+        File.WriteAllText(file, "private");
+
+        var result = await RunAsync(Working, tool, Arguments(tool, file), SandboxMode.Auto);
+
+        Assert.True(result.Failed);
+        Assert.Contains($"{file} is outside the working folder", result.Output);
+        Assert.DoesNotContain("which leads to", result.Output);
+        Assert.Contains(tool == "read_file" ? "read only that folder" : "change only files in it", result.Output);
+        Assert.Empty(_asked);
+        Assert.Equal("private", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task A_relative_path_that_climbs_out_of_the_working_folder_is_refused_too()
+    {
+        var result = await RunAsync(Working, "read_file", new { path = $"..{Path.DirectorySeparatorChar}{Path.GetFileName(_elsewhere)}" }, SandboxMode.Auto);
+
+        Assert.True(result.Failed);
+        Assert.Contains("is outside the working folder", result.Output);
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public async Task The_working_folder_is_read_and_changed_without_a_question_where_programs_are_confined()
+    {
+        File.WriteAllText(Path.Combine(_folder, "notes.txt"), "one\n");
+
+        var read = await RunAsync(Working, "read_file", new { path = "notes.txt" }, SandboxMode.Auto);
+        var written = await RunAsync(Working, "write_file", new { path = "made.txt", content = "two\n" }, SandboxMode.Auto);
+        var edited = await RunAsync(Working, "edit_file", new { path = "notes.txt", old_text = "one", new_text = "three" }, SandboxMode.Auto);
+
+        Assert.Equal(new ToolResult("one\n", Failed: false), read);
+        Assert.False(written.Failed, written.Output);
+        Assert.False(edited.Failed, edited.Output);
+        Assert.Equal("two\n", File.ReadAllText(Path.Combine(_folder, "made.txt")));
+        Assert.Equal("three\n", File.ReadAllText(Path.Combine(_folder, "notes.txt")));
+        Assert.All(_asked, intent => Assert.False(intent.MustAsk));
+    }
+
+    [Fact]
+    public async Task Skills_kept_tool_output_and_listed_folders_can_be_read_and_the_listed_ones_cannot_be_changed()
+    {
+        var skill = Path.Combine(_home.Paths.SkillsDirectoryOf(null), "review", "SKILL.md");
+        var kept = Path.Combine(_home.Paths.ToolOutputDirectory, "output.txt");
+        var listed = Path.Combine(_listed, "tools.txt");
+        foreach (var file in new[] { skill, kept, listed })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "readable");
+        }
+
+        foreach (var file in new[] { skill, kept, listed })
+        {
+            Assert.Equal("readable", (await RunAsync(Working, "read_file", new { path = file }, SandboxMode.Auto)).Output);
+        }
+
+        var changed = await RunAsync(Working, "write_file", new { path = listed, content = "changed" }, SandboxMode.Auto);
+        var changedSkill = await RunAsync(Working, "write_file", new { path = skill, content = "changed" }, SandboxMode.Auto);
+        Assert.True(changed.Failed);
+        Assert.True(changedSkill.Failed);
+        Assert.Equal("readable", File.ReadAllText(listed));
+        Assert.Equal("readable", File.ReadAllText(skill));
+    }
+
+    [Theory]
+    [InlineData("read_file")]
+    [InlineData("write_file")]
+    public async Task Enkidus_own_folders_and_secrets_are_refused_even_inside_the_working_folder(string tool)
+    {
+        Directory.CreateDirectory(_home.Paths.ConfigDirectory);
+        File.WriteAllText(_home.Paths.SecretsFile, "KEY=sk-very-secret-value\n");
+        var inside = Path.GetDirectoryName(_home.Paths.Home)!;
+
+        var secrets = await RunAsync(Working, tool, Arguments(tool, _home.Paths.SecretsFile), SandboxMode.Auto, working: inside);
+
+        Assert.True(secrets.Failed);
+        Assert.Contains("is in Enkidu's own folders", secrets.Output);
+        Assert.DoesNotContain("sk-very-secret-value", secrets.Output);
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public async Task A_chat_without_a_working_folder_reaches_only_what_may_always_be_read()
+    {
+        var kept = Path.Combine(_home.Paths.ToolOutputDirectory, "output.txt");
+        Directory.CreateDirectory(_home.Paths.ToolOutputDirectory);
+        File.WriteAllText(kept, "readable");
+        var elsewhere = Path.Combine(_elsewhere, "notes.txt");
+        File.WriteAllText(elsewhere, "private");
+
+        Assert.Equal("readable", (await RunAsync(Working, "read_file", new { path = kept }, SandboxMode.Auto, working: null)).Output);
+        var refused = await RunAsync(Working, "read_file", new { path = elsewhere }, SandboxMode.Auto, working: null);
+
+        Assert.True(refused.Failed);
+        Assert.Contains("is outside the working folder", refused.Output);
+    }
+
+    [Theory]
+    [InlineData("read_file")]
+    [InlineData("write_file")]
+    public async Task A_link_in_the_working_folder_that_leads_out_is_refused_as_what_it_leads_to(string tool)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var target = Path.Combine(_elsewhere, "notes.txt");
+        File.WriteAllText(target, "private");
+        var link = Path.Combine(_folder, "notes.txt");
+        File.CreateSymbolicLink(link, target);
+
+        var result = await RunAsync(Working, tool, Arguments(tool, "notes.txt"), SandboxMode.Auto);
+
+        Assert.True(result.Failed);
+        Assert.Contains($", which leads to {target}", result.Output);
+        Assert.Equal("private", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public async Task Under_required_the_file_tools_keep_to_the_folder_even_where_nothing_can_confine_programs()
+    {
+        var file = Path.Combine(_elsewhere, "notes.txt");
+        File.WriteAllText(file, "private");
+
+        var result = await RunAsync(Missing, "read_file", new { path = file }, SandboxMode.Required);
+
+        Assert.True(result.Failed);
+        Assert.Contains("is outside the working folder", result.Output);
+        Assert.Empty(_asked);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(SandboxMode.Off, false)]
+    [InlineData(SandboxMode.Auto, true)]
+    public async Task A_path_outside_is_asked_about_as_before_where_programs_are_not_confined(SandboxMode? mode, bool sandboxMissing)
+    {
+        var file = Path.Combine(_elsewhere, "notes.txt");
+        File.WriteAllText(file, "outside");
+
+        var result = await RunAsync(sandboxMissing ? Missing : Working, "read_file", new { path = file }, mode);
+
+        Assert.Equal(new ToolResult("outside", Failed: false), result);
+        var question = Assert.Single(_asked);
+        Assert.True(question.MustAsk);
+        Assert.EndsWith(", outside the working folder", question.Summary);
+    }
+
+    private static object Arguments(string tool, string path) => tool switch
+    {
+        "read_file" => new { path },
+        "write_file" => new { path, content = "changed" },
+        _ => new { path, old_text = "private", new_text = "changed" },
+    };
+
+    private Task<ToolResult> RunAsync(Sandbox sandbox, string tool, object arguments, SandboxMode? mode, string? working = "")
+    {
+        var registry = new ToolRegistry(
+            [
+                ReadFileTool.Create(sandbox, _home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory, _home.Paths.SkillsDirectoryOf),
+                WriteFileTool.Create(sandbox, _home.Paths),
+                EditFileTool.Create(sandbox, _home.Paths),
+            ],
+            new Secrets(_home.Paths, _ => null),
+            _home.Paths.ToolOutputDirectory);
+        return registry.RunAsync(
+            new ToolCall("1", tool, JsonSerializer.Serialize(arguments)),
+            new ToolContext(working == "" ? _folder : working, Sandbox: mode is { } set ? new SandboxRule(set, Network: false) : null),
+            Guid.NewGuid(),
+            (intent, _) =>
+            {
+                _asked.Add(intent);
+                return Task.FromResult<string?>(null);
+            },
+            Cancellation);
+    }
+}

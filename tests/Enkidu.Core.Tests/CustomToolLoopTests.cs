@@ -77,7 +77,7 @@ public sealed class CustomToolLoopTests : IAsyncLifetime
 
     private async Task<List<ConversationEvent>> AnswerAsync(ListedModel model, Guid id)
     {
-        Tool[] tools = [ReadFileTool.Create(_store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf)];
+        Tool[] tools = [ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf)];
         _runner = new TurnRunner(_store.Conversations, _store.Agent(model, tools), "test:default", _ => { }, scopes: _store.ScopeFor);
         var turn = _store.Conversations.PostMessage(id, "find it")!.TurnId;
         _runner.Wake(id);

@@ -222,7 +222,7 @@ tools:
 
 `allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
-**Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share.
+**Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share. Where the [sandbox](#sandbox) confines the chat, such a read is refused instead.
 
 The chat puts the question to you (the path is shortened here):
 
@@ -254,7 +254,7 @@ Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed befor
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
 
 #### Rules for a space or an agent
 
@@ -351,7 +351,7 @@ enkidu 0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f, service process 888, API 
 Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
 ```
 
-The file tools are not confined yet: a `read_file` or `write_file` you allow reaches whatever you can.
+The file tools keep to the same boundary where the chat is confined, and under `required` even where the sandbox cannot run: `read_file` reads only the working folder, the skills, the kept copies of long tool output and the `read_only` folders, and `write_file` and `edit_file` change only the working folder. A path outside, a link that leads outside, and anything in Enkidu's own folders, the working folder or not, is refused with a message and no question. Under `off`, and under `auto` where there is no sandbox, they ask as described under [approvals](#approvals). `manage` and the API never write the sandbox settings: edit `config.yaml` and `SPACE.md` yourself.
 
 ## Skills
 

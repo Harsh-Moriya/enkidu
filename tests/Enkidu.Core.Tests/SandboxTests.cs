@@ -228,9 +228,10 @@ public sealed class SandboxTests : IDisposable
 
         Assert.Null(available.Describe(new SandboxRule(SandboxMode.Off, true)));
         Assert.Null(missing.Describe(new SandboxRule(SandboxMode.Auto, true)));
-        Assert.EndsWith("they have no network.", available.Describe(new SandboxRule(SandboxMode.Auto, false)));
-        Assert.EndsWith("they can reach the network.", available.Describe(new SandboxRule(SandboxMode.Required, true)));
-        Assert.Contains("the shell will refuse every command", missing.Describe(new SandboxRule(SandboxMode.Required, false)));
+        Assert.Contains("they have no network. The file tools keep to the working folder too", available.Describe(new SandboxRule(SandboxMode.Auto, false)));
+        Assert.Contains("they can reach the network. The file tools keep", available.Describe(new SandboxRule(SandboxMode.Required, true)));
+        var refused = missing.Describe(new SandboxRule(SandboxMode.Required, false));
+        Assert.Contains("the shell will refuse every command. The file tools keep to the working folder too", refused);
     }
 
     [Fact]

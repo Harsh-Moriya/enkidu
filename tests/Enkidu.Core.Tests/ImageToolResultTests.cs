@@ -18,7 +18,7 @@ public sealed class ImageToolResultTests : IDisposable
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     private ToolRegistry Registry => new(
-        [ReadFileTool.Create(_home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory)],
+        [ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory)],
         new Secrets(_home.Paths, _ => null),
         _home.Paths.ToolOutputDirectory);
 
@@ -319,7 +319,7 @@ public sealed class ImageToolResultTests : IDisposable
     private TurnRunner Runner(IChatModel model)
     {
         var runner = new TurnRunner(
-            _store.Conversations, _store.Agent(model, ReadFileTool.Create(_store.ToolOutputDirectory, _folder + "-secrets")), "test:default", _ => { });
+            _store.Conversations, _store.Agent(model, ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _folder + "-secrets")), "test:default", _ => { });
         _runners.Add(runner);
         return runner;
     }

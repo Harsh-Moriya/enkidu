@@ -14,7 +14,7 @@ internal static class FileChange
     /// folder, and always about Enkidu's own folders, where a change could loosen the policy, take the secrets or
     /// alter the database.
     /// </returns>
-    public static (string Target, string Note, bool MustAsk, bool Guarded) Reach(string file, ToolContext context, EnkiduPaths paths)
+    public static (string Target, string Note, bool MustAsk, bool Guarded) Reach(string file, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
         string[] own = [paths.Home, paths.ConfigDirectory];
         string[] folders = context.WorkingDirectory is { } working ? [working, .. own] : own;
@@ -22,6 +22,12 @@ internal static class FileChange
         // the first into the second is seen for what it is.
         var (target, _) = FileReach.Follow(file, folders);
         var leads = target == file ? "" : $", which leads to {target}";
+        // A turn that keeps to its working folder is refused, not asked, anything outside it.
+        if (sandbox.Bounds(context.Sandbox?.Mode))
+        {
+            sandbox.Keep($"{file}{leads}", target, context.WorkingDirectory, [], changing: true);
+        }
+
         if (own.Any(folder => FileReach.IsWithin(target, folder)))
         {
             return (target, $"{leads}, in Enkidu's own folders, which are always asked about", true, true);

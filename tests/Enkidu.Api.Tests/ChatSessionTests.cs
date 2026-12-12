@@ -186,9 +186,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var model = new ListedModel(
             [ListedModel.Calls("1", "shell", JsonSerializer.Serialize(new { command = $"echo ran > '{marker}'; echo hello" })), new ReplyEnd("tool_calls", null)],
             ListedModel.Says("Done."));
-        // These chats work in the home folder, which a confined command may not use, and this is about the question.
         Directory.CreateDirectory(_host.Paths.Home);
-        System.IO.File.WriteAllText(_host.Paths.ConfigFile, "sandbox:\n  mode: off\n");
         await _host.StartAsync(model);
 
         await ChatAsync(_host.Service.Address, $"run it\n{answer}");

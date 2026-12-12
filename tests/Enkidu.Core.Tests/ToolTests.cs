@@ -17,7 +17,7 @@ public sealed class ToolTests : IDisposable
     private readonly List<ToolIntent> _asked = [];
 
     private ToolRegistry Registry => new(
-        [ReadFileTool.Create(_home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory)],
+        [ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory)],
         new Secrets(_home.Paths, _ => null),
         _home.Paths.ToolOutputDirectory);
 

@@ -23,15 +23,15 @@ public static class WriteFileTool
             }
             """));
 
-    public static Tool Create(EnkiduPaths paths) => new(
+    public static Tool Create(Sandbox sandbox, EnkiduPaths paths) => new(
         Definition,
-        (arguments, context) => Examine(arguments, context, paths),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, cancellationToken));
+        (arguments, context) => Examine(arguments, context, paths, sandbox),
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, cancellationToken));
 
-    private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths)
+    private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
         var (file, content) = Read(arguments, context);
-        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths);
+        var (target, note, mustAsk, guarded) = FileChange.Reach(file, context, paths, sandbox);
         if (Directory.Exists(target))
         {
             throw new ToolException($"{file} is a folder, not a file.");
@@ -45,11 +45,11 @@ public static class WriteFileTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, EnkiduPaths paths, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, CancellationToken cancellationToken)
     {
         var (file, content) = Read(arguments, context);
         // What is written is where the links were followed to, so that it is what was examined.
-        var target = FileChange.Reach(file, context, paths).Target;
+        var target = FileChange.Reach(file, context, paths, sandbox).Target;
         // A file that is replaced keeps the way it is encoded.
         var existed = File.Exists(target);
         var encoding = existed ? FileChange.Read(target, file, strict: false).Encoding : new UTF8Encoding(false);

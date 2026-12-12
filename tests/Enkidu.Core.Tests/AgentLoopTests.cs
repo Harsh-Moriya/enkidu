@@ -42,7 +42,7 @@ public sealed class AgentLoopTests : IAsyncLifetime
             ],
             Says("It is heron.", new ModelUsage(20, 7, CostUsd: null)),
             Says("Yes."));
-        var runner = Runner(model, ReadFileTool.Create(_folder, _folder + "-secrets"));
+        var runner = Runner(model, ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _folder, _folder + "-secrets"));
         var id = Conversations.Create(spaceId: null, _folder).Id;
 
         var turn = await AnswerAsync(runner, id, "What is the codename?");
@@ -92,7 +92,7 @@ public sealed class AgentLoopTests : IAsyncLifetime
         var model = new ListedModel(
             [Calls("call-1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
             Says("It is heron."));
-        var runner = Runner(model, ReadFileTool.Create(_folder, _folder + "-secrets"));
+        var runner = Runner(model, ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _folder, _folder + "-secrets"));
         var id = Conversations.Create(spaceId: null, _folder).Id;
 
         await AnswerAsync(runner, id, "What is the codename?");
@@ -108,7 +108,7 @@ public sealed class AgentLoopTests : IAsyncLifetime
         var model = new ListedModel(
             [Calls("call-1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
             Says("It is heron."));
-        var runner = Runner(model, ReadFileTool.Create(_folder, _folder + "-secrets"));
+        var runner = Runner(model, ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _folder, _folder + "-secrets"));
         var id = Conversations.Create(spaceId: null, _folder).Id;
         _store.Library.Update(id, title: null, archived: null, model: "p:chosen", reasoning: "high");
 

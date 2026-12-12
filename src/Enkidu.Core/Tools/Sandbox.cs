@@ -88,6 +88,9 @@ public sealed class Sandbox
 
     private const int ProbeMilliseconds = 5000;
 
+    private const string FilesSentence =
+        " The file tools keep to the working folder too: they change only files in it, and read only it, the skills and kept tool output.";
+
     // Folders of the system that programs need, mounted read-only wherever they are folders; links are made again.
     private static readonly string[] SystemFolders = ["/usr", "/etc", "/opt"];
 
@@ -163,6 +166,55 @@ public sealed class Sandbox
     };
 
     /// <summary>
+    /// Says whether the file tools of a turn with this mode keep to the working folder: wherever programs are confined, and
+    /// under <see cref="SandboxMode.Required"/> even where they cannot be, as the file tools need no sandbox.
+    /// </summary>
+    public bool Bounds(SandboxMode? mode) => mode switch
+    {
+        null or SandboxMode.Off => false,
+        SandboxMode.Required => true,
+        _ => Unavailable is null,
+    };
+
+    /// <summary>The folders the user listed as readable, which a turn that keeps to its working folder may read too.</summary>
+    public IReadOnlyList<string> ReadOnly => _settings.ReadOnly ?? [];
+
+    /// <summary>Refuses a path that the file tools of a turn that keeps to its working folder may not use.</summary>
+    /// <param name="shown">The path as it was given, and where it leads if that is elsewhere.</param>
+    /// <param name="target">Where the path leads, with its links followed.</param>
+    /// <param name="working">The conversation's folder; null when it has none.</param>
+    /// <param name="readable">Folders that may be read, and not changed, even inside Enkidu's own: skills and kept output.</param>
+    /// <param name="changing">Whether the file is to be changed, which only the working folder allows.</param>
+    /// <exception cref="ToolException">The path is not one the turn may use.</exception>
+    public void Keep(string shown, string target, string? working, IReadOnlyList<string> readable, bool changing)
+    {
+        if (!changing && readable.Any(folder => FileReach.IsWithin(target, folder)))
+        {
+            return;
+        }
+
+        if (_hidden.Any(folder => FileReach.IsWithin(target, folder)))
+        {
+            throw new ToolException($"{shown} is in Enkidu's own folders, which this conversation's file tools cannot reach.");
+        }
+
+        if (working is not null && FileReach.IsWithin(target, working))
+        {
+            return;
+        }
+
+        if (!changing && ReadOnly.Any(folder => FileReach.IsWithin(target, folder)))
+        {
+            return;
+        }
+
+        throw new ToolException(
+            changing
+                ? $"{shown} is outside the working folder, and this conversation's file tools change only files in it. Ask the user for a working folder that holds it."
+                : $"{shown} is outside the working folder, and this conversation's file tools read only that folder, the skills, kept tool output and the folders the user listed as read-only. Ask the user for a working folder that holds it.");
+    }
+
+    /// <summary>
     /// Has a command run confined when the rule says so, with the working folder the one it may change and the rule's
     /// network.
     /// </summary>
@@ -232,16 +284,18 @@ public sealed class Sandbox
     /// <summary>The folder with every link on the way followed, as a confined program would find it mounted.</summary>
     public static string Real(string folder) => FileReach.Follow(Path.GetFullPath(folder), ["/"]).Target;
 
-    /// <summary>What the model is told about running programs; null when they run as they are.</summary>
+    /// <summary>What the model is told about running programs and using files; null when they are as they are.</summary>
     public string? Describe(SandboxRule rule) => (rule.Mode, Unavailable) switch
     {
         (SandboxMode.Off, _) => null,
         (SandboxMode.Required, not null) =>
-            "This conversation must confine what it runs, and this computer cannot, so the shell will refuse every command.",
+            "This conversation must confine what it runs, and this computer cannot, so the shell will refuse every command."
+            + FilesSentence,
         (SandboxMode.Auto, not null) => null,
         _ => "Commands run with shell are confined: they can change files only in the working folder, they see the system's "
             + "programs but none of the user's other files, they start with an empty home folder that is lost afterwards, and "
-            + (rule.Network ? "they can reach the network." : "they have no network."),
+            + (rule.Network ? "they can reach the network." : "they have no network.")
+            + FilesSentence,
     };
 
     /// <summary>The bubblewrap arguments, before the program, for one run that reaches the folders as given.</summary>

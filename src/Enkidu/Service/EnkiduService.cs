@@ -6,6 +6,7 @@ using Enkidu.Core.CustomTools;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
 using Microsoft.AspNetCore.Builder;
@@ -216,7 +217,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 usage,
                 mcp,
                 secrets,
-                sandbox);
+                sandbox,
+                new TaskStore(database));
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -391,7 +393,8 @@ public sealed class EnkiduService : IAsyncDisposable
         UsageLog usage,
         McpServers mcp,
         Secrets secrets,
-        Sandbox sandbox)
+        Sandbox sandbox,
+        TaskStore tasks)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -436,6 +439,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
+        app.MapTasks(paths, tasks, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

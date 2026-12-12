@@ -91,7 +91,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, stop,
+            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tasks(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -183,6 +183,23 @@ public static class CliApp
         });
         TeamCommands.Add(agents, installation, agents: true, OpenOutput);
         return agents;
+    }
+
+    private static Command Tasks(Installation installation)
+    {
+        var tasks = new Command("tasks", "List the tasks, whether each is held or released, and when each would next run.");
+        tasks.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in TaskListing.Lines(await service.ListTasksAsync(CancellationToken.None), TimeZoneInfo.Local))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return tasks;
     }
 
     private static Command Usage(Installation installation)

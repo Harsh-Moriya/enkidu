@@ -149,6 +149,14 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.AgentList, cancellationToken))!;
     }
 
+    /// <param name="spaceId">Lists the tasks as they are inside this space; null lists every task.</param>
+    public async Task<TaskList> ListTasksAsync(CancellationToken cancellationToken, Guid? spaceId = null)
+    {
+        using var response = await _http.GetAsync(In(ApiV1.Tasks, spaceId), cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.TaskList, cancellationToken))!;
+    }
+
     /// <param name="by">One of <see cref="UsageDimensions"/>.</param>
     /// <param name="from">The first day of the range; the service takes the last thirty days when null.</param>
     public async Task<UsageReport> GetUsageAsync(string by, DateOnly? from, CancellationToken cancellationToken)

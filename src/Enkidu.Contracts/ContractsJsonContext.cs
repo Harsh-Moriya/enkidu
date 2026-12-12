@@ -30,6 +30,7 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(McpServerList))]
 [JsonSerializable(typeof(AgentList))]
 [JsonSerializable(typeof(SpaceList))]
+[JsonSerializable(typeof(TaskList))]
 [JsonSerializable(typeof(DefinitionChange))]
 [JsonSerializable(typeof(DefinitionResult))]
 [JsonSerializable(typeof(UsageReport))]

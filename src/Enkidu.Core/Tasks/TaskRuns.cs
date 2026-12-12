@@ -83,13 +83,13 @@ public sealed class TaskRuns(
         return ($"The task {task.QualifiedName}: {Said(run)}", [run.Id]);
     }
 
-    /// <summary>Releases every task that is held or done, and starts those with no time.</summary>
+    /// <summary>Releases every task that is held, and starts those with no time. A task that is done stays done.</summary>
     public (string Message, IReadOnlyList<Guid> Runs) ReleaseAll(IEnumerable<TaskDefinition> tasks)
     {
         var statuses = store.Statuses();
         List<Guid> runs = [];
         var released = 0;
-        foreach (var task in tasks.Where(task => statuses.GetValueOrDefault(task.Id) != TaskStatuses.Released))
+        foreach (var task in tasks.Where(task => statuses.GetValueOrDefault(task.Id, TaskStatuses.Held) == TaskStatuses.Held))
         {
             store.SetStatus(task.Id, TaskStatuses.Released);
             runs.AddRange(Released(task).Runs);
@@ -98,7 +98,7 @@ public sealed class TaskRuns(
 
         return (
             released == 0
-                ? "Every task is released already."
+                ? "No task is held."
                 : $"Released {released} {(released == 1 ? "task" : "tasks")}, and started {runs.Count}. At most {MostAtOnce} run at once.",
             runs);
     }

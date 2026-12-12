@@ -46,7 +46,7 @@ public static class ApiV1
     /// <summary>PATCH: changes or renames a task, from a <see cref="TaskChange"/>. DELETE: removes it, keeping its file.</summary>
     public static string Task(string name) => $"{Tasks}/{Uri.EscapeDataString(name)}";
 
-    /// <summary>POST: releases every held or done task, and starts those with no time (<c>?spaceId=</c> for those of one space).</summary>
+    /// <summary>POST: releases every held task, and starts those with no time (<c>?spaceId=</c> for those of one space).</summary>
     public const string ReleaseAllTasks = "/v1/tasks/release-all";
 
     /// <summary>POST: releases a task. It starts at once if it has no time.</summary>

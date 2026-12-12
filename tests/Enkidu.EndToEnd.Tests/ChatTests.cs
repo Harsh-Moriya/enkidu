@@ -218,6 +218,42 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Tasks_are_released_held_run_and_listed_with_their_runs_from_the_command_line()
+    {
+        await RunAsync("", ["tasks", "add", "tidy", "--title", "Tidy up", "--prompt", "Sort the downloads."]);
+        await RunAsync("", ["tasks", "add", "weekly", "--title", "Weekly", "--prompt", "Report.", "--cron", "0 9 * * 1"]);
+
+        var before = await RunAsync("", ["tasks", "runs", "tidy"]);
+        var released = await RunAsync("", ["tasks", "release", "tidy"]);
+        var timed = await RunAsync("", ["tasks", "release", "weekly"]);
+        var again = await RunAsync("", ["tasks", "release", "weekly"]);
+        var held = await RunAsync("", ["tasks", "hold", "weekly"]);
+        var ran = await RunAsync("", ["tasks", "run", "weekly"]);
+        string runs = "";
+        for (var attempt = 0; attempt < 100 && !runs.Contains("completed"); attempt++)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+            runs = (await RunAsync("", ["tasks", "runs", "weekly"])).Output;
+        }
+
+        var missing = await RunAsync("", ["tasks", "hold", "nobody"]);
+        var listed = await RunAsync("", ["tasks"]);
+
+        Assert.Contains("This task has not run.", before.Output);
+        Assert.Contains("Released the task tidy. it was started.", released.Output);
+        Assert.Contains("The task weekly is released already.", again.Output);
+        Assert.Contains("Released the task weekly. It does not run until its time.", timed.Output);
+        Assert.Contains("Held the task weekly.", held.Output);
+        Assert.Equal(0, ran.ExitCode);
+        Assert.Matches(@"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d  completed  chat [0-9a-f-]{36}\r?$", runs);
+        Assert.Equal(1, missing.ExitCode);
+        Assert.Contains("There is no task named nobody.", missing.Errors);
+        Assert.Contains("weekly  held  cron 0 9 * * 1", listed.Output);
+        Assert.Matches(@"tidy  (done|released)  no time", listed.Output);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
+    [Fact]
     public async Task A_chat_is_started_in_a_space_by_naming_it_or_one_of_its_agents()
     {
         var space = Path.Combine(_home.Paths.SpacesDirectory, "work");

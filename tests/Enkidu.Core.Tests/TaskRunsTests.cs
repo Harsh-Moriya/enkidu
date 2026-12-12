@@ -183,6 +183,23 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_task_that_is_done_is_run_again_when_released_by_name_and_left_alone_by_release_all()
+    {
+        var task = Write("tidy", "Tidy up", "Do it.");
+        _runs.Release(_runs.Find("tidy"));
+        await EndedAsync(task);
+
+        var all = _runs.ReleaseAll(TaskLibrary.ScanAll(_store.Paths).Tasks);
+        var again = _runs.Release(_runs.Find("tidy"));
+        await EndedAsync(task, expectedRuns: 2);
+
+        Assert.Equal(("No task is held.", 0), (all.Message, all.Runs.Count));
+        Assert.Equal("Released the task tidy. it was started.", again.Message);
+        Assert.Equal(2, _states.Runs(task, 10).Count);
+        Assert.Equal(TaskStatuses.Done, Status(task));
+    }
+
+    [Fact]
     public async Task Hold_stops_new_runs_and_says_when_it_was_held_already()
     {
         var task = Write("weekly", "Weekly", "Do it.", cron: "0 9 * * 1");
@@ -224,7 +241,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         }
 
         Assert.All(ids, id => Assert.Equal(TaskStatuses.Done, Status(id)));
-        Assert.Equal("Every task is released already.", _runs.ReleaseAll([]).Message);
+        Assert.Equal("No task is held.", _runs.ReleaseAll(TaskLibrary.ScanAll(_store.Paths).Tasks).Message);
         Assert.Equal(2, _model.MostInFlight);
     }
 

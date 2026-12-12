@@ -157,6 +157,34 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.TaskList, cancellationToken))!;
     }
 
+    /// <summary>Releases, holds or runs a task, or releases them all: a POST to the address, and what was done.</summary>
+    /// <exception cref="ServiceException">It cannot be done, and why.</exception>
+    public async Task<TaskActionResult> ActOnTasksAsync(string address, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(address, content: null, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.TaskActionResult, cancellationToken))!;
+    }
+
+    /// <summary>A task's runs, newest first.</summary>
+    /// <exception cref="ServiceException">There is no such task.</exception>
+    public async Task<TaskRunList> ListTaskRunsAsync(string name, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.TaskRuns(name), cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.TaskRunList, cancellationToken))!;
+    }
+
     /// <param name="by">One of <see cref="UsageDimensions"/>.</param>
     /// <param name="from">The first day of the range; the service takes the last thirty days when null.</param>
     public async Task<UsageReport> GetUsageAsync(string by, DateOnly? from, CancellationToken cancellationToken)

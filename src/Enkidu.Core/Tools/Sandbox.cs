@@ -88,8 +88,9 @@ public sealed class Sandbox
 
     private const int ProbeMilliseconds = 5000;
 
-    private const string FilesSentence =
-        " The file tools keep to the working folder too: they change only files in it, and read only it, the skills and kept tool output.";
+    private string FilesSentence =>
+        " The file tools keep to the working folder too: they change only files in it, and read only it, the skills"
+        + (ReadOnly.Count > 0 ? ", kept tool output and the folders the user listed as read-only." : " and kept tool output.");
 
     // Folders of the system that programs need, mounted read-only wherever they are folders; links are made again.
     private static readonly string[] SystemFolders = ["/usr", "/etc", "/opt"];
@@ -113,7 +114,8 @@ public sealed class Sandbox
         string? unavailable)
     {
         _settings = settings;
-        _hidden = hidden;
+        // Both where they are said to be and where they really are, since a program may be given either.
+        _hidden = FileReach.WithReal(hidden);
         _system = system;
         _resolver = resolver;
         _bubblewrap = bubblewrap;
@@ -188,7 +190,7 @@ public sealed class Sandbox
     /// <exception cref="ToolException">The path is not one the turn may use.</exception>
     public void Keep(string shown, string target, string? working, IReadOnlyList<string> readable, bool changing)
     {
-        if (!changing && readable.Any(folder => FileReach.IsWithin(target, folder)))
+        if (!changing && Within(target, readable))
         {
             return;
         }
@@ -198,12 +200,13 @@ public sealed class Sandbox
             throw new ToolException($"{shown} is in Enkidu's own folders, which this conversation's file tools cannot reach.");
         }
 
-        if (working is not null && FileReach.IsWithin(target, working))
+        // The working folder as a confined program finds it too, which is where the shell shows it to be.
+        if (working is not null && Within(target, [working]))
         {
             return;
         }
 
-        if (!changing && ReadOnly.Any(folder => FileReach.IsWithin(target, folder)))
+        if (!changing && Within(target, ReadOnly))
         {
             return;
         }
@@ -213,6 +216,9 @@ public sealed class Sandbox
                 ? $"{shown} is outside the working folder, and this conversation's file tools change only files in it. Ask the user for a working folder that holds it."
                 : $"{shown} is outside the working folder, and this conversation's file tools read only that folder, the skills, kept tool output and the folders the user listed as read-only. Ask the user for a working folder that holds it.");
     }
+
+    private static bool Within(string target, IEnumerable<string> folders) =>
+        FileReach.WithReal(folders).Any(folder => FileReach.IsWithin(target, folder));
 
     /// <summary>
     /// Has a command run confined when the rule says so, with the working folder the one it may change and the rule's
@@ -282,7 +288,7 @@ public sealed class Sandbox
     }
 
     /// <summary>The folder with every link on the way followed, as a confined program would find it mounted.</summary>
-    public static string Real(string folder) => FileReach.Follow(Path.GetFullPath(folder), ["/"]).Target;
+    public static string Real(string folder) => FileReach.Real(folder);
 
     /// <summary>What the model is told about running programs and using files; null when they are as they are.</summary>
     public string? Describe(SandboxRule rule) => (rule.Mode, Unavailable) switch

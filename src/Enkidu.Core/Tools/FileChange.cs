@@ -16,7 +16,7 @@ internal static class FileChange
     /// </returns>
     public static (string Target, string Note, bool MustAsk, bool Guarded) Reach(string file, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
-        string[] own = [paths.Home, paths.ConfigDirectory];
+        var own = FileReach.WithReal([paths.Home, paths.ConfigDirectory]);
         string[] folders = context.WorkingDirectory is { } working ? [working, .. own] : own;
         // Links are followed under the working folder as well as under Enkidu's folders, so that one leading from
         // the first into the second is seen for what it is.

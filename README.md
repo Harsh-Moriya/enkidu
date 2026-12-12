@@ -313,7 +313,7 @@ On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.co
 - can change files only in the chat's working folder, at the same path as outside;
 - sees the system's own folders (`/usr`, `/etc`, `/opt` and the `/bin` and `/lib` folders) read-only, and none of your other files: not your home folder, not Enkidu's home folder and not `secrets.env`, even when the working folder contains them;
 - starts with an empty `HOME` and `/tmp`, which are lost when it ends;
-- has no network unless a setting allows it, and "the network" then includes this computer's own loopback, so a confined command that may reach the network can also reach whatever listens on `127.0.0.1`, such as Enkidu's own service, which still needs its API token;
+- has no network unless a setting allows it, and "the network" then includes this computer's own loopback and its abstract Unix sockets, so a confined command that may reach the network can also reach whatever listens on `127.0.0.1`, such as Enkidu's own service, which still needs its API token, and a desktop's X server where it listens on an abstract socket;
 - shares at most 2048 MB of memory and 512 processes with what it starts, where a user systemd manager is running (`systemd-run --user`); without one there are no limits besides the time limit.
 
 Programs you keep in your home folder, such as a Node.js installed with nvm, are not there unless you list their folder under `read_only`. A chat whose working folder is inside Enkidu's own folders cannot use the confined shell.

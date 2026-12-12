@@ -154,6 +154,61 @@ public sealed class FileBoundaryTests : IDisposable
         Assert.Equal("private", File.ReadAllText(target));
     }
 
+    [Theory]
+    [InlineData("read_file")]
+    [InlineData("write_file")]
+    public async Task Enkidus_secrets_are_refused_by_where_a_link_to_their_folder_really_leads(string tool)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var real = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_elsewhere), "dotfiles", "enkidu")).FullName;
+        var link = Path.Combine(_elsewhere, "config-link");
+        Directory.CreateSymbolicLink(link, real);
+        File.WriteAllText(Path.Combine(real, "secrets.env"), "KEY=sk-very-secret-value\n");
+        var paths = new EnkiduPaths(_home.Paths.Home, link);
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [paths.Home, link], []);
+
+        var result = await RunAsync(
+            sandbox, tool, Arguments(tool, Path.Combine(real, "secrets.env")), SandboxMode.Auto, working: Path.GetDirectoryName(real), paths: paths);
+
+        Assert.True(result.Failed);
+        Assert.Contains("is in Enkidu's own folders", result.Output);
+        Assert.DoesNotContain("sk-very-secret-value", result.Output);
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public async Task Where_nothing_is_confined_the_secrets_are_still_always_asked_about_by_where_a_link_really_leads()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var real = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_elsewhere), "dotfiles", "enkidu")).FullName;
+        var link = Path.Combine(_elsewhere, "config-link");
+        Directory.CreateSymbolicLink(link, real);
+        File.WriteAllText(Path.Combine(real, "secrets.env"), "KEY=value\n");
+        var paths = new EnkiduPaths(_home.Paths.Home, link);
+
+        await RunAsync(Working, "read_file", new { path = Path.Combine(real, "secrets.env") }, mode: null, working: Path.GetDirectoryName(real), paths: paths);
+
+        var question = Assert.Single(_asked);
+        Assert.True(question.MustAsk);
+        Assert.True(question.AskEvenIfGranted);
+        Assert.Contains("holds Enkidu's secrets", question.Summary);
+    }
+
+    [Fact]
+    public async Task A_working_folder_that_is_a_link_can_be_used_by_the_path_the_shell_shows_for_it()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var real = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_elsewhere), "project")).FullName;
+        var link = Path.Combine(_elsewhere, "project-link");
+        Directory.CreateSymbolicLink(link, real);
+
+        var written = await RunAsync(Working, "write_file", new { path = Path.Combine(real, "made.txt"), content = "hi" }, SandboxMode.Auto, working: link);
+        var read = await RunAsync(Working, "read_file", new { path = Path.Combine(real, "made.txt") }, SandboxMode.Auto, working: link);
+
+        Assert.False(written.Failed, written.Output);
+        Assert.Equal("hi", read.Output);
+    }
+
     [Fact]
     public async Task Under_required_the_file_tools_keep_to_the_folder_even_where_nothing_can_confine_programs()
     {
@@ -191,13 +246,15 @@ public sealed class FileBoundaryTests : IDisposable
         _ => new { path, old_text = "private", new_text = "changed" },
     };
 
-    private Task<ToolResult> RunAsync(Sandbox sandbox, string tool, object arguments, SandboxMode? mode, string? working = "")
+    private Task<ToolResult> RunAsync(
+        Sandbox sandbox, string tool, object arguments, SandboxMode? mode, string? working = "", EnkiduPaths? paths = null)
     {
+        paths ??= _home.Paths;
         var registry = new ToolRegistry(
             [
-                ReadFileTool.Create(sandbox, _home.Paths.ToolOutputDirectory, _home.Paths.ConfigDirectory, _home.Paths.SkillsDirectoryOf),
-                WriteFileTool.Create(sandbox, _home.Paths),
-                EditFileTool.Create(sandbox, _home.Paths),
+                ReadFileTool.Create(sandbox, paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
+                WriteFileTool.Create(sandbox, paths),
+                EditFileTool.Create(sandbox, paths),
             ],
             new Secrets(_home.Paths, _ => null),
             _home.Paths.ToolOutputDirectory);

@@ -210,6 +210,22 @@ public sealed class SandboxTests : IDisposable
     }
 
     [Fact]
+    public void Enkidus_folders_that_are_reached_through_a_link_are_hidden_where_they_really_are()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var (real, link) = LinkedConfig();
+        var parent = Path.GetDirectoryName(real)!;
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [_home.Paths.Home, link], []);
+        var reach = new SandboxReach(false, [parent], parent);
+
+        var wrapped = sandbox.Wrap("bash", ["-c", "true"], SandboxMode.Auto, reach)!.Value;
+        var refused = Assert.Throws<ToolException>(() => sandbox.Wrap("bash", ["-c", "true"], SandboxMode.Auto, new SandboxReach(false, [real], real)));
+
+        Assert.Contains($"--tmpfs {real}", Joined(wrapped.Arguments));
+        Assert.Contains("inside Enkidu's own folders", refused.Message);
+    }
+
+    [Fact]
     public void A_working_folder_inside_Enkidus_own_folders_is_refused()
     {
         var inside = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "spaces", "work")).FullName;
@@ -230,7 +246,10 @@ public sealed class SandboxTests : IDisposable
         Assert.Null(missing.Describe(new SandboxRule(SandboxMode.Auto, true)));
         var confined = available.Describe(new SandboxRule(SandboxMode.Auto, false));
         Assert.StartsWith("Commands run with shell are confined: they can change files only in the working folder, they see the system's programs but none of the user's other files, they start with an empty home folder that is lost afterwards, and they have no network.", confined);
-        Assert.Contains("they have no network. The file tools keep to the working folder too", confined);
+        Assert.EndsWith("they have no network. The file tools keep to the working folder too: they change only files in it, and read only it, the skills and kept tool output.", confined);
+        Assert.EndsWith(
+            "read only it, the skills, kept tool output and the folders the user listed as read-only.",
+            Layout().Describe(new SandboxRule(SandboxMode.Auto, false)));
         Assert.Contains("they can reach the network. The file tools keep", available.Describe(new SandboxRule(SandboxMode.Required, true)));
         var refused = missing.Describe(new SandboxRule(SandboxMode.Required, false));
         Assert.Contains("the shell will refuse every command. The file tools keep to the working folder too", refused);
@@ -283,6 +302,21 @@ public sealed class SandboxTests : IDisposable
     }
 
     [Fact]
+    public async Task A_confined_command_cannot_read_Enkidus_secrets_by_where_a_link_really_leads()
+    {
+        Real();
+        var (real, link) = LinkedConfig();
+        File.WriteAllText(Path.Combine(real, "secrets.env"), "OPENROUTER_API_KEY=sk-very-secret-value\n");
+        var sandbox = Sandbox.Detect(new SandboxSettings(), [_home.Paths.Home, link]);
+
+        var output = await RunAsync(sandbox, $"cat '{real}/secrets.env'; ls -A '{real}'; echo listed", Path.GetDirectoryName(real)!);
+
+        Assert.DoesNotContain("sk-very-secret-value", output);
+        Assert.Contains("secrets.env: No such file or directory", output);
+        Assert.Contains("listed", output);
+    }
+
+    [Fact]
     public async Task A_confined_command_writes_in_its_working_folder_and_nowhere_else()
     {
         var sandbox = Real();
@@ -327,6 +361,15 @@ public sealed class SandboxTests : IDisposable
         var output = await RunAsync(sandbox, "for i in $(seq 40); do sleep 2 & done 2>&1; wait; echo done", _folder);
 
         Assert.Contains("Resource temporarily unavailable", output);
+    }
+
+    // Enkidu's config folder as a dotfile manager leaves it: the configured path is a link, and the folder is elsewhere.
+    private (string Real, string Link) LinkedConfig()
+    {
+        var real = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_folder), "dotfiles", "enkidu")).FullName;
+        var link = Path.Combine(_folder, "config-link");
+        Directory.CreateSymbolicLink(link, real);
+        return (real, link);
     }
 
     private Sandbox Real(SandboxSettings? settings = null)

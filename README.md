@@ -748,7 +748,7 @@ enkidu tasks runs tidy           List its runs, newest first, with the chat of e
 
 #### Spending limits on runs
 
-Task runs are unattended, so what they spend can be limited. Two limits stop a run, and neither applies to a chat you start yourself:
+Task runs are unattended, so what they spend can be limited. Two limits stop a run, and neither applies to a chat you start yourself, nor to a run's chat once the run has ended and you carry on in it:
 
 - **`cap_usd` in a task file** is the most one run of that task may spend, with everything it hands on to other agents counted in.
 - **`caps.daily_usd` in `config.yaml`** is the most all task runs together may spend in a local day:

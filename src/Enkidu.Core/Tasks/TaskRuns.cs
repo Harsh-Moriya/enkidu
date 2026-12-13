@@ -241,6 +241,12 @@ public sealed class TaskRuns(
         var run = store.QueueRun(task.Id, dueAt);
         if (run.Skipped)
         {
+            // The time of a one-off task is used up by the skipped run, so it is held for the user to release again.
+            if (dueAt is not null && !task.IsRecurring)
+            {
+                store.SetStatus(task.Id, TaskStatuses.Held);
+            }
+
             return run;
         }
 
@@ -276,7 +282,7 @@ public sealed class TaskRuns(
         }
         catch (OperationCanceledException)
         {
-            store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", taskStatus: null);
+            store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", AfterFailure(task));
             return;
         }
 

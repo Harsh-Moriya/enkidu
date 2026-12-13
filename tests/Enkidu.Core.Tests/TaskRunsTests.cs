@@ -145,6 +145,35 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_is_the_users_to_carry_on_in_once_the_run_that_made_it_has_ended_at_its_limit()
+    {
+        var task = Write("costly", "Costly", "SPEND", capUsd: "0.6");
+        _runs.Release(_runs.Find("costly"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Stopped, run.Status);
+        Assert.Null(_runs.SpendStop(run.ConversationId!.Value));
+    }
+
+    [Fact]
+    public async Task A_one_off_task_whose_time_came_while_an_earlier_run_was_going_is_held_for_the_user_to_release_again()
+    {
+        _model.Close();
+        var task = Write("late", "Late", "HOLD", at: "2026-12-13T09:00");
+        _runs.Run(_runs.Find("late"));
+        await _model.EnteredAsync(1);
+        _states.SetStatus(task, TaskStatuses.Released);
+
+        _runs.StartDue(_runs.Find("late"), _time.GetUtcNow());
+
+        Assert.Equal(TaskStatuses.Held, Status(task));
+        Assert.Equal(TaskRunStatuses.Skipped, _states.Runs(task, 10)[0].Status);
+        _model.Open();
+        await _turns.StopAsync();
+        await _runs.StopAsync();
+    }
+
+    [Fact]
     public async Task A_run_is_not_started_when_the_day_has_spent_exactly_its_limit()
     {
         SpendAsAnotherRun(DailyCap);
@@ -508,6 +537,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
     {
         _model.Close();
         var ids = new[] { "one", "two", "three" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        foreach (var id in ids)
+        {
+            _states.SetStatus(id, TaskStatuses.Released);
+        }
+
         foreach (var name in new[] { "one", "two", "three" })
         {
             _runs.Run(_runs.Find(name));
@@ -524,6 +558,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.True(all.Count(run => run.ConversationId is null) == 1, seen);
         var waiting = all.Single(run => run.ConversationId is null);
         Assert.Equal((TaskRunStatuses.Stopped, "The service stopped before it started."), (waiting.Status, waiting.Reason));
+        Assert.Equal(TaskStatuses.Held, Status(ids[Array.IndexOf(all.ToArray(), waiting)]));
         Assert.True(all.All(run => run.EndedAt is not null), seen);
         Assert.Equal(2, Count("conversations"));
     }

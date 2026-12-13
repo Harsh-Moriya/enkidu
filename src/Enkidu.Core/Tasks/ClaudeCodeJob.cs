@@ -63,7 +63,6 @@ public sealed class ClaudeCodeJob(
         using var offered = schemas.Offer([Approve], (_, arguments, token) => AskAsync(conversationId, turnId, arguments, declined, token));
         OwnerOnlyDirectory.Create(stateFolder);
         var configFile = Path.Combine(stateFolder, $"job-{Guid.NewGuid():N}.json");
-        await File.WriteAllTextAsync(configFile, ClaudeCodeModel.ToolsConfig(toolsAddress(), offered.Token), new UTF8Encoding(false), cancellationToken);
         using var process = new Process { StartInfo = StartInfo(program, task.Folder!, configFile, budgetUsd, hold) };
         var errors = new StringBuilder();
         process.ErrorDataReceived += (_, line) =>
@@ -80,6 +79,7 @@ public sealed class ClaudeCodeJob(
         var started = false;
         try
         {
+            await File.WriteAllTextAsync(configFile, ClaudeCodeModel.ToolsConfig(toolsAddress(), offered.Token), new UTF8Encoding(false), cancellationToken);
             try
             {
                 process.Start();
@@ -104,6 +104,18 @@ public sealed class ClaudeCodeJob(
             }
 
             File.Delete(configFile);
+        }
+    }
+
+    /// <summary>Removes the files of jobs that a service which died left. Call at start, when no job is going.</summary>
+    public void RemoveLeftFiles()
+    {
+        if (Directory.Exists(stateFolder))
+        {
+            foreach (var file in Directory.GetFiles(stateFolder, "job-*.json"))
+            {
+                File.Delete(file);
+            }
         }
     }
 
@@ -337,7 +349,7 @@ public sealed class ClaudeCodeJob(
         var text = ClaudeCodeModel.Str(input["command"]) is { } command ? $"{tool}: {command}"
             : ClaudeCodeModel.Str(input["file_path"]) is { } file ? $"{tool}: {file}"
             : $"{tool}: {input.ToJsonString()}";
-        return text.Length > 300 ? text[..300] + "..." : text;
+        return text.Length > 2000 ? $"{text[..2000]}... ({text.Length - 2000} more characters)" : text;
     }
 
     private static void Stop(Process process)

@@ -172,12 +172,16 @@ public sealed class TaskStore(Database database, TimeProvider time)
             : null;
     }
 
-    /// <summary>The run a chat belongs to, whether it is the run's own chat or work handed on from it; null for any other chat.</summary>
+    /// <summary>
+    /// The run a chat belongs to while the run is going, whether it is the run's own chat or work handed on from it; null for any
+    /// other chat, and for a run that has ended, whose chat is then the user's to carry on in.
+    /// </summary>
     public (Guid RunId, Guid TaskId)? RunOfChat(Guid conversationId)
     {
         using var connection = database.Open();
         var run = connection.QuerySingleOrDefault<RunOfRow>(
-            $"SELECT r.id AS RunId, r.task_id AS TaskId FROM task_runs r WHERE r.id = ({UsageLog.RunOfChatSql})", new { ConversationId = conversationId });
+            $"SELECT r.id AS RunId, r.task_id AS TaskId FROM task_runs r WHERE r.id = ({UsageLog.RunOfChatSql}) AND r.status IN (@queued, @running)",
+            new { ConversationId = conversationId, queued = TaskRunStatuses.Queued, running = TaskRunStatuses.Running });
         return run is null ? null : (run.RunId, run.TaskId);
     }
 

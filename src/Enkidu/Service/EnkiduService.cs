@@ -200,6 +200,14 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversationId => taskRuns?.SpendStop(conversationId));
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
+            var claudeJob = new ClaudeCodeJob(
+                () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath),
+                Path.Combine(paths.StateDirectory, "claude"),
+                schemas,
+                () => listening!,
+                conversations,
+                approvals,
+                usage);
             taskRuns = new TaskRuns(
                 paths,
                 taskStates,
@@ -209,18 +217,12 @@ public sealed class EnkiduService : IAsyncDisposable
                 config.DailyCapUsd,
                 TimeProvider.System,
                 (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
-                new ClaudeCodeJob(
-                    () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath),
-                    Path.Combine(paths.StateDirectory, "claude"),
-                    schemas,
-                    () => listening!,
-                    conversations,
-                    approvals,
-                    usage));
+                claudeJob);
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.
             taskRuns.InterruptLeftRuns();
+            claudeJob.RemoveLeftFiles();
             taskEditor.Released = taskRuns.StartIfUntimed;
             app = BuildApp(
                 logger,

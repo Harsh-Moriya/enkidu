@@ -28,6 +28,9 @@ public sealed class TaskRuns(
     /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
     internal const int MostAtOnce = 2;
 
+    /// <summary>The hours a run waits for an answer about a call that needs approval, when its task does not say.</summary>
+    public const double DefaultHoldHours = 12;
+
     private readonly SemaphoreSlim _slots = new(MostAtOnce);
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _gate = new();
@@ -121,6 +124,16 @@ public sealed class TaskRuns(
             Start(task, dueAt: null);
         }
     }
+
+    /// <summary>The task a chat is the run of; null for any other chat.</summary>
+    public TaskDefinition? TaskOfChat(Guid conversationId) =>
+        store.TaskOfChat(conversationId) is { } taskId ? TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId) : null;
+
+    /// <summary>How long a question asked in a chat may wait for an answer: the hours its task allows if it is a run, and otherwise as long as it takes.</summary>
+    public TimeSpan? WaitLimit(Guid conversationId) =>
+        store.TaskOfChat(conversationId) is { } taskId
+            ? TimeSpan.FromHours(TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId)?.HoldHours ?? DefaultHoldHours)
+            : null;
 
     /// <summary>Starts the run of a timed task that is due, recording the time it was due. An earlier run still going makes it skipped.</summary>
     public void StartDue(TaskDefinition task, DateTimeOffset dueAt) => Start(task, dueAt);
@@ -221,7 +234,16 @@ public sealed class TaskRuns(
         switch (status)
         {
             case TurnStatuses.Completed:
-                store.EndRun(runId, task.Id, TaskRunStatuses.Completed, null, task.IsRecurring ? null : TaskStatuses.Done);
+                // The agent finished, but may have gone without a call that nobody answered a question about.
+                var unanswered = conversations.ExpiredApprovalsUnder(conversationId);
+                store.EndRun(
+                    runId,
+                    task.Id,
+                    TaskRunStatuses.Completed,
+                    unanswered == 0
+                        ? null
+                        : $"{unanswered} {(unanswered == 1 ? "call was" : "calls were")} declined because nobody answered in time.",
+                    task.IsRecurring ? null : TaskStatuses.Done);
                 break;
             case TurnStatuses.Failed:
                 store.EndRun(runId, task.Id, TaskRunStatuses.Failed, error ?? "The agent could not finish.", AfterFailure(task));

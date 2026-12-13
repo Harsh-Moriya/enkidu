@@ -139,12 +139,17 @@ internal static class TaskCommands
         var at = Text("--at", "yyyy-MM-ddTHH:mm in its time zone: run once at that time.");
         var timeZone = Text("--timezone", "The time zone of --cron or --at, such as Europe/London. Without one, this computer's.");
         var catchUp = Text("--catch-up", "once runs a recurring task one time for the times missed while off; skip does not.");
+        var holdHours = new Option<double?>("--hold-hours")
+        {
+            Description = "The hours a run waits for you to answer a question about a call before it is declined. Without it, 12.",
+        };
+        command.Options.Add(holdHours);
         Option<string[]>? unset = null;
         if (!adding)
         {
             unset = new Option<string[]>("--unset")
             {
-                Description = "Take a setting out: agent, cron, at, timezone or catch-up. May be repeated.",
+                Description = "Take a setting out: agent, cron, at, timezone, catch-up or hold-hours. May be repeated.",
             };
             command.Options.Add(unset);
         }
@@ -160,6 +165,7 @@ internal static class TaskCommands
                 At: result.GetValue(at),
                 TimeZone: result.GetValue(timeZone),
                 CatchUp: result.GetValue(catchUp),
+                HoldHours: result.GetValue(holdHours),
                 // Named as the options are, and sent as the file names them.
                 Unset: removed is { Length: > 0 } ? [.. removed.Select(field => field.Replace('-', '_'))] : null);
         };

@@ -190,6 +190,9 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return next with { By = by, IsSubAgent = by is not null && chain[0].Kind == ConversationKinds.SubAgent };
     }
 
+    /// <summary>A question that is waiting for an answer, in the chat and turn that asked it.</summary>
+    public sealed record AskedApproval(Guid ApprovalId, Guid ConversationId, Guid TurnId, string Tool, string Summary, DateTimeOffset AskedAt);
+
     private sealed class Link
     {
         public Guid ConversationId { get; set; }
@@ -533,6 +536,71 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         Resolve(write, asker, new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), status, forChat));
         return ApprovalOutcome.Recorded;
     });
+
+    /// <summary>
+    /// Ends the wait of an approval that nobody answered in time. An approval that has been answered, or whose turn is
+    /// over, is left as it is.
+    /// </summary>
+    /// <returns>True if this recorded it as expired.</returns>
+    public bool ExpireApproval(Guid approvalId) => events.Write(write =>
+    {
+        var found = write.Query<(string ConversationId, string TurnId, string Status)>(
+            "SELECT conversation_id, turn_id, status FROM approvals WHERE id = @approvalId", new { approvalId }).ToArray();
+        if (found is not [var approval] || approval.Status != ApprovalStatuses.Pending)
+        {
+            return false;
+        }
+
+        Resolve(
+            write,
+            Guid.Parse(approval.ConversationId),
+            new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), ApprovalStatuses.Expired, ForChat: false));
+        return true;
+    });
+
+    /// <summary>How many questions went unanswered in a chat, or in work handed on from it, and were declined for it.</summary>
+    public int ExpiredApprovalsUnder(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<int>(
+            """
+            WITH RECURSIVE tree(id) AS (
+              SELECT @conversationId
+              UNION ALL
+              SELECT c.id FROM conversations c JOIN tree ON c.parent_id = tree.id
+            )
+            SELECT COUNT(*) FROM approvals WHERE status = @expired AND conversation_id IN (SELECT id FROM tree)
+            """,
+            new { conversationId, expired = ApprovalStatuses.Expired });
+    }
+
+    /// <summary>The questions still waiting for an answer, oldest first.</summary>
+    public IReadOnlyList<AskedApproval> PendingApprovals()
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection
+                .Query<(string Id, string ConversationId, string TurnId, string Tool, string Summary, DateTimeOffset CreatedAt)>(
+                    """
+                    SELECT id, conversation_id, turn_id, tool, summary, created_at FROM approvals
+                    WHERE status = @pending ORDER BY created_at, id
+                    """,
+                    new { pending = ApprovalStatuses.Pending })
+                .Select(row => new AskedApproval(
+                    Guid.Parse(row.Id), Guid.Parse(row.ConversationId), Guid.Parse(row.TurnId), row.Tool, row.Summary, row.CreatedAt)),
+        ];
+    }
+
+    /// <summary>
+    /// The chat a person started, for a turn that may be handed work: the turn's own chat when it was not handed on, and
+    /// otherwise the chat of whoever handed it on, and so on up.
+    /// </summary>
+    public Guid RootOf(Guid conversationId, Guid turnId)
+    {
+        using var connection = database.Open();
+        return connection.Query<Link>(ChainSql, new { conversationId, turnId }).Last().ConversationId;
+    }
 
     /// <summary>Ends a turn that produced no complete reply. Whatever chunks it produced are kept.</summary>
     /// <param name="conversationId">The conversation the turn belongs to.</param>

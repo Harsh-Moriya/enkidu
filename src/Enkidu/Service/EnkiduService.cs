@@ -89,7 +89,10 @@ public sealed class EnkiduService : IAsyncDisposable
             var conversations = new ConversationStore(database, events, TimeProvider.System, images);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
-            var approvals = new ApprovalBroker(conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope));
+            // Task runs are built after the turns they start, which in turn ask the broker.
+            TaskRuns? taskRuns = null;
+            var approvals = new ApprovalBroker(
+                conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root));
             var openRouter = OpenRouterAddress(environment, logger);
             List<Tool> tools =
             [
@@ -196,7 +199,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 scope => SandboxRule.For(sandbox.Settings, scope));
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
-            var taskRuns = new TaskRuns(
+            taskRuns = new TaskRuns(
                 paths, taskStates, conversations, turns, TimeProvider.System, (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
@@ -230,7 +233,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 taskStates,
                 taskEditor,
                 taskRuns,
-                taskSchedule);
+                taskSchedule,
+                new WaitingApprovals(conversations, approvals, taskRuns));
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -410,7 +414,8 @@ public sealed class EnkiduService : IAsyncDisposable
         TaskStore tasks,
         TaskEditor taskEditor,
         TaskRuns taskRuns,
-        TaskSchedule taskSchedule)
+        TaskSchedule taskSchedule,
+        WaitingApprovals waiting)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -455,7 +460,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, taskEditor, taskRuns, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

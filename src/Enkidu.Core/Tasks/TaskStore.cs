@@ -155,6 +155,16 @@ public sealed class TaskStore(Database database, TimeProvider time)
             .ToDictionary(row => row.TaskId, row => (row.ReleasedAt, row.LastDue));
     }
 
+    /// <summary>The id of the task that a run's chat belongs to; null for a chat that no run made.</summary>
+    public Guid? TaskOfChat(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return connection.QuerySingleOrDefault<string?>(
+            "SELECT task_id FROM task_runs WHERE conversation_id = @conversationId", new { conversationId }) is { } id
+            ? Guid.Parse(id)
+            : null;
+    }
+
     /// <summary>The newest run of each task that has had one.</summary>
     public IReadOnlyDictionary<Guid, TaskRunInfo> LastRuns()
     {

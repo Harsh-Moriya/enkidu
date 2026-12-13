@@ -702,6 +702,7 @@ Write the weekly status report from the notes in the project folder.
 | `at` | `yyyy-MM-ddTHH:mm`, or with `:ss`, and no offset: the time one run is wanted. Not together with `cron`. A time that falls in the hour a clock skips forward is taken as just after it |
 | `timezone` | The time zone of `cron` or `at`, such as `Europe/London`. Without one, the computer's |
 | `catch_up` | For a recurring task, `once` (the default) to run one time for the times missed while the service was off, or `skip` to wait for the next. A task with no `cron` cannot have it |
+| `hold_hours` | The hours a run waits for you to answer a question about a call before the call is declined. More than 0 and at most 720, and a fraction such as `0.5` is fine. Without it, 12 |
 | `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a task keeps its state when you rename the file. If you copy a file, remove the `id` line from the copy: until then neither file is used, and `enkidu tasks` names both |
 
 The text must not be empty. A file that cannot be used is left out of the list, with the reason. Fields that are not in the table are ignored.
@@ -714,10 +715,10 @@ enkidu tasks rename report weekly
 enkidu tasks remove weekly
 ```
 
-A task of a space is written `space:name`. `add` and `edit` take `--title`, `--prompt`, `--agent`, `--cron`, `--at`, `--timezone` and `--catch-up`; `add` needs the title and the prompt.
+A task of a space is written `space:name`. `add` and `edit` take `--title`, `--prompt`, `--agent`, `--cron`, `--at`, `--timezone`, `--catch-up` and `--hold-hours`; `add` needs the title and the prompt.
 
 - `add` leaves the task held, unless you add `--release`. An agent you name must exist.
-- `edit` changes only what you name, and keeps the other lines and comments of the file. `--unset` takes `agent`, `cron`, `at`, `timezone` or `catch-up` out, and may be repeated. A task is made released when it is added, not by editing it.
+- `edit` changes only what you name, and keeps the other lines and comments of the file. `--unset` takes `agent`, `cron`, `at`, `timezone`, `catch-up` or `hold-hours` out, and may be repeated. A task is made released when it is added, not by editing it.
 - `rename` keeps the task's state and history. A name that is taken is refused.
 - `remove` asks first (`--yes` skips the question), then moves the file into `removed/` in the home folder. Move it back to undo it. Removing a released task stops it from running.
 
@@ -739,7 +740,8 @@ enkidu tasks runs tidy           List its runs, newest first, with the chat of e
 - **Two runs of one task never overlap.** A run asked for while one goes is recorded as `skipped`, with the reason.
 - **A one-off task that fails** goes back to held, so that you release it again when ready. Its newest run says why, in `enkidu tasks` and in `enkidu tasks runs`. A recurring task keeps its state after a failed run.
 - **If the service stops** while a run goes, the run is recorded as `stopped`, and the chat is kept.
-- A call that needs your approval waits for you, as in any chat: the run stays `running` until you answer in its chat.
+- **A call that needs your approval waits for you, for a while.** The question is asked in the run's chat, which you open to answer it (`enkidu chat --resume <chat>`, or the answer call in the [API](#api)). If nobody answers within the task's `hold_hours` (12 by default), the call is declined with "Nobody answered in time", the question is recorded as expired, and the agent goes on without it. The agent is told, so it can say what it could not do, and the run's reason says how many calls were declined. Nothing is allowed because time ran out. This holds for work the run hands on to other agents as well. A chat you start yourself waits as long as it takes, as before.
+- `enkidu approvals` lists every question that is waiting, with its task, when it was asked and when it is declined, and `enkidu tasks` marks a task with a question waiting.
 
 In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. A task made released with no time starts at once.
 
@@ -1130,10 +1132,10 @@ The reply says what was done, and what that opens:
 
 ### Tasks
 
-`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `lastRun` is the newest run, when there is one. `?spaceId=` lists the tasks as they are inside a space, by their own names.
+`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `lastRun` is the newest run, when there is one. `holdHours` is the task's own wait for an answer, `null` for the default, and `waitingApprovals` is how many questions from its runs are waiting. `?spaceId=` lists the tasks as they are inside a space, by their own names.
 
 ```json
-{"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null}],"problems":[]}
+{"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null,"holdHours":null,"waitingApprovals":0}],"problems":[]}
 ```
 
 ### Releasing and running tasks in the API
@@ -1150,9 +1152,17 @@ The reply says what was done, and what that opens:
 {"items":[{"id":"01a26ac3-c6cf-79b1-8d00-759df6e269da","status":"completed","reason":null,"conversationId":"01a26ac3-c6ef-733b-a063-f07b0e3d30d9","dueAt":null,"createdAt":"2026-12-12T14:59:05.0393102+00:00","startedAt":"2026-12-12T14:59:05.1096477+00:00","endedAt":"2026-12-12T14:59:09.9699305+00:00"}]}
 ```
 
+### Questions waiting
+
+`GET /v1/approvals?pending` lists the questions about calls that are waiting for an answer, in every chat, oldest first. `conversationId` is the chat to answer in, with the answer call in the [table above](#api): for work handed on, it is the chat you started, or the run's. `expiresAt` is when the call is declined, and `task` is the task whose run asked; both are `null` for a chat of your own, which waits as long as it takes. Without `?pending` the call is refused with a `400`.
+
+```json
+{"items":[{"approvalId":"01a26e7f-b153-7538-8955-e9f788f3ecc4","conversationId":"01a26e7f-a3a0-7733-afca-9373606422d4","tool":"read_file","summary":"Read C:\\notes.txt","askedAt":"2026-12-13T08:23:11.9553611+00:00","expiresAt":"2026-12-13T09:23:11.9553611+00:00","task":"report"}]}
+```
+
 ### Changing tasks
 
-These do what the [commands](#tasks) do. In an address, a task of a space is `space:name`. A `POST` body needs `name`, `title` and `prompt`, and may have `released: true` to make the task released when it is made. `POST` and `PATCH` take any of `title`, `prompt`, `agent`, `cron`, `at`, `timezone` and `catchUp`; a field left out is not changed. A `PATCH` can also have `unset`, a list of the settings to take out of the file by their names there, such as `catch_up`; or `name`, on its own, to rename. `DELETE` takes no body and does not ask.
+These do what the [commands](#tasks) do. In an address, a task of a space is `space:name`. A `POST` body needs `name`, `title` and `prompt`, and may have `released: true` to make the task released when it is made. `POST` and `PATCH` take any of `title`, `prompt`, `agent`, `cron`, `at`, `timezone`, `catchUp` and `holdHours`; a field left out is not changed. A `PATCH` can also have `unset`, a list of the settings to take out of the file by their names there, such as `catch_up`; or `name`, on its own, to rename. `DELETE` takes no body and does not ask.
 
 ```json
 {"message":"Created the task report, in tasks/report.md. It starts held: nothing runs until you release it."}

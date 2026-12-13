@@ -21,6 +21,22 @@ internal static class TaskListing
                 + (run.ConversationId is { } chat ? $"  chat {chat}" : "")))
         .Select(TerminalText.Clean);
 
+    /// <summary>A line for each question that is waiting, cleared of what would steer the terminal, as a summary may quote anyone.</summary>
+    /// <param name="local">The time zone the times are shown in.</param>
+    public static IEnumerable<string> ApprovalLines(PendingApprovalList questions, TimeZoneInfo local) =>
+        (questions.Items.Count == 0
+            ? ["No question is waiting."]
+            : questions.Items.Select(question =>
+                $"{question.Tool}  {question.Summary.ReplaceLineEndings(" ").Trim()}"
+                + (question.Task is null ? "" : $"  [task {question.Task}]")
+                + $"  asked {Shown(question.AskedAt, local)}"
+                + (question.ExpiresAt is { } expires ? $", declined at {Shown(expires, local)}" : "")
+                + $"  chat {question.ConversationId}"))
+        .Select(TerminalText.Clean);
+
+    private static string Shown(DateTimeOffset time, TimeZoneInfo local) =>
+        TimeZoneInfo.ConvertTime(time, local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+
     private static IEnumerable<string> Listed(TaskList tasks, TimeZoneInfo local)
     {
         if (tasks.Items.Count == 0 && tasks.Problems.Count == 0)
@@ -40,7 +56,13 @@ internal static class TaskListing
             var next = task.NextDue is { } due ? $", next {TimeZoneInfo.ConvertTime(due, local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}" : "";
             var agent = task.Agent is null ? "" : $" [agent: {task.Agent}]";
             var last = task.LastRun is { } run ? $" [last run: {run.Status}{(run.Reason is null ? "" : $". {run.Reason}")}]" : "";
-            yield return $"{task.Name}  {task.Status}  {when}{next}  {task.Title}{agent}{last}";
+            var asking = task.WaitingApprovals switch
+            {
+                0 => "",
+                1 => " [1 question waiting]",
+                var count => $" [{count} questions waiting]",
+            };
+            yield return $"{task.Name}  {task.Status}  {when}{next}  {task.Title}{agent}{last}{asking}";
         }
 
         foreach (var problem in tasks.Problems)

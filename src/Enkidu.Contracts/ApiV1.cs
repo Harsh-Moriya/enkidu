@@ -49,6 +49,9 @@ public static class ApiV1
     /// <summary>POST: releases every held task, and starts those with no time (<c>?spaceId=</c> for those of one space).</summary>
     public const string ReleaseAllTasks = "/v1/tasks/release-all";
 
+    /// <summary>GET with <c>?pending</c>: the questions about calls that are waiting for an answer, in every chat.</summary>
+    public const string Approvals = "/v1/approvals";
+
     /// <summary>POST: releases a task. It starts at once if it has no time.</summary>
     public static string ReleaseTask(string name) => $"{Task(name)}/release";
 

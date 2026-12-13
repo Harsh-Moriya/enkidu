@@ -250,6 +250,8 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Contains("There is no task named nobody.", missing.Errors);
         Assert.Contains("weekly  held  cron 0 9 * * 1", listed.Output);
         Assert.Matches(@"tidy  (done|released)  no time", listed.Output);
+        var questions = await RunAsync("", ["approvals"]);
+        Assert.Equal((0, "No question is waiting."), (questions.ExitCode, questions.Output.Trim()));
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 

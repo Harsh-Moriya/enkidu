@@ -24,7 +24,7 @@ public sealed class TaskEditorTests : IDisposable
     [Fact]
     public void A_task_is_written_as_it_is_read_back_held_and_with_an_id()
     {
-        var plan = _editor.Create("morning-summary", new(Title: "Fix: the inbox", Prompt: "Summarize.\n---\nThen stop.", Cron: "*/5 8 * * *", TimeZone: "Europe/London", CatchUp: "skip"));
+        var plan = _editor.Create("morning-summary", new(Title: "Fix: the inbox", Prompt: "Summarize.\n---\nThen stop.", Cron: "*/5 8 * * *", TimeZone: "Europe/London", CatchUp: "skip", HoldHours: 2.5));
 
         Assert.StartsWith("Create tasks/morning-summary.md:\n@@ new file @@\n+ ---\n+ name: morning-summary\n+ title: 'Fix: the inbox'", plan.Summary);
         Assert.EndsWith("It starts held: nothing runs until you release it.", plan.Summary);
@@ -35,8 +35,8 @@ public sealed class TaskEditorTests : IDisposable
         Assert.StartsWith("Created the task morning-summary, in tasks/morning-summary.md.", said);
         var task = Assert.Single(TaskLibrary.ScanAll(Paths).Tasks);
         Assert.Equal(
-            ("Fix: the inbox", "*/5 8 * * *", "Europe/London", CatchUp.Skip, "Summarize.\n---\nThen stop."),
-            (task.Title, task.Cron, task.TimeZone, task.CatchUp, task.Prompt));
+            ("Fix: the inbox", "*/5 8 * * *", "Europe/London", CatchUp.Skip, "Summarize.\n---\nThen stop.", 2.5),
+            (task.Title, task.Cron, task.TimeZone, task.CatchUp, task.Prompt, task.HoldHours));
         Assert.Empty(_states.Statuses());
         Assert.Contains($"id: {task.Id}", File.ReadAllText(Path.Combine(Paths.TasksDirectory, "morning-summary.md")));
     }
@@ -79,6 +79,8 @@ public sealed class TaskEditorTests : IDisposable
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Cron":"0 8 *"}""", "invalid_request", "not a five-field cron")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Cron":"0 8 * * *","At":"2099-01-01T09:00"}""", "invalid_request", "not both")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","CatchUp":"once"}""", "invalid_request", "applies only to a recurring task")]
+    [InlineData("report", """{"Title":"T","Prompt":"Do.","HoldHours":0}""", "invalid_request", "hold_hours must be more than 0")]
+    [InlineData("report", """{"Title":"T","Prompt":"Do.","HoldHours":1000}""", "invalid_request", "hold_hours must be more than 0")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Cron":"0 8 * * *","TimeZone":"Nowhere/Land"}""", "invalid_request", "not a time zone")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Unset":["title"]}""", "invalid_request", "title cannot be unset")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Cron":"0 8 * * *","Unset":["cron"]}""", "invalid_request", "cron cannot be set and unset at once")]
@@ -226,12 +228,13 @@ public sealed class TaskEditorTests : IDisposable
     [InlineData("agent")]
     [InlineData("catch_up")]
     [InlineData("timezone")]
-    [InlineData("agent,timezone,catch_up")]
+    [InlineData("hold_hours")]
+    [InlineData("agent,timezone,catch_up,hold_hours")]
     public void A_setting_is_taken_out_of_the_file_and_the_rest_stays(string unset)
     {
         Agent("researcher");
-        Create("report", new(Title: "Report", Prompt: "Do.", Agent: "researcher", Cron: "0 9 * * 1", TimeZone: "Europe/London", CatchUp: "once"));
-        var all = new[] { "agent", "timezone", "catch_up" };
+        Create("report", new(Title: "Report", Prompt: "Do.", Agent: "researcher", Cron: "0 9 * * 1", TimeZone: "Europe/London", CatchUp: "once", HoldHours: 6));
+        var all = new[] { "agent", "timezone", "catch_up", "hold_hours" };
 
         _editor.Make(editor => editor.Edit("report", new(Unset: unset.Split(','))));
 
@@ -260,7 +263,7 @@ public sealed class TaskEditorTests : IDisposable
 
         var refused = Assert.Throws<TeamException>(() => _editor.Edit("report", new(Unset: ["title"])));
 
-        Assert.Equal("title cannot be unset. What can: agent, cron, at, timezone, catch_up.", refused.Message);
+        Assert.Equal("title cannot be unset. What can: agent, cron, at, timezone, catch_up, hold_hours.", refused.Message);
     }
 
     [Fact]

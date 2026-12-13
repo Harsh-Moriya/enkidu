@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
@@ -6,6 +7,7 @@ using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Tests;
 
@@ -17,14 +19,27 @@ public sealed class TaskRunsTests : IAsyncLifetime
     private readonly TaskModel _model = new();
     private readonly TurnRunner _turns;
     private readonly TaskRuns _runs;
+    private readonly WaitingApprovals _waiting;
     private readonly List<Exception> _broken = [];
+    private readonly List<string> _acted = [];
 
     public TaskRunsTests()
     {
         _states = new TaskStore(_store.Database, _time);
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
-        _turns = new TurnRunner(_store.Conversations, _store.Agent(_model), "test:default", _ => { }, scopes: _store.ScopeFor);
+        _store.Rule = _ => ToolRule.Ask;
+        var act = new Tool(
+            new ToolDefinition("act", "Acts.", JsonElement.Parse("""{"type":"object"}""")),
+            (_, _) => new ToolIntent("Act", MustAsk: false, AskEvenIfGranted: false),
+            (_, _, _) =>
+            {
+                _acted.Add("act");
+                return Task.FromResult<ToolOutput>("acted");
+            });
+        _turns = new TurnRunner(_store.Conversations, _store.Agent(_model, act), "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(_store.Paths, _states, _store.Conversations, _turns, _time, (_, error) => _broken.Add(error));
+        _store.ApprovalLimit = root => _runs.WaitLimit(root);
+        _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs);
     }
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -388,9 +403,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await _runs.StopAsync();
 
         var all = ids.Select(id => _states.Runs(id, 1).Single()).ToList();
+        var seen = string.Join("; ", all.Select(run => $"{run.Status} {run.Reason} chat={run.ConversationId is not null} ended={run.EndedAt is not null}"));
+        Assert.True(all.Count(run => run.ConversationId is null) == 1, seen);
         var waiting = all.Single(run => run.ConversationId is null);
         Assert.Equal((TaskRunStatuses.Stopped, "The service stopped before it started."), (waiting.Status, waiting.Reason));
-        Assert.All(all, run => Assert.NotNull(run.EndedAt));
+        Assert.True(all.All(run => run.EndedAt is not null), seen);
         Assert.Equal(2, Count("conversations"));
     }
 
@@ -408,6 +425,71 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Equal(TaskRunStatuses.Completed, run.Status);
         Assert.Empty(_states.Runs(tasks["weekly"], 1));
         Assert.Empty(_states.Runs(tasks["held"], 1));
+    }
+
+    [Fact]
+    public async Task A_call_in_a_run_that_nobody_answers_in_time_is_declined_and_the_run_goes_on()
+    {
+        var task = Write("ask", "Ask", "ASK", holdHours: "0.00003");
+        _runs.Release(_runs.Find("ask"));
+
+        var run = await EndedAsync(task);
+
+        var result = TemporaryStore.Data<ToolCompletedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.ToolCompleted).Single());
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+        Assert.Equal("1 call was declined because nobody answered in time.", run.Reason);
+        Assert.Equal((true, "Nobody answered in time, so this call was declined."), (result.Failed, result.Content));
+        Assert.Empty(_acted);
+        Assert.Empty(_waiting.List());
+        Assert.Equal(ApprovalStatuses.Expired, TemporaryStore.Data<ApprovalResolvedData>(_store.EventsOf(run.ConversationId.Value, EventTypes.ApprovalResolved).Single()).Status);
+    }
+
+    [Fact]
+    public async Task A_question_waiting_in_a_run_is_listed_with_its_task_and_when_it_is_declined_and_an_answer_lets_the_run_go_on()
+    {
+        var task = Write("ask", "Ask", "ASK", holdHours: "1");
+        _runs.Release(_runs.Find("ask"));
+
+        var question = await WaitingAsync();
+        var chat = _states.Runs(task, 1).Single().ConversationId!.Value;
+        Assert.Equal(("act", "Act", "ask", chat), (question.Tool, question.Summary, question.Task, question.ConversationId));
+        Assert.Equal(question.AskedAt + TimeSpan.FromHours(1), question.ExpiresAt);
+        _store.Approvals.Answer(chat, question.ApprovalId, ApprovalAnswers.Yes);
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Equal(["act"], _acted);
+        Assert.Empty(_waiting.List());
+    }
+
+    [Fact]
+    public async Task How_long_a_run_waits_is_the_hours_its_task_gives_or_twelve_and_a_chat_that_is_no_run_waits_as_long_as_it_takes()
+    {
+        var plain = Write("plain", "Plain", "Do it.");
+        var short_ = Write("short", "Short", "Do it.", holdHours: "0.5");
+        _runs.Run(_runs.Find("plain"));
+        _runs.Run(_runs.Find("short"));
+        var plainChat = (await EndedAsync(plain)).ConversationId!.Value;
+        var shortChat = (await EndedAsync(short_)).ConversationId!.Value;
+
+        Assert.Equal((TimeSpan.FromHours(12), TimeSpan.FromMinutes(30)), (_runs.WaitLimit(plainChat), _runs.WaitLimit(shortChat)));
+        Assert.Null(_runs.WaitLimit(_store.Conversations.Create(spaceId: null).Id));
+        Assert.Equal(("plain", null), (_runs.TaskOfChat(plainChat)?.Name, _runs.TaskOfChat(Guid.CreateVersion7())?.Name));
+    }
+
+    private async Task<PendingApproval> WaitingAsync()
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            if (_waiting.List() is [var question, ..])
+            {
+                return question;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException("No question was asked.");
     }
 
     private TaskSchedule NewSchedule() => new(_store.Paths, _states, _runs, _time, (_, error) => _broken.Add(error));
@@ -683,7 +765,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     private Guid Write(
-        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null, Guid? id = null)
+        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null, Guid? id = null, string? holdHours = null)
     {
         var folder = space is null ? _store.Paths.TasksDirectory : _store.Paths.TasksDirectoryOf(space);
         Directory.CreateDirectory(folder);
@@ -693,7 +775,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
             agent is null ? "" : $"agent: {agent}\n",
             cron is null ? "" : $"cron: \"{cron}\"\n",
             at is null ? "" : $"at: {at}\n",
-            catchUp is null ? "" : $"catch_up: {catchUp}\n");
+            catchUp is null ? "" : $"catch_up: {catchUp}\n",
+            holdHours is null ? "" : $"hold_hours: {holdHours}\n");
         File.WriteAllText(Path.Combine(folder, $"{name}.md"), $"---\n{front}---\n{prompt}\n");
         return id.Value;
     }
@@ -770,6 +853,13 @@ public sealed class TaskRunsTests : IAsyncLifetime
         public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             var said = request.Messages[0].Content;
+            if (said.Contains("ASK", StringComparison.Ordinal) && request.Messages.All(message => message.ToolCallId is null))
+            {
+                yield return new ReplyToolCall(new ToolCall("call-1", "act", "{}"));
+                yield return new ReplyEnd("tool_calls", null);
+                yield break;
+            }
+
             if (said.Contains("FAIL", StringComparison.Ordinal))
             {
                 throw new ModelException(TurnErrorCodes.ProviderError, "The model refused.");

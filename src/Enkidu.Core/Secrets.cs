@@ -195,6 +195,15 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
             writer.Write(content);
         }
 
-        File.Move(temporary, paths.SecretsFile, overwrite: true);
+        try
+        {
+            File.Move(temporary, paths.SecretsFile, overwrite: true);
+        }
+        // A copy of every secret is not left lying beside the file because something held it open.
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
     }
 }

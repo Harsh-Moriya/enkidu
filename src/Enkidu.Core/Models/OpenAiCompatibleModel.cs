@@ -104,12 +104,20 @@ public sealed class OpenAiCompatibleModel(
                 yield return new ReplyText(text);
             }
 
-            // A call arrives in fragments, matched by its position among the reply's calls.
+            // A call arrives in fragments, matched by its position among the reply's calls. A provider that gives every call the
+            // same position is told by the id: a fragment with another id than the call it would join starts a call of its own.
             foreach (var fragment in choice?.Delta?.ToolCalls ?? [])
             {
-                if (!calls.TryGetValue(fragment.Index, out var call))
+                var position = fragment.Index;
+                if (calls.TryGetValue(position, out var joined)
+                    && fragment.Id is { Length: > 0 } id && joined.Id.Length > 0 && id != joined.Id)
                 {
-                    calls[fragment.Index] = call = new PendingCall();
+                    position = calls.Keys.Max() + 1;
+                }
+
+                if (!calls.TryGetValue(position, out var call))
+                {
+                    calls[position] = call = new PendingCall();
                 }
 
                 call.Id = fragment.Id ?? call.Id;
@@ -126,9 +134,12 @@ public sealed class OpenAiCompatibleModel(
             throw ProviderCall.Unreachable($"The connection to {provider.Display} ended before the reply did.", null);
         }
 
+        // A call needs an id for its answer to be matched to it, and a provider may send none.
+        var number = 0;
         foreach (var call in calls.Values)
         {
-            yield return new ReplyToolCall(new ToolCall(call.Id, call.Name, call.Arguments.ToString()));
+            number++;
+            yield return new ReplyToolCall(new ToolCall(call.Id.Length > 0 ? call.Id : $"call_{number}", call.Name, call.Arguments.ToString()));
         }
 
         yield return new ReplyEnd(finishReason, usage);
@@ -310,7 +321,7 @@ public sealed class OpenAiCompatibleModel(
         {
             error = (await response.Content.ReadFromJsonAsync(Json.CompletionChunk, cancellationToken))?.Error;
         }
-        // A gateway in between may answer with something else; the status still says enough.
+        // A gateway in between may answer with a page of its own, which is not read as JSON; the status still says enough.
         catch (JsonException)
         {
         }

@@ -25,9 +25,9 @@ internal sealed class StubHttp : HttpMessageHandler
         Content = new StringContent(json, Encoding.UTF8, "application/json"),
     });
 
-    public StubHttp Refuses(HttpStatusCode status, string body, TimeSpan? retryAfter = null) => Responds(() =>
+    public StubHttp Refuses(HttpStatusCode status, string body, TimeSpan? retryAfter = null, string contentType = "application/json") => Responds(() =>
     {
-        var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+        var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, contentType) };
         response.Headers.RetryAfter = retryAfter is { } wait ? new(wait) : null;
         return response;
     });

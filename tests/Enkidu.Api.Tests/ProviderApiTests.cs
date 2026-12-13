@@ -112,6 +112,18 @@ public sealed class ProviderApiTests : IAsyncLifetime
         Assert.DoesNotContain("OPENROUTER_API_KEY", SecretsText);
     }
 
+    [Theory]
+    [InlineData("""{"key":null}""")]
+    [InlineData("{}")]
+    public async Task A_request_whose_key_is_null_or_missing_is_refused_and_not_an_error_of_the_service(string json)
+    {
+        using var response = await _host.Client.PutAsync(
+            ApiV1.ProviderKey("openrouter"), new StringContent(json, System.Text.Encoding.UTF8, "application/json"), Cancellation);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        Assert.DoesNotContain("OPENROUTER_API_KEY", SecretsText);
+    }
+
     [Fact]
     public async Task A_provider_that_is_not_used_with_a_key_is_refused_and_the_answer_names_those_that_are()
     {

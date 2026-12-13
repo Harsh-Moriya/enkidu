@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -29,7 +30,8 @@ public sealed partial class AnthropicModel(
     // A version of the API, not of a model. Every model answers to it.
     internal const string ApiVersion = "2023-06-01";
 
-    // Thinking is counted in it, and a reply streams, so a long one is no risk. It is the most the smallest of the models takes.
+    // Thinking is counted in it, and a reply streams, so a long one is no risk. It is the most the smallest of the models in the
+    // price table takes; an older model that is listed too may take less, and then says so.
     private const int MaxTokens = 64_000;
 
     // What it takes to hold the thinking of the replies that are still being answered by tools.
@@ -73,7 +75,7 @@ public sealed partial class AnthropicModel(
         long uncached = 0, written = 0, read = 0, output = 0;
         string? stopReason = null;
         var ended = false;
-        while (await _call.NextAsync(events, ended, silence, cancellationToken) is { } data)
+        while (await _call.NextAsync(events, ended || stopReason is not null, silence, cancellationToken) is { } data)
         {
             using var document = Parse(data);
             var frame = document.RootElement;
@@ -132,7 +134,7 @@ public sealed partial class AnthropicModel(
         var input = uncached + written + read;
         yield return new ReplyEnd(
             FinishReason(stopReason),
-            new ModelUsage(input, output, CostUsd: null, read, AnthropicPrices.Estimate(request.Model, uncached, written, read, output)));
+            new ModelUsage(input, output, AnthropicPrices.Estimate(request.Model, uncached, written, read, output), read));
     }
 
     private static int Index(JsonElement frame) => frame.TryGetProperty("index", out var index) && index.TryGetInt32(out var number) ? number : -1;
@@ -171,7 +173,10 @@ public sealed partial class AnthropicModel(
     private static int ErrorStatus(string? type) => type switch
     {
         "authentication_error" => 401,
+        "billing_error" => 402,
         "permission_error" => 403,
+        "not_found_error" => 404,
+        "request_too_large" => 413,
         "rate_limit_error" => 429,
         "invalid_request_error" => 400,
         _ => 500,
@@ -283,7 +288,8 @@ public sealed partial class AnthropicModel(
             }
         }
 
-        if (message.Content.Length > 0)
+        // Text of nothing but white space is refused by the API, and a reply that only began with a line break is not unusual.
+        if (!string.IsNullOrWhiteSpace(message.Content))
         {
             parts.Add(new JsonObject { ["type"] = "text", ["text"] = message.Content });
         }
@@ -306,7 +312,7 @@ public sealed partial class AnthropicModel(
         var answer = new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = Id(message.ToolCallId ?? "") };
         if (message.Images.Count == 0)
         {
-            if (message.Content.Length > 0)
+            if (!string.IsNullOrWhiteSpace(message.Content))
             {
                 answer["content"] = message.Content;
             }
@@ -315,7 +321,7 @@ public sealed partial class AnthropicModel(
         }
 
         var parts = new JsonArray();
-        if (message.Content.Length > 0)
+        if (!string.IsNullOrWhiteSpace(message.Content))
         {
             parts.Add(new JsonObject { ["type"] = "text", ["text"] = message.Content });
         }
@@ -353,8 +359,13 @@ public sealed partial class AnthropicModel(
         }
     }
 
-    // Other providers' ids may hold characters that Anthropic's do not, and are sent the same in a call and its answer.
-    private static string Id(string id) => id.Length == 0 ? "call" : NotInId().Replace(id, "_");
+    // Other providers' ids may hold characters that Anthropic's do not, and are sent the same in a call and its answer. An id that
+    // is changed gets a mark of what it was, so that two that differ only in those characters are not one.
+    private static string Id(string id)
+    {
+        var clean = NotInId().Replace(id, "_");
+        return id.Length == 0 ? "call" : clean == id ? id : $"{clean}_{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)))[..6]}";
+    }
 
     [GeneratedRegex("[^a-zA-Z0-9_-]")]
     private static partial Regex NotInId();
@@ -370,8 +381,12 @@ public sealed partial class AnthropicModel(
 
         lock (_thinking)
         {
+            if (!_thinking.ContainsKey(Id(first)))
+            {
+                _thinkingOrder.Enqueue(Id(first));
+            }
+
             _thinking[Id(first)] = [.. thinking];
-            _thinkingOrder.Enqueue(Id(first));
             while (_thinkingOrder.Count > ThinkingKept)
             {
                 _thinking.Remove(_thinkingOrder.Dequeue());

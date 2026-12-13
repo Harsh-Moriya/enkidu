@@ -88,8 +88,8 @@ public sealed class OpenRouterModel(
     {
         var key = apiKey() ?? throw new ModelException(
             TurnErrorCodes.MissingApiKey,
-            $"There is no OpenRouter API key. Add a line {KeyName}=<your key> to {secretsFile}, "
-            + "or set that environment variable and restart the service.");
+            $"There is no OpenRouter API key. Run \"enkidu providers add openrouter\" to store one in {secretsFile}, "
+            + $"or set the environment variable {KeyName} and restart the service.");
 
         // Common in files of this kind, and otherwise reported by OpenRouter only as a refused key.
         if (key[0] is '"' or '\'')

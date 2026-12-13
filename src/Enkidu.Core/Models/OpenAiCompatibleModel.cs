@@ -26,56 +26,20 @@ public sealed class OpenAiCompatibleModel(
     TimeProvider time,
     TimeSpan? silenceLimit = null) : IChatModel
 {
-    private const int Attempts = 4;
-
     private const int ProviderMessageLength = 300;
 
-    private static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(1);
-
-    // A provider asking for longer than this is better reported than waited for.
-    private static readonly TimeSpan LongestWait = TimeSpan.FromSeconds(30);
-
-    // Generous, because a model may think for minutes before its first word.
-    private readonly TimeSpan _silenceLimit = silenceLimit ?? TimeSpan.FromMinutes(5);
+    private readonly ProviderCall _call = new(http, provider, time, silenceLimit);
 
     private readonly Uri _completions = new(address.AbsoluteUri.TrimEnd('/') + "/chat/completions");
 
     private static OpenRouterJson Json => OpenRouterJson.Default;
 
-    /// <remarks>Asks again after a passing failure, but only while nothing of the reply has been handed out.</remarks>
-    public async IAsyncEnumerable<ModelOutput> ReplyAsync(
-        ModelRequest request,
-        [EnumeratorCancellation] CancellationToken cancellationToken)
+    public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var key = RequireKey(provider, apiKey, secretsFile);
-        var backOff = FirstWait;
-        for (var attempt = 1; ; attempt++)
+        await foreach (var output in _call.ReplyAsync(token => AttemptAsync(key, request, token), cancellationToken))
         {
-            var handedOut = false;
-            var wait = TimeSpan.Zero;
-            await using var outputs = AttemptAsync(key, request, cancellationToken).GetAsyncEnumerator(cancellationToken);
-            while (true)
-            {
-                try
-                {
-                    if (!await outputs.MoveNextAsync())
-                    {
-                        yield break;
-                    }
-                }
-                catch (ModelException failure) when (failure.IsTransient && !handedOut && attempt < Attempts
-                    && (failure.RetryAfter ?? backOff) <= LongestWait)
-                {
-                    wait = failure.RetryAfter ?? backOff;
-                    break;
-                }
-
-                handedOut = true;
-                yield return outputs.Current;
-            }
-
-            await Task.Delay(wait, time, cancellationToken);
-            backOff *= 2;
+            yield return output;
         }
     }
 
@@ -121,7 +85,7 @@ public sealed class OpenAiCompatibleModel(
         var calls = new SortedDictionary<int, PendingCall>();
         string? finishReason = null;
         ModelUsage? usage = null;
-        while (await NextAsync(events, finishReason is not null, silence, cancellationToken) is { } data && data != "[DONE]")
+        while (await _call.NextAsync(events, finishReason is not null, silence, cancellationToken) is { } data && data != "[DONE]")
         {
             var chunk = Parse(data);
             var choice = chunk.Choices is [var first, ..] ? first : null;
@@ -159,7 +123,7 @@ public sealed class OpenAiCompatibleModel(
         // Without a reason for stopping, what arrived may be only the start of the reply.
         if (finishReason is null or "error")
         {
-            throw Unreachable($"The connection to {provider.Display} ended before the reply did.", null);
+            throw ProviderCall.Unreachable($"The connection to {provider.Display} ended before the reply did.", null);
         }
 
         foreach (var call in calls.Values)
@@ -170,10 +134,10 @@ public sealed class OpenAiCompatibleModel(
         yield return new ReplyEnd(finishReason, usage);
     }
 
-    private async Task<HttpResponseMessage> SendAsync(
+    private Task<HttpResponseMessage> SendAsync(
         string? key, ModelRequest request, CancellationTokenSource silence, CancellationToken cancellationToken)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, _completions)
+        var message = new HttpRequestMessage(HttpMethod.Post, _completions)
         {
             Content = JsonContent.Create(Body(request), Json.CompletionRequest),
         };
@@ -182,57 +146,7 @@ public sealed class OpenAiCompatibleModel(
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         }
 
-        silence.CancelAfter(_silenceLimit);
-        try
-        {
-            var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, silence.Token);
-            // A request can also be refused with a successful status and a plain JSON body.
-            if (response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType != "application/json")
-            {
-                return response;
-            }
-
-            using (response)
-            {
-                throw await RefusalAsync(provider, response, silence.Token);
-            }
-        }
-        catch (Exception exception) when (exception is HttpRequestException or IOException)
-        {
-            throw Unreachable($"{provider.Display} at {_completions.Host} could not be reached.", exception);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw TimedOut(exception);
-        }
-    }
-
-    /// <summary>The next event's data, or null at the end of the stream.</summary>
-    private async Task<string?> NextAsync(
-        IAsyncEnumerator<SseItem<string>> events,
-        bool replyFinished,
-        CancellationTokenSource silence,
-        CancellationToken cancellationToken)
-    {
-        silence.CancelAfter(_silenceLimit);
-        try
-        {
-            return await events.MoveNextAsync() ? events.Current.Data : null;
-        }
-        // A finished reply is not lost to a connection that fails while closing.
-        catch (Exception exception) when (replyFinished && !cancellationToken.IsCancellationRequested
-            && exception is HttpRequestException or IOException or OperationCanceledException)
-        {
-            return null;
-        }
-        catch (Exception exception) when (exception is HttpRequestException or IOException)
-        {
-            throw Unreachable($"The connection to {provider.Display} was lost during the reply.", exception);
-        }
-        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw TimedOut(exception);
-        }
+        return _call.SendAsync(message, silence, cancellationToken);
     }
 
     private CompletionRequest Body(ModelRequest request)
@@ -432,13 +346,6 @@ public sealed class OpenAiCompatibleModel(
             RetryAfter = retryAfter,
         };
     }
-
-    private static ModelException Unreachable(string message, Exception? exception) =>
-        new(TurnErrorCodes.ProviderUnreachable, message, innerException: exception) { IsTransient = true };
-
-    // Not tried again: the wait has been long already, and the model may be billing for the silence.
-    private ModelException TimedOut(Exception exception) => new(
-        TurnErrorCodes.ProviderTimeout, $"{provider.Display} sent nothing for {_silenceLimit.TotalSeconds:0} seconds.", innerException: exception);
 
     private sealed class PendingCall
     {

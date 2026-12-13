@@ -35,7 +35,9 @@ public sealed class ApprovalListApiTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, plain.StatusCode);
         Assert.Empty(empty.Items);
-        Assert.Equal((chat, "read_file", $"Read {file}", null, null), (waiting.ConversationId, waiting.Tool, waiting.Summary, waiting.ExpiresAt, waiting.Task));
+        Assert.Equal(
+            (chat, "read_file", $"Read {file}", null, null, PendingKinds.Approval),
+            (waiting.ConversationId, waiting.Tool, waiting.Summary, waiting.ExpiresAt, waiting.Task, waiting.Kind));
         Assert.Equal(HttpStatusCode.NoContent, answered.StatusCode);
         Assert.Empty(after.Items);
     }

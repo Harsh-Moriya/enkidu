@@ -227,6 +227,29 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.McpServerList, cancellationToken))!;
     }
 
+    public async Task<ProviderList> ListProvidersAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Providers, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ProviderList, cancellationToken))!;
+    }
+
+    /// <summary>Stores the key of a provider, or removes it when <paramref name="key"/> is null.</summary>
+    /// <exception cref="ServiceException">There is no such provider, the key is not one, or it comes from the environment.</exception>
+    public async Task<ProviderInfo> ChangeProviderKeyAsync(string name, string? key, CancellationToken cancellationToken)
+    {
+        using var response = key is null
+            ? await _http.DeleteAsync(ApiV1.ProviderKey(name), cancellationToken)
+            : await _http.PutAsJsonAsync(ApiV1.ProviderKey(name), new SetKeyRequest(key), Json.SetKeyRequest, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ProviderInfo, cancellationToken))!;
+    }
+
     public async Task<ConversationDetail> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Conversation(conversationId), cancellationToken);

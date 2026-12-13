@@ -33,13 +33,13 @@ Hello! How can I help?
 >
 ```
 
-Without a key, a reply fails and says where to put one. Add this line to `secrets.env` (see [Files](#files)), then send the message again; the running service picks it up:
+Without a key, a reply fails and says how to set one. Store your OpenRouter key with the command below; it asks for the key without showing it, and the running service uses it from the next message on:
 
 ```
-OPENROUTER_API_KEY=<your key>
+enkidu providers add openrouter
 ```
 
-You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
+[Provider keys](#provider-keys) tells more. You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
 Each run starts a new conversation, whose working folder is the one you are in, unless you [resume an earlier chat](#earlier-chats). Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
 
@@ -301,7 +301,7 @@ The calls listed above as always asked about are asked about here too, and so is
 
 Approvals decide what runs, and do not confine it. On Linux with bubblewrap installed, `shell` commands, custom tools and the MCP servers Enkidu starts run in a [sandbox](#sandbox). Elsewhere, and where the sandbox is off, **a `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. Either way, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running, except in the sandbox, which ends with the command.
 
-- The values in `secrets.env`, and the API token and OpenRouter key set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
+- The values in `secrets.env`, and the API token and the provider keys set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
 - Output longer than 30,000 characters is cut to its start and end. The whole of it is kept in `state/tool-output/` in the home folder, where the model can read the rest.
 - A reply that is still calling tools after 25 steps is ended.
@@ -868,6 +868,18 @@ model:
 
 Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
 
+### Provider keys
+
+`enkidu providers` lists the providers that are used with a key and says for each whether the key is set, and where: in `secrets.env`, or in an environment variable, which wins over the file. Keys are stored by the service in `secrets.env`, which only you can read, and no command and no API call ever shows a key again.
+
+```
+enkidu providers                    # list
+enkidu providers add openrouter     # asks for the key without showing it; asks first before replacing one
+enkidu providers remove openrouter  # asks first
+```
+
+To set a key from a script, pipe it in: `echo $KEY | enkidu providers add openrouter --key-stdin --yes` (`--yes` replaces a key that is stored already). A key set in an environment variable cannot be changed or removed with these commands; change it where it is set and restart the service. A key is 8 to 512 characters of plain ASCII, with no spaces and no quotes.
+
 ### Claude models
 
 If the `claude` program of Claude Code is installed and signed in, `claude:opus`, `claude:sonnet` and `claude:haiku` are listed beside the OpenRouter models, and a chat can use them like any other, including pictures. Enkidu finds the program by itself on your `PATH`, in `~/.local/bin` or in `~/.claude/local`. If it is somewhere else, name it in `config.yaml`; a `.cmd` file cannot be used, so name the `claude.exe` or `claude` itself. Models the program accepts that are not listed can be added too. Stop the service so that it reads the file again:
@@ -992,7 +1004,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
 | `~/.enkidu/state/claude/` | The empty folder the `claude` program runs in, and a prompt file while a reply is made |
-| `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your OpenRouter key |
+| `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your provider keys, which [`enkidu providers`](#provider-keys) sets. You need not edit it |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
 
@@ -1123,6 +1135,14 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"id":"01a24a17-55fe-7d54-bc8b-79b948cd802d","title":null,"preview":null,"createdAt":"2026-12-06T06:42:53.0547999+00:00","updatedAt":"2026-12-06T06:42:53.0547999+00:00","archivedAt":null,"workingDirectory":null,"model":"openrouter:deepseek/deepseek-v4.1-flash","snippet":null,"reasoning":"high","agentId":null}
+```
+
+### Provider keys in the API
+
+`GET /v1/providers` lists the providers that are used with a key: `name`, `keyName` (what the key is called in `secrets.env` and in the environment) and `keySource`, which is `file`, `environment` or `null` when no key is set. `PUT /v1/providers/{name}/key` with `{"key": "..."}` stores a key, replacing the one in `secrets.env`, and `DELETE` removes it; both answer with the provider as `GET` lists it. A key is never returned. A key that comes from the environment cannot be replaced or removed, which is a `409` with the code `key_from_environment`; a key that is not one (see [Provider keys](#provider-keys)) is a `400`; an unknown provider, and removing a key that is not stored, are a `404`.
+
+```json
+{"items":[{"name":"openrouter","keyName":"OPENROUTER_API_KEY","keySource":"file"}]}
 ```
 
 ### Skills
@@ -1311,7 +1331,7 @@ Cancelling a turn ends it as `interrupted`, whether it is running or still waiti
 The `error` of a failed turn has a `code` and a `message` written for the user, which can include the provider's own explanation. This is the end of a turn when there is no key (the path is shortened here):
 
 ```json
-{"turnId":"01a2463f-bf21-76bc-9577-0e8b46350dc0","status":"failed","error":{"code":"missing_api_key","message":"There is no OpenRouter API key. Add a line OPENROUTER_API_KEY=<your key> to C:\\Users\\you\\AppData\\Roaming\\enkidu\\secrets.env, or set that environment variable and restart the service."}}
+{"turnId":"01a2463f-bf21-76bc-9577-0e8b46350dc0","status":"failed","error":{"code":"missing_api_key","message":"There is no OpenRouter API key. Run \"enkidu providers add openrouter\" to store one in C:\\Users\\you\\AppData\\Roaming\\enkidu\\secrets.env, or set the environment variable OPENROUTER_API_KEY and restart the service."}}
 ```
 
 | `code` | Cause |
@@ -1345,6 +1365,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `404` | `approval_not_found` | No such approval in that conversation |
 | `404` | `image_not_found` | No such picture in that conversation |
 | `409` | `already_exists` | The space or agent to create is already there, or the new name is taken |
+| `409` | `key_from_environment` | The provider's key comes from an environment variable, which the app cannot change |
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |
 | `415` | `invalid_request` | A body not sent as `application/json` |

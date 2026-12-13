@@ -372,8 +372,34 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 
+    [Fact]
+    public async Task A_key_stored_by_providers_add_is_what_the_next_reply_is_sent_with_and_the_service_keeps_running()
+    {
+        const string key = "sk-or-v1-stored-by-the-app";
+
+        var without = await RunAsync("hello\n/exit\n", [], key: null);
+        Assert.Contains("enkidu providers add openrouter", without.Output);
+        Assert.DoesNotContain(_openRouter.Requests, request => !request.Body.Contains("You write titles", StringComparison.Ordinal));
+        var service = await FindServiceAsync(_deadline.Token);
+
+        var added = await RunAsync($"{key}\n", ["providers", "add", "openrouter", "--key-stdin"], key: null);
+        var listed = await RunAsync("", ["providers"], key: null);
+        var chat = await RunAsync("hello\n/exit\n", [], key: null);
+
+        Assert.Equal(0, added.ExitCode);
+        Assert.DoesNotContain(key, added.Output + added.Errors + listed.Output);
+        Assert.Contains("openrouter  key set in secrets.env", listed.Output);
+        Assert.Contains($"> {Reply}", chat.Output);
+        Assert.Equal($"Bearer {key}", _openRouter.Requests.Last(request => !request.Body.Contains("You write titles", StringComparison.Ordinal)).Authorization);
+        Assert.Equal(service!.ProcessId, (await FindServiceAsync(_deadline.Token))!.ProcessId);
+
+        Assert.Equal(0, (await RunAsync("", ["providers", "remove", "openrouter", "--yes"], key: null)).ExitCode);
+        Assert.Contains("no key", (await RunAsync("", ["providers"], key: null)).Output);
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string typed, string[] arguments, ProcessStartInfo? startInfo = null)
+        string typed, string[] arguments, ProcessStartInfo? startInfo = null, string? key = "test-key")
     {
         startInfo ??= EnkiduExecutable.StartInfo(arguments);
         startInfo.WorkingDirectory = Root;
@@ -381,7 +407,15 @@ public sealed class ChatTests : IAsyncLifetime
         startInfo.Environment["ENKIDU_CONFIG_DIR"] = Path.GetFileName(_home.Paths.ConfigDirectory);
         startInfo.Environment.Remove(Secrets.ApiTokenName);
         // Both set for every run, so that no test can reach the real provider with a real key.
-        startInfo.Environment[OpenRouterModel.KeyName] = "test-key";
+        if (key is null)
+        {
+            startInfo.Environment.Remove(OpenRouterModel.KeyName);
+        }
+        else
+        {
+            startInfo.Environment[OpenRouterModel.KeyName] = key;
+        }
+
         startInfo.Environment[EnkiduService.OpenRouterAddressVariable] = _openRouter.Address;
         startInfo.RedirectStandardInput = true;
         startInfo.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);

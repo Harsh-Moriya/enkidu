@@ -242,7 +242,8 @@ public static class CustomToolLibrary
         name.Length > 0
         && (char.IsAsciiLetter(name[0]) || name[0] == '_')
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
-        && name is not (Secrets.ApiTokenName or OpenRouterModel.KeyName);
+        && name != Secrets.ApiTokenName
+        && !ProviderTable.IsKeyName(name);
 
     private static string? Scalar(YamlMappingNode map, string key) =>
         map.Children.TryGetValue(key, out var node) && node is YamlScalarNode scalar ? scalar.Value?.Trim() : null;

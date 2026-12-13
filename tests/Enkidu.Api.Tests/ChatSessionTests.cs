@@ -336,7 +336,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         await ChatAsync(_host.Service.Address, "question\n");
 
-        Assert.Contains("(The reply failed. There is no OpenRouter API key. Add a line OPENROUTER_API_KEY=", _screen.Text);
+        Assert.Contains("(The reply failed. There is no OpenRouter API key. Run \"enkidu providers add openrouter\"", _screen.Text);
         Assert.Contains(_host.Paths.SecretsFile, _screen.Text);
     }
 

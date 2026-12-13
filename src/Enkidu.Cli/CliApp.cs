@@ -91,7 +91,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
+            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -148,6 +148,31 @@ public static class CliApp
             return 0;
         });
         return tools;
+    }
+
+    private static Command Providers(Installation installation)
+    {
+        var providers = new Command("providers", "List the providers that are used with a key, and whether each key is set, or set and remove them.");
+        providers.SetAction(async (_, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var output = OpenOutput();
+            foreach (var line in ProviderListing.Lines(await service.ListProvidersAsync(CancellationToken.None)).Select(TerminalText.Clean))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        ProviderCommands.Add(
+            providers,
+            installation,
+            OpenOutput,
+            new ProviderTerminal(
+                ProviderCommands.ReadPiped(Console.OpenStandardInput()),
+                Console.IsInputRedirected ? null : () => Console.ReadKey(intercept: true),
+                Console.ReadLine));
+        return providers;
     }
 
     private static Command Mcp(Installation installation)

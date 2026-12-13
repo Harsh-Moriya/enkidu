@@ -11,7 +11,9 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
 {
     public const string ApiTokenName = "ENKIDU_API_TOKEN";
 
-    private const int ShortestSecret = 8;
+    private const int ShortestSecret = ProviderTable.ShortestKey;
+
+    private static readonly Lock WriteLock = new();
 
     public string? Find(string name)
     {
@@ -55,10 +57,22 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         return token;
     }
 
+    /// <summary>Whether an environment variable holds the secret, which then wins over any line of the file.</summary>
+    public bool IsFromEnvironment(string name) => !string.IsNullOrWhiteSpace(environment(name));
+
+    /// <summary>
+    /// Stores a secret: the line that holds it is replaced, or one is added. Every other line stays as it is.
+    /// </summary>
+    /// <remarks>The caller has checked the name and the value, as neither may hold a line break.</remarks>
+    public void Set(string name, string value) => Edit(name, value);
+
+    /// <summary>Takes every line that holds the secret out of the file, and says whether there was one.</summary>
+    public bool Remove(string name) => Edit(name, null);
+
     /// <summary>The names under which secrets may be found in the environment of a program.</summary>
     public IReadOnlyList<string> Names() =>
     [
-        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(OpenRouterModel.KeyName).Distinct(),
+        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Concat(ProviderTable.All.Select(provider => provider.KeyName)).Distinct(),
     ];
 
     /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
@@ -67,7 +81,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     {
         var values = FileEntries().Select(entry => entry.Value)
             .Append(Find(ApiTokenName))
-            .Append(Find(OpenRouterModel.KeyName));
+            .Concat(ProviderTable.All.Select(provider => Find(provider.KeyName)));
         foreach (var value in values)
         {
             // A very short value is no secret, and replacing it would garble ordinary text.
@@ -95,23 +109,77 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
 
         foreach (var line in SharedFile.ReadAllText(paths.SecretsFile).Split('\n'))
         {
-            var parts = line.Split('=', 2, StringSplitOptions.TrimEntries);
-            if (parts.Length == 2)
+            if (ParseLine(line) is { } entry)
             {
-                yield return (parts[0], parts[1]);
+                yield return entry;
             }
+        }
+    }
+
+    private static (string Name, string Value)? ParseLine(string line) =>
+        line.Split('=', 2, StringSplitOptions.TrimEntries) is [var name, var value] ? (name, value) : null;
+
+    // Serialized, as two replacements at once would each start from the file as it was and one would be lost.
+    private bool Edit(string name, string? value)
+    {
+        lock (WriteLock)
+        {
+            var content = File.Exists(paths.SecretsFile) ? SharedFile.ReadAllText(paths.SecretsFile) : "";
+            var lineBreak = content.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+            var lines = content.Split('\n').Select(line => line.TrimEnd('\r')).ToList();
+            if (lines[^1].Length == 0)
+            {
+                lines.RemoveAt(lines.Count - 1);
+            }
+
+            var found = false;
+            var kept = new List<string>();
+            foreach (var line in lines)
+            {
+                if (ParseLine(line) is not { } entry || entry.Name != name)
+                {
+                    kept.Add(line);
+                    continue;
+                }
+
+                // The first line that held it takes the new value and any more are dropped, so that no old value stays behind.
+                if (!found && value is not null)
+                {
+                    kept.Add($"{name}={value}");
+                }
+
+                found = true;
+            }
+
+            if (!found && value is null)
+            {
+                return false;
+            }
+
+            if (!found)
+            {
+                kept.Add($"{name}={value}");
+            }
+
+            Write(kept.Count == 0 ? "" : string.Join(lineBreak, kept) + lineBreak);
+            return found;
         }
     }
 
     private void Append(string name, string value)
     {
-        OwnerOnlyDirectory.Create(paths.ConfigDirectory);
         var content = File.Exists(paths.SecretsFile) ? File.ReadAllText(paths.SecretsFile) : "";
         if (content.Length > 0 && !content.EndsWith('\n'))
         {
             content += "\n";
         }
 
+        Write($"{content}{name}={value}\n");
+    }
+
+    private void Write(string content)
+    {
+        OwnerOnlyDirectory.Create(paths.ConfigDirectory);
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows())
         {
@@ -124,7 +192,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         File.Delete(temporary);
         using (var writer = new StreamWriter(temporary, options))
         {
-            writer.Write($"{content}{name}={value}\n");
+            writer.Write(content);
         }
 
         File.Move(temporary, paths.SecretsFile, overwrite: true);

@@ -472,6 +472,7 @@ public sealed class EnkiduService : IAsyncDisposable
         });
         app.MapToolSchemas();
         app.MapModels(catalog, defaultModel);
+        app.MapProviders(secrets, logger);
         app.MapSkills(paths);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);

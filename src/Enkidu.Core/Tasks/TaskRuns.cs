@@ -344,6 +344,9 @@ public sealed class TaskRuns(
             return;
         }
 
+        // The user can stop the job from its chat as they can stop any turn, and a stopping service stops it too.
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        using var adopted = turns.Adopt(turnId, cancel);
         try
         {
             if (job is null)
@@ -352,9 +355,9 @@ public sealed class TaskRuns(
             }
 
             await job.RunAsync(
-                task, conversationId, turnId, Budget(task), TimeSpan.FromHours(task.HoldHours ?? DefaultHoldHours), _stopping.Token);
+                task, conversationId, turnId, Budget(task), TimeSpan.FromHours(task.HoldHours ?? DefaultHoldHours), cancel.Token);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             conversations.AbandonTurn(conversationId, turnId, TurnStatuses.Interrupted);
         }

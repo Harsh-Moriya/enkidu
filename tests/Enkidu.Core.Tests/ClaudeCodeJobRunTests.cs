@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Dapper;
 using System.Text.Json.Nodes;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
@@ -43,6 +44,28 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
 
         var run = _states.Runs(task, 10).Single();
         Assert.Equal((TaskRunStatuses.Stopped, "It was stopped before it finished."), (run.Status, run.Reason));
+        Assert.True(await Task.Run(() => ProgramGone(pid)), "The program is still running.");
+    }
+
+    [Fact]
+    public async Task A_job_stopped_from_its_chat_ends_the_program_and_holds_a_one_off_task_again()
+    {
+        var runs = Runs(() => Stub);
+        var task = Write("script: jobhang");
+        runs.Release(runs.Find("build"));
+        var pid = await ProgramStartedAsync();
+        var run = _states.Runs(task, 10).Single();
+        using (var connection = _store.Database.Open())
+        {
+            var turn = connection.ExecuteScalar<Guid>("SELECT id FROM turns WHERE conversation_id = @id", new { id = run.ConversationId });
+
+            await _turns.CancelAsync(run.ConversationId!.Value, turn);
+        }
+
+        var ended = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Stopped, "It was stopped before it finished."), (ended.Status, ended.Reason));
+        Assert.Equal(TaskStatuses.Held, _states.Statuses().GetValueOrDefault(task));
         Assert.True(await Task.Run(() => ProgramGone(pid)), "The program is still running.");
     }
 

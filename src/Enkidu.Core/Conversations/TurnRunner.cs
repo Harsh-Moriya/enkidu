@@ -135,6 +135,31 @@ public sealed class TurnRunner(
         await cancelled;
     }
 
+    /// <summary>
+    /// Lets <see cref="CancelAsync"/> end a turn that is answered outside this runner, as a task's job is: the source is
+    /// cancelled when the turn is. Ends when the returned registration is disposed.
+    /// </summary>
+    internal IDisposable Adopt(Guid turnId, CancellationTokenSource cancel)
+    {
+        lock (_gate)
+        {
+            _answering[turnId] = cancel;
+        }
+
+        return new Adoption(() =>
+        {
+            lock (_gate)
+            {
+                _answering.Remove(turnId);
+            }
+        });
+    }
+
+    private sealed class Adoption(Action end) : IDisposable
+    {
+        public void Dispose() => end();
+    }
+
     /// <summary>Interrupts running turns and waits for them to be recorded. Queued turns stay queued.</summary>
     public async Task StopAsync()
     {

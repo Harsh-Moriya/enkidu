@@ -123,11 +123,39 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
         Assert.Equal(TaskRunStatuses.Stopped, stopped.Status);
         Assert.Equal("Task runs have spent $2.40 today, which is the daily limit of $2.00, so this run was stopped.", stopped.Reason);
+        // A run that is skipped makes no chat and asks no model, which only shows once it has had time to.
+        await _runs.StopAsync();
+        Assert.Equal(1, Count("conversations"));
         Assert.Equal((TaskRunStatuses.Skipped, TaskStatuses.Held, null), (skipped.Status, Status(second), skipped.ConversationId));
         Assert.Equal("Task runs have spent $2.40 today, which is the daily limit of $2.00, so this run was not started.", skipped.Reason);
         _time.Now = DateTimeOffset.UtcNow.AddDays(1);
         _runs.Run(_runs.Find("second"));
         Assert.Equal(TaskRunStatuses.Completed, (await EndedAsync(second, expectedRuns: 2)).Status);
+    }
+
+    [Fact]
+    public async Task A_run_is_stopped_when_it_has_spent_exactly_its_limit()
+    {
+        var task = Write("costly", "Costly", "SPEND", capUsd: "0.6");
+        _runs.Release(_runs.Find("costly"));
+
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Stopped, "This run has spent $0.60, which is its limit of $0.60, so it was stopped."), (run.Status, run.Reason));
+    }
+
+    [Fact]
+    public async Task A_run_is_not_started_when_the_day_has_spent_exactly_its_limit()
+    {
+        SpendAsAnotherRun(DailyCap);
+        var task = Write("tidy", "Tidy", "Do it.");
+
+        _runs.Release(_runs.Find("tidy"));
+        var run = await EndedAsync(task);
+        await _runs.StopAsync();
+
+        Assert.Equal((TaskRunStatuses.Skipped, TaskStatuses.Held), (run.Status, Status(task)));
+        Assert.Equal(1, Count("conversations"));
     }
 
     [Fact]
@@ -806,6 +834,21 @@ public sealed class TaskRunsTests : IAsyncLifetime
     {
         using var connection = _store.Database.Open();
         return connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {table}");
+    }
+
+    // Records a call that another run made today, which is a chat of its own.
+    private void SpendAsAnotherRun(double dollars)
+    {
+        _time.Now = DateTimeOffset.UtcNow;
+        var chat = _store.Conversations.Create(spaceId: null);
+        using (var connection = _store.Database.Open())
+        {
+            connection.Execute(
+                "INSERT INTO task_runs (id, task_id, conversation_id, status, created_at) VALUES (@id, @task, @chat, 'completed', @now)",
+                new { id = Guid.CreateVersion7(), task = Guid.CreateVersion7(), chat = chat.Id, now = DateTimeOffset.UtcNow });
+        }
+
+        new UsageLog(_store.Database, TimeProvider.System).Record(chat.Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, dollars));
     }
 
     private string Status(Guid taskId) => _states.Statuses().GetValueOrDefault(taskId, TaskStatuses.Held);

@@ -403,9 +403,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await _runs.StopAsync();
 
         var all = ids.Select(id => _states.Runs(id, 1).Single()).ToList();
+        var seen = string.Join("; ", all.Select(run => $"{run.Status} {run.Reason} chat={run.ConversationId is not null} ended={run.EndedAt is not null}"));
+        Assert.True(all.Count(run => run.ConversationId is null) == 1, seen);
         var waiting = all.Single(run => run.ConversationId is null);
         Assert.Equal((TaskRunStatuses.Stopped, "The service stopped before it started."), (waiting.Status, waiting.Reason));
-        Assert.All(all, run => Assert.NotNull(run.EndedAt));
+        Assert.True(all.All(run => run.EndedAt is not null), seen);
         Assert.Equal(2, Count("conversations"));
     }
 

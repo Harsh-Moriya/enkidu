@@ -2,14 +2,14 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), or by the Claude Code program if you have it installed, and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), by OpenAI, Gemini, Mistral, Groq, xAI, DeepSeek or a local Ollama (see [other providers](#other-providers)), or by the Claude Code program if you have it installed, and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
 - Windows or Linux
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works
 - On Linux, [bubblewrap](https://github.com/containers/bubblewrap) for the [sandbox](#sandbox), recommended
-- An [OpenRouter API key](https://openrouter.ai/keys). Replies are billed to it
+- An [OpenRouter API key](https://openrouter.ai/keys), which is what the built-in models use. Replies are billed to it. A key of another provider works for its own models, see [other providers](#other-providers)
 - Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
 
 ## Build and test
@@ -758,6 +758,8 @@ caps:
   daily_usd: 5
 ```
 
+A limit can be kept only when the price of a call is known, which it is for OpenRouter and Claude models and not for those of the [other providers](#other-providers). A run with a limit of its own, or that runs while `caps.daily_usd` is set, is stopped before its first call to such a model, with the reason `The model openai:gpt-x has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped.` A run with no limit at all goes on.
+
 The limits are checked before each call to the model, so a run goes over its limit by at most one call. A run that reaches its own limit, or the day's, is recorded as `stopped` with the reason, such as `This run has spent $0.000446, which is its limit of $0.000001, so it was stopped.`, and a one-off task goes back to held. Once the day's limit is reached, any run that would start is recorded as `skipped` with the reason, until the next day begins. A change to `cap_usd` applies from the next call, and one to `config.yaml` once the service is started again.
 
 What a run spent is on the run, in `enkidu tasks runs` and as `costUsd` in the API. It is what OpenRouter charged. A Claude model reports no price, so its calls count at an estimate from the tokens at Claude's list prices, which is not what a subscription is charged. The estimate takes input that was not read from the cache as written to it, which is dearer, so it errs high. A call whose price is not known counts for nothing, so a model that reports none, and is not Claude, cannot be limited.
@@ -853,9 +855,9 @@ Two files in `logs/` mention a timeout: `logs/day2.log` and `logs/day5.log`.
 
 ## Models
 
-Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for OpenRouter and the host of the model.
+Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for the provider of the model: OpenRouter and the host it passes them to, or the provider you named in the model id.
 
-Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, and `claude` by one of the [Claude models](#claude-models). To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
+Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
 
 ```yaml
 model:
@@ -870,7 +872,7 @@ Some models reason before they answer, and the reasoning is billed as part of th
 
 ### Provider keys
 
-`enkidu providers` lists the providers that are used with a key and says for each whether the key is set, and where: in `secrets.env`, or in an environment variable, which wins over the file. Keys are stored by the service in `secrets.env`, which only you can read, and no command and no API call ever shows a key again.
+`enkidu providers` lists the providers and says for each whether its key is set, and where: in `secrets.env`, or in an environment variable, which wins over the file. A provider that needs no key says so. Keys are stored by the service in `secrets.env`, which only you can read, and no command and no API call ever shows a key again.
 
 ```
 enkidu providers                    # list
@@ -878,7 +880,32 @@ enkidu providers add openrouter     # asks for the key without showing it; asks 
 enkidu providers remove openrouter  # asks first
 ```
 
-To set a key from a script, pipe it in: `echo $KEY | enkidu providers add openrouter --key-stdin --yes` (`--yes` replaces a key that is stored already). A key set in an environment variable cannot be changed or removed with these commands; change it where it is set and restart the service. A key is 8 to 512 characters of plain ASCII, with no spaces and no quotes.
+A key is stored under the name of its provider; `enkidu providers` shows the name of each. To set a key from a script, pipe it in: `echo $KEY | enkidu providers add openrouter --key-stdin --yes` (`--yes` replaces a key that is stored already). A key set in an environment variable cannot be changed or removed with these commands; change it where it is set and restart the service. A key is 8 to 512 characters of plain ASCII, with no spaces and no quotes.
+
+### Other providers
+
+Besides OpenRouter, these providers are asked directly, over the chat API of OpenAI that all of them speak. Store the key of the one you want with `enkidu providers add <provider>`:
+
+| Provider | Model ids start | Key | Asked at |
+|---|---|---|---|
+| OpenAI | `openai:` | `OPENAI_API_KEY` | `https://api.openai.com/v1/` |
+| Gemini | `gemini:` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta/openai/` |
+| Mistral | `mistral:` | `MISTRAL_API_KEY` | `https://api.mistral.ai/v1/` |
+| Groq | `groq:` | `GROQ_API_KEY` | `https://api.groq.com/openai/v1/` |
+| xAI | `xai:` | `XAI_API_KEY` | `https://api.x.ai/v1/` |
+| DeepSeek | `deepseek:` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com/` |
+| Ollama | `ollama:` | none | `http://localhost:11434/v1/` |
+
+What to know before you use one:
+
+- **They are not yet tried against the real services.** The code is tested against stand-ins that answer as the providers' documents say they do, and `enkidu providers` says so for each. Expect to meet differences, and report them. OpenRouter is the one that has been used.
+- **Models are listed by id only**, when the provider's key is set (Ollama is listed when it is running). A provider's list says nothing of the size of a model's context, its price or whether it takes images or tools, so `enkidu models` shows none of them. Pictures are sent to every model of these providers, and the model refuses them if it cannot read them. A chat uses a model of these providers when you start it with `enkidu chat --model <provider>:<model>`, or as `model.default` in `config.yaml`. Models that do not chat, such as embeddings, speech and image makers, are left out of the list by words in their ids.
+- **The size of the context is not known**, so a long chat is summarized at a standard length, which may be too long or too short for the model.
+- **No price is known.** These providers do not say what a call cost, so `enkidu usage` shows their cost as `unknown` beside the tokens, and their calls count for nothing toward [spending limits](#spending-limits-on-runs). A run that has a limit, or that runs while the daily limit is set, is therefore stopped when its model is one of these, with the reason. A task without a limit runs on them when `caps.daily_usd` is not set.
+- **Reasoning levels are not offered**, and one is sent only if you set `model.reasoning` to a level, as `reasoning_effort` to OpenAI and Gemini and not at all to the others. A model that does not reason refuses it, so leave `model.reasoning` out if your default model is one of those.
+- **Caching is the provider's own.** Enkidu marks no part of the request for a cache, as it does for Anthropic's models on OpenRouter.
+- **Titles and summaries** are made by `model.cheap`, which is an OpenRouter model unless you change it. While the provider of `model.cheap` has no key, the model of the chat itself makes them, whatever its provider. `web_search` needs `model.cheap` on OpenRouter, as before.
+- **Where they are asked at** can be changed, to a proxy or to an Ollama on another computer, with `ENKIDU_<PROVIDER>_URL` set before the service starts, such as `ENKIDU_OLLAMA_URL=http://othercomputer:11434/v1`. The key is sent to that address.
 
 ### Claude models
 
@@ -903,7 +930,7 @@ How it works, and what to know before you use it:
 
 ### Choosing a model
 
-Each chat can use its own model and reasoning level, and keeps them when you resume it. `enkidu models` lists what OpenRouter offers, with the context length, the prices in US dollars per million tokens sent and written, and the reasoning levels the model allows:
+Each chat can use its own model and reasoning level, and keeps them when you resume it. `enkidu models` lists what OpenRouter offers, and the models of the other providers whose key is set, with the context length, the prices in US dollars per million tokens sent and written, and the reasoning levels the model allows, as far as the provider says:
 
 ```
 enkidu models                  The first 50 models
@@ -935,7 +962,7 @@ A request that meets a passing problem, such as a rate limit or a server error, 
 
 **Caching.** A reply to a long chat sends the same start again each time: the instructions, your files, the tools and the chat so far. Most OpenRouter models, such as DeepSeek's and Gemini's, keep that start in a cache by themselves and bill the repeated part at a lower price. Anthropic's models do so only when a request says where the part to keep ends, so for a model whose id starts `anthropic/` each step of a reply marks the end of the system message, which stands for the tools before it too, and the end of the last message. The next step then reads all of that from the cache and pays full price only for what is new. Nothing is set up, and the cached share is the `cached` column of [`enkidu usage`](#usage). A chat of one short message gains nothing, since the provider caches only a start of a few thousand tokens or more, and a cache entry is kept for about five minutes. Changing `ENKIDU.md`, `USER.md`, a memory or a skill, or the first message of a new day (the date is in the prompt), makes the next request pay to write the cache again. A title, a summary and a search are sent once and carry no mark, and neither does a request to any other model: Gemini's, for one, cost about five times more per call in a check with the marks than without them.
 
-To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address.
+To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address. The other providers have their own variable, `ENKIDU_<PROVIDER>_URL`; see [other providers](#other-providers).
 
 ## Usage
 
@@ -1139,10 +1166,10 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Provider keys in the API
 
-`GET /v1/providers` lists the providers that are used with a key: `name`, `keyName` (what the key is called in `secrets.env` and in the environment) and `keySource`, which is `file`, `environment` or `null` when no key is set. `PUT /v1/providers/{name}/key` with `{"key": "..."}` stores a key, replacing the one in `secrets.env`, and `DELETE` removes it; both answer with the provider as `GET` lists it. A key is never returned. A key that comes from the environment cannot be replaced or removed, which is a `409` with the code `key_from_environment`; a key that is not one (see [Provider keys](#provider-keys)) is a `400`; an unknown provider, and removing a key that is not stored, are a `404`.
+`GET /v1/providers` lists the providers: `name`, `keyName` (what the key is called in `secrets.env` and in the environment; `null` for one that needs none), `keySource`, which is `file`, `environment` or `null` when no key is set, and `untried`, which is `true` for the providers that Enkidu has been tried against only through a stand-in. `PUT /v1/providers/{name}/key` with `{"key": "..."}` stores a key, replacing the one in `secrets.env`, and `DELETE` removes it; both answer with the provider as `GET` lists it. A key is never returned. A key that comes from the environment cannot be replaced or removed, which is a `409` with the code `key_from_environment`; a key that is not one (see [Provider keys](#provider-keys)), and a key for a provider that needs none, are a `400`; an unknown provider, and removing a key that is not stored, are a `404`.
 
 ```json
-{"items":[{"name":"openrouter","keyName":"OPENROUTER_API_KEY","keySource":"file"}]}
+{"items":[{"name":"openrouter","keyName":"OPENROUTER_API_KEY","keySource":null,"untried":false},{"name":"openai","keyName":"OPENAI_API_KEY","keySource":"file","untried":true},{"name":"gemini","keyName":"GEMINI_API_KEY","keySource":null,"untried":true},{"name":"mistral","keyName":"MISTRAL_API_KEY","keySource":null,"untried":true},{"name":"groq","keyName":"GROQ_API_KEY","keySource":null,"untried":true},{"name":"xai","keyName":"XAI_API_KEY","keySource":null,"untried":true},{"name":"deepseek","keyName":"DEEPSEEK_API_KEY","keySource":null,"untried":true},{"name":"ollama","keyName":null,"keySource":null,"untried":true}]}
 ```
 
 ### Skills

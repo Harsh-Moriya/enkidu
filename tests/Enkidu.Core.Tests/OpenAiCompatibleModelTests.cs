@@ -264,6 +264,38 @@ public sealed class OpenAiCompatibleModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_page_of_a_gateway_that_is_not_JSON_is_a_passing_failure_that_is_asked_again()
+    {
+        _stub.Refuses(HttpStatusCode.BadGateway, "<html>bad gateway</html>", contentType: "text/html");
+        _stub.Streams(Hello, Done, "[DONE]");
+
+        var outputs = await ReplyAsync(Question);
+
+        Assert.Equal(2, _stub.Requests.Count);
+        Assert.IsType<ReplyEnd>(outputs[^1]);
+    }
+
+    [Fact]
+    public async Task Calls_that_all_say_they_are_the_first_are_told_apart_by_their_ids_and_one_without_an_id_is_given_one()
+    {
+        _stub.Streams(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"read_file","arguments":"{\"x\":1}"}}]}}]}""",
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"b","function":{"name":"shell","arguments":"{\"y\":2}"}}]},"finish_reason":"tool_calls"}]}""",
+            "[DONE]");
+        _stub.Streams(
+            """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"","function":{"name":"read_file","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}""",
+            "[DONE]");
+
+        var told = await ReplyAsync(Question);
+        var unnamed = await ReplyAsync(Question);
+
+        Assert.Equal(
+            [new ToolCall("a", "read_file", """{"x":1}"""), new ToolCall("b", "shell", """{"y":2}""")],
+            told.OfType<ReplyToolCall>().Select(call => call.Call));
+        Assert.Equal(new ToolCall("call_1", "read_file", "{}"), Assert.Single(unnamed.OfType<ReplyToolCall>()).Call);
+    }
+
+    [Fact]
     public async Task A_failure_that_keeps_happening_is_reported_after_four_attempts()
     {
         for (var attempt = 0; attempt < 4; attempt++)

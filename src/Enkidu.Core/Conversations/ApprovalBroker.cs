@@ -20,11 +20,22 @@ public enum ApprovalOutcome
 /// <summary>Decides whether a tool call may go ahead, asking the user and waiting when their policy says to.</summary>
 /// <param name="conversations">Where the questions and answers are stored.</param>
 /// <param name="policy">What the user's policy says about a tool for a turn's agent and space, as it stands now.</param>
-public sealed class ApprovalBroker(ConversationStore conversations, Func<string, TurnScope, Ruling> policy)
+/// <param name="time">The clock the wait limit is measured on.</param>
+/// <param name="limit">How long a question may wait, given the chat a person started that it belongs to; null waits as long as it takes.</param>
+public sealed class ApprovalBroker(
+    ConversationStore conversations, Func<string, TurnScope, Ruling> policy, TimeProvider time, Func<Guid, TimeSpan?> limit)
 {
+    /// <summary>What the model is told when a question was not answered in time.</summary>
+    internal const string NobodyAnswered = "Nobody answered in time, so this call was declined.";
+
+    private const string Declined = "The user declined this call.";
+
     private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<bool> Answer, bool CanGrant)> _waiting = new();
 
-    /// <summary>Waits as long as it takes for an answer, if one is needed.</summary>
+    /// <summary>Whether the question is still waiting in this service for an answer.</summary>
+    public bool IsWaiting(Guid approvalId) => _waiting.ContainsKey(approvalId);
+
+    /// <summary>Waits for an answer, if one is needed, for as long as the question's limit allows, which may be as long as it takes.</summary>
     /// <returns>Null when the call may go ahead, otherwise why not, written for the model.</returns>
     /// <exception cref="ModelException">The policy cannot be read, so the turn cannot go on.</exception>
     public async Task<string?> PermitAsync(
@@ -42,6 +53,7 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
             return null;
         }
 
+        var wait = limit(conversations.RootOf(conversationId, turnId));
         var approvalId = Guid.CreateVersion7();
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Listed before anyone can hear of it, so that even the quickest answer finds it.
@@ -56,7 +68,20 @@ public sealed class ApprovalBroker(ConversationStore conversations, Func<string,
                 {
                     CanGrant = !intent.AskEvenIfGranted,
                 });
-            return await answer.Task.WaitAsync(cancellationToken) ? null : "The user declined this call.";
+            if (wait is null)
+            {
+                return await answer.Task.WaitAsync(cancellationToken) ? null : Declined;
+            }
+
+            try
+            {
+                return await answer.Task.WaitAsync(wait.Value, time, cancellationToken) ? null : Declined;
+            }
+            catch (TimeoutException)
+            {
+                // An answer that came as the time ran out has been recorded, and its result is about to be set.
+                return conversations.ExpireApproval(approvalId) ? NobodyAnswered : await answer.Task ? null : Declined;
+            }
         }
         finally
         {

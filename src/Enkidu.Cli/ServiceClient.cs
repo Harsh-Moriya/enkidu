@@ -171,6 +171,14 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.TaskActionResult, cancellationToken))!;
     }
 
+    /// <summary>The questions about calls that are waiting for an answer, in every chat.</summary>
+    public async Task<PendingApprovalList> ListPendingApprovalsAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync($"{ApiV1.Approvals}?pending", cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.PendingApprovalList, cancellationToken))!;
+    }
+
     /// <summary>A task's runs, newest first.</summary>
     /// <exception cref="ServiceException">There is no such task.</exception>
     public async Task<TaskRunList> ListTaskRunsAsync(string name, CancellationToken cancellationToken)

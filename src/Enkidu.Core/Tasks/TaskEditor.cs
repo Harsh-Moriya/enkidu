@@ -18,7 +18,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
     // Two changes at once could both find a name free, or each write over what the other made of a file.
     private static readonly Lock Changing = new();
 
-    private static readonly string[] Removable = ["agent", "cron", "at", "timezone", "catch_up"];
+    private static readonly string[] Removable = ["agent", "cron", "at", "timezone", "catch_up", "hold_hours"];
 
     /// <summary>Told of a task that was made released, so that one with no time is started at once.</summary>
     public Action<Guid>? Released { get; set; }
@@ -232,6 +232,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
             ("at", change.At),
             ("timezone", change.TimeZone),
             ("catch_up", change.CatchUp),
+            ("hold_hours", change.HoldHours),
         ];
         return fields.Where(field => field.Value is not null).Select(field => (field.Key, field.Value!));
     }

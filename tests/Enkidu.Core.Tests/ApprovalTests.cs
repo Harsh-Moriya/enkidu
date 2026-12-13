@@ -64,6 +64,68 @@ public sealed class ApprovalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_question_nobody_answers_within_its_limit_is_declined_and_the_turn_goes_on()
+    {
+        var asked = new List<Guid>();
+        var id = Conversations.Create(spaceId: null).Id;
+        _store.ApprovalLimit = root =>
+        {
+            asked.Add(root);
+            return TimeSpan.FromMilliseconds(150);
+        };
+        var runner = Runner(new ListedModel([Act("call-1"), End], Says("Done.")));
+
+        var turn = Post(runner, id);
+        var question = await UntilAskedAsync(id);
+        var events = await _store.UntilEndOfAsync(id, turn);
+        var late = Approvals.Answer(id, question.ApprovalId, ApprovalAnswers.Yes);
+
+        Assert.Equal([id], asked);
+        Assert.Equal(new ApprovalResolvedData(question.ApprovalId, turn, ApprovalStatuses.Expired, ForChat: false), Resolved(events));
+        var result = TemporaryStore.Data<ToolCompletedData>(events.Single(e => e.Type == EventTypes.ToolCompleted));
+        Assert.Equal((true, "Nobody answered in time, so this call was declined."), (result.Failed, result.Content));
+        Assert.Equal(TurnStatuses.Completed, TemporaryStore.Data<TurnCompletedData>(events[^1]).Status);
+        Assert.Equal(ApprovalOutcome.AlreadyResolved, late);
+        Assert.Empty(_ran);
+        Assert.False(Approvals.IsWaiting(question.ApprovalId));
+    }
+
+    [Fact]
+    public async Task A_question_answered_within_its_limit_is_not_declined()
+    {
+        _store.ApprovalLimit = _ => TimeSpan.FromMinutes(10);
+        var runner = Runner(new ListedModel([Act("call-1"), End], Says("Done.")));
+        var id = Conversations.Create(spaceId: null).Id;
+        var turn = Post(runner, id);
+        var question = await UntilAskedAsync(id);
+        var waiting = Approvals.IsWaiting(question.ApprovalId);
+        var listed = Conversations.PendingApprovals().Select(row => row.ApprovalId).ToArray();
+
+        Approvals.Answer(id, question.ApprovalId, ApprovalAnswers.Yes);
+        var events = await _store.UntilEndOfAsync(id, turn);
+
+        Assert.True(waiting);
+        Assert.Equal([question.ApprovalId], listed);
+        Assert.Equal(ApprovalStatuses.Approved, Resolved(events).Status);
+        Assert.Single(_ran);
+        Assert.Empty(Conversations.PendingApprovals());
+    }
+
+    [Fact]
+    public async Task An_approval_that_was_answered_is_not_expired_afterwards_and_one_that_is_unknown_is_not_either()
+    {
+        var runner = Runner(new ListedModel([Act("call-1"), End], Says("Done.")));
+        var id = Conversations.Create(spaceId: null).Id;
+        Post(runner, id);
+        var question = await UntilAskedAsync(id);
+
+        Approvals.Answer(id, question.ApprovalId, ApprovalAnswers.No);
+
+        Assert.False(Conversations.ExpireApproval(question.ApprovalId));
+        Assert.False(Conversations.ExpireApproval(Guid.CreateVersion7()));
+    }
+
+    [Fact]
     public async Task A_tool_allowed_for_the_chat_is_not_asked_about_there_again()
     {
         var model = new ListedModel([Act("call-1"), Act("call-2"), End], Says("Done."), [Act("call-3"), End], Says("Done."));

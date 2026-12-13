@@ -55,7 +55,11 @@ internal sealed class TemporaryStore : IDisposable
     /// <summary>What the policy says; every tool is allowed unless a test changes it.</summary>
     public Func<string, ToolRule> Rule { get; set; } = _ => ToolRule.Allow;
 
-    public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(Conversations, (tool, _) => new Ruling(Rule(tool), "policies/default.yaml"));
+    /// <summary>How long a question may wait, given the chat a person started; null waits as long as it takes.</summary>
+    public Func<Guid, TimeSpan?> ApprovalLimit { get; set; } = _ => null;
+
+    public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(
+        Conversations, (tool, _) => new Ruling(Rule(tool), "policies/default.yaml"), TimeProvider.System, root => ApprovalLimit(root));
 
     /// <summary>A loop over this store whose system prompt names the working folder.</summary>
     public AgentLoop Agent(IChatModel model, params Tool[] tools) => Agent(model, null, tools);

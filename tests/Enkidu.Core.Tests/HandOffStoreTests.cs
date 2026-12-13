@@ -37,6 +37,17 @@ public sealed class HandOffStoreTests : IDisposable
     }
 
     [Fact]
+    public void The_chat_a_person_started_is_found_from_work_handed_on_however_far_down_it_is()
+    {
+        var root = Conversations.Create(spaceId: null).Id;
+        var rootTurn = Conversations.PostMessage(root, "ask")!.TurnId;
+        var (child, childTurn) = Conversations.HandOver(root, rootTurn, "call-1", null, null, null, null, "Do it.");
+        var (grandchild, grandchildTurn) = Conversations.HandOver(child, childTurn, "call-1", null, null, null, null, "Do part.");
+
+        Assert.Equal((root, root, root), (Conversations.RootOf(root, rootTurn), Conversations.RootOf(child, childTurn), Conversations.RootOf(grandchild, grandchildTurn)));
+    }
+
+    [Fact]
     public void A_message_sent_to_the_linked_chat_afterwards_was_asked_by_a_person()
     {
         var root = Conversations.Create(spaceId: null).Id;

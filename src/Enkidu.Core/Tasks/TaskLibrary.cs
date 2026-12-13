@@ -28,6 +28,7 @@ public enum CatchUp
 /// <param name="TimeZone">The time zone of <paramref name="Cron"/> or <paramref name="At"/>; null is the machine's own.</param>
 /// <param name="CatchUp">What a recurring task does about missed runs.</param>
 /// <param name="Space">The name of the space the task belongs to; null for one that works everywhere.</param>
+/// <param name="HoldHours">How many hours a run of the task waits for an answer about a call it needs approval for; null is <see cref="TaskRuns.DefaultHoldHours"/>.</param>
 public sealed record TaskDefinition(
     Guid Id,
     string Name,
@@ -38,7 +39,8 @@ public sealed record TaskDefinition(
     DateTime? At,
     string? TimeZone,
     CatchUp CatchUp,
-    string? Space = null)
+    string? Space = null,
+    double? HoldHours = null)
 {
     public bool IsRecurring => Cron is not null;
 
@@ -62,6 +64,9 @@ public static class TaskLibrary
     private const string Extension = ".md";
 
     private const int LongestTitle = 200;
+
+    /// <summary>The most hours a run may be told to wait for an answer: thirty days.</summary>
+    internal const int LongestHold = 720;
 
     // Adding an id rewrites a file, which two scans at once must not both do.
     private static readonly Lock Scanning = new();
@@ -184,7 +189,8 @@ public static class TaskLibrary
             ParseAt(front.At),
             front.Timezone,
             front.CatchUp == "skip" ? CatchUp.Skip : CatchUp.Once,
-            space), null);
+            space,
+            front.HoldHours), null);
     }
 
     private static string? Check(string name, TaskFront? front, string prompt)
@@ -222,6 +228,11 @@ public static class TaskLibrary
         if (front.Agent is not null && string.IsNullOrWhiteSpace(front.Agent))
         {
             return "The agent is blank. Leave it out to let the lead agent choose.";
+        }
+
+        if (front.HoldHours is { } hours && !(hours > 0 && hours <= LongestHold))
+        {
+            return $"The hold_hours must be more than 0 and at most {LongestHold}: the hours a run waits for an answer.";
         }
 
         return CheckTiming(front);
@@ -277,5 +288,7 @@ public static class TaskLibrary
         public string? Timezone { get; set; }
 
         public string? CatchUp { get; set; }
+
+        public double? HoldHours { get; set; }
     }
 }

@@ -71,6 +71,8 @@ public sealed record TaskRunInfo(
 /// <param name="CatchUp">once or skip, for a recurring task: what to do about runs missed while the service was not running.</param>
 /// <param name="NextDue">When it would next run if it were released; null for a task with no time, a one-off whose time has passed and a task that is done.</param>
 /// <param name="LastRun">The newest run, if there has been one.</param>
+/// <param name="HoldHours">The hours a run waits for an answer about a call that needs approval; null is the default, 12.</param>
+/// <param name="WaitingApprovals">How many questions about calls in the task's runs are waiting for an answer.</param>
 public sealed record TaskInfo(
     Guid Id,
     string Name,
@@ -85,7 +87,9 @@ public sealed record TaskInfo(
     string? TimeZone,
     string? CatchUp,
     DateTimeOffset? NextDue,
-    TaskRunInfo? LastRun);
+    TaskRunInfo? LastRun,
+    double? HoldHours = null,
+    int WaitingApprovals = 0);
 
 /// <summary>What is wrong with a task file. The task is left out of the list, unless the reason says its fault is ignored.</summary>
 /// <param name="Name">The task's name, <c>space:name</c> for a space's.</param>
@@ -107,6 +111,7 @@ public sealed record TaskList(IReadOnlyList<TaskInfo> Items, IReadOnlyList<TaskP
 /// <param name="At">The date and time of a one-off timed task, <c>yyyy-MM-ddTHH:mm</c> in the task's time zone.</param>
 /// <param name="TimeZone">The time zone of <paramref name="Cron"/> or <paramref name="At"/>, such as <c>Europe/London</c>.</param>
 /// <param name="CatchUp">once or skip, for a recurring task.</param>
+/// <param name="HoldHours">The hours a run waits for an answer about a call that needs approval, more than 0 and at most 720.</param>
 /// <param name="Unset">Fields to take out of the file, by the names the file gives them, such as <c>catch_up</c>.</param>
 /// <param name="Released">When making a task: whether it starts released. It starts held when this is not true.</param>
 public sealed record TaskChange(
@@ -118,6 +123,7 @@ public sealed record TaskChange(
     string? At = null,
     string? TimeZone = null,
     string? CatchUp = null,
+    double? HoldHours = null,
     IReadOnlyList<string>? Unset = null,
     bool? Released = null);
 
@@ -128,3 +134,17 @@ public sealed record TaskActionResult(string Message, IReadOnlyList<Guid> Runs);
 
 /// <param name="Items">The task's runs, newest first.</param>
 public sealed record TaskRunList(IReadOnlyList<TaskRunInfo> Items);
+
+/// <summary>A question about a call that is waiting for an answer.</summary>
+/// <param name="ApprovalId">What was asked.</param>
+/// <param name="ConversationId">The chat to answer it in: the one a person started, or the run's chat when the call is in work handed on.</param>
+/// <param name="Tool">The tool that wants to be called.</param>
+/// <param name="Summary">What the user is asked to allow.</param>
+/// <param name="AskedAt">When it was asked.</param>
+/// <param name="ExpiresAt">When the call is declined if nobody has answered; null when it waits as long as it takes.</param>
+/// <param name="Task">The task whose run asked, <c>space:name</c> for a space's; null for a chat that is not a task's run.</param>
+public sealed record PendingApproval(
+    Guid ApprovalId, Guid ConversationId, string Tool, string Summary, DateTimeOffset AskedAt, DateTimeOffset? ExpiresAt, string? Task);
+
+/// <param name="Items">The questions waiting, oldest first.</param>
+public sealed record PendingApprovalList(IReadOnlyList<PendingApproval> Items);

@@ -13,8 +13,17 @@ namespace Enkidu.Service;
 internal static class TaskEndpoints
 {
     public static void MapTasks(
-        this WebApplication app, EnkiduPaths paths, TaskStore store, TaskEditor editor, TaskRuns runs, TimeProvider time)
+        this WebApplication app,
+        EnkiduPaths paths,
+        TaskStore store,
+        TaskEditor editor,
+        TaskRuns runs,
+        WaitingApprovals waiting,
+        TimeProvider time)
     {
+        app.MapGet(ApiV1.Approvals, IResult (HttpRequest request) => !request.Query.ContainsKey("pending")
+            ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "Only the questions that are waiting can be listed: add ?pending.")
+            : TypedResults.Json(new PendingApprovalList(waiting.List()), ContractsJsonContext.Default.PendingApprovalList));
         app.MapPost(ApiV1.ReleaseAllTasks, IResult (Guid? spaceId) =>
         {
             var space = SpaceLibrary.Find(paths, spaceId);
@@ -60,6 +69,7 @@ internal static class TaskEndpoints
             var statuses = store.Statuses();
             var lastRuns = store.LastRuns();
             var now = time.GetUtcNow();
+            var asking = waiting.List().Where(question => question.Task is not null).GroupBy(question => question.Task!).ToDictionary(group => group.Key, group => group.Count());
             var items = scan.Tasks
                 .Select(task =>
                 {
@@ -78,7 +88,9 @@ internal static class TaskEndpoints
                         task.TimeZone,
                         task.IsRecurring ? task.CatchUp.ToString().ToLowerInvariant() : null,
                         status == TaskStatuses.Done ? null : TaskTiming.NextDue(task, now, time.LocalTimeZone),
-                        lastRuns.GetValueOrDefault(task.Id));
+                        lastRuns.GetValueOrDefault(task.Id),
+                        task.HoldHours,
+                        asking.GetValueOrDefault(task.QualifiedName));
                 })
                 .OrderBy(item => item.Name, StringComparer.Ordinal)
                 .ToList();

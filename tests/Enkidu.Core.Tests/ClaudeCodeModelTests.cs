@@ -27,8 +27,8 @@ public sealed class ClaudeCodeModelTests : IDisposable
         Assert.Equal(["Hello", " world"], outputs.OfType<ReplyText>().Select(piece => piece.Text));
         var end = Assert.IsType<ReplyEnd>(outputs[^1]);
         Assert.Equal("stop", end.FinishReason);
-        // Input is what was sent and what was read from or written to the cache; no price is claimed.
-        Assert.Equal(new ModelUsage(60, 5, null, 30), end.Usage);
+        // Input is what was sent and what was read from or written to the cache; no price is claimed, only a list-price estimate.
+        Assert.Equal(new ModelUsage(60, 5, null, 30, 6.55e-6), end.Usage);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(30), "The program lingers for a minute, and Enkidu must not wait for it.");
         await AssertStoppedAsync(Record()["pid"]!.GetValue<int>());
     }
@@ -123,7 +123,7 @@ public sealed class ClaudeCodeModelTests : IDisposable
         // The calls come before the end, as with every provider.
         Assert.IsType<ReplyEnd>(outputs[^1]);
         Assert.Equal("tool_calls", ((ReplyEnd)outputs[^1]).FinishReason);
-        Assert.Equal(new ModelUsage(60, 5, null, 30), ((ReplyEnd)outputs[^1]).Usage);
+        Assert.Equal(new ModelUsage(60, 5, null, 30, 6.55e-6), ((ReplyEnd)outputs[^1]).Usage);
     }
 
     [Theory]

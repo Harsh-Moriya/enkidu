@@ -18,6 +18,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="canHandOver">Says whether a turn has anyone to hand work to, without which it is not offered the tool; null never offers it.</param>
 /// <param name="customTools">Makes the user's own tools for a turn, as they are now; null offers none.</param>
 /// <param name="sandbox">Says how a turn's programs are confined; null runs them as they are.</param>
+/// <param name="spendStop">Says, for a chat, why no more calls to the model may be made for it, or null when they may; null never stops one.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
@@ -30,7 +31,8 @@ public sealed class AgentLoop(
     UsageLog? usage = null,
     Func<TurnScope, bool>? canHandOver = null,
     Func<TurnScope, IReadOnlyList<Tool>>? customTools = null,
-    Func<TurnScope, SandboxRule>? sandbox = null)
+    Func<TurnScope, SandboxRule>? sandbox = null,
+    Func<Guid, string?>? spendStop = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -109,6 +111,12 @@ public sealed class AgentLoop(
         var cannotShrink = compactor is null;
         for (var step = 1; ; step++)
         {
+            // Asked before each call, so that a run is over its limit by at most one call.
+            if (spendStop?.Invoke(conversationId) is { } stopped)
+            {
+                throw new ModelException(TurnErrorCodes.SpendingLimit, stopped);
+            }
+
             var definitions = tools.DefinitionsFor(offered, custom);
             if (!cannotShrink)
             {

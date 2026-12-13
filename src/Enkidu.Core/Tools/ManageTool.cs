@@ -55,6 +55,7 @@ public static class ManageTool
                 "at": { "type": "string", "description": "A task: yyyy-MM-ddTHH:mm in its time zone, to run once at that time." },
                 "timezone": { "type": "string", "description": "A task: the time zone of cron or at, such as Europe/London. Leave out for this computer's." },
                 "catch_up": { "type": "string", "enum": ["once", "skip"], "description": "A recurring task: whether to run once for times missed while off, or skip them." },
+                "cap_usd": { "type": "number", "description": "A task: the most a run may spend, in dollars, before it is stopped. Leave out for no limit of its own." },
                 "hold_hours": { "type": "number", "description": "A task: the hours a run waits for the user to answer a question about a call, before it is declined. Leave out for 12." },
                 "released": { "type": "boolean", "description": "For create of a task: true only if the user asked for it to run. Otherwise leave out and it is held." },
                 "unset": { "type": "array", "items": { "type": "string" }, "description": "For edit: fields to take out of the file." }
@@ -154,6 +155,7 @@ public static class ManageTool
             TimeZone: Given(arguments, "timezone"),
             CatchUp: Given(arguments, "catch_up"),
             HoldHours: Number(arguments, "hold_hours"),
+            CapUsd: Number(arguments, "cap_usd"),
             Unset: Listed(arguments, "unset") is { Count: > 0 } unset ? unset : null,
             Released: arguments.TryGetProperty("released", out var released) ? released.ValueKind switch
             {

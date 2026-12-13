@@ -11,6 +11,7 @@ namespace Enkidu.Core;
 /// <param name="ClaudePath">Where the <c>claude</c> executable is, when it is not found on its own.</param>
 /// <param name="ClaudeModels">Names of Claude models to offer besides the built-in ones.</param>
 /// <param name="Sandbox">How programs run for the model are confined; the defaults when null.</param>
+/// <param name="DailyCapUsd">The most all task runs may spend in a local day, in dollars; null for no limit.</param>
 public sealed record EnkiduConfig(
     int ServicePort,
     string DefaultModel,
@@ -18,7 +19,8 @@ public sealed record EnkiduConfig(
     string? Reasoning,
     string? ClaudePath = null,
     IReadOnlyList<string>? ClaudeModels = null,
-    SandboxSettings? Sandbox = null)
+    SandboxSettings? Sandbox = null,
+    double? DailyCapUsd = null)
 {
     public const int DefaultServicePort = 47318;
 
@@ -42,6 +44,11 @@ public sealed record EnkiduConfig(
             throw new InvalidDataException($"model.reasoning in {paths.ConfigFile} must be off or default, not \"{reasoning}\".");
         }
 
+        if (document?.Caps?.DailyUsd is <= 0)
+        {
+            throw new InvalidDataException($"caps.daily_usd in {paths.ConfigFile} must be more than 0, not {document.Caps.DailyUsd}.");
+        }
+
         return new EnkiduConfig(
             port,
             ModelId("model.default", document?.Model?.Default ?? BuiltInDefaultModel, paths),
@@ -49,7 +56,8 @@ public sealed record EnkiduConfig(
             reasoning,
             document?.Claude?.Path,
             ClaudeModelNames(document?.Claude?.Models, paths),
-            SandboxOf(document?.Sandbox, paths));
+            SandboxOf(document?.Sandbox, paths),
+            document?.Caps?.DailyUsd);
     }
 
     /// <summary>Whether a model is asked to answer without reasoning first.</summary>
@@ -119,6 +127,13 @@ public sealed record EnkiduConfig(
         public ClaudeSection? Claude { get; set; }
 
         public SandboxSection? Sandbox { get; set; }
+
+        public CapsSection? Caps { get; set; }
+    }
+
+    private sealed class CapsSection
+    {
+        public double? DailyUsd { get; set; }
     }
 
     private sealed class ServiceSection

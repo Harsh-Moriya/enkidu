@@ -58,6 +58,9 @@ internal sealed class TemporaryStore : IDisposable
     /// <summary>How long a question may wait, given the chat a person started; null waits as long as it takes.</summary>
     public Func<Guid, TimeSpan?> ApprovalLimit { get; set; } = _ => null;
 
+    /// <summary>Says why a chat may not be answered any more; null lets every chat be.</summary>
+    public Func<Guid, string?>? SpendStop { get; set; }
+
     public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(
         Conversations, (tool, _) => new Ruling(Rule(tool), "policies/default.yaml"), TimeProvider.System, root => ApprovalLimit(root));
 
@@ -76,7 +79,8 @@ internal sealed class TemporaryStore : IDisposable
         ScopeFor,
         new UsageLog(Database, TimeProvider.System),
         CanHandOver,
-        CustomTools);
+        CustomTools,
+        spendStop: conversationId => SpendStop?.Invoke(conversationId));
 
     public IReadOnlyList<ConversationEvent> EventsOf(Guid conversationId, string type) =>
         [.. Events.Read(conversationId, 0).Where(entry => entry.Type == type)];

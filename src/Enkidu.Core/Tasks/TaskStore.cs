@@ -1,5 +1,6 @@
 using Dapper;
 using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
 using Enkidu.Core.Storage;
 
 namespace Enkidu.Core.Tasks;
@@ -122,11 +123,12 @@ public sealed class TaskStore(Database database, TimeProvider time)
             .. connection
                 .Query<RunRow>(
                     """
-                    SELECT id, task_id, conversation_id, due_at, status, reason, created_at, started_at, ended_at
-                    FROM task_runs WHERE task_id = @taskId ORDER BY created_at DESC, id DESC LIMIT @most
+                    SELECT r.id, r.task_id, r.conversation_id, r.due_at, r.status, r.reason, r.created_at, r.started_at, r.ended_at,
+                           (SELECT SUM(COALESCE(u.cost_usd, u.list_cost_usd)) FROM usage u WHERE u.run_id = r.id) AS CostUsd
+                    FROM task_runs r WHERE r.task_id = @taskId ORDER BY r.created_at DESC, r.id DESC LIMIT @most
                     """,
                     new { taskId, most })
-                .Select(row => new TaskRunInfo(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt)),
+                .Select(row => new TaskRunInfo(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt, row.CostUsd)),
         ];
     }
 
@@ -165,6 +167,15 @@ public sealed class TaskStore(Database database, TimeProvider time)
             : null;
     }
 
+    /// <summary>The run a chat belongs to, whether it is the run's own chat or work handed on from it; null for any other chat.</summary>
+    public (Guid RunId, Guid TaskId)? RunOfChat(Guid conversationId)
+    {
+        using var connection = database.Open();
+        var run = connection.QuerySingleOrDefault<RunOfRow>(
+            $"SELECT r.id AS RunId, r.task_id AS TaskId FROM task_runs r WHERE r.id = ({UsageLog.RunOfChatSql})", new { ConversationId = conversationId });
+        return run is null ? null : (run.RunId, run.TaskId);
+    }
+
     /// <summary>The newest run of each task that has had one.</summary>
     public IReadOnlyDictionary<Guid, TaskRunInfo> LastRuns()
     {
@@ -172,15 +183,16 @@ public sealed class TaskStore(Database database, TimeProvider time)
         return connection
             .Query<RunRow>(
                 """
-                SELECT id, task_id, conversation_id, due_at, status, reason, created_at, started_at, ended_at
+                SELECT id, task_id, conversation_id, due_at, status, reason, created_at, started_at, ended_at,
+                       (SELECT SUM(COALESCE(u.cost_usd, u.list_cost_usd)) FROM usage u WHERE u.run_id = ranked.id) AS CostUsd
                 FROM (
                   SELECT *, ROW_NUMBER() OVER (PARTITION BY task_id ORDER BY created_at DESC, id DESC) AS position
-                  FROM task_runs)
+                  FROM task_runs) ranked
                 WHERE position = 1
                 """)
             .ToDictionary(
                 row => row.TaskId,
-                row => new TaskRunInfo(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt));
+                row => new TaskRunInfo(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt, row.CostUsd));
     }
 
     private sealed class StateRow
@@ -188,6 +200,13 @@ public sealed class TaskStore(Database database, TimeProvider time)
         public Guid TaskId { get; set; }
 
         public string Status { get; set; } = "";
+    }
+
+    private sealed class RunOfRow
+    {
+        public Guid RunId { get; set; }
+
+        public Guid TaskId { get; set; }
     }
 
     private sealed class ReleasedRow
@@ -218,5 +237,7 @@ public sealed class TaskStore(Database database, TimeProvider time)
         public DateTimeOffset? StartedAt { get; set; }
 
         public DateTimeOffset? EndedAt { get; set; }
+
+        public double? CostUsd { get; set; }
     }
 }

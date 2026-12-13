@@ -29,6 +29,7 @@ public enum CatchUp
 /// <param name="CatchUp">What a recurring task does about missed runs.</param>
 /// <param name="Space">The name of the space the task belongs to; null for one that works everywhere.</param>
 /// <param name="HoldHours">How many hours a run of the task waits for an answer about a call it needs approval for; null is <see cref="TaskRuns.DefaultHoldHours"/>.</param>
+/// <param name="CapUsd">The most a run of the task may spend, in dollars; null for no limit of its own.</param>
 public sealed record TaskDefinition(
     Guid Id,
     string Name,
@@ -40,7 +41,8 @@ public sealed record TaskDefinition(
     string? TimeZone,
     CatchUp CatchUp,
     string? Space = null,
-    double? HoldHours = null)
+    double? HoldHours = null,
+    double? CapUsd = null)
 {
     public bool IsRecurring => Cron is not null;
 
@@ -67,6 +69,8 @@ public static class TaskLibrary
 
     /// <summary>The most hours a run may be told to wait for an answer: thirty days.</summary>
     internal const int LongestHold = 720;
+
+    internal const int LargestCap = 100_000;
 
     // Adding an id rewrites a file, which two scans at once must not both do.
     private static readonly Lock Scanning = new();
@@ -190,7 +194,8 @@ public static class TaskLibrary
             front.Timezone,
             front.CatchUp == "skip" ? CatchUp.Skip : CatchUp.Once,
             space,
-            front.HoldHours), null);
+            front.HoldHours,
+            front.CapUsd), null);
     }
 
     private static string? Check(string name, TaskFront? front, string prompt)
@@ -233,6 +238,11 @@ public static class TaskLibrary
         if (front.HoldHours is { } hours && !(hours > 0 && hours <= LongestHold))
         {
             return $"The hold_hours must be more than 0 and at most {LongestHold}: the hours a run waits for an answer.";
+        }
+
+        if (front.CapUsd is { } cap && !(cap > 0 && cap <= LargestCap))
+        {
+            return $"The cap_usd must be more than 0 and at most {LargestCap}: the most a run may spend, in dollars.";
         }
 
         return CheckTiming(front);
@@ -290,5 +300,7 @@ public static class TaskLibrary
         public string? CatchUp { get; set; }
 
         public double? HoldHours { get; set; }
+
+        public double? CapUsd { get; set; }
     }
 }

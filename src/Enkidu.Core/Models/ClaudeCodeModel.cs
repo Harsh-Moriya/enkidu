@@ -92,7 +92,7 @@ public sealed class ClaudeCodeModel(
                                 break;
                             case "message_delta":
                                 stopReason = Str(streamed["delta"]?["stop_reason"]) ?? stopReason;
-                                usage = Usage(streamed["usage"]) ?? usage;
+                                usage = Usage(streamed["usage"], request.Model) ?? usage;
                                 break;
                             case "message_stop":
                                 ended = true;
@@ -313,13 +313,18 @@ public sealed class ClaudeCodeModel(
         }
     }
 
-    private static ModelUsage? Usage(JsonNode? usage) => usage is JsonObject counted
-        ? new ModelUsage(
-            Count(counted, "input_tokens") + Count(counted, "cache_creation_input_tokens") + Count(counted, "cache_read_input_tokens"),
-            Count(counted, "output_tokens"),
-            null,
-            counted["cache_read_input_tokens"] is null ? null : Count(counted, "cache_read_input_tokens"))
-        : null;
+    private static ModelUsage? Usage(JsonNode? usage, string model)
+    {
+        if (usage is not JsonObject counted)
+        {
+            return null;
+        }
+
+        var input = Count(counted, "input_tokens") + Count(counted, "cache_creation_input_tokens") + Count(counted, "cache_read_input_tokens");
+        var output = Count(counted, "output_tokens");
+        long? cached = counted["cache_read_input_tokens"] is null ? null : Count(counted, "cache_read_input_tokens");
+        return new ModelUsage(input, output, null, cached, ClaudeListPrices.Estimate(model, input, output, cached));
+    }
 
     private static long Count(JsonObject counted, string name) => counted[name] is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0;
 

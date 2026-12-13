@@ -81,6 +81,7 @@ public sealed class TaskEditorTests : IDisposable
     [InlineData("report", """{"Title":"T","Prompt":"Do.","CatchUp":"once"}""", "invalid_request", "applies only to a recurring task")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","HoldHours":0}""", "invalid_request", "hold_hours must be more than 0")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","HoldHours":1000}""", "invalid_request", "hold_hours must be more than 0")]
+    [InlineData("report", """{"Title":"T","Prompt":"Do.","CapUsd":0}""", "invalid_request", "cap_usd must be more than 0")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Cron":"0 8 * * *","TimeZone":"Nowhere/Land"}""", "invalid_request", "not a time zone")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Unset":["title"]}""", "invalid_request", "title cannot be unset")]
     [InlineData("report", """{"Title":"T","Prompt":"Do.","Cron":"0 8 * * *","Unset":["cron"]}""", "invalid_request", "cron cannot be set and unset at once")]
@@ -229,12 +230,13 @@ public sealed class TaskEditorTests : IDisposable
     [InlineData("catch_up")]
     [InlineData("timezone")]
     [InlineData("hold_hours")]
-    [InlineData("agent,timezone,catch_up,hold_hours")]
+    [InlineData("cap_usd")]
+    [InlineData("agent,timezone,catch_up,hold_hours,cap_usd")]
     public void A_setting_is_taken_out_of_the_file_and_the_rest_stays(string unset)
     {
         Agent("researcher");
-        Create("report", new(Title: "Report", Prompt: "Do.", Agent: "researcher", Cron: "0 9 * * 1", TimeZone: "Europe/London", CatchUp: "once", HoldHours: 6));
-        var all = new[] { "agent", "timezone", "catch_up", "hold_hours" };
+        Create("report", new(Title: "Report", Prompt: "Do.", Agent: "researcher", Cron: "0 9 * * 1", TimeZone: "Europe/London", CatchUp: "once", HoldHours: 6, CapUsd: 2.5));
+        var all = new[] { "agent", "timezone", "catch_up", "hold_hours", "cap_usd" };
 
         _editor.Make(editor => editor.Edit("report", new(Unset: unset.Split(','))));
 
@@ -263,7 +265,7 @@ public sealed class TaskEditorTests : IDisposable
 
         var refused = Assert.Throws<TeamException>(() => _editor.Edit("report", new(Unset: ["title"])));
 
-        Assert.Equal("title cannot be unset. What can: agent, cron, at, timezone, catch_up, hold_hours.", refused.Message);
+        Assert.Equal("title cannot be unset. What can: agent, cron, at, timezone, catch_up, hold_hours, cap_usd.", refused.Message);
     }
 
     [Fact]

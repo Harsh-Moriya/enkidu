@@ -15,6 +15,8 @@ namespace Enkidu.Core.Tasks;
 /// <param name="store">Where the state of tasks and their runs are kept.</param>
 /// <param name="conversations">Where the chat of a run is made.</param>
 /// <param name="turns">Answers the chat.</param>
+/// <param name="usage">What the calls of runs cost.</param>
+/// <param name="dailyCapUsd">The most all runs may spend in a local day, in dollars; null for no limit.</param>
 /// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
 public sealed class TaskRuns(
@@ -22,6 +24,8 @@ public sealed class TaskRuns(
     TaskStore store,
     ConversationStore conversations,
     TurnRunner turns,
+    UsageLog usage,
+    double? dailyCapUsd,
     TimeProvider time,
     Action<Guid, Exception> failed)
 {
@@ -35,6 +39,9 @@ public sealed class TaskRuns(
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _gate = new();
     private readonly HashSet<Task> _following = [];
+
+    // Runs that a limit stopped, with the reason, until their turn is seen to have ended.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> _limited = new();
 
     /// <summary>Finds a task by its name, <c>space:name</c> for a task of a space.</summary>
     /// <exception cref="TeamException">There is no such task.</exception>
@@ -135,6 +142,51 @@ public sealed class TaskRuns(
             ? TimeSpan.FromHours(TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId)?.HoldHours ?? DefaultHoldHours)
             : null;
 
+    /// <summary>
+    /// Why no more calls to the model may be made for a chat, or null when they may: the chat is that of a run, or work
+    /// handed on from it, and the run or the day has spent what it may.
+    /// </summary>
+    public string? SpendStop(Guid conversationId)
+    {
+        if (store.RunOfChat(conversationId) is not { } run)
+        {
+            return null;
+        }
+
+        var task = TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(listed => listed.Id == run.TaskId);
+        var stop = RunLimit(task, run.RunId) ?? DayLimit("so this run was stopped");
+        if (stop is not null)
+        {
+            _limited[run.RunId] = stop;
+        }
+
+        return stop;
+    }
+
+    private string? RunLimit(TaskDefinition? task, Guid runId)
+    {
+        if (task?.CapUsd is not { } cap)
+        {
+            return null;
+        }
+
+        var spent = usage.RunSpend(runId);
+        return spent >= cap ? $"This run has spent {Money(spent)}, which is its limit of {Money(cap)}, so it was stopped." : null;
+    }
+
+    private string? DayLimit(string consequence)
+    {
+        if (dailyCapUsd is not { } cap)
+        {
+            return null;
+        }
+
+        var spent = usage.RunsSpendOnDayOf(time.GetUtcNow());
+        return spent >= cap ? $"Task runs have spent {Money(spent)} today, which is the daily limit of {Money(cap)}, {consequence}." : null;
+    }
+
+    private static string Money(double dollars) => $"${dollars.ToString("0.00####", System.Globalization.CultureInfo.InvariantCulture)}";
+
     /// <summary>Starts the run of a timed task that is due, recording the time it was due. An earlier run still going makes it skipped.</summary>
     public void StartDue(TaskDefinition task, DateTimeOffset dueAt) => Start(task, dueAt);
 
@@ -221,6 +273,13 @@ public sealed class TaskRuns(
 
     private async Task RunAsync(TaskDefinition task, Guid runId)
     {
+        // A limit reached today leaves the run unmade, and a one-off task goes back to held to be released when the day is new.
+        if (DayLimit("so this run was not started") is { } reached)
+        {
+            store.EndRun(runId, task.Id, TaskRunStatuses.Skipped, reached, AfterFailure(task));
+            return;
+        }
+
         var begun = Begin(task, out var conversationId, out var turnId);
         if (begun is not null)
         {
@@ -245,6 +304,9 @@ public sealed class TaskRuns(
                         : $"{unanswered} {(unanswered == 1 ? "call was" : "calls were")} declined because nobody answered in time.",
                     task.IsRecurring ? null : TaskStatuses.Done);
                 break;
+            case TurnStatuses.Failed when _limited.TryRemove(runId, out var limit):
+                store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, limit, AfterFailure(task));
+                break;
             case TurnStatuses.Failed:
                 store.EndRun(runId, task.Id, TaskRunStatuses.Failed, error ?? "The agent could not finish.", AfterFailure(task));
                 break;
@@ -258,6 +320,9 @@ public sealed class TaskRuns(
                 store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, error ?? "It was stopped before it finished.", AfterFailure(task));
                 break;
         }
+
+        // A limit noted for a run that ended some other way is of no use now.
+        _limited.TryRemove(runId, out _);
     }
 
     // A one-off task that failed or was stopped is held again, so that the user releases it when ready. A recurring one tries again at its next time.

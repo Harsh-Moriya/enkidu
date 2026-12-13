@@ -78,6 +78,27 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Empty(loaded.ReadOnly!);
     }
 
+    [Fact]
+    public void The_daily_limit_on_task_runs_is_off_until_the_settings_name_one()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        var untouched = EnkiduConfig.Load(_home.Paths).DailyCapUsd;
+        File.WriteAllText(_home.Paths.ConfigFile, "caps:\n  daily_usd: 2.5\n");
+
+        Assert.Equal((null, 2.5), (untouched, EnkiduConfig.Load(_home.Paths).DailyCapUsd));
+    }
+
+    [Theory]
+    [InlineData("caps:\n  daily_usd: 0\n")]
+    [InlineData("caps:\n  daily_usd: -3\n")]
+    public void A_daily_limit_that_is_not_more_than_nothing_is_refused(string yaml)
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, yaml);
+
+        Assert.Contains("caps.daily_usd", Assert.Throws<InvalidDataException>(() => EnkiduConfig.Load(_home.Paths)).Message);
+    }
+
     [Theory]
     [InlineData("sandbox:\n  mode: strict\n", "sandbox.mode")]
     [InlineData("sandbox:\n  read_only: [node]\n", "sandbox.read_only")]

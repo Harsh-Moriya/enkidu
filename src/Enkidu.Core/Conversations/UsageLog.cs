@@ -12,12 +12,46 @@ public sealed class UsageLog(Database database, TimeProvider time)
     // A reply is written in the same transaction as the message, so this is also run by the conversation store. The
     // model is the turn's when none is given.
     internal const string InsertSql =
-        """
-        INSERT INTO usage (id, conversation_id, turn_id, agent_id, purpose, model, input_tokens, output_tokens, cached_tokens, cost_usd, created_at)
+        $"""
+        INSERT INTO usage (id, conversation_id, turn_id, agent_id, purpose, model, input_tokens, output_tokens, cached_tokens, cost_usd, list_cost_usd, run_id, created_at)
         VALUES (
           @Id, @ConversationId, @TurnId, (SELECT agent_id FROM conversations WHERE id = @ConversationId), @Purpose,
-          COALESCE(@Model, (SELECT model FROM turns WHERE id = @TurnId), ''), @InputTokens, @OutputTokens, @CachedTokens, @CostUsd, @Now)
+          COALESCE(@Model, (SELECT model FROM turns WHERE id = @TurnId), ''), @InputTokens, @OutputTokens, @CachedTokens, @CostUsd, @ListCostUsd,
+          ({RunOfChatSql}), @Now)
         """;
+
+    /// <summary>
+    /// The run whose chat a chat is, or is handed work from, at any depth; null when no run is behind it. Needs
+    /// <c>@ConversationId</c>.
+    /// </summary>
+    internal const string RunOfChatSql =
+        """
+        WITH RECURSIVE up(id) AS (
+          SELECT @ConversationId
+          UNION ALL
+          SELECT c.parent_id FROM conversations c JOIN up ON c.id = up.id WHERE c.parent_id IS NOT NULL
+        )
+        SELECT r.id FROM task_runs r JOIN up ON r.conversation_id = up.id LIMIT 1
+        """;
+
+    /// <summary>The part of a call's price that counts against a limit: what the provider charged, or else the list price.</summary>
+    private const string Price = "COALESCE(u.cost_usd, u.list_cost_usd)";
+
+    /// <summary>What the calls of a run cost so far. A call with no price known counts for nothing.</summary>
+    public double RunSpend(Guid runId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<double>($"SELECT COALESCE(SUM({Price}), 0) FROM usage u WHERE u.run_id = @runId", new { runId });
+    }
+
+    /// <summary>What the calls of all task runs cost on the local day that <paramref name="now"/> falls in.</summary>
+    public double RunsSpendOnDayOf(DateTimeOffset now)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<double>(
+            $"SELECT COALESCE(SUM({Price}), 0) FROM usage u WHERE u.run_id IS NOT NULL AND {LocalDay} = strftime('%Y-%m-%d', @now, 'localtime')",
+            new { now });
+    }
 
     private const string LocalDay = "strftime('%Y-%m-%d', u.created_at, 'localtime')";
 
@@ -40,6 +74,7 @@ public sealed class UsageLog(Database database, TimeProvider time)
         usage.OutputTokens,
         usage.CachedTokens,
         usage.CostUsd,
+        usage.ListCostUsd,
         Now = now,
     };
 

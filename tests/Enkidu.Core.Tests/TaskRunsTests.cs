@@ -27,7 +27,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     {
         _states = new TaskStore(_store.Database, _time);
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
-        _store.Rule = _ => ToolRule.Ask;
+        _store.Rule = name => name == "act" ? ToolRule.Ask : ToolRule.Allow;
         var act = new Tool(
             new ToolDefinition("act", "Acts.", JsonElement.Parse("""{"type":"object"}""")),
             (_, _) => new ToolIntent("Act", MustAsk: false, AskEvenIfGranted: false),
@@ -36,11 +36,19 @@ public sealed class TaskRunsTests : IAsyncLifetime
                 _acted.Add("act");
                 return Task.FromResult<ToolOutput>("acted");
             });
-        _turns = new TurnRunner(_store.Conversations, _store.Agent(_model, act), "test:default", _ => { }, scopes: _store.ScopeFor);
-        _runs = new TaskRuns(_store.Paths, _states, _store.Conversations, _turns, _time, (_, error) => _broken.Add(error));
+        var work = new Tool(
+            new ToolDefinition("work", "Works.", JsonElement.Parse("""{"type":"object"}""")),
+            (_, _) => new ToolIntent("Work", MustAsk: false, AskEvenIfGranted: false),
+            (_, _, _) => Task.FromResult<ToolOutput>("worked"));
+        _turns = new TurnRunner(_store.Conversations, _store.Agent(_model, act, work), "test:default", _ => { }, scopes: _store.ScopeFor);
+        _runs = new TaskRuns(
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error));
+        _store.SpendStop = conversationId => _runs.SpendStop(conversationId);
         _store.ApprovalLimit = root => _runs.WaitLimit(root);
         _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs);
     }
+
+    private const double DailyCap = 2;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -73,6 +81,93 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Contains("nobody is watching", message);
         Assert.Contains("Hand this to the agent in your team", message);
         Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
+    }
+
+    [Fact]
+    public async Task A_run_that_has_spent_what_its_task_allows_is_stopped_and_a_one_off_task_is_held_again()
+    {
+        var task = Write("costly", "Costly", "SPEND", capUsd: "1");
+        _runs.Release(_runs.Find("costly"));
+
+        var run = await EndedAsync(task);
+
+        // Each step costs 0.60, and the limit is seen before the third.
+        Assert.Equal((TaskRunStatuses.Stopped, TaskStatuses.Held), (run.Status, Status(task)));
+        Assert.Equal("This run has spent $1.20, which is its limit of $1.00, so it was stopped.", run.Reason);
+        Assert.Equal(1.2, run.CostUsd!.Value, precision: 6);
+    }
+
+    [Fact]
+    public async Task A_run_under_its_limit_is_left_to_finish_and_its_cost_is_on_the_run()
+    {
+        var task = Write("costly", "Costly", "SPEND ONCE", capUsd: "1");
+        _runs.Release(_runs.Find("costly"));
+
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+        Assert.Equal(0.6, run.CostUsd!.Value, precision: 6);
+    }
+
+    [Fact]
+    public async Task The_daily_limit_stops_the_run_that_reaches_it_and_keeps_the_next_from_starting_until_the_day_is_new()
+    {
+        _time.Now = DateTimeOffset.UtcNow;
+        var first = Write("first", "First", "SPEND");
+        _runs.Release(_runs.Find("first"));
+        var stopped = await EndedAsync(first);
+
+        var second = Write("second", "Second", "Do it.");
+        _runs.Release(_runs.Find("second"));
+        var skipped = await EndedAsync(second);
+
+        Assert.Equal(TaskRunStatuses.Stopped, stopped.Status);
+        Assert.Equal("Task runs have spent $2.40 today, which is the daily limit of $2.00, so this run was stopped.", stopped.Reason);
+        // A run that is skipped makes no chat and asks no model, which only shows once it has had time to.
+        await _runs.StopAsync();
+        Assert.Equal(1, Count("conversations"));
+        Assert.Equal((TaskRunStatuses.Skipped, TaskStatuses.Held, null), (skipped.Status, Status(second), skipped.ConversationId));
+        Assert.Equal("Task runs have spent $2.40 today, which is the daily limit of $2.00, so this run was not started.", skipped.Reason);
+        _time.Now = DateTimeOffset.UtcNow.AddDays(1);
+        _runs.Run(_runs.Find("second"));
+        Assert.Equal(TaskRunStatuses.Completed, (await EndedAsync(second, expectedRuns: 2)).Status);
+    }
+
+    [Fact]
+    public async Task A_run_is_stopped_when_it_has_spent_exactly_its_limit()
+    {
+        var task = Write("costly", "Costly", "SPEND", capUsd: "0.6");
+        _runs.Release(_runs.Find("costly"));
+
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Stopped, "This run has spent $0.60, which is its limit of $0.60, so it was stopped."), (run.Status, run.Reason));
+    }
+
+    [Fact]
+    public async Task A_run_is_not_started_when_the_day_has_spent_exactly_its_limit()
+    {
+        SpendAsAnotherRun(DailyCap);
+        var task = Write("tidy", "Tidy", "Do it.");
+
+        _runs.Release(_runs.Find("tidy"));
+        var run = await EndedAsync(task);
+        await _runs.StopAsync();
+
+        Assert.Equal((TaskRunStatuses.Skipped, TaskStatuses.Held), (run.Status, Status(task)));
+        Assert.Equal(1, Count("conversations"));
+    }
+
+    [Fact]
+    public async Task A_chat_of_the_users_own_is_not_stopped_by_a_limit_on_runs()
+    {
+        _time.Now = DateTimeOffset.UtcNow;
+        var first = Write("first", "First", "SPEND");
+        _runs.Release(_runs.Find("first"));
+        await EndedAsync(first);
+        var chat = _store.Conversations.Create(spaceId: null);
+
+        Assert.Null(_runs.SpendStop(chat.Id));
     }
 
     [Fact]
@@ -741,6 +836,21 @@ public sealed class TaskRunsTests : IAsyncLifetime
         return connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {table}");
     }
 
+    // Records a call that another run made today, which is a chat of its own.
+    private void SpendAsAnotherRun(double dollars)
+    {
+        _time.Now = DateTimeOffset.UtcNow;
+        var chat = _store.Conversations.Create(spaceId: null);
+        using (var connection = _store.Database.Open())
+        {
+            connection.Execute(
+                "INSERT INTO task_runs (id, task_id, conversation_id, status, created_at) VALUES (@id, @task, @chat, 'completed', @now)",
+                new { id = Guid.CreateVersion7(), task = Guid.CreateVersion7(), chat = chat.Id, now = DateTimeOffset.UtcNow });
+        }
+
+        new UsageLog(_store.Database, TimeProvider.System).Record(chat.Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, dollars));
+    }
+
     private string Status(Guid taskId) => _states.Statuses().GetValueOrDefault(taskId, TaskStatuses.Held);
 
     private string Said(Guid conversationId)
@@ -765,7 +875,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     private Guid Write(
-        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null, Guid? id = null, string? holdHours = null)
+        string name, string title, string prompt, string? agent = null, string? cron = null, string? at = null, string? space = null, string? catchUp = null, Guid? id = null, string? holdHours = null, string? capUsd = null)
     {
         var folder = space is null ? _store.Paths.TasksDirectory : _store.Paths.TasksDirectoryOf(space);
         Directory.CreateDirectory(folder);
@@ -776,7 +886,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
             cron is null ? "" : $"cron: \"{cron}\"\n",
             at is null ? "" : $"at: {at}\n",
             catchUp is null ? "" : $"catch_up: {catchUp}\n",
-            holdHours is null ? "" : $"hold_hours: {holdHours}\n");
+            holdHours is null ? "" : $"hold_hours: {holdHours}\n",
+            capUsd is null ? "" : $"cap_usd: {capUsd}\n");
         File.WriteAllText(Path.Combine(folder, $"{name}.md"), $"---\n{front}---\n{prompt}\n");
         return id.Value;
     }
@@ -857,6 +968,22 @@ public sealed class TaskRunsTests : IAsyncLifetime
             {
                 yield return new ReplyToolCall(new ToolCall("call-1", "act", "{}"));
                 yield return new ReplyEnd("tool_calls", null);
+                yield break;
+            }
+
+            // Each step costs 0.60 and asks for another, until a limit stops it. ONCE ends it after one.
+            if (said.Contains("SPEND", StringComparison.Ordinal))
+            {
+                var steps = request.Messages.Count(message => message.ToolCallId is not null);
+                if (said.Contains("ONCE", StringComparison.Ordinal) && steps > 0)
+                {
+                    yield return new ReplyText("Done.");
+                    yield return new ReplyEnd("stop", new ModelUsage(1, 1, 0));
+                    yield break;
+                }
+
+                yield return new ReplyToolCall(new ToolCall($"call-{steps}", "work", "{}"));
+                yield return new ReplyEnd("tool_calls", new ModelUsage(1, 1, 0.6));
                 yield break;
             }
 

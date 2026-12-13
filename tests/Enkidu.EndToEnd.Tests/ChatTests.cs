@@ -245,7 +245,7 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Contains("Released the task weekly. It next runs at ", timed.Output);
         Assert.Contains("Held the task weekly.", held.Output);
         Assert.Equal(0, ran.ExitCode);
-        Assert.Matches(@"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d  completed  chat [0-9a-f-]{36}\r?$", runs);
+        Assert.Matches(@"(?m)^\d{4}-\d\d-\d\d \d\d:\d\d  completed(?:  spent \$[0-9.]+)?  chat [0-9a-f-]{36}\r?$", runs);
         Assert.Equal(1, missing.ExitCode);
         Assert.Contains("There is no task named nobody.", missing.Errors);
         Assert.Contains("weekly  held  cron 0 9 * * 1", listed.Output);

@@ -29,6 +29,56 @@ public sealed class UsageLogTests : IDisposable
     }
 
     [Fact]
+    public void What_a_run_spent_is_what_was_charged_or_else_the_list_price_and_includes_work_handed_on_from_its_chat()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        var child = _store.Conversations.Create(spaceId: null);
+        var run = LinkRun(chat.Id);
+        using (var connection = _store.Database.Open())
+        {
+            connection.Execute("UPDATE conversations SET parent_id = @parent WHERE id = @child", new { parent = chat.Id, child = child.Id });
+        }
+
+        Log.Record(chat.Id, turnId: null, UsagePurposes.Reply, "claude:haiku", new ModelUsage(10, 1, 0.25));
+        Log.Record(child.Id, turnId: null, UsagePurposes.Reply, "claude:haiku", new ModelUsage(10, 1, null, ListCostUsd: 0.5));
+        Log.Record(child.Id, turnId: null, UsagePurposes.Reply, "other:model", new ModelUsage(10, 1, null));
+        // A chat that no run is behind belongs to no run.
+        Log.Record(_store.Conversations.Create(spaceId: null).Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(10, 1, 9));
+        using (var connection = _store.Database.Open())
+        {
+            connection.Execute("DELETE FROM conversations WHERE id = @id", new { id = child.Id });
+        }
+
+        Assert.Equal(0.75, Log.RunSpend(run), precision: 6);
+    }
+
+    [Fact]
+    public void What_all_runs_spent_in_a_day_leaves_out_other_days_and_chats_no_run_is_behind()
+    {
+        var chat = _store.Conversations.Create(spaceId: null);
+        LinkRun(chat.Id);
+        var other = _store.Conversations.Create(spaceId: null);
+        Log.Record(chat.Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, 1.5));
+        Log.Record(other.Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, 7));
+        _time.Set(_time.GetUtcNow().AddDays(1));
+        Log.Record(chat.Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, 2));
+
+        Assert.Equal(
+            (2.0, 1.5),
+            (Log.RunsSpendOnDayOf(_time.GetUtcNow()), Log.RunsSpendOnDayOf(_time.GetUtcNow().AddDays(-1))));
+    }
+
+    private Guid LinkRun(Guid conversationId)
+    {
+        var run = Guid.CreateVersion7();
+        using var connection = _store.Database.Open();
+        connection.Execute(
+            "INSERT INTO task_runs (id, task_id, conversation_id, status, created_at) VALUES (@run, @task, @conversationId, 'running', @now)",
+            new { run, task = Guid.CreateVersion7(), conversationId, now = _time.GetUtcNow() });
+        return run;
+    }
+
+    [Fact]
     public void A_reply_step_is_recorded_with_the_turns_model_in_the_same_write_as_the_reply()
     {
         var chat = _store.Conversations.Create(spaceId: null);

@@ -329,17 +329,20 @@ public sealed class KnowledgeTests : IDisposable
             with);
     }
 
-    [Fact]
-    public void A_folder_names_at_most_ten_documents_and_says_how_many_more_there_are()
+    [Theory]
+    [InlineData(10, "n01, n02, n03, n04, n05, n06, n07, n08, n09, n10")]
+    [InlineData(11, "n01, n02, n03, n04, n05, n06, n07, n08, n09, n10, and 1 more")]
+    [InlineData(12, "n01, n02, n03, n04, n05, n06, n07, n08, n09, n10, and 2 more")]
+    public void A_folder_names_at_most_ten_documents_and_says_how_many_more_there_are(int count, string named)
     {
-        for (var number = 1; number <= 12; number++)
+        for (var number = 1; number <= count; number++)
         {
             Document($"notes/n{number:00}", "---\ndescription: d\n---\nBody");
         }
 
         var prompt = SystemPrompt.Build(_home.Paths, TimeProvider.System, null);
 
-        Assert.Contains("\n- notes/: n01, n02, n03, n04, n05, n06, n07, n08, n09, n10, and 2 more\n", prompt);
+        Assert.Contains($"\n- notes/: {named}\n", prompt);
     }
 
     [Fact]

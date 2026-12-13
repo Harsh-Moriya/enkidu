@@ -43,9 +43,10 @@ public sealed class AnthropicModelTests : IDisposable
         var end = Assert.IsType<ReplyEnd>(outputs[^1]);
         Assert.Equal(new ReplyText("ok"), outputs[0]);
         Assert.Equal("stop", end.FinishReason);
-        Assert.Equal(new ModelUsage(1120, 7, null, 1000, end.Usage!.ListCostUsd), end.Usage);
-        // 20 at 2, 100 written at 2.5 and 1000 read at 0.10 a million, and 7 written at 10.
-        Assert.Equal((20 * 2 + 100 * 2.5 + 1000 * 0.10 + 7 * 10) / 1_000_000, end.Usage.ListCostUsd!.Value, 12);
+        Assert.Equal((1120, 7, 1000, null), (end.Usage!.InputTokens, end.Usage.OutputTokens, end.Usage.CachedTokens, end.Usage.ListCostUsd));
+        // 20 at 2, 100 written at 2.5 and 1000 read at 0.10 a million, and 7 written at 10. The cost is what the list says it is,
+        // since nobody else says it, and is counted as what was charged.
+        Assert.Equal((20 * 2 + 100 * 2.5 + 1000 * 0.10 + 7 * 10) / 1_000_000, end.Usage.CostUsd!.Value, 12);
         var (request, body) = Assert.Single(_stub.Requests);
         Assert.Equal("https://stub.test/v1/messages", request.RequestUri!.AbsoluteUri);
         Assert.Equal(Key, Assert.Single(request.Headers.GetValues("x-api-key")));
@@ -63,7 +64,7 @@ public sealed class AnthropicModelTests : IDisposable
 
         var outputs = await ReplyAsync(Question() with { Model = "claude-something-new" });
 
-        Assert.Null(Assert.IsType<ReplyEnd>(outputs[^1]).Usage!.ListCostUsd);
+        Assert.Null(Assert.IsType<ReplyEnd>(outputs[^1]).Usage!.CostUsd);
     }
 
     [Fact]
@@ -138,7 +139,7 @@ public sealed class AnthropicModelTests : IDisposable
     }
 
     [Fact]
-    public async Task The_answers_to_a_reply_s_calls_are_one_message_with_images_inside_and_ids_Anthropic_accepts()
+    public async Task The_answers_to_a_reply_s_calls_are_one_message_with_images_inside()
     {
         _stub.Streams(Text());
         var image = new ModelImage("image/png", 3, () => [1, 2, 3]);
@@ -147,10 +148,10 @@ public sealed class AnthropicModelTests : IDisposable
             new ModelMessage(MessageRoles.User, "look") { Images = [image] },
             new ModelMessage(MessageRoles.Assistant, "On it.")
             {
-                ToolCalls = [new ToolCall("call.1", "shot", "not json"), new ToolCall("call:2", "read", """{"a":1}""")],
+                ToolCalls = [new ToolCall("call_1", "shot", "not json"), new ToolCall("call_2", "read", """{"a":1}""")],
             },
-            new ModelMessage(MessageRoles.Tool, "Here.") { ToolCallId = "call.1", Images = [image] },
-            new ModelMessage(MessageRoles.Tool, "") { ToolCallId = "call:2" },
+            new ModelMessage(MessageRoles.Tool, "Here.") { ToolCallId = "call_1", Images = [image] },
+            new ModelMessage(MessageRoles.Tool, "") { ToolCallId = "call_2" },
         };
 
         await ReplyAsync(Question() with { Messages = messages });
@@ -166,6 +167,77 @@ public sealed class AnthropicModelTests : IDisposable
             ]
             """,
             JsonNode.Parse(Assert.Single(_stub.Requests).Body)!["messages"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task A_reply_that_has_said_why_it_stopped_is_not_lost_to_a_connection_that_fails_before_the_end()
+    {
+        _stub.Streams(new StalledStream(StubHttp.Events(Text()[..5]), new IOException("reset")));
+
+        var outputs = await ReplyAsync(Question());
+
+        Assert.Equal(new ReplyText("ok"), outputs[0]);
+        Assert.Equal("stop", Assert.IsType<ReplyEnd>(outputs[^1]).FinishReason);
+        Assert.Single(_stub.Requests);
+    }
+
+    [Fact]
+    public async Task Text_of_nothing_but_white_space_is_not_sent_for_the_API_refuses_it()
+    {
+        _stub.Streams(Text());
+        var messages = new[]
+        {
+            new ModelMessage(MessageRoles.User, "hi"),
+            new ModelMessage(MessageRoles.Assistant, "\n\n") { ToolCalls = [new ToolCall("toolu_1", "read", "{}")] },
+            new ModelMessage(MessageRoles.Tool, "  ") { ToolCallId = "toolu_1" },
+        };
+
+        await ReplyAsync(Question() with { Messages = messages });
+
+        AssertJson(
+            """
+            [{"role":"user","content":[{"type":"text","text":"hi"}]},
+             {"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"read","input":{}}]},
+             {"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1"}]}]
+            """,
+            JsonNode.Parse(Assert.Single(_stub.Requests).Body)!["messages"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Two_ids_that_differ_only_in_the_characters_that_are_changed_stay_two()
+    {
+        _stub.Streams(Text());
+        var messages = new[]
+        {
+            new ModelMessage(MessageRoles.User, "hi"),
+            new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [new ToolCall("a.1", "read", "{}"), new ToolCall("a:1", "read", "{}")] },
+            new ModelMessage(MessageRoles.Tool, "one") { ToolCallId = "a.1" },
+            new ModelMessage(MessageRoles.Tool, "two") { ToolCallId = "a:1" },
+        };
+
+        await ReplyAsync(Question() with { Messages = messages });
+
+        var sent = JsonNode.Parse(Assert.Single(_stub.Requests).Body)!["messages"]!.AsArray();
+        var called = sent[1]!["content"]!.AsArray().Select(part => (string)part!["id"]!).ToList();
+        var answered = sent[2]!["content"]!.AsArray().Select(part => (string)part!["tool_use_id"]!).ToList();
+        Assert.Equal(2, called.Distinct().Count());
+        Assert.Equal(called, answered);
+        Assert.All(called, id => Assert.Matches("^a_1_[0-9A-F]{6}$", id));
+    }
+
+    [Theory]
+    [InlineData("billing_error", TurnErrorCodes.InsufficientCredit)]
+    [InlineData("request_too_large", TurnErrorCodes.RequestRejected)]
+    public async Task An_error_that_comes_in_the_middle_of_a_reply_is_reported_by_what_it_is(string type, string code)
+    {
+        _stub.Streams(
+            """{"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}""",
+            """{"type":"error","error":{"type":"TYPE","message":"no"}}""".Replace("TYPE", type));
+
+        var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question()));
+
+        Assert.Equal(code, failure.Code);
+        Assert.Single(_stub.Requests);
     }
 
     [Fact]

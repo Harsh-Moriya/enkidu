@@ -42,13 +42,16 @@ public sealed class TaskRunsTests : IAsyncLifetime
             (_, _, _) => Task.FromResult<ToolOutput>("worked"));
         _turns = new TurnRunner(_store.Conversations, _store.Agent(_model, act, work), "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
-            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error));
-        _store.SpendStop = conversationId => _runs.SpendStop(conversationId);
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
+            knowsPrice: Priced);
+        _store.SpendStop = (conversationId, modelId) => _runs.SpendStop(conversationId, modelId);
         _store.ApprovalLimit = root => _runs.WaitLimit(root);
         _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs);
     }
 
     private const double DailyCap = 2;
+
+    private static bool Priced(string model) => !model.StartsWith("unpriced:", StringComparison.Ordinal);
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -152,7 +155,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var run = await EndedAsync(task);
 
         Assert.Equal(TaskRunStatuses.Stopped, run.Status);
-        Assert.Null(_runs.SpendStop(run.ConversationId!.Value));
+        Assert.Null(_runs.SpendStop(run.ConversationId!.Value, "test:default"));
     }
 
     [Fact]
@@ -187,6 +190,53 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Equal(1, Count("conversations"));
     }
 
+    [Theory]
+    [InlineData("0.5", true)]
+    [InlineData(null, false)]
+    public async Task A_limit_cannot_be_kept_with_a_model_whose_price_is_not_known_but_a_run_without_one_goes_on(string? capUsd, bool taskLimited)
+    {
+        _model.Close();
+        var task = Write("tidy", "Tidy up", "HOLD", capUsd: capUsd);
+        _runs.Release(_runs.Find("tidy"));
+        await _model.EnteredAsync(1);
+        var chat = _states.Runs(task, 1).Single().ConversationId!.Value;
+        var withoutDailyLimit = new TaskRuns(
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), null, _time, (_, error) => _broken.Add(error),
+            knowsPrice: Priced);
+
+        // The daily limit is what holds a run that has none of its own.
+        var stopped = _runs.SpendStop(chat, "unpriced:model");
+        var stoppedByTheTask = withoutDailyLimit.SpendStop(chat, "unpriced:model");
+        var priced = _runs.SpendStop(chat, "test:default");
+
+        Assert.Equal(
+            "The model unpriced:model has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped. "
+            + "Give the run a model whose price is known, or take away the limit of the task and the daily limit.",
+            stopped);
+        Assert.Equal(taskLimited, stoppedByTheTask is not null);
+        Assert.Null(priced);
+        Assert.Null(new TaskRuns(
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), null, _time, (_, error) => _broken.Add(error))
+            .SpendStop(chat, "unpriced:model"));
+        _model.Open();
+        await EndedAsync(task);
+    }
+
+    [Fact]
+    public async Task A_run_by_a_model_whose_price_is_not_known_is_stopped_with_the_reason_before_the_model_is_asked_while_a_limit_applies()
+    {
+        Agent("frugal", model: "unpriced:model");
+        var task = Write("tidy", "Tidy up", "Do it.", agent: "frugal", capUsd: "1");
+        _runs.Release(_runs.Find("tidy"));
+
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Stopped, run.Status);
+        Assert.Contains("The model unpriced:model has no known price", run.Reason);
+        Assert.Equal(TaskStatuses.Held, Status(task));
+        Assert.Equal(0, _model.InFlight);
+    }
+
     [Fact]
     public async Task A_chat_of_the_users_own_is_not_stopped_by_a_limit_on_runs()
     {
@@ -196,7 +246,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await EndedAsync(first);
         var chat = _store.Conversations.Create(spaceId: null);
 
-        Assert.Null(_runs.SpendStop(chat.Id));
+        Assert.Null(_runs.SpendStop(chat.Id, "test:default"));
+        Assert.Null(_runs.SpendStop(chat.Id, "unpriced:model"));
     }
 
     [Fact]
@@ -959,11 +1010,13 @@ public sealed class TaskRunsTests : IAsyncLifetime
         return id;
     }
 
-    private Guid Agent(string name, string? space = null)
+    private Guid Agent(string name, string? space = null, string? model = null)
     {
         var id = Guid.CreateVersion7();
         var directory = Directory.CreateDirectory(Path.Combine(_store.Paths.AgentsDirectoryOf(space), name)).FullName;
-        File.WriteAllText(Path.Combine(directory, "AGENT.md"), $"---\nid: {id}\nname: {name}\ndescription: An agent.\n---\n");
+        File.WriteAllText(
+            Path.Combine(directory, "AGENT.md"),
+            $"---\nid: {id}\nname: {name}\ndescription: An agent.\n{(model is null ? "" : $"model: {model}\n")}---\n");
         return id;
     }
 

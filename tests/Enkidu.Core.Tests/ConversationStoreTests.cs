@@ -33,6 +33,21 @@ public sealed class ConversationStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_message_added_while_a_turn_is_running_waits_for_it()
+    {
+        var chat = Conversations.Create(spaceId: null).Id;
+        var running = Conversations.PostMessage(chat, "first")!;
+        Conversations.StartTurn(chat, running.TurnId, "test:model");
+        var later = Conversations.PostMessage(chat, "second")!;
+
+        Assert.Null(Conversations.NextQueuedTurn(chat));
+
+        Conversations.AbandonTurn(chat, running.TurnId, TurnStatuses.Interrupted);
+
+        Assert.Equal(later.TurnId, Conversations.NextQueuedTurn(chat)!.TurnId);
+    }
+
+    [Fact]
     public void A_message_for_an_unknown_conversation_is_not_stored()
     {
         var unknown = Guid.CreateVersion7();

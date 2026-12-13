@@ -75,6 +75,20 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
     }
 
     [Fact]
+    public void Files_a_service_that_died_left_for_its_jobs_are_removed_and_nothing_else()
+    {
+        var state = Path.Combine(_store.Paths.StateDirectory, "claude");
+        Directory.CreateDirectory(state);
+        File.WriteAllText(Path.Combine(state, "job-0123.json"), "{}");
+        File.WriteAllText(Path.Combine(state, "keep.txt"), "kept");
+        var job = new ClaudeCodeJob(() => Stub, state, new ToolSchemas(), () => new Uri("http://127.0.0.1:1/"), _store.Conversations, _store.Approvals, new UsageLog(_store.Database, TimeProvider.System));
+
+        job.RemoveLeftFiles();
+
+        Assert.Equal(["keep.txt"], Directory.GetFiles(state).Select(Path.GetFileName));
+    }
+
+    [Fact]
     public async Task A_job_without_the_program_fails_with_what_to_do()
     {
         var runs = Runs(() => throw ClaudeCli.NotInstalled(null));

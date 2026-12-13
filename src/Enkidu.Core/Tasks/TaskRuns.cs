@@ -193,8 +193,29 @@ public sealed class TaskRuns(
     /// <summary>Starts the run of a timed task that is due, recording the time it was due. An earlier run still going makes it skipped.</summary>
     public void StartDue(TaskDefinition task, DateTimeOffset dueAt) => Start(task, dueAt);
 
-    /// <summary>Ends the runs a service that died left going.</summary>
-    public void InterruptLeftRuns() => store.InterruptRuns();
+    /// <summary>
+    /// Ends the runs a service that died left going. A one-off task that was released goes back to held, as it does when its
+    /// run is stopped by a service that is still alive; a recurring task keeps its state.
+    /// </summary>
+    public void InterruptLeftRuns()
+    {
+        var interrupted = store.InterruptRuns();
+        if (interrupted.Count == 0)
+        {
+            return;
+        }
+
+        var statuses = store.Statuses();
+        var tasks = TaskLibrary.ScanAll(paths).Tasks;
+        foreach (var taskId in interrupted)
+        {
+            if (statuses.GetValueOrDefault(taskId) == TaskStatuses.Released
+                && tasks.FirstOrDefault(task => task.Id == taskId) is { IsRecurring: false })
+            {
+                store.SetStatus(taskId, TaskStatuses.Held);
+            }
+        }
+    }
 
     /// <summary>Stops runs that are waiting for their turn from starting. Call before the turns are stopped.</summary>
     public void StopStarting() => _stopping.Cancel();
@@ -220,6 +241,12 @@ public sealed class TaskRuns(
         var run = store.QueueRun(task.Id, dueAt);
         if (run.Skipped)
         {
+            // The time of a one-off task is used up by the skipped run, so it is held for the user to release again.
+            if (dueAt is not null && !task.IsRecurring)
+            {
+                store.SetStatus(task.Id, TaskStatuses.Held);
+            }
+
             return run;
         }
 
@@ -255,7 +282,7 @@ public sealed class TaskRuns(
         }
         catch (OperationCanceledException)
         {
-            store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", taskStatus: null);
+            store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", AfterFailure(task));
             return;
         }
 

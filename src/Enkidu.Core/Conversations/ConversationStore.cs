@@ -158,7 +158,10 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return (status, reply, error);
     }
 
-    /// <summary>The oldest turn still waiting in a conversation.</summary>
+    /// <summary>
+    /// The oldest turn still waiting in a conversation, once none is running. A turn that nothing here is answering, such as a
+    /// task's job, would otherwise be overtaken by a message the user adds to its chat.
+    /// </summary>
     public QueuedTurn? NextQueuedTurn(Guid conversationId)
     {
         using var connection = database.Open();
@@ -169,10 +172,11 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             FROM turns t
             JOIN conversations c ON c.id = t.conversation_id
             WHERE t.conversation_id = @conversationId AND t.status = @status
+              AND NOT EXISTS (SELECT 1 FROM turns r WHERE r.conversation_id = t.conversation_id AND r.status = @running)
             ORDER BY t.rowid
             LIMIT 1
             """,
-            new { conversationId, status = TurnStatuses.Queued });
+            new { conversationId, status = TurnStatuses.Queued, running = TurnStatuses.Running });
         if (next is null)
         {
             return null;

@@ -45,6 +45,12 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>The skills of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
     public string SkillsDirectoryOf(string? space) => space is null ? SkillsDirectory : Path.Combine(SpacesDirectory, space, "skills");
 
+    /// <summary>Topic folders of small documents, read on demand.</summary>
+    public string KnowledgeDirectory => Path.Combine(Home, "knowledge");
+
+    /// <summary>The knowledge of a space, or that which works everywhere when <paramref name="space"/> is null.</summary>
+    public string KnowledgeDirectoryOf(string? space) => space is null ? KnowledgeDirectory : Path.Combine(SpacesDirectory, space, "knowledge");
+
     /// <summary>The agents of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
     public string AgentsDirectoryOf(string? space) => space is null ? AgentsDirectory : Path.Combine(SpacesDirectory, space, "agents");
 

@@ -29,6 +29,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(ProviderInfo))]
 [JsonSerializable(typeof(SetKeyRequest))]
 [JsonSerializable(typeof(SkillList))]
+[JsonSerializable(typeof(KnowledgeList))]
+[JsonSerializable(typeof(KnowledgeText))]
 [JsonSerializable(typeof(CustomToolList))]
 [JsonSerializable(typeof(McpServerList))]
 [JsonSerializable(typeof(AgentList))]

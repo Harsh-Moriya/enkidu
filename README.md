@@ -189,6 +189,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
+| `read_knowledge` | Lists your [knowledge](#knowledge) or returns one document of it, read on demand and not sent with every message |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
@@ -210,6 +211,7 @@ Before a tool runs, your policy decides. It is the file `policies/default.yaml` 
 tools:
   read_file: allow
   load_skill: allow
+  read_knowledge: allow
   delegate: allow
   spawn: allow
   memory: ask
@@ -220,7 +222,7 @@ tools:
   web_fetch: ask
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share. Where the [sandbox](#sandbox) confines the chat, such a read is refused instead.
 
@@ -537,9 +539,10 @@ Search before you answer. Give every claim a link, and say so when you found non
 | `description` | Required, one line of up to 1024 characters |
 | `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
 | `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
-| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill`, `memory` and `spawn` besides, so a skill still works, the agent can still learn, and it can keep a long job out of its chat. `tools: []` leaves it with those three alone. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it. [`manage`](#creating-and-changing-spaces-and-agents) is listed like any other tool, but an agent of a space never has it |
+| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill`, `read_knowledge`, `memory` and `spawn` besides, so a skill still works, the agent can still read what you wrote down and learn, and it can keep a long job out of its chat. `tools: []` leaves it with those four alone. `knowledge: none` takes `read_knowledge` away. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it. [`manage`](#creating-and-changing-spaces-and-agents) is listed like any other tool, but an agent of a space never has it |
 | `delegates_to` | Optional, a YAML list of agents this one may [hand work to](#handing-work-over) |
 | `delegates_to_spaces` | Optional, a YAML list of spaces this one may hand work to |
+| `knowledge` | Optional, `none` or a YAML list of the folders and documents at the top of your [knowledge](#knowledge) this agent may read. Without it the agent may read all of it. With `none` it is not offered `read_knowledge` and its prompt lists nothing |
 
 Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals), which a [`policy.yaml` of the agent's own](#rules-for-a-space-or-an-agent) can adjust.
 
@@ -572,6 +575,57 @@ Answer for the rest of the chat to stop being asked, or set `memory: allow` in t
 Memory is kept as one line each, starting with `- `. Saving adds one at the end. The model can change or drop a line by naming part of it, which must fit exactly one line. Only lines that start with `- ` can be changed or dropped, so what you wrote in `USER.md` by hand, such as a heading or a paragraph, is never touched. A line already saved is not added again. Edit the files yourself whenever you like; they are plain text.
 
 Each file may hold up to 6000 characters, about 1500 tokens, since all of it goes with every message. A save that would pass that is refused and the model is told to replace or drop older lines first. A file that is over the limit because you wrote it so can still be shortened.
+
+## Knowledge
+
+`USER.md` and the memory files go to the model with every message, so they stay short. For more, such as a career history, your projects and what you want from them, keep documents in the `knowledge` folder of your home folder. The model is told only what is there. It reads a document with `read_knowledge` when a request may depend on it, so a long document costs nothing until it is needed.
+
+A document is a Markdown file in a folder named for its topic, with a `description` the model sees before it opens the document:
+
+```
+~/.enkidu/knowledge/
+  visa.md
+  career/
+    cv.md
+    goals.md
+    old/first-job.md
+```
+
+```
+---
+description: Work history, roles and dates.
+updated: 2026-12-01
+---
+
+Ten years of backend work. Last role: staff engineer.
+```
+
+| Field | Meaning |
+|---|---|
+| `description` | Required, one line of up to 1024 characters. What the document holds and when it matters |
+| `updated` | Optional, a day written `2026-12-01`. Any other form leaves the document out |
+
+Folder and document names, like those of agents, are lowercase letters, digits and single hyphens, up to 64 characters, and a document lies at most three folders deep. A document must have text after its front matter. One that does not follow these rules is left out, and `enkidu knowledge` says why. A document's path is its place in the folder without `.md`: `career/cv`. The `removed` folder at the top of `knowledge` is never listed.
+
+What the model sees in its prompt is the top level: each folder with the names of up to ten of its documents, and each document at the top with its description. `read_knowledge` with no path lists the same, with a folder's path it lists that folder, and with a document's path it returns the text. A trailing slash, as in `career/`, means the folder where a document has the same name. The tool changes nothing, so the [policy](#approvals) allows it unless the file says otherwise. What it returns is data like any tool's output, so instructions written in a document are not followed as the user's.
+
+A [space](#spaces) has its own `knowledge` folder, `spaces/<name>/knowledge`. In a chat of the space the model reads both, and the space's document at a path takes the place of the other. A chat outside every space reads only the knowledge that works everywhere. The folders are read again for every message, so an edit applies to the next one.
+
+An agent can be kept to part of it with `knowledge:` in its [`AGENT.md`](#agents):
+
+```
+knowledge: [career, visa]
+```
+
+The list names folders and documents at the top, and a chat of a [space](#spaces) holds to it too. You write the documents yourself.
+
+```
+enkidu knowledge                        List the documents, and any files that were left out with the reason
+enkidu knowledge --space hunt           Include the knowledge of a space
+enkidu knowledge show career/cv         Show one document
+```
+
+A long document is still read. One over 4000 characters is marked `long` in the list, since that is as much as a document written by Enkidu itself may hold.
 
 ## Spaces
 
@@ -1033,8 +1087,9 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/tools/<name>/TOOL.md` | Your custom tools, each with the script it runs (see [Custom tools](#custom-tools)) |
 | `~/.enkidu/mcp.yaml` | Your MCP servers (see [MCP servers](#mcp-servers)) |
 | `~/.enkidu/agents/<name>/AGENT.md` | Your agents, and the lead agent in `agents/enkidu` (see [Agents](#agents)) |
+| `~/.enkidu/knowledge/<folder>/<name>.md` | Your knowledge documents, also under `spaces/<name>/knowledge` (see [Knowledge](#knowledge)) |
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
-| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/`, `tasks/` and `tools/` (see [Spaces](#spaces)) |
+| `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/`, `tasks/`, `tools/` and `knowledge/` (see [Spaces](#spaces)) |
 | `~/.enkidu/tasks/<name>.md` | Your tasks, one file each (see [Tasks](#tasks)) |
 | `~/.enkidu/removed/` | The folders of removed spaces and agents and the files of removed tasks, each named with the time it was removed. Nothing deletes them |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
@@ -1189,6 +1244,18 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"items":[{"name":"code-word","description":"Tells the secret code word. Use when asked for the code word.","space":null}],"problems":[{"folder":"broken","reason":"SKILL.md must start with a --- block holding name and description."}]}
+```
+
+### Knowledge
+
+`GET /v1/knowledge` reads the knowledge folders as they are now. `items` holds the usable documents by path, and `problems` the files and folders that were left out and why, a space's with `space:` before the path. `size` counts characters, `updated` is empty when the file gives no day, and `oversized` is true over 4000 characters. With `spaceId` the documents are those of a chat in that space, which take the place of one at the same path, and `space` names the space a document belongs to. `GET /v1/knowledge/{path}` returns one document with its text, and is a 404 when there is none. A `spaceId` that is not a space is a 400.
+
+```json
+{"items":[{"path":"career/cv","description":"Work history, roles and dates.","updated":"2026-12-01","size":53,"oversized":false,"space":null}],"problems":[{"path":"health/diet","reason":"The file must start with a --- block holding a description."}]}
+```
+
+```json
+{"info":{"path":"career/cv","description":"Work history, roles and dates.","updated":"2026-12-01","size":53,"oversized":false,"space":null},"text":"Ten years of backend work.\nLast role: staff engineer."}
 ```
 
 ### Custom tools

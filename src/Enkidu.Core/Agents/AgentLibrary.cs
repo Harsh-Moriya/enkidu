@@ -13,6 +13,7 @@ namespace Enkidu.Core.Agents;
 /// <param name="Space">The name of the space the agent belongs to; null for one that works everywhere.</param>
 /// <param name="DelegatesTo">The agents it may hand work to; null leaves the lead agent every one and any other none.</param>
 /// <param name="DelegatesToSpaces">The spaces it may hand work to, in the same way.</param>
+/// <param name="Knowledge">The top-level knowledge folders and documents it may read; null for all, and empty for none.</param>
 public sealed record AgentDefinition(
     Guid Id,
     string Name,
@@ -23,7 +24,8 @@ public sealed record AgentDefinition(
     string Body,
     string? Space = null,
     IReadOnlyList<string>? DelegatesTo = null,
-    IReadOnlyList<string>? DelegatesToSpaces = null)
+    IReadOnlyList<string>? DelegatesToSpaces = null,
+    IReadOnlyList<string>? Knowledge = null)
 {
     /// <summary>The lead agent's name, and the name of its folder.</summary>
     public const string OrchestratorName = "enkidu";
@@ -201,10 +203,29 @@ public static class AgentLibrary
             return (null, $"The id \"{front.Id}\" is not a GUID. Remove it and Enkidu adds one.");
         }
 
+        if (!TryReadKnowledge(front.Knowledge, out var knowledge))
+        {
+            return (null, "knowledge must be none, or a list of the names of knowledge folders and documents.");
+        }
+
         addId = identity.IsNew;
         return (new AgentDefinition(
             identity.Id, name, FrontMatter.OneLine(front.Description!), front.Model, front.Reasoning, Names(front.Tools), parts.Body, space,
-            Names(front.DelegatesTo), Names(front.DelegatesToSpaces)), null);
+            Names(front.DelegatesTo), Names(front.DelegatesToSpaces), knowledge), null);
+    }
+
+    // A missing key is all; "none" or an empty list is nothing. False when the key says neither.
+    private static bool TryReadKnowledge(object? written, out IReadOnlyList<string>? names)
+    {
+        names = written switch
+        {
+            string text when text.Trim() == "none" => [],
+            List<object> { Count: 0 } => [],
+            List<object> listed when listed.All(entry => entry is string name && FrontMatter.IsName(name.Trim())) =>
+                [.. listed.Select(entry => ((string)entry).Trim())],
+            _ => null,
+        };
+        return written is null || names is not null;
     }
 
     private static string[]? Names(List<string>? listed) => listed?.Select(name => name.Trim()).ToArray();
@@ -269,5 +290,8 @@ public static class AgentLibrary
         public List<string>? DelegatesTo { get; set; }
 
         public List<string>? DelegatesToSpaces { get; set; }
+
+        // A word or a list, so it is read as what the YAML holds.
+        public object? Knowledge { get; set; }
     }
 }

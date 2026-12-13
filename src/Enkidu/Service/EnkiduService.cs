@@ -103,6 +103,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
                 MemoryTool.Create(paths),
+                ReadKnowledgeTool.Create(paths),
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
@@ -499,6 +500,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapModels(catalog, defaultModel);
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
+        app.MapKnowledge(paths);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

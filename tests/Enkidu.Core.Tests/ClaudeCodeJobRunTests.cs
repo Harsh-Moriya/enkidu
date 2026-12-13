@@ -106,7 +106,7 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
         (_, error) => throw error,
         program is null
             ? null
-            : new ClaudeCodeJob(program, Path.Combine(_store.Paths.StateDirectory, "claude"), new ToolSchemas(), () => new Uri("http://127.0.0.1:1/"), _store.Conversations, _store.Approvals));
+            : new ClaudeCodeJob(program, Path.Combine(_store.Paths.StateDirectory, "claude"), new ToolSchemas(), () => new Uri("http://127.0.0.1:1/"), _store.Conversations, _store.Approvals, new UsageLog(_store.Database, TimeProvider.System)));
 
     private Guid Write(string prompt)
     {

@@ -215,7 +215,8 @@ public sealed class EnkiduService : IAsyncDisposable
                     schemas,
                     () => listening!,
                     conversations,
-                    approvals));
+                    approvals,
+                    usage));
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.

@@ -22,13 +22,15 @@ namespace Enkidu.Core.Tasks;
 /// <param name="toolsAddress">Gives the address of the MCP endpoint that serves <paramref name="schemas"/>.</param>
 /// <param name="conversations">Where the job's chat is written.</param>
 /// <param name="approvals">Asks the user about each call the program wants permission for.</param>
+/// <param name="usage">Told what a job that ended in failure had cost, as the turn that records what a good one cost is not completed.</param>
 public sealed class ClaudeCodeJob(
     Func<string> executable,
     string stateFolder,
     ToolSchemas schemas,
     Func<Uri> toolsAddress,
     ConversationStore conversations,
-    ApprovalBroker approvals)
+    ApprovalBroker approvals,
+    UsageLog usage)
 {
     /// <summary>The model a job's turn is recorded under, as it is the program's own choice of model that does the work.</summary>
     public const string ModelName = ClaudeCodeModel.ProviderName + ":claude-code";
@@ -263,6 +265,14 @@ public sealed class ClaudeCodeJob(
     {
         var subtype = ClaudeCodeModel.Str(frame["subtype"]);
         var reported = ClaudeCodeModel.Str(frame["result"]);
+        var spent = UsageOf(frame);
+        var failed = frame["is_error"] is JsonValue flag && flag.TryGetValue<bool>(out var isError) && isError;
+        // A job that failed or was stopped has still cost what it cost, and the limits count it.
+        if ((failed || subtype is not (null or "success")) && spent is not null)
+        {
+            usage.Record(conversationId, turnId, UsagePurposes.Reply, ModelName, spent);
+        }
+
         if (subtype == "error_max_budget_usd")
         {
             throw new ModelException(
@@ -270,7 +280,7 @@ public sealed class ClaudeCodeJob(
                 $"The job has spent the ${(budgetUsd ?? 0).ToString("0.00####", CultureInfo.InvariantCulture)} it was allowed, so it was stopped.");
         }
 
-        if (frame["is_error"] is JsonValue flag && flag.TryGetValue<bool>(out var isError) && isError)
+        if (failed)
         {
             throw ClaudeCodeModel.Failure(ClaudeCodeModel.Status(frame["api_error_status"]), reported);
         }
@@ -283,7 +293,7 @@ public sealed class ClaudeCodeJob(
         var words = reported is { Length: > 0 } ? reported : pending.Length > 0 ? pending : "The job finished without saying anything.";
         var messageId = Guid.CreateVersion7();
         conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turnId, words));
-        conversations.CompleteTurn(conversationId, new MessageData(messageId, turnId, MessageRoles.Assistant, words), UsageOf(frame));
+        conversations.CompleteTurn(conversationId, new MessageData(messageId, turnId, MessageRoles.Assistant, words), spent);
     }
 
     // What the job cost is the program's own reckoning, at list price, so it counts against the limits and is not shown as a charge.

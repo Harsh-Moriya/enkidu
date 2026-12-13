@@ -66,6 +66,8 @@ public sealed class ClaudeCodeTaskApiTests : IAsyncLifetime
         var run = await RunAsync("build");
 
         Assert.Equal((TaskRunStatuses.Stopped, "The job has spent the $0.50 it was allowed, so it was stopped."), (run.Status, run.Reason));
+        // What it cost is on the run, so that the day's limit counts it.
+        Assert.Equal(0.52, run.CostUsd!.Value, precision: 6);
         Assert.Equal(TaskStatuses.Held, (await TaskAsync("build")).Status);
     }
 

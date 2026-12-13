@@ -21,6 +21,7 @@ namespace Enkidu.Core.Tasks;
 /// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
 /// <param name="job">Does the tasks that the claude program is to do; null where it cannot be had.</param>
+/// <param name="knowsPrice">Says by model id whether what a call of it costs is known, as no limit can be kept otherwise; every price is known when null.</param>
 public sealed class TaskRuns(
     EnkiduPaths paths,
     TaskStore store,
@@ -30,7 +31,8 @@ public sealed class TaskRuns(
     double? dailyCapUsd,
     TimeProvider time,
     Action<Guid, Exception> failed,
-    ClaudeCodeJob? job = null)
+    ClaudeCodeJob? job = null,
+    Func<string, bool>? knowsPrice = null)
 {
     /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
     internal const int MostAtOnce = 2;
@@ -147,9 +149,9 @@ public sealed class TaskRuns(
 
     /// <summary>
     /// Why no more calls to the model may be made for a chat, or null when they may: the chat is that of a run, or work
-    /// handed on from it, and the run or the day has spent what it may.
+    /// handed on from it, and the run or the day has spent what it may, or a limit applies and the model's price is not known.
     /// </summary>
-    public string? SpendStop(Guid conversationId)
+    public string? SpendStop(Guid conversationId, string modelId)
     {
         if (store.RunOfChat(conversationId) is not { } run)
         {
@@ -157,7 +159,7 @@ public sealed class TaskRuns(
         }
 
         var task = TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(listed => listed.Id == run.TaskId);
-        var stop = RunLimit(task, run.RunId) ?? DayLimit("so this run was stopped");
+        var stop = RunLimit(task, run.RunId) ?? DayLimit("so this run was stopped") ?? Unpriced(task, modelId);
         if (stop is not null)
         {
             _limited[run.RunId] = stop;
@@ -165,6 +167,13 @@ public sealed class TaskRuns(
 
         return stop;
     }
+
+    // What a call costs must be known to be held to a limit; a run without one goes on with any model.
+    private string? Unpriced(TaskDefinition? task, string modelId) =>
+        (task?.CapUsd is not null || dailyCapUsd is not null) && knowsPrice?.Invoke(modelId) == false
+            ? $"The model {modelId} has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped. "
+                + "Give the run a model whose price is known, or take away the limit of the task and the daily limit."
+            : null;
 
     private string? RunLimit(TaskDefinition? task, Guid runId)
     {

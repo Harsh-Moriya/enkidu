@@ -12,14 +12,14 @@ namespace Enkidu.Core.Conversations;
 /// <param name="conversations">Holds the turns and the summaries.</param>
 /// <param name="model">Writes the summaries.</param>
 /// <param name="catalog">Says how large each model's window is.</param>
-/// <param name="summaryModelId">The cheap model, as <c>provider:model</c>.</param>
+/// <param name="sideModel">Says which model writes a summary: the cheap one, or the chat's own while the cheap one cannot be asked.</param>
 /// <param name="failed">Told why a summary could not be made; the turn goes on without one.</param>
 /// <param name="usage">Counts what the summaries use; null where nothing does.</param>
 public sealed class ContextCompactor(
     ConversationStore conversations,
     IChatModel model,
     ModelCatalog catalog,
-    string summaryModelId,
+    SideModel sideModel,
     Action<Guid, Exception> failed,
     UsageLog? usage = null)
 {
@@ -109,7 +109,7 @@ public sealed class ContextCompactor(
             string written;
             try
             {
-                written = await SummarizeAsync(conversationId, turnId, summary, folded, cancellationToken);
+                written = await SummarizeAsync(conversationId, turnId, sideModel.For(modelId), summary, folded, cancellationToken);
             }
             catch (Exception exception) when (exception is ModelException || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
@@ -156,6 +156,7 @@ public sealed class ContextCompactor(
     private async Task<string> SummarizeAsync(
         Guid conversationId,
         Guid? turnId,
+        string summaryModelId,
         string? summary,
         IReadOnlyList<(Guid TurnId, IReadOnlyList<ModelMessage> Messages)> turns,
         CancellationToken cancellationToken)
@@ -168,17 +169,18 @@ public sealed class ContextCompactor(
             var text = Render(turn.Messages);
             if (batch.Length > 0 && batch.Length + text.Length > LongestBatch)
             {
-                summary = await AskAsync(conversationId, turnId, summary, batch.ToString(), limit.Token);
+                summary = await AskAsync(conversationId, turnId, summaryModelId, summary, batch.ToString(), limit.Token);
                 batch.Clear();
             }
 
             batch.Append(text);
         }
 
-        return await AskAsync(conversationId, turnId, summary, batch.ToString(), limit.Token);
+        return await AskAsync(conversationId, turnId, summaryModelId, summary, batch.ToString(), limit.Token);
     }
 
-    private async Task<string> AskAsync(Guid conversationId, Guid? turnId, string? summary, string chat, CancellationToken cancellationToken)
+    private async Task<string> AskAsync(
+        Guid conversationId, Guid? turnId, string summaryModelId, string? summary, string chat, CancellationToken cancellationToken)
     {
         var request = new ModelRequest(
             summaryModelId,

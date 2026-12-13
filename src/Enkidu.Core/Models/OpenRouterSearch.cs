@@ -43,7 +43,7 @@ public sealed class OpenRouterSearch(
     /// <exception cref="ModelException">The search could not be made.</exception>
     public async Task<SearchAnswer> SearchAsync(string query, int maxResults, CancellationToken cancellationToken)
     {
-        var key = OpenRouterModel.RequireKey(apiKey, secretsFile);
+        var key = OpenAiCompatibleModel.RequireKey(ProviderTable.OpenRouter, apiKey, secretsFile)!;
         var body = new SearchRequest(
             model,
             [new WireMessage("system", Instruction, null, null), new WireMessage("user", query, null, null)],
@@ -64,17 +64,17 @@ public sealed class OpenRouterSearch(
             using var response = await http.SendAsync(message, limit.Token);
             if (!response.IsSuccessStatusCode)
             {
-                throw await OpenRouterModel.RefusalAsync(response, limit.Token);
+                throw await OpenAiCompatibleModel.RefusalAsync(ProviderTable.OpenRouter, response, limit.Token);
             }
 
             var answer = await ReadAsync(response, limit.Token);
             if (answer.Error is { } error)
             {
-                throw OpenRouterModel.Failure(error.Code.ValueKind == JsonValueKind.Number ? error.Code.GetInt32() : 500, error.Message);
+                throw OpenAiCompatibleModel.Failure(ProviderTable.OpenRouter, error.Code.ValueKind == JsonValueKind.Number ? error.Code.GetInt32() : 500, error.Message);
             }
 
             return new SearchAnswer(
-                [.. FoundIn(answer).Take(maxResults)], $"{OpenRouterModel.ProviderName}:{model}", answer.Usage?.ToModelUsage());
+                [.. FoundIn(answer).Take(maxResults)], $"{ProviderTable.OpenRouterName}:{model}", answer.Usage?.ToModelUsage());
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {

@@ -398,8 +398,37 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 
+    [Fact]
+    public async Task A_model_of_another_provider_is_listed_once_its_key_is_stored_and_asked_with_that_key()
+    {
+        const string key = "mistral-key-0123456789";
+        var stand = new Dictionary<string, string> { [ProviderTable.Find("mistral")!.AddressVariable] = _openRouter.Address };
+
+        var before = await RunAsync("", ["models", "mistral"], environment: stand);
+        var added = await RunAsync($"{key}\n", ["providers", "add", "mistral", "--key-stdin"], environment: stand);
+        var listed = await RunAsync("", ["models", "mistral"], environment: stand);
+        var chat = await RunAsync("hello\n/exit\n", ["chat", "--model", "mistral:vendor/thinker"], environment: stand);
+
+        Assert.Contains("No model matches.", before.Output);
+        Assert.Equal(0, added.ExitCode);
+        Assert.Contains("set model.default to mistral:<model>", added.Output);
+        Assert.Contains("mistral:vendor/thinker", listed.Output);
+        Assert.DoesNotContain("$", listed.Output);
+        Assert.Contains($"> {Reply}", chat.Output);
+        var sent = _openRouter.Requests.Last(request => !request.Body.Contains("You write titles", StringComparison.Ordinal));
+        Assert.Equal($"Bearer {key}", sent.Authorization);
+        using var asked = JsonDocument.Parse(sent.Body);
+        Assert.Equal("vendor/thinker", asked.RootElement.GetProperty("model").GetString());
+        Assert.True(asked.RootElement.GetProperty("stream_options").GetProperty("include_usage").GetBoolean());
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string typed, string[] arguments, ProcessStartInfo? startInfo = null, string? key = "test-key")
+        string typed,
+        string[] arguments,
+        ProcessStartInfo? startInfo = null,
+        string? key = "test-key",
+        IReadOnlyDictionary<string, string>? environment = null)
     {
         startInfo ??= EnkiduExecutable.StartInfo(arguments);
         startInfo.WorkingDirectory = Root;
@@ -409,14 +438,29 @@ public sealed class ChatTests : IAsyncLifetime
         // Both set for every run, so that no test can reach the real provider with a real key.
         if (key is null)
         {
-            startInfo.Environment.Remove(OpenRouterModel.KeyName);
+            startInfo.Environment.Remove(ProviderTable.OpenRouterKeyName);
         }
         else
         {
-            startInfo.Environment[OpenRouterModel.KeyName] = key;
+            startInfo.Environment[ProviderTable.OpenRouterKeyName] = key;
         }
 
         startInfo.Environment[EnkiduService.OpenRouterAddressVariable] = _openRouter.Address;
+        // The others lead nowhere unless a test says where, and carry no key from the environment this runs in.
+        foreach (var provider in ProviderTable.All.Skip(1))
+        {
+            startInfo.Environment[provider.AddressVariable] = "http://127.0.0.1:1/";
+            if (provider.KeyName is { } keyName)
+            {
+                startInfo.Environment.Remove(keyName);
+            }
+        }
+
+        foreach (var (name, value) in environment ?? new Dictionary<string, string>())
+        {
+            startInfo.Environment[name] = value;
+        }
+
         startInfo.RedirectStandardInput = true;
         startInfo.StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         startInfo.StandardOutputEncoding = Encoding.UTF8;

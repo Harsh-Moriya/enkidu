@@ -165,6 +165,26 @@ public sealed class ContextCompactorTests : IDisposable
         Assert.Null(await compactor.CompactAsync(conversation, null, Small, Cancellation));
     }
 
+    [Theory]
+    [InlineData(true, Cheap)]
+    [InlineData(false, Small)]
+    public async Task A_summary_is_written_by_the_cheap_model_or_while_its_provider_has_no_key_by_the_model_of_the_chat(bool usable, string writer)
+    {
+        var conversation = Conversations.Create(null).Id;
+        Exchange(conversation, 1);
+        var writers = new WritersOfSummaries();
+        var compactor = new ContextCompactor(
+            Conversations,
+            writers,
+            CatalogModels.Of(CatalogModels.Entry(Small, context: 1_000), CatalogModels.Entry(Cheap)),
+            new SideModel(Cheap, model => usable || model != Cheap),
+            (_, error) => _failures.Add(error));
+
+        await compactor.CompactAsync(conversation, null, Small, Cancellation);
+
+        Assert.Equal(writer, Assert.Single(writers.Models));
+    }
+
     [Fact]
     public async Task Asked_to_compact_a_failure_is_raised_to_the_asker_as_well_as_reported()
     {
@@ -419,7 +439,7 @@ public sealed class ContextCompactorTests : IDisposable
         Conversations,
         _model,
         CatalogModels.Of(CatalogModels.Entry(Small, context: 1_000), CatalogModels.Entry(Cheap), CatalogModels.Entry(CatalogModels.Silent, context: null)),
-        Cheap,
+        new SideModel(Cheap),
         (_, error) => _failures.Add(error),
         usage);
 
@@ -471,5 +491,18 @@ public sealed class ContextCompactorTests : IDisposable
                 yield return output;
             }
         }
+    }
+}
+
+file sealed class WritersOfSummaries : IChatModel
+{
+    public List<string> Models { get; } = [];
+
+    public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Models.Add(request.Model);
+        yield return new ReplyText("A summary.");
+        yield return new ReplyEnd("stop", null);
     }
 }

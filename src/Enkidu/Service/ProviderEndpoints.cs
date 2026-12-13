@@ -18,12 +18,12 @@ internal static class ProviderEndpoints
 
         app.MapPut(ApiV1.ProviderKeyRoute, IResult (string name, SetKeyRequest request) =>
         {
-            if (ProviderTable.Find(name) is not { } provider)
+            if (KeyedProvider(name, out var provider) is { } refused)
             {
-                return Unknown(name);
+                return refused;
             }
 
-            if (secrets.IsFromEnvironment(provider.KeyName))
+            if (secrets.IsFromEnvironment(provider.KeyName!))
             {
                 return FromEnvironment(provider);
             }
@@ -34,24 +34,24 @@ internal static class ProviderEndpoints
                 return ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, problem);
             }
 
-            secrets.Set(provider.KeyName, key);
+            secrets.Set(provider.KeyName!, key);
             logger.Information("The key of the provider {Provider} was set", provider.Name);
             return TypedResults.Ok(Describe(provider, secrets));
         });
 
         app.MapDelete(ApiV1.ProviderKeyRoute, IResult (string name) =>
         {
-            if (ProviderTable.Find(name) is not { } provider)
+            if (KeyedProvider(name, out var provider) is { } refused)
             {
-                return Unknown(name);
+                return refused;
             }
 
-            if (secrets.IsFromEnvironment(provider.KeyName))
+            if (secrets.IsFromEnvironment(provider.KeyName!))
             {
                 return FromEnvironment(provider);
             }
 
-            if (!secrets.Remove(provider.KeyName))
+            if (!secrets.Remove(provider.KeyName!))
             {
                 return ApiProblems.Result(
                     StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"No key of {provider.Name} is stored in secrets.env.");
@@ -62,21 +62,34 @@ internal static class ProviderEndpoints
         });
     }
 
-    private static ProviderInfo Describe(KeyedProvider provider, Secrets secrets) => new(
+    private static ProviderInfo Describe(ProviderEntry provider, Secrets secrets) => new(
         provider.Name,
         provider.KeyName,
-        secrets.IsFromEnvironment(provider.KeyName)
-            ? KeySources.Environment
-            : secrets.FromFile(provider.KeyName) is null ? null : KeySources.File);
+        provider.KeyName is not { } keyName
+            ? null
+            : secrets.IsFromEnvironment(keyName) ? KeySources.Environment : secrets.FromFile(keyName) is null ? null : KeySources.File,
+        provider.Untried);
 
-    private static IResult Unknown(string name) => ApiProblems.Result(
-        StatusCodes.Status404NotFound,
-        ErrorCodes.NotFound,
-        $"No provider named \"{name}\" is used with a key. These are: {string.Join(", ", ProviderTable.All.Select(provider => provider.Name))}.");
+    // The provider the route names when it is used with a key, and otherwise the answer to give.
+    private static IResult? KeyedProvider(string name, out ProviderEntry provider)
+    {
+        provider = ProviderTable.Find(name)!;
+        if (provider is null)
+        {
+            return ApiProblems.Result(
+                StatusCodes.Status404NotFound,
+                ErrorCodes.NotFound,
+                $"No provider named \"{name}\". These are: {string.Join(", ", ProviderTable.All.Select(listed => listed.Name))}.");
+        }
 
-    private static IResult FromEnvironment(KeyedProvider provider) => ApiProblems.Result(
+        return provider.KeyName is null
+            ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"{provider.Display} is used without a key.")
+            : null;
+    }
+
+    private static IResult FromEnvironment(ProviderEntry provider) => ApiProblems.Result(
         StatusCodes.Status409Conflict,
         ErrorCodes.KeyFromEnvironment,
-        $"The key of {provider.Name} comes from the environment variable {provider.KeyName} of the service, which wins over secrets.env. "
+        $"The key of {provider.Name} comes from the environment variable {provider.KeyName!} of the service, which wins over secrets.env. "
         + "Change it where it is set, and restart the service.");
 }

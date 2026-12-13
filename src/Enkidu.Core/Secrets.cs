@@ -72,7 +72,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     /// <summary>The names under which secrets may be found in the environment of a program.</summary>
     public IReadOnlyList<string> Names() =>
     [
-        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Concat(ProviderTable.All.Select(provider => provider.KeyName)).Distinct(),
+        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Concat(ProviderTable.KeyNames).Distinct(),
     ];
 
     /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
@@ -81,7 +81,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     {
         var values = FileEntries().Select(entry => entry.Value)
             .Append(Find(ApiTokenName))
-            .Concat(ProviderTable.All.Select(provider => Find(provider.KeyName)));
+            .Concat(ProviderTable.KeyNames.Select(Find));
         foreach (var value in values)
         {
             // A very short value is no secret, and replacing it would garble ordinary text.

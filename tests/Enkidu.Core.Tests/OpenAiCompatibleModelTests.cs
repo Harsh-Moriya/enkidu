@@ -5,7 +5,7 @@ using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tests;
 
-public sealed class OpenRouterModelTests : IDisposable
+public sealed class OpenAiCompatibleModelTests : IDisposable
 {
     private const string Key = "sk-test-0123";
 
@@ -18,7 +18,7 @@ public sealed class OpenRouterModelTests : IDisposable
     private readonly SkippedWaits _time = new();
     private readonly HttpClient _http;
 
-    public OpenRouterModelTests() => _http = new HttpClient(_stub);
+    public OpenAiCompatibleModelTests() => _http = new HttpClient(_stub);
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -399,7 +399,7 @@ public sealed class OpenRouterModelTests : IDisposable
         var failure = await Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question, key: key));
 
         Assert.Equal(code, failure.Code);
-        Assert.Contains(OpenRouterModel.KeyName, failure.Message);
+        Assert.Contains(ProviderTable.OpenRouterKeyName, failure.Message);
         Assert.DoesNotContain("sk-", failure.ToString());
         Assert.Empty(_stub.Requests);
     }
@@ -413,8 +413,8 @@ public sealed class OpenRouterModelTests : IDisposable
         Assert.True(JsonElement.DeepEquals(left.RootElement, right.RootElement), actual);
     }
 
-    private OpenRouterModel Model(string? key = Key, TimeSpan? silenceLimit = null) =>
-        new(_http, new Uri("https://stub.test/api/v1"), () => key, "the-secrets-file", _time, silenceLimit);
+    private OpenAiCompatibleModel Model(string? key = Key, TimeSpan? silenceLimit = null) =>
+        new(_http, ProviderTable.OpenRouter, new Uri("https://stub.test/api/v1"), () => key, "the-secrets-file", _time, silenceLimit);
 
     private Task<ModelException> FailureAsync() => Assert.ThrowsAsync<ModelException>(() => ReplyAsync(Question));
 

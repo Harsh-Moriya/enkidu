@@ -11,11 +11,12 @@ internal static class ProviderListing
         {
             var state = provider.KeySource switch
             {
+                _ when provider.KeyName is null => "needs no key",
                 KeySources.File => "key set in secrets.env",
                 KeySources.Environment => $"key set by the environment variable {provider.KeyName}",
                 _ => $"no key. Set one with: enkidu providers add {provider.Name}",
             };
-            yield return $"{provider.Name}  {state}";
+            yield return $"{provider.Name}  {state}{(provider.Untried ? "  (not yet tried against the real service)" : "")}";
         }
     }
 }

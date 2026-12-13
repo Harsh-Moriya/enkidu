@@ -56,6 +56,58 @@ public sealed class ModelCatalogTests
         Assert.Equal([true, true, true, true, false], entries.Select(entry => entry.SupportsTools));
     }
 
+    [Theory]
+    [InlineData("gemini", "GEMINI-KEY", "Bearer GEMINI-KEY", "gemini:gemini-2.5-flash,gemini:gemini-2.5-pro")]
+    [InlineData("ollama", null, null, "ollama:models/gemini-2.5-flash,ollama:models/gemini-2.5-pro")]
+    public async Task Another_providers_list_gives_the_ids_of_models_that_chat_and_nothing_else_of_them(
+        string provider, string? key, string? sent, string expected)
+    {
+        var stub = new StubHttp().Answers(
+            """{"object":"list","data":[{"id":"models/gemini-2.5-flash"},{"id":"models/gemini-2.5-pro"},{"id":"models/text-embedding-004"},{"id":"models/imagen-4"},{"name":"No id"},{"id":""}]}""");
+        using var http = new HttpClient(stub);
+
+        var entries = await new OpenAiCompatibleCatalog(http, ProviderTable.Find(provider)!, new Uri("https://stub.test/v1"), () => key).FetchAsync(Cancellation);
+
+        var (request, _) = Assert.Single(stub.Requests);
+        Assert.Equal("https://stub.test/v1/models", request.RequestUri!.AbsoluteUri);
+        Assert.Equal(sent, request.Headers.Authorization?.ToString());
+        Assert.Equal(expected.Split(','), entries.Select(entry => entry.Info.Id));
+        var info = entries[0].Info;
+        Assert.Equal((provider, null, null, null), (info.Provider, info.ContextLength, info.PromptPrice, info.CompletionPrice));
+        Assert.Empty(info.Reasoning.Levels);
+        // What a model takes in is not said, so it is given pictures and left to refuse them.
+        Assert.True(info.AcceptsImages);
+        Assert.True(entries[0].SupportsTools);
+    }
+
+    [Fact]
+    public async Task A_provider_whose_list_needs_a_key_is_not_asked_until_it_has_one()
+    {
+        var asked = 0;
+        var key = false;
+        var catalog = new ModelCatalog(
+            new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
+            {
+                ["openai"] = _ =>
+                {
+                    asked++;
+                    return Task.FromResult<IReadOnlyList<CatalogEntry>>([new CatalogEntry(new ModelInfo("openai:gpt-x", "openai", "gpt-x", null, null, null, new ReasoningSupport(false, [], null), false), true)]);
+                },
+            },
+            _ => key,
+            new ManualTime(Start),
+            (_, _) => { },
+            _ => key);
+
+        var before = await catalog.FindAsync("openai:gpt-x", Cancellation);
+        key = true;
+        var after = await catalog.FindAsync("openai:gpt-x", Cancellation);
+
+        Assert.Equal((ModelLookup.Unknown, 1), (before.Result, asked));
+        Assert.Equal(ModelLookup.Found, after.Result);
+        Assert.True(after.Model!.Available);
+    }
+
     [Fact]
     public async Task Fields_of_the_wrong_kind_are_read_as_missing_and_do_not_spoil_the_entry()
     {

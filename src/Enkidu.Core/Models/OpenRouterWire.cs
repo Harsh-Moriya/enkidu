@@ -10,7 +10,15 @@ internal sealed record CompletionRequest(
     string Model, IReadOnlyList<WireMessage> Messages, IReadOnlyList<WireTool>? Tools, bool Stream)
 {
     public WireReasoning? Reasoning { get; init; }
+
+    /// <summary>The level of reasoning, for a provider that takes it as one word and not as OpenRouter's object.</summary>
+    public string? ReasoningEffort { get; init; }
+
+    /// <summary>Asks for the usage of a reply to be sent, which OpenRouter does without being asked.</summary>
+    public WireStreamOptions? StreamOptions { get; init; }
 }
+
+internal sealed record WireStreamOptions(bool IncludeUsage);
 
 internal sealed record WireReasoning(string Effort);
 

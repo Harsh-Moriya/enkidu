@@ -149,6 +149,17 @@ public sealed class SecretsTests : IDisposable
     }
 
     [Fact]
+    public void A_write_that_fails_leaves_no_copy_of_the_secrets_beside_the_file()
+    {
+        // A folder where the file belongs cannot be written over, on any system.
+        Directory.CreateDirectory(_home.Paths.SecretsFile);
+
+        Assert.ThrowsAny<Exception>(() => FileOnly.Set("NEW", "value"));
+
+        Assert.False(File.Exists(_home.Paths.SecretsFile + ".tmp"));
+    }
+
+    [Fact]
     public void Secrets_set_at_the_same_moment_are_all_kept()
     {
         var names = Enumerable.Range(0, 24).Select(number => $"KEY_{number}").ToList();

@@ -28,7 +28,7 @@ internal static class ProviderEndpoints
                 return FromEnvironment(provider);
             }
 
-            var key = request.Key.Trim();
+            var key = request.Key?.Trim() ?? "";
             if (ProviderTable.KeyProblem(key) is { } problem)
             {
                 return ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, problem);

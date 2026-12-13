@@ -401,7 +401,7 @@ internal static class ConversationEndpoints
     {
         if (request.Model is { Length: > 0 } model)
         {
-            if (!ModelRouter.TrySplit(model, out _, out _))
+            if (!ModelRouter.TrySplit(model, out var provider, out _))
             {
                 return "model must be provider:model, such as openrouter:vendor/name.";
             }
@@ -411,7 +411,10 @@ internal static class ConversationEndpoints
                 case ModelLookup.NoTools:
                     return $"{model} cannot call tools, which Enkidu needs.";
                 case ModelLookup.Unknown:
-                    return $"No model {model} is listed. GET {ApiV1.Models} lists them.";
+                    // A provider that needs a key lists nothing until one is stored.
+                    return ProviderTable.Find(provider) is { KeyName: not null } keyed
+                        ? $"No model {model} is listed. GET {ApiV1.Models} lists them, once the key of {keyed.Display} is stored with \"enkidu providers add {keyed.Name}\"."
+                        : $"No model {model} is listed. GET {ApiV1.Models} lists them.";
             }
         }
 

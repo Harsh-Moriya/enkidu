@@ -69,6 +69,7 @@ public sealed class ChatModelApiTests : IAsyncLifetime
     [InlineData("openrouter:test/no-tools", null, "cannot call tools")]
     [InlineData("openrouter:test/missing", null, "No model openrouter:test/missing is listed")]
     [InlineData("other:test/plain", null, "No model other:test/plain is listed")]
+    [InlineData("openai:gpt-x", null, "enkidu providers add openai")]
     [InlineData(null, "turbo", "reasoning must be one of off, low, medium, high, xhigh, max")]
     [InlineData("openrouter:test/thinker", "off", "accepts these reasoning levels: low, high")]
     [InlineData("openrouter:test/silent", "low", "does not say which reasoning levels")]

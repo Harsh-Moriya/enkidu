@@ -16,6 +16,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("read_file", ToolRule.Allow)]
     [InlineData("web_search", ToolRule.Allow)]
     [InlineData("load_skill", ToolRule.Allow)]
+    [InlineData("read_knowledge", ToolRule.Allow)]
     [InlineData("delegate", ToolRule.Allow)]
     [InlineData("use_server", ToolRule.Allow)]
     [InlineData("github__create_issue", ToolRule.Ask)]
@@ -34,6 +35,17 @@ public sealed class PolicyTests : IDisposable
         File.WriteAllText(_home.Paths.PolicyFile, "tools:\n  shell: ask\n");
 
         Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "use_server").Rule);
+    }
+
+    [Theory]
+    [InlineData("tools:\n  shell: ask\n", ToolRule.Allow)]
+    [InlineData("tools:\n  read_knowledge: ask\n", ToolRule.Ask)]
+    [InlineData("tools:\n  read_knowledge: deny\n", ToolRule.Deny)]
+    public void Reading_knowledge_is_allowed_even_where_the_file_does_not_list_it_unless_the_file_says_otherwise(string content, ToolRule expected)
+    {
+        Write(content);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "read_knowledge").Rule);
     }
 
     [Theory]

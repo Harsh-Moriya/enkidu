@@ -91,6 +91,46 @@ public sealed class AgentTurnTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_agent_with_a_tools_list_is_offered_read_knowledge_too_unless_its_knowledge_is_none()
+    {
+        Add("careful", "tools: [alpha]");
+        Add("blind", "knowledge: none");
+        Add("blind-and-careful", "tools: [alpha]\nknowledge: none");
+        var model = new ListedModel(Says("one"), Says("two"), Says("three"));
+        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths));
+
+        foreach (var name in new[] { "careful", "blind", "blind-and-careful" })
+        {
+            await AnswerAsync(runner, Conversations.Create(spaceId: null, workingDirectory: null, IdOf(name)).Id, "go");
+        }
+
+        Assert.Equal(
+            [["alpha", "read_knowledge"], ["alpha"], ["alpha"]],
+            model.Requests.Select(request => request.Tools.Select(tool => tool.Name).ToArray()));
+    }
+
+    [Fact]
+    public async Task An_agent_reads_only_the_knowledge_its_file_allows()
+    {
+        Directory.CreateDirectory(Path.Combine(_store.Paths.KnowledgeDirectory, "career"));
+        File.WriteAllText(Path.Combine(_store.Paths.KnowledgeDirectory, "career", "cv.md"), "---\ndescription: Work.\n---\nTen years.");
+        Directory.CreateDirectory(Path.Combine(_store.Paths.KnowledgeDirectory, "health"));
+        File.WriteAllText(Path.Combine(_store.Paths.KnowledgeDirectory, "health", "diet.md"), "---\ndescription: Food.\n---\nVegetarian.");
+        Add("limited", "knowledge: [career]");
+        var model = new ListedModel(
+            [Calls("c1", "read_knowledge", """{"path":"career/cv"}"""), Calls("c2", "read_knowledge", """{"path":"health/diet"}"""), new ReplyEnd("tool_calls", null)],
+            Says("done"));
+        var runner = Runner(model, ReadKnowledgeTool.Create(_store.Paths));
+
+        var events = await AnswerAsync(runner, Conversations.Create(spaceId: null, workingDirectory: null, IdOf("limited")).Id, "go");
+
+        var results = events.Where(entry => entry.Type == EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).ToList();
+        Assert.Contains("Ten years.", results[0].Content);
+        Assert.True(results[1].Failed);
+        Assert.DoesNotContain("Vegetarian", results[1].Content);
+    }
+
+    [Fact]
     public async Task A_restricted_agent_saves_what_it_learns_in_its_own_memory_file()
     {
         Add("careful", "tools: [alpha]");

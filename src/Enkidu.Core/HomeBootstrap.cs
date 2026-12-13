@@ -36,6 +36,7 @@ public static class HomeBootstrap
         tools:
           read_file: allow
           load_skill: allow
+          read_knowledge: allow
           delegate: allow
           spawn: allow
           use_server: allow

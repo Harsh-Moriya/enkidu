@@ -45,7 +45,8 @@ public sealed class AgentLoop(
         var agent = scope.Agent;
         var prompt = instructions(turn.WorkingDirectory, scope);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory,
-        // which asks the user before it saves anything, and spawn, whose sub-agent can do nothing the agent cannot.
+        // which asks the user before it saves anything, and spawn, whose sub-agent can do nothing the agent cannot. It reads
+        // the knowledge it is allowed, for the same reason as the skills.
         List<Tool> custom = [.. customTools?.Invoke(scope) ?? []];
         HashSet<string> offered =
         [
@@ -53,7 +54,13 @@ public sealed class AgentLoop(
             LoadSkillTool.Name,
             MemoryTool.Name,
             SpawnTool.Name,
+            ReadKnowledgeTool.Name,
         ];
+        if (agent.Knowledge is { Count: 0 })
+        {
+            offered.Remove(ReadKnowledgeTool.Name);
+        }
+
         // Whoever has servers is given the tool that starts them, whatever tools the agent is limited to.
         if (custom.Exists(tool => tool.Definition.Name == UseServerTool.Name))
         {
@@ -95,6 +102,7 @@ public sealed class AgentLoop(
             agent.Space,
             Extra: custom,
             Sandbox: sandbox?.Invoke(scope),
+            Knowledge: agent.Knowledge,
             AddTools: loaded =>
             {
                 // A server's tools are listed from the next step on; a tool made again takes the place of its old self.

@@ -147,8 +147,10 @@ public sealed class EnkiduService : IAsyncDisposable
             };
             foreach (var provider in ProviderTable.All.Skip(1))
             {
-                sources[provider.Name] = new OpenAiCompatibleCatalog(
-                    ProviderHttp, provider, addresses[provider.Name], () => provider.KeyName is { } name ? secrets.Find(name) : null).FetchAsync;
+                var key = () => provider.KeyName is { } name ? secrets.Find(name) : null;
+                sources[provider.Name] = provider.AnthropicApi
+                    ? new AnthropicCatalog(ProviderHttp, addresses[provider.Name], key).FetchAsync
+                    : new OpenAiCompatibleCatalog(ProviderHttp, provider, addresses[provider.Name], key).FetchAsync;
             }
 
             // OpenRouter lists its models to anyone, and the others only to a key.
@@ -348,13 +350,16 @@ public sealed class EnkiduService : IAsyncDisposable
     {
         var models = ProviderTable.All.ToDictionary(
             provider => provider.Name,
-            provider => (IChatModel)new OpenAiCompatibleModel(
-                ProviderHttp,
-                provider,
-                addresses[provider.Name],
-                () => provider.KeyName is { } name ? secrets.Find(name) : null,
-                paths.SecretsFile,
-                TimeProvider.System));
+            provider => provider.AnthropicApi
+                ? new AnthropicModel(
+                    ProviderHttp, provider, addresses[provider.Name], () => secrets.Find(provider.KeyName!), paths.SecretsFile, TimeProvider.System)
+                : (IChatModel)new OpenAiCompatibleModel(
+                    ProviderHttp,
+                    provider,
+                    addresses[provider.Name],
+                    () => provider.KeyName is { } name ? secrets.Find(name) : null,
+                    paths.SecretsFile,
+                    TimeProvider.System));
         models[ClaudeCodeModel.ProviderName] = new ClaudeCodeModel(
             () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"), schemas, toolsAddress);
         return new ModelRouter(models, config.SkipsReasoning);

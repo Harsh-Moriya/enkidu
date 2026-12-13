@@ -423,6 +423,28 @@ public sealed class ChatTests : IAsyncLifetime
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 
+    [Fact]
+    public async Task A_model_of_Anthropic_is_listed_with_what_its_API_says_and_asked_with_the_key_in_the_header_it_takes()
+    {
+        const string key = "sk-ant-test-0123456789";
+        var stand = new Dictionary<string, string> { [ProviderTable.Find(ProviderTable.AnthropicName)!.AddressVariable] = _openRouter.Address };
+
+        var added = await RunAsync($"{key}\n", ["providers", "add", "anthropic", "--key-stdin"], environment: stand);
+        var listed = await RunAsync("", ["models", "anthropic"], environment: stand);
+        var chat = await RunAsync("hello\n/exit\n", ["chat", "--model", "anthropic:claude-sonnet-5-5"], environment: stand);
+
+        Assert.Equal(0, added.ExitCode);
+        Assert.Contains("anthropic:claude-sonnet-5-5", listed.Output);
+        Assert.Contains("[images]", listed.Output);
+        Assert.Contains($"> {Reply}", chat.Output);
+        var sent = _openRouter.Requests.Last(request => !request.Body.Contains("You write titles", StringComparison.Ordinal));
+        Assert.Equal(key, sent.Authorization);
+        using var asked = JsonDocument.Parse(sent.Body);
+        Assert.Equal("claude-sonnet-5-5", asked.RootElement.GetProperty("model").GetString());
+        Assert.True(asked.RootElement.GetProperty("stream").GetBoolean());
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
         string typed,
         string[] arguments,

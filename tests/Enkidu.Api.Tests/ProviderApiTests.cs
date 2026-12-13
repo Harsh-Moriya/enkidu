@@ -33,6 +33,7 @@ public sealed class ProviderApiTests : IAsyncLifetime
                 new ProviderInfo("groq", "GROQ_API_KEY", null, Untried: true),
                 new ProviderInfo("xai", "XAI_API_KEY", null, Untried: true),
                 new ProviderInfo("deepseek", "DEEPSEEK_API_KEY", null, Untried: true),
+                new ProviderInfo("anthropic", "ANTHROPIC_API_KEY", null, Untried: true),
                 new ProviderInfo("ollama", null, null, Untried: true),
             ],
             list.Items);

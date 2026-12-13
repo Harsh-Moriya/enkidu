@@ -322,7 +322,7 @@ public sealed class OpenAiCompatibleModel(
             error = (await response.Content.ReadFromJsonAsync(Json.CompletionChunk, cancellationToken))?.Error;
         }
         // A gateway in between may answer with a page of its own, which is not read as JSON; the status still says enough.
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        catch (JsonException)
         {
         }
 

@@ -204,6 +204,51 @@ public sealed class AnthropicModelTests : IDisposable
     }
 
     [Fact]
+    public async Task A_message_of_a_picture_and_white_space_is_sent_as_the_picture_alone()
+    {
+        _stub.Streams(Text());
+        var image = new ModelImage("image/png", 3, () => [1, 2, 3]);
+
+        await ReplyAsync(Question() with { Messages = [new ModelMessage(MessageRoles.User, " \n") { Images = [image] }] });
+
+        AssertJson(
+            """[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}}]}]""",
+            JsonNode.Parse(Assert.Single(_stub.Requests).Body)!["messages"]!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Thinking_that_is_kept_again_for_the_same_call_does_not_push_out_another_kept_one()
+    {
+        string[] Thinking(string id) =>
+        [
+            """{"type":"message_start","message":{"usage":{"input_tokens":5,"output_tokens":1}}}""",
+            """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}""",
+            """{"type":"content_block_stop","index":0}""",
+            """{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"ID","name":"read_file","input":{}}}""".Replace("ID", id),
+            """{"type":"content_block_stop","index":1}""",
+            """{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":3}}""",
+            """{"type":"message_stop"}""",
+        ];
+
+        // The first call is kept twice, then as many others as fill what is kept up to its last place.
+        var ids = new[] { "toolu_first", "toolu_first" }.Concat(Enumerable.Range(0, 255).Select(number => $"toolu_{number}")).ToList();
+        foreach (var id in ids)
+        {
+            _stub.Streams(Thinking(id));
+            await ReplyAsync(Question());
+        }
+
+        _stub.Streams(Text());
+        var called = new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [new ToolCall("toolu_first", "read_file", "{}")] };
+        var answer = new ModelMessage(MessageRoles.Tool, "done") { ToolCallId = "toolu_first" };
+        await ReplyAsync(Question() with { Messages = [new ModelMessage(MessageRoles.User, "hi"), called, answer] });
+
+        var sent = JsonNode.Parse(_stub.Requests[^1].Body)!["messages"]!.AsArray();
+        Assert.Equal("thinking", (string?)sent[1]!["content"]![0]!["type"]);
+    }
+
+    [Fact]
     public async Task Two_ids_that_differ_only_in_the_characters_that_are_changed_stay_two()
     {
         _stub.Streams(Text());

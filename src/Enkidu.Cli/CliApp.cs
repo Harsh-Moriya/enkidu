@@ -91,7 +91,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, stop,
+            chat, Chats(installation), Models(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -201,6 +201,28 @@ public static class CliApp
         });
         TaskCommands.Add(tasks, installation, OpenOutput);
         return tasks;
+    }
+
+    private static Command StartAtLogin()
+    {
+        var action = new Argument<string>("action") { Description = "on to start the service when you log in to Windows, off to stop doing so, or status." };
+        action.AcceptOnlyFromAmong("on", "off", "status");
+        var startup = new Command("startup", "Start the service when you log in to Windows. Off unless you turn it on.") { action };
+        startup.SetAction((result, _) =>
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Console.Error.WriteLine($"enkidu: {Startup.Linux}");
+                return Task.FromResult(1);
+            }
+
+            var command = Startup.Command(Environment.ProcessPath!, Environment.GetCommandLineArgs());
+            var (exitCode, message) = Startup.Apply(
+                result.GetValue(action)!, new StartupEntry(StartupEntry.RunKey, StartupEntry.ValueName), command);
+            Console.WriteLine(message);
+            return Task.FromResult(exitCode);
+        });
+        return startup;
     }
 
     private static Command Approvals(Installation installation)

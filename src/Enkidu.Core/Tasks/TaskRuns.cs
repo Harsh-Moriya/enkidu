@@ -173,7 +173,7 @@ public sealed class TaskRuns(
             ? $"Task runs have spent {Money(spent)} today, which is the daily limit of {Money(cap)}, {consequence}."
             : null;
 
-    private static string Money(double dollars) => $"${dollars.ToString("0.00##", System.Globalization.CultureInfo.InvariantCulture)}";
+    private static string Money(double dollars) => $"${dollars.ToString("0.00####", System.Globalization.CultureInfo.InvariantCulture)}";
 
     /// <summary>Starts the run of a timed task that is due, recording the time it was due. An earlier run still going makes it skipped.</summary>
     public void StartDue(TaskDefinition task, DateTimeOffset dueAt) => Start(task, dueAt);

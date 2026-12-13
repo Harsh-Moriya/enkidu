@@ -75,6 +75,8 @@ public sealed class ModelCatalogTests
         var info = entries[0].Info;
         Assert.Equal((provider, null, null, null), (info.Provider, info.ContextLength, info.PromptPrice, info.CompletionPrice));
         Assert.Empty(info.Reasoning.Levels);
+        // What a model takes in is not said, so it is given pictures and left to refuse them.
+        Assert.True(info.AcceptsImages);
         Assert.True(entries[0].SupportsTools);
     }
 

@@ -149,12 +149,14 @@ internal static class TaskCommands
             Description = "The most a run may spend, in dollars, before it is stopped. Without it, only the daily limit applies.",
         };
         command.Options.Add(capUsd);
+        var runner = Text("--runner", "claude-code has the claude program do it, in --folder, under your own Claude Code settings.");
+        var folder = Text("--folder", "The folder a claude-code task runs in, as a full path.");
         Option<string[]>? unset = null;
         if (!adding)
         {
             unset = new Option<string[]>("--unset")
             {
-                Description = "Take a setting out: agent, cron, at, timezone, catch-up, hold-hours or cap-usd. May be repeated.",
+                Description = "Take a setting out: agent, cron, at, timezone, catch-up, hold-hours, cap-usd, runner or folder. May be repeated.",
             };
             command.Options.Add(unset);
         }
@@ -172,6 +174,8 @@ internal static class TaskCommands
                 CatchUp: result.GetValue(catchUp),
                 HoldHours: result.GetValue(holdHours),
                 CapUsd: result.GetValue(capUsd),
+                Runner: result.GetValue(runner),
+                Folder: result.GetValue(folder),
                 // Named as the options are, and sent as the file names them.
                 Unset: removed is { Length: > 0 } ? [.. removed.Select(field => field.Replace('-', '_'))] : null);
         };

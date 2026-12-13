@@ -46,6 +46,17 @@ public sealed class TaskLibraryTests : IDisposable
         Assert.Equal(expected, Assert.Single(TaskLibrary.ScanAll(_home.Paths).Tasks).CapUsd);
     }
 
+    [Fact]
+    public void A_task_can_be_run_by_claude_code_in_a_folder()
+    {
+        var folder = Path.GetFullPath(Path.GetTempPath());
+        Task("job", $"---\nname: job\ntitle: Job\nrunner: claude-code\nfolder: '{folder}'\n---\nDo it.");
+
+        var task = Assert.Single(TaskLibrary.ScanAll(_home.Paths).Tasks);
+
+        Assert.Equal((true, folder), (task.IsClaudeCode, task.Folder));
+    }
+
     [Theory]
     [InlineData("once", CatchUp.Once)]
     [InlineData("skip", CatchUp.Skip)]
@@ -148,6 +159,11 @@ public sealed class TaskLibraryTests : IDisposable
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: 0\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: -2\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: 721\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: gpt\n---\nDo.", "runner must be claude-code")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: claude-code\n---\nDo.", "needs a folder to work in")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: claude-code\nfolder: work\n---\nDo.", "needs a folder to work in")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: claude-code\nfolder: /tmp\nagent: helper\n---\nDo.", "has no agent")]
+    [InlineData("---\nname: bad\ntitle: T\nfolder: /tmp\n---\nDo.", "folder applies only to a task whose runner is claude-code")]
     [InlineData("---\nname: bad\ntitle: T\ncap_usd: 0\n---\nDo.", "cap_usd must be more than 0")]
     [InlineData("---\nname: bad\ntitle: T\ncap_usd: -1\n---\nDo.", "cap_usd must be more than 0")]
     public void A_file_that_cannot_be_used_is_left_out_with_the_reason(string content, string reason)

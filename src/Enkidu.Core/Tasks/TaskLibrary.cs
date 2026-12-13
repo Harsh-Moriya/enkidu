@@ -30,6 +30,8 @@ public enum CatchUp
 /// <param name="Space">The name of the space the task belongs to; null for one that works everywhere.</param>
 /// <param name="HoldHours">How many hours a run of the task waits for an answer about a call it needs approval for; null is <see cref="TaskRuns.DefaultHoldHours"/>.</param>
 /// <param name="CapUsd">The most a run of the task may spend, in dollars; null for no limit of its own.</param>
+/// <param name="Runner">Who does it: <see cref="ClaudeCodeRunner"/> for a job run by the claude program; null for Enkidu's own agents.</param>
+/// <param name="Folder">The folder a claude-code job runs in, as a full path.</param>
 public sealed record TaskDefinition(
     Guid Id,
     string Name,
@@ -42,9 +44,16 @@ public sealed record TaskDefinition(
     CatchUp CatchUp,
     string? Space = null,
     double? HoldHours = null,
-    double? CapUsd = null)
+    double? CapUsd = null,
+    string? Runner = null,
+    string? Folder = null)
 {
+    /// <summary>The runner that has the claude program do the work.</summary>
+    public const string ClaudeCodeRunner = "claude-code";
+
     public bool IsRecurring => Cron is not null;
+
+    public bool IsClaudeCode => Runner == ClaudeCodeRunner;
 
     /// <summary>The name that tells the task apart from outside its space: <c>space:name</c>.</summary>
     public string QualifiedName => Space is null ? Name : $"{Space}:{Name}";
@@ -195,7 +204,9 @@ public static class TaskLibrary
             front.CatchUp == "skip" ? CatchUp.Skip : CatchUp.Once,
             space,
             front.HoldHours,
-            front.CapUsd), null);
+            front.CapUsd,
+            front.Runner,
+            front.Folder?.Trim()), null);
     }
 
     private static string? Check(string name, TaskFront? front, string prompt)
@@ -245,7 +256,29 @@ public static class TaskLibrary
             return $"The cap_usd must be more than 0 and at most {LargestCap}: the most a run may spend, in dollars.";
         }
 
-        return CheckTiming(front);
+        return CheckRunner(front) ?? CheckTiming(front);
+    }
+
+    private static string? CheckRunner(TaskFront front)
+    {
+        if (front.Runner is not null and not TaskDefinition.ClaudeCodeRunner)
+        {
+            return $"The runner must be {TaskDefinition.ClaudeCodeRunner}, or left out to use Enkidu's own agents, not \"{front.Runner}\".";
+        }
+
+        if (front.Runner is null)
+        {
+            return front.Folder is null ? null : $"The folder applies only to a task whose runner is {TaskDefinition.ClaudeCodeRunner}.";
+        }
+
+        if (front.Agent is not null)
+        {
+            return $"A task run by {TaskDefinition.ClaudeCodeRunner} has no agent: the claude program does the work.";
+        }
+
+        return front.Folder is { } folder && Path.IsPathFullyQualified(folder.Trim())
+            ? null
+            : $"A task run by {TaskDefinition.ClaudeCodeRunner} needs a folder to work in, as a full path.";
     }
 
     private static string? CheckTiming(TaskFront front)
@@ -302,5 +335,9 @@ public static class TaskLibrary
         public double? HoldHours { get; set; }
 
         public double? CapUsd { get; set; }
+
+        public string? Runner { get; set; }
+
+        public string? Folder { get; set; }
     }
 }

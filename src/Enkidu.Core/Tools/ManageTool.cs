@@ -29,7 +29,9 @@ public static class ManageTool
         + "space or agent) and prompt (of a task) replace all of them, so read the file first. A task is held until it is "
         + "released, and then runs: at once if it has no time, at its time if it has one (at, once; or cron, over and "
         + "over). Make a task released only when the user asked for it to run, such as \"every morning at 8, do ...\"; "
-        + "when they only asked to add or note a task, leave released out. A released task is not changed that way later.",
+        + "when they only asked to add or note a task, leave released out. A released task is not changed that way later. "
+        + "Set runner to claude-code, with a folder, only when the user asks for Claude Code to do a task in a folder: that job "
+        + "runs the claude program under the user's own settings, outside Enkidu's confinement, and has no agent.",
         JsonElement.Parse(
             """
             {
@@ -56,6 +58,8 @@ public static class ManageTool
                 "timezone": { "type": "string", "description": "A task: the time zone of cron or at, such as Europe/London. Leave out for this computer's." },
                 "catch_up": { "type": "string", "enum": ["once", "skip"], "description": "A recurring task: whether to run once for times missed while off, or skip them." },
                 "cap_usd": { "type": "number", "description": "A task: the most a run may spend, in dollars, before it is stopped. Leave out for no limit of its own." },
+                "runner": { "type": "string", "enum": ["claude-code"], "description": "A task: claude-code has the claude program do it, in folder, under the user's own Claude Code settings. Leave out for Enkidu's own agents." },
+                "folder": { "type": "string", "description": "A claude-code task: the folder it works in, as a full path." },
                 "hold_hours": { "type": "number", "description": "A task: the hours a run waits for the user to answer a question about a call, before it is declined. Leave out for 12." },
                 "released": { "type": "boolean", "description": "For create of a task: true only if the user asked for it to run. Otherwise leave out and it is held." },
                 "unset": { "type": "array", "items": { "type": "string" }, "description": "For edit: fields to take out of the file." }
@@ -156,6 +160,8 @@ public static class ManageTool
             CatchUp: Given(arguments, "catch_up"),
             HoldHours: Number(arguments, "hold_hours"),
             CapUsd: Number(arguments, "cap_usd"),
+            Runner: Given(arguments, "runner"),
+            Folder: Given(arguments, "folder"),
             Unset: Listed(arguments, "unset") is { Count: > 0 } unset ? unset : null,
             Released: arguments.TryGetProperty("released", out var released) ? released.ValueKind switch
             {

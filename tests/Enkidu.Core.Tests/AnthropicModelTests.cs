@@ -217,6 +217,24 @@ public sealed class AnthropicModelTests : IDisposable
     }
 
     [Fact]
+    public async Task The_answer_of_a_tool_that_is_a_picture_and_white_space_is_sent_as_the_picture_alone()
+    {
+        _stub.Streams(Text());
+        var image = new ModelImage("image/png", 3, () => [1, 2, 3]);
+        var messages = new[]
+        {
+            new ModelMessage(MessageRoles.User, "hi"),
+            new ModelMessage(MessageRoles.Assistant, "") { ToolCalls = [new ToolCall("toolu_1", "shot", "{}")] },
+            new ModelMessage(MessageRoles.Tool, "\n") { ToolCallId = "toolu_1", Images = [image] },
+        };
+
+        await ReplyAsync(Question() with { Messages = messages });
+
+        var answer = JsonNode.Parse(Assert.Single(_stub.Requests).Body)!["messages"]![2]!["content"]![0]!["content"]!;
+        AssertJson("""[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}}]""", answer.ToJsonString());
+    }
+
+    [Fact]
     public async Task Thinking_that_is_kept_again_for_the_same_call_does_not_push_out_another_kept_one()
     {
         string[] Thinking(string id) =>

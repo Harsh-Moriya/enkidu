@@ -704,6 +704,8 @@ Write the weekly status report from the notes in the project folder.
 | `catch_up` | For a recurring task, `once` (the default) to run one time for the times missed while the service was off, or `skip` to wait for the next. A task with no `cron` cannot have it |
 | `hold_hours` | The hours a run waits for you to answer a question about a call before the call is declined. More than 0 and at most 720, and a fraction such as `0.5` is fine. Without it, 12 |
 | `cap_usd` | The most a run may spend, in dollars. More than 0 and at most 100000. See [Spending limits](#spending-limits-on-runs). Without it, a run has no limit of its own |
+| `runner` | `claude-code` to have the claude program do the task in a folder, instead of an agent of yours. See [Tasks done by Claude Code](#tasks-done-by-claude-code). Needs `folder`, and cannot have `agent` |
+| `folder` | The full path of the folder a `claude-code` task works in. Only for that runner |
 | `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a task keeps its state when you rename the file. If you copy a file, remove the `id` line from the copy: until then neither file is used, and `enkidu tasks` names both |
 
 The text must not be empty. A file that cannot be used is left out of the list, with the reason. Fields that are not in the table are ignored.
@@ -716,10 +718,10 @@ enkidu tasks rename report weekly
 enkidu tasks remove weekly
 ```
 
-A task of a space is written `space:name`. `add` and `edit` take `--title`, `--prompt`, `--agent`, `--cron`, `--at`, `--timezone`, `--catch-up`, `--hold-hours` and `--cap-usd`; `add` needs the title and the prompt.
+A task of a space is written `space:name`. `add` and `edit` take `--title`, `--prompt`, `--agent`, `--cron`, `--at`, `--timezone`, `--catch-up`, `--hold-hours`, `--cap-usd`, `--runner` and `--folder`; `add` needs the title and the prompt.
 
 - `add` leaves the task held, unless you add `--release`. An agent you name must exist.
-- `edit` changes only what you name, and keeps the other lines and comments of the file. `--unset` takes `agent`, `cron`, `at`, `timezone`, `catch-up`, `hold-hours` or `cap-usd` out, and may be repeated. A task is made released when it is added, not by editing it.
+- `edit` changes only what you name, and keeps the other lines and comments of the file. `--unset` takes `agent`, `cron`, `at`, `timezone`, `catch-up`, `hold-hours`, `cap-usd`, `runner` or `folder` out, and may be repeated. A task cannot lose its `runner` and keep its `folder`. A task is made released when it is added, not by editing it.
 - `rename` keeps the task's state and history. A name that is taken is refused.
 - `remove` asks first (`--yes` skips the question), then moves the file into `removed/` in the home folder. Move it back to undo it. Removing a released task stops it from running.
 
@@ -761,6 +763,20 @@ The limits are checked before each call to the model, so a run goes over its lim
 What a run spent is on the run, in `enkidu tasks runs` and as `costUsd` in the API. It is what OpenRouter charged. A Claude model reports no price, so its calls count at an estimate from the tokens at Claude's list prices, which is not what a subscription is charged. The estimate takes input that was not read from the cache as written to it, which is dearer, so it errs high. A call whose price is not known counts for nothing, so a model that reports none, and is not Claude, cannot be limited.
 
 In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. A task made released with no time starts at once.
+
+#### Tasks done by Claude Code
+
+A task with `runner: claude-code` and a `folder` is done by the `claude` program (Claude Code, installed and signed in as for the [Claude models](#claude-models)) instead of by an agent of yours:
+
+```
+enkidu tasks add tidy-repo --title "Tidy the repo" --prompt "Remove the unused usings and run the tests." --runner claude-code --folder C:\Dev\Projects\Shop --cap-usd 2 --release
+```
+
+- **It works in the folder, under your own Claude Code settings.** The program is started there with your prompt, and reads that folder's `.claude/settings.json`, your user settings and your own MCP servers, as it does when you run it yourself. Enkidu's confinement, tools and agents do not apply to it, and the task has no `agent`. The model is whatever your Claude Code uses.
+- **Its questions come to you as the other tasks' do.** When the program wants permission for a call that its settings do not already allow, Enkidu holds the question in the run's chat: `enkidu approvals` lists it, and you answer in `enkidu chat --resume <chat>` or through the [API](#api). It waits for the task's `hold_hours` (12 by default), and the program is told to wait as long. After that, or when you answer no, the call is declined and the program goes on without it. A call you declined is not asked about again. A call your settings allow is not asked about at all.
+- **A limit becomes the program's budget.** The program is given `--max-budget-usd` with the smaller of the task's `cap_usd` and what is left of `caps.daily_usd` today. A job that spends it is recorded as `stopped`, as is any run that reaches a [spending limit](#spending-limits-on-runs). What the program reports it cost is recorded at list price, so it counts toward the limits but is not shown as a charge in `enkidu usage`.
+- **The run's chat shows what was done.** The prompt, the program's words, each tool call with its result, and the final reply are in the chat, and the run shows the cost. Stopping the turn in the chat, or the service, ends the program.
+- **A job that fails goes back to held,** like any one-off task, with the reason: a limit reached on the account, a program that is not installed (`claude.path` in `config.yaml`), or a program that ended without a result.
 
 ### When a timed task runs
 
@@ -1149,10 +1165,10 @@ The reply says what was done, and what that opens:
 
 ### Tasks
 
-`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `lastRun` is the newest run, when there is one. `capUsd` is the task's limit on one run, `null` for none. `holdHours` is the task's own wait for an answer, `null` for the default, and `waitingApprovals` is how many questions from its runs are waiting. `?spaceId=` lists the tasks as they are inside a space, by their own names.
+`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `lastRun` is the newest run, when there is one. `capUsd` is the task's limit on one run, `null` for none. `holdHours` is the task's own wait for an answer, `null` for the default, and `waitingApprovals` is how many questions from its runs are waiting. `runner` and `folder` are those of a task done by [Claude Code](#tasks-done-by-claude-code), and `null` for any other. `?spaceId=` lists the tasks as they are inside a space, by their own names.
 
 ```json
-{"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null,"holdHours":null,"waitingApprovals":0,"capUsd":null}],"problems":[]}
+{"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null,"holdHours":null,"waitingApprovals":0,"capUsd":null,"runner":null,"folder":null}],"problems":[]}
 ```
 
 ### Releasing and running tasks in the API
@@ -1179,7 +1195,7 @@ The reply says what was done, and what that opens:
 
 ### Changing tasks
 
-These do what the [commands](#tasks) do. In an address, a task of a space is `space:name`. A `POST` body needs `name`, `title` and `prompt`, and may have `released: true` to make the task released when it is made. `POST` and `PATCH` take any of `title`, `prompt`, `agent`, `cron`, `at`, `timezone`, `catchUp`, `holdHours` and `capUsd`; a field left out is not changed. A `PATCH` can also have `unset`, a list of the settings to take out of the file by their names there, such as `catch_up`; or `name`, on its own, to rename. `DELETE` takes no body and does not ask.
+These do what the [commands](#tasks) do. In an address, a task of a space is `space:name`. A `POST` body needs `name`, `title` and `prompt`, and may have `released: true` to make the task released when it is made. `POST` and `PATCH` take any of `title`, `prompt`, `agent`, `cron`, `at`, `timezone`, `catchUp`, `holdHours`, `capUsd`, `runner` and `folder`; a field left out is not changed. A `PATCH` can also have `unset`, a list of the settings to take out of the file by their names there, such as `catch_up`; or `name`, on its own, to rename. `DELETE` takes no body and does not ask.
 
 ```json
 {"message":"Created the task report, in tasks/report.md. It starts held: nothing runs until you release it."}

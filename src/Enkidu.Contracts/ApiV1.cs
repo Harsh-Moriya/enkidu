@@ -12,6 +12,16 @@ public static class ApiV1
     /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
     public const string Models = "/v1/models";
 
+    /// <summary>
+    /// GET lists the providers that are used with a key, and whether each key is set and where. The keys are never returned.
+    /// </summary>
+    public const string Providers = "/v1/providers";
+
+    /// <summary>PUT stores the key of a provider from a <see cref="SetKeyRequest"/>, replacing any in <c>secrets.env</c>. DELETE removes it.</summary>
+    public const string ProviderKeyRoute = Providers + "/{name}/key";
+
+    public static string ProviderKey(string name) => $"{Providers}/{Uri.EscapeDataString(name)}/key";
+
     /// <summary>GET lists the skills in the home folder, and the skill folders left out with the reason.</summary>
     public const string Skills = "/v1/skills";
 

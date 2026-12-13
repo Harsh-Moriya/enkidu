@@ -31,6 +31,9 @@ public static class ErrorCodes
     /// <summary>What was to be created, or renamed to, is there already.</summary>
     public const string AlreadyExists = "already_exists";
 
+    /// <summary>The provider's key comes from an environment variable of the service, which the app cannot change.</summary>
+    public const string KeyFromEnvironment = "key_from_environment";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

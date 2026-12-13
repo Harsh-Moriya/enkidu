@@ -93,6 +93,89 @@ public sealed class SecretsTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_home.Paths.SecretsFile));
     }
 
+    [Theory]
+    [InlineData(null, "NEW=value\n")]
+    [InlineData("OTHER=keep", "OTHER=keep\nNEW=value\n")]
+    [InlineData("OTHER=keep\n# NEW=commented\n", "OTHER=keep\n# NEW=commented\nNEW=value\n")]
+    [InlineData("# top\nNEW=old\nOTHER=keep\n", "# top\nNEW=value\nOTHER=keep\n")]
+    [InlineData("NEW=old\nOTHER=keep\nNEW=older\n", "NEW=value\nOTHER=keep\n")]
+    [InlineData("  NEW = old  \nOTHER=keep\n", "NEW=value\nOTHER=keep\n")]
+    [InlineData("OTHER=keep\r\nNEW=old\r\n", "OTHER=keep\r\nNEW=value\r\n")]
+    public void Setting_a_secret_replaces_the_line_that_holds_it_or_adds_one_and_keeps_the_rest(string? existing, string expected)
+    {
+        if (existing is not null)
+        {
+            WriteSecretsFile(existing);
+        }
+
+        FileOnly.Set("NEW", "value");
+
+        Assert.Equal(expected, File.ReadAllText(_home.Paths.SecretsFile));
+        Assert.Equal("value", FileOnly.Find("NEW"));
+    }
+
+    [Theory]
+    [InlineData("NEW=old\nOTHER=keep\n", "OTHER=keep\n", true)]
+    [InlineData("NEW=old\nOTHER=keep\nNEW=older\n", "OTHER=keep\n", true)]
+    [InlineData("# NEW=commented\nOTHER=keep\n", "# NEW=commented\nOTHER=keep\n", false)]
+    [InlineData("NEW=old\n", "", true)]
+    public void Removing_a_secret_takes_every_line_that_holds_it_and_says_whether_there_was_one(string existing, string expected, bool found)
+    {
+        WriteSecretsFile(existing);
+
+        Assert.Equal(found, FileOnly.Remove("NEW"));
+
+        Assert.Equal(expected, File.ReadAllText(_home.Paths.SecretsFile));
+        Assert.Null(FileOnly.Find("NEW"));
+    }
+
+    [Fact]
+    public void Removing_a_secret_that_is_not_there_does_not_make_a_file()
+    {
+        Assert.False(FileOnly.Remove("NEW"));
+
+        Assert.False(File.Exists(_home.Paths.SecretsFile));
+    }
+
+    [Fact]
+    public void An_environment_variable_is_told_from_a_line_of_the_file()
+    {
+        WriteSecretsFile("FROM_FILE=a-value\n");
+        var secrets = new Secrets(_home.Paths, name => name == "FROM_ENVIRONMENT" ? "a-value" : name == "BLANK" ? "  " : null);
+
+        Assert.True(secrets.IsFromEnvironment("FROM_ENVIRONMENT"));
+        Assert.False(secrets.IsFromEnvironment("FROM_FILE"));
+        Assert.False(secrets.IsFromEnvironment("BLANK"));
+    }
+
+    [Fact]
+    public void Secrets_set_at_the_same_moment_are_all_kept()
+    {
+        var names = Enumerable.Range(0, 24).Select(number => $"KEY_{number}").ToList();
+
+        Parallel.ForEach(names, name => FileOnly.Set(name, $"value-of-{name}"));
+
+        Assert.All(names, name => Assert.Equal($"value-of-{name}", FileOnly.Find(name)));
+        Assert.False(File.Exists(_home.Paths.SecretsFile + ".tmp"));
+    }
+
+    [Fact]
+    public void On_Linux_a_secret_that_is_set_is_readable_only_by_the_owner()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes do not exist on Windows.");
+            return;
+        }
+
+        WriteSecretsFile("OTHER_KEY=keep-me\n");
+        File.SetUnixFileMode(_home.Paths.SecretsFile, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherRead);
+
+        FileOnly.Set("NEW", "value");
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(_home.Paths.SecretsFile));
+    }
+
     private void WriteSecretsFile(string content)
     {
         Directory.CreateDirectory(_home.Paths.ConfigDirectory);

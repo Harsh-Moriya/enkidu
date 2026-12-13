@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), by OpenAI, Gemini, Mistral, Groq, xAI, DeepSeek or a local Ollama (see [other providers](#other-providers)), or by the Claude Code program if you have it installed, and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), by OpenAI, Gemini, Mistral, Groq, xAI, DeepSeek or a local Ollama (see [other providers](#other-providers)), by [Anthropic's own API](#anthropics-api), or by the Claude Code program if you have it installed, and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
@@ -758,7 +758,7 @@ caps:
   daily_usd: 5
 ```
 
-A limit can be kept only when the price of a call is known, which it is for OpenRouter and Claude models and not for those of the [other providers](#other-providers). A run with a limit of its own, or that runs while `caps.daily_usd` is set, is stopped before its first call to such a model, with the reason `The model openai:gpt-x has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped.` A run with no limit at all goes on.
+A limit can be kept only when the price of a call is known, which it is for OpenRouter, Claude models and the models of [Anthropic's API](#anthropics-api) that Enkidu has a price for, and not for those of the [other providers](#other-providers). A run with a limit of its own, or that runs while `caps.daily_usd` is set, is stopped before its first call to such a model, with the reason `The model openai:gpt-x has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped.` A run with no limit at all goes on.
 
 The limits are checked before each call to the model, so a run goes over its limit by at most one call. A run that reaches its own limit, or the day's, is recorded as `stopped` with the reason, such as `This run has spent $0.000446, which is its limit of $0.000001, so it was stopped.`, and a one-off task goes back to held. Once the day's limit is reached, any run that would start is recorded as `skipped` with the reason, until the next day begins. A change to `cap_usd` applies from the next call, and one to `config.yaml` once the service is started again.
 
@@ -857,7 +857,7 @@ Two files in `logs/` mention a timeout: `logs/day2.log` and `logs/day5.log`.
 
 Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for the provider of the model: OpenRouter and the host it passes them to, or the provider you named in the model id.
 
-Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
+Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
 
 ```yaml
 model:
@@ -906,6 +906,17 @@ What to know before you use one:
 - **Caching is the provider's own.** Enkidu marks no part of the request for a cache, as it does for Anthropic's models on OpenRouter.
 - **Titles and summaries** are made by `model.cheap`, which is an OpenRouter model unless you change it. While the provider of `model.cheap` has no key, the model of the chat itself makes them, whatever its provider. `web_search` needs `model.cheap` on OpenRouter, as before.
 - **Where they are asked at** can be changed, to a proxy or to an Ollama on another computer, with `ENKIDU_<PROVIDER>_URL` set before the service starts, such as `ENKIDU_OLLAMA_URL=http://othercomputer:11434/v1`. The key is sent to that address.
+
+### Anthropic's API
+
+Anthropic's models can be asked directly with your own API key, from the [Console](https://console.anthropic.com). Store it with `enkidu providers add anthropic` and its models are listed as `anthropic:<model>`, such as `anthropic:claude-opus-5-5`. This is not the [Claude models](#claude-models) of the `claude` program, which use a Claude Code sign-in: nothing here reads that sign-in, and a key stored here is not passed to the program.
+
+- **It is not yet tried against the real service.** The code is tested against a stand-in that answers as Anthropic's documents say it does, and `enkidu providers` says so. OpenRouter is the one that has been used.
+- **The list comes from Anthropic**, with the size of each model's context, whether it takes images and which reasoning levels it accepts. Reasoning is asked for only when you choose a level, as adaptive thinking at that effort. A model that always thinks does so whatever you choose, and `off` sends nothing.
+- **Its price is known.** Anthropic's API does not say what a call cost, so Enkidu works it out from the tokens at the list prices of the models it has in a table, with cached input and cache writes counted at their own prices. `enkidu usage` shows that, and [spending limits](#spending-limits-on-runs) can be kept with these models. A model that is not in the table, such as one released after this version, is not priced, and a run with a limit is stopped when it uses one. The table is Anthropic's list of 2026-11, and prices that Anthropic changes are not followed.
+- **Caching is asked for** on the instructions and on what a run has already sent, which Anthropic bills at a quarter more than plain input the first time and a small part of it after.
+- **What the model thought before it called a tool** is kept in memory for the run, and sent back with the tool's answer, as Anthropic requires. If the service is stopped in the middle of a run of tool calls, the next call of that run is sent without it, and Anthropic may refuse it.
+- **Where it is asked at** can be changed with `ENKIDU_ANTHROPIC_URL`, as for the [other providers](#other-providers).
 
 ### Claude models
 

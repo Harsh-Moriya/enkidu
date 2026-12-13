@@ -5,7 +5,10 @@ using System.Text.Json;
 
 namespace Enkidu.EndToEnd.Tests;
 
-/// <summary>Stands where OpenRouter would, answering every request with the same streamed reply.</summary>
+/// <summary>
+/// Stands where OpenRouter would, answering every request with the same streamed reply. A request to the path of Anthropic's
+/// Messages API is answered as Anthropic would.
+/// </summary>
 internal sealed class StubOpenRouter : IDisposable
 {
     private readonly HttpListener _listener = new();
@@ -39,8 +42,20 @@ internal sealed class StubOpenRouter : IDisposable
         ]}
         """;
 
+    private const string AnthropicModels =
+        """
+        {"data":[{"id":"claude-sonnet-5-5","display_name":"Claude Sonnet 5.5","max_input_tokens":1000000,
+          "capabilities":{"image_input":{"supported":true},"effort":{"supported":true,"low":{"supported":true},"high":{"supported":true}}}}]}
+        """;
+
     private async Task ServeAsync(string reply)
     {
+        var anthropic = Encoding.UTF8.GetBytes(
+            "data: " + """{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}""" + "\n\n"
+            + "data: " + """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""" + "\n\n"
+            + "data: " + """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":TEXT}}""".Replace("TEXT", JsonSerializer.Serialize(reply)) + "\n\n"
+            + "data: " + """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":10}}""" + "\n\n"
+            + "data: " + """{"type":"message_stop"}""" + "\n\n");
         var chunk = $$"""{"choices":[{"delta":{"content":{{JsonSerializer.Serialize(reply)}}},"finish_reason":"stop"}]}""";
         const string spent = """{"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":10,"cost":0.0005}}""";
         var events = Encoding.UTF8.GetBytes($"data: {chunk}\n\ndata: {spent}\n\ndata: [DONE]\n\n");
@@ -52,15 +67,16 @@ internal sealed class StubOpenRouter : IDisposable
                 if (context.Request.HttpMethod == "GET" && context.Request.Url!.AbsolutePath.EndsWith("/models", StringComparison.Ordinal))
                 {
                     context.Response.ContentType = "application/json";
-                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(Models));
+                    var isAnthropic = context.Request.Headers["anthropic-version"] is not null;
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(isAnthropic ? AnthropicModels : Models));
                     context.Response.Close();
                     continue;
                 }
 
                 using var body = new StreamReader(context.Request.InputStream, Encoding.UTF8);
-                Requests.Enqueue((context.Request.Headers["Authorization"], await body.ReadToEndAsync()));
+                Requests.Enqueue((context.Request.Headers["Authorization"] ?? context.Request.Headers["x-api-key"], await body.ReadToEndAsync()));
                 context.Response.ContentType = "text/event-stream";
-                await context.Response.OutputStream.WriteAsync(events);
+                await context.Response.OutputStream.WriteAsync(context.Request.Url!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal) ? anthropic : events);
                 context.Response.Close();
             }
         }

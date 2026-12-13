@@ -1,6 +1,6 @@
 namespace Enkidu.Core.Models;
 
-/// <summary>A provider that is asked over the OpenAI chat completions API, and what is particular about it.</summary>
+/// <summary>A provider that is asked over the OpenAI chat completions API or the Messages API of Anthropic, and what is particular about it.</summary>
 /// <param name="Name">What starts its model ids: <c>name:model</c>.</param>
 /// <param name="Display">How messages call it.</param>
 /// <param name="Address">Where its API is, unless the user points it elsewhere.</param>
@@ -12,6 +12,7 @@ namespace Enkidu.Core.Models;
 /// <param name="ReasoningEffort">Whether it takes the level of reasoning as <c>reasoning_effort</c>. Where it does not, a level is not sent.</param>
 /// <param name="Untried">Whether Enkidu has not been tried against the real service, only against a stand-in.</param>
 /// <param name="IdPrefix">What its list of models puts in front of each id, which a request must leave out.</param>
+/// <param name="AnthropicApi">Whether it is asked over the Messages API of Anthropic, which is not the OpenAI one.</param>
 public sealed record ProviderEntry(
     string Name,
     string Display,
@@ -20,14 +21,15 @@ public sealed record ProviderEntry(
     bool OpenRouterExtensions = false,
     bool ReasoningEffort = false,
     bool Untried = true,
-    string? IdPrefix = null)
+    string? IdPrefix = null,
+    bool AnthropicApi = false)
 {
     /// <summary>The environment variable that points the service at another server, a proxy or a stand-in. The key goes wherever it points.</summary>
     public string AddressVariable => $"ENKIDU_{Name.ToUpperInvariant()}_URL";
 }
 
 /// <summary>
-/// Every provider that is asked over the OpenAI chat completions API. What the app lets the user set, and which names a tool, a
+/// Every provider that is asked over HTTP. What the app lets the user set, and which names a tool, a
 /// shell or a log must never see, are read from here, so that a provider added to the table is covered at once.
 /// </summary>
 public static class ProviderTable
@@ -41,6 +43,8 @@ public static class ProviderTable
 
     public const string OpenRouterKeyName = "OPENROUTER_API_KEY";
 
+    public const string AnthropicName = "anthropic";
+
     public static IReadOnlyList<ProviderEntry> All { get; } =
     [
         new(OpenRouterName, "OpenRouter", new("https://openrouter.ai/api/v1/"), OpenRouterKeyName, OpenRouterExtensions: true, Untried: false),
@@ -50,6 +54,7 @@ public static class ProviderTable
         new("groq", "Groq", new("https://api.groq.com/openai/v1/"), "GROQ_API_KEY"),
         new("xai", "xAI", new("https://api.x.ai/v1/"), "XAI_API_KEY"),
         new("deepseek", "DeepSeek", new("https://api.deepseek.com/"), "DEEPSEEK_API_KEY"),
+        new(AnthropicName, "Anthropic", new("https://api.anthropic.com/v1/"), "ANTHROPIC_API_KEY", AnthropicApi: true),
         new("ollama", "Ollama", new("http://localhost:11434/v1/"), KeyName: null),
     ];
 
@@ -64,8 +69,10 @@ public static class ProviderTable
 
     /// <summary>Whether the cost of a call is known to the program that sums them up: the provider says it, or it is worked out from a list price.</summary>
     public static bool KnowsPrice(string modelId) =>
-        ModelRouter.TrySplit(modelId, out var provider, out _)
-        && (provider == ClaudeCodeModel.ProviderName || Find(provider) is { OpenRouterExtensions: true });
+        ModelRouter.TrySplit(modelId, out var provider, out var model)
+        && (provider == ClaudeCodeModel.ProviderName
+            || Find(provider) is { OpenRouterExtensions: true }
+            || provider == AnthropicName && AnthropicPrices.Find(model) is not null);
 
     /// <summary>Why a value cannot be a key, or null when it can.</summary>
     public static string? KeyProblem(string key) => key switch

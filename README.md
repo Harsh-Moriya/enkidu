@@ -1154,10 +1154,10 @@ The reply says what was done, and what that opens:
 
 ### Questions waiting
 
-`GET /v1/approvals?pending` lists the questions about calls that are waiting for an answer, in every chat, oldest first. `conversationId` is the chat to answer in, with the answer call in the [table above](#api): for work handed on, it is the chat you started, or the run's. `expiresAt` is when the call is declined, and `task` is the task whose run asked; both are `null` for a chat of your own, which waits as long as it takes. Without `?pending` the call is refused with a `400`.
+`GET /v1/approvals?pending` lists the questions about calls that are waiting for an answer, in every chat, oldest first. `conversationId` is the chat to answer in, with the answer call in the [table above](#api): for work handed on, it is the chat you started, or the run's. `kind` says what sort of question it is, and is `approval` for now. `expiresAt` is when the call is declined, and `task` is the task whose run asked; both are `null` for a chat of your own, which waits as long as it takes. Without `?pending` the call is refused with a `400`.
 
 ```json
-{"items":[{"approvalId":"01a26e7f-b153-7538-8955-e9f788f3ecc4","conversationId":"01a26e7f-a3a0-7733-afca-9373606422d4","tool":"read_file","summary":"Read C:\\notes.txt","askedAt":"2026-12-13T08:23:11.9553611+00:00","expiresAt":"2026-12-13T09:23:11.9553611+00:00","task":"report"}]}
+{"items":[{"approvalId":"01a26e7f-b153-7538-8955-e9f788f3ecc4","conversationId":"01a26e7f-a3a0-7733-afca-9373606422d4","tool":"read_file","summary":"Read C:\\notes.txt","askedAt":"2026-12-13T08:23:11.9553611+00:00","expiresAt":"2026-12-13T09:23:11.9553611+00:00","task":"report","kind":"approval"}]}
 ```
 
 ### Changing tasks

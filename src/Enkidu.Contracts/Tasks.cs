@@ -143,8 +143,23 @@ public sealed record TaskRunList(IReadOnlyList<TaskRunInfo> Items);
 /// <param name="AskedAt">When it was asked.</param>
 /// <param name="ExpiresAt">When the call is declined if nobody has answered; null when it waits as long as it takes.</param>
 /// <param name="Task">The task whose run asked, <c>space:name</c> for a space's; null for a chat that is not a task's run.</param>
+/// <param name="Kind">One of <see cref="PendingKinds"/>: what sort of question is waiting.</param>
 public sealed record PendingApproval(
-    Guid ApprovalId, Guid ConversationId, string Tool, string Summary, DateTimeOffset AskedAt, DateTimeOffset? ExpiresAt, string? Task);
+    Guid ApprovalId,
+    Guid ConversationId,
+    string Tool,
+    string Summary,
+    DateTimeOffset AskedAt,
+    DateTimeOffset? ExpiresAt,
+    string? Task,
+    string Kind = PendingKinds.Approval);
+
+/// <summary>The sorts of question that can be waiting for the user.</summary>
+public static class PendingKinds
+{
+    /// <summary>Whether a call may go ahead.</summary>
+    public const string Approval = "approval";
+}
 
 /// <param name="Items">The questions waiting, oldest first.</param>
 public sealed record PendingApprovalList(IReadOnlyList<PendingApproval> Items);

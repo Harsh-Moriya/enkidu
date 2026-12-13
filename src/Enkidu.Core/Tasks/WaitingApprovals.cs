@@ -15,7 +15,7 @@ public sealed class WaitingApprovals(ConversationStore conversations, ApprovalBr
             var task = runs.TaskOfChat(root);
             var limit = runs.WaitLimit(root);
             return new PendingApproval(
-                asked.ApprovalId, root, asked.Tool, asked.Summary, asked.AskedAt, limit is null ? null : asked.AskedAt + limit, task?.QualifiedName);
+                asked.ApprovalId, root, asked.Tool, asked.Summary, asked.AskedAt, limit is null ? null : asked.AskedAt + limit, task?.QualifiedName, PendingKinds.Approval);
         }),
     ];
 }

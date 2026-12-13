@@ -22,10 +22,11 @@ public sealed class StartupTests : IDisposable
     [Fact]
     public void The_command_asks_for_the_status_whichever_way_the_program_was_started()
     {
-        Assert.Equal(Command, Startup.Command(@"C:\Programs\enkidu\enkidu.exe", [@"C:\Programs\enkidu\enkidu.exe"]));
+        // Slashes, which both Windows and Linux read as folder separators.
+        Assert.Equal("\"C:/Programs/enkidu/enkidu.exe\" status", Startup.Command("C:/Programs/enkidu/enkidu.exe", ["C:/Programs/enkidu/enkidu.exe"]));
         Assert.Equal(
-            "\"C:\\dotnet\\dotnet.exe\" \"C:\\build\\enkidu.dll\" status",
-            Startup.Command(@"C:\dotnet\dotnet.exe", [@"C:\build\enkidu.dll", "status"]));
+            "\"C:/dotnet/dotnet.exe\" \"C:/build/enkidu.dll\" status",
+            Startup.Command("C:/dotnet/dotnet.exe", ["C:/build/enkidu.dll", "status"]));
     }
 
     [Fact]

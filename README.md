@@ -788,7 +788,7 @@ The service looks at its released tasks about once a minute, or sooner if one is
 - **Time that passed before a release is not owed.** A task released after its time has passed does not run for it: a recurring one waits for its next time, and a one-off task with an `at` already gone does not start by itself, and the answer says so. `enkidu tasks run` runs it whenever you want.
 - **Holding** a task stops its runs, and the times it was held for are not made up when it is released again.
 - **A run never overlaps the one before it.** If a time comes while the last run is still going, it is recorded as `skipped`.
-- The service has to be running for any of this. Starting it with your login is a later step; until then it is started by the first command you run, and `enkidu stop` ends it. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
+- The service has to be running for any of this. It is started by the first command you run, or at login if you turn that on (see [Starting at login](#starting-at-login)), and `enkidu stop` ends it. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.
 
 ## Handing work over
 
@@ -948,6 +948,18 @@ Things to know:
 - What was spent stays counted when a chat is deleted. The chat then has no title in the list by chat.
 - The calls of the lead agent are listed under its name. An agent whose folder you removed is listed without a name.
 - Cached tokens are the part of the input that the provider served from its cache, which it bills at a lower price. They are already in the input column. See [Caching](#models) for when a model uses one.
+
+## Starting at login
+
+Timed tasks run only while the service does, so on Windows you can have it start when you log in:
+
+```
+enkidu startup on        Start the service when you log in to Windows
+enkidu startup off       Stop doing so
+enkidu startup status    Say whether it is on, and what Windows runs
+```
+
+It is off unless you turn it on. `on` adds one value, `Enkidu`, to your own Run key (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`), which needs no administrator rights, and `off` removes it. What Windows runs at login is `enkidu status`, which starts the service if none is running and shows a console window for a moment; the service itself has no window. If you move or reinstall enkidu, `status` says that the value runs another copy, and `on` points it at this one. The service reads the same home folder and settings as one started by hand, so a `ENKIDU_HOME` that you set only for one terminal is not seen at login: set it for your user account if you use one. On Linux the command says it is not available yet.
 
 ## Run the service in the foreground
 

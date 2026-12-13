@@ -243,7 +243,7 @@ public sealed class ImageInputTests : IDisposable
     {
         var stub = new StubHttp().Streams("""{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}""", "[DONE]");
         using var http = new HttpClient(stub);
-        var model = new OpenRouterModel(http, new Uri("https://stub.test/api/v1"), () => "sk-test", "the-secrets-file", new SkippedWaits());
+        var model = new OpenAiCompatibleModel(http, ProviderTable.OpenRouter, new Uri("https://stub.test/api/v1"), () => "sk-test", "the-secrets-file", new SkippedWaits());
         var image = new ModelImage(ImageRules.Png, TestImages.Png.Length, () => TestImages.Png);
         var request = new ModelRequest(
             "vendor/name",

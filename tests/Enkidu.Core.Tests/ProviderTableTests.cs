@@ -7,7 +7,7 @@ public sealed class ProviderTableTests : IDisposable
 {
     private readonly TemporaryHome _home = new();
 
-    public static TheoryData<string> Providers => [.. ProviderTable.All.Select(provider => provider.Name)];
+    public static TheoryData<string> Providers => [.. ProviderTable.All.Where(provider => provider.KeyName is not null).Select(provider => provider.Name)];
 
     public void Dispose() => _home.Dispose();
 
@@ -23,7 +23,7 @@ public sealed class ProviderTableTests : IDisposable
     [MemberData(nameof(Providers))]
     public void The_key_of_a_provider_cannot_be_given_to_a_tool_or_a_server(string provider)
     {
-        var keyName = ProviderTable.Find(provider)!.KeyName;
+        var keyName = ProviderTable.Find(provider)!.KeyName!;
 
         Assert.True(ProviderTable.IsKeyName(keyName));
         Assert.False(CustomToolLibrary.IsSecretName(keyName));
@@ -34,7 +34,7 @@ public sealed class ProviderTableTests : IDisposable
     [MemberData(nameof(Providers))]
     public void The_key_of_a_provider_is_kept_from_the_shell_and_taken_out_of_output_wherever_it_is_set(string provider)
     {
-        var keyName = ProviderTable.Find(provider)!.KeyName;
+        var keyName = ProviderTable.Find(provider)!.KeyName!;
         var secrets = new Secrets(_home.Paths, name => name == keyName ? "sk-from-the-environment" : null);
 
         Assert.Contains(keyName, secrets.Names());
@@ -46,7 +46,7 @@ public sealed class ProviderTableTests : IDisposable
     public void The_key_of_a_provider_set_in_the_file_is_taken_out_of_output(string provider)
     {
         var secrets = new Secrets(_home.Paths, _ => null);
-        secrets.Set(ProviderTable.Find(provider)!.KeyName, "sk-from-the-file");
+        secrets.Set(ProviderTable.Find(provider)!.KeyName!, "sk-from-the-file");
 
         Assert.Equal("[secret removed]", secrets.Redact("sk-from-the-file"));
     }

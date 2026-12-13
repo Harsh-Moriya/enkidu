@@ -19,20 +19,22 @@ public sealed class ProviderCommandTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Fact]
-    public void The_listing_says_where_each_key_is_set_or_how_to_set_one()
+    public void The_listing_says_where_each_key_is_set_or_how_to_set_one_and_which_providers_are_not_yet_tried()
     {
         var lines = ProviderListing.Lines(new ProviderList(
         [
             new("one", "ONE_KEY", KeySources.File),
             new("two", "TWO_KEY", KeySources.Environment),
-            new("three", "THREE_KEY", null),
+            new("three", "THREE_KEY", null, Untried: true),
+            new("four", null, null, Untried: true),
         ])).ToList();
 
         Assert.Equal(
             [
                 "one  key set in secrets.env",
                 "two  key set by the environment variable TWO_KEY",
-                "three  no key. Set one with: enkidu providers add three",
+                "three  no key. Set one with: enkidu providers add three  (not yet tried against the real service)",
+                "four  needs no key  (not yet tried against the real service)",
             ],
             lines);
     }
@@ -80,6 +82,26 @@ public sealed class ProviderCommandTests : IAsyncLifetime
         Assert.Contains("The key of openrouter is stored in secrets.env", output);
         Assert.DoesNotContain(Key, output);
         Assert.Contains($"OPENROUTER_API_KEY={Key}\n", SecretsText);
+    }
+
+    [Fact]
+    public async Task The_key_of_another_provider_is_stored_and_the_answer_says_how_to_use_its_models()
+    {
+        var (output, _) = await RunAsync(["add", "mistral", "--key-stdin"], new ProviderTerminal(new StringReader($"{Key}\n"), null, () => null));
+        var (openRouter, _) = await RunAsync(["add", "openrouter", "--key-stdin"], new ProviderTerminal(new StringReader($"{Key}\n"), null, () => null));
+
+        Assert.Contains($"MISTRAL_API_KEY={Key}\n", SecretsText);
+        Assert.Contains("set model.default to mistral:<model> in config.yaml", output);
+        Assert.DoesNotContain("model.default", openRouter);
+    }
+
+    [Fact]
+    public async Task A_provider_that_needs_no_key_is_refused_one()
+    {
+        var failure = await Assert.ThrowsAsync<ServiceException>(
+            () => RunAsync(["add", "ollama", "--key-stdin"], new ProviderTerminal(new StringReader($"{Key}\n"), null, () => null)));
+
+        Assert.Contains("Ollama is used without a key.", failure.Message);
     }
 
     [Fact]

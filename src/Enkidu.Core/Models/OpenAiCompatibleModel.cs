@@ -9,27 +9,23 @@ using Enkidu.Contracts;
 
 namespace Enkidu.Core.Models;
 
-/// <summary>Models served by OpenRouter, asked over its streaming chat completions API.</summary>
+/// <summary>Models of a provider that is asked over the streaming chat completions API of OpenAI, which many serve.</summary>
 /// <param name="http">Sends the requests; its own timeout must be off, as replies can stream for long.</param>
+/// <param name="provider">The provider, and what is particular about it.</param>
 /// <param name="address">The base address of the API.</param>
-/// <param name="apiKey">Looks up the key as it is set now.</param>
+/// <param name="apiKey">Looks up the key as it is set now; never asked for a provider that needs none.</param>
 /// <param name="secretsFile">Where a user is told to put a missing key.</param>
 /// <param name="time">Times the waits between attempts.</param>
 /// <param name="silenceLimit">How long to wait for the next event before giving a reply up.</param>
-public sealed class OpenRouterModel(
+public sealed class OpenAiCompatibleModel(
     HttpClient http,
+    ProviderEntry provider,
     Uri address,
     Func<string?> apiKey,
     string secretsFile,
     TimeProvider time,
     TimeSpan? silenceLimit = null) : IChatModel
 {
-    public const string ProviderName = "openrouter";
-
-    public const string KeyName = "OPENROUTER_API_KEY";
-
-    public static readonly Uri DefaultAddress = new("https://openrouter.ai/api/v1/");
-
     private const int Attempts = 4;
 
     private const int ProviderMessageLength = 300;
@@ -51,7 +47,7 @@ public sealed class OpenRouterModel(
         ModelRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        var key = RequireKey(apiKey, secretsFile);
+        var key = RequireKey(provider, apiKey, secretsFile);
         var backOff = FirstWait;
         for (var attempt = 1; ; attempt++)
         {
@@ -83,29 +79,35 @@ public sealed class OpenRouterModel(
         }
     }
 
+    /// <returns>The key, or null for a provider that needs none.</returns>
     /// <exception cref="ModelException">There is no key, or what is there is not one.</exception>
-    internal static string RequireKey(Func<string?> apiKey, string secretsFile)
+    internal static string? RequireKey(ProviderEntry provider, Func<string?> apiKey, string secretsFile)
     {
+        if (provider.KeyName is not { } keyName)
+        {
+            return null;
+        }
+
         var key = apiKey() ?? throw new ModelException(
             TurnErrorCodes.MissingApiKey,
-            $"There is no OpenRouter API key. Run \"enkidu providers add openrouter\" to store one in {secretsFile}, "
-            + $"or set the environment variable {KeyName} and restart the service.");
+            $"There is no {provider.Display} API key. Run \"enkidu providers add {provider.Name}\" to store one in {secretsFile}, "
+            + $"or set the environment variable {keyName} and restart the service.");
 
-        // Common in files of this kind, and otherwise reported by OpenRouter only as a refused key.
+        // Common in files of this kind, and otherwise reported by the provider only as a refused key.
         if (key[0] is '"' or '\'')
         {
-            throw new ModelException(TurnErrorCodes.ProviderAuth, $"{KeyName} is wrapped in quotes. Write it without them.");
+            throw new ModelException(TurnErrorCodes.ProviderAuth, $"{keyName} is wrapped in quotes. Write it without them.");
         }
 
         // The HTTP stack's own complaint about such a value can quote it, and so put the key in the log.
         return key.All(c => c is > ' ' and <= '~')
             ? key
             : throw new ModelException(
-                TurnErrorCodes.ProviderAuth, $"{KeyName} holds spaces or other characters that no key has.");
+                TurnErrorCodes.ProviderAuth, $"{keyName} holds spaces or other characters that no key has.");
     }
 
     private async IAsyncEnumerable<ModelOutput> AttemptAsync(
-        string key,
+        string? key,
         ModelRequest request,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -125,7 +127,7 @@ public sealed class OpenRouterModel(
             var choice = chunk.Choices is [var first, ..] ? first : null;
             if ((chunk.Error ?? choice?.Error) is { } error)
             {
-                throw Failure(error.Code.ValueKind == JsonValueKind.Number ? error.Code.GetInt32() : 500, error.Message);
+                throw Failure(provider, error.Code.ValueKind == JsonValueKind.Number ? error.Code.GetInt32() : 500, error.Message);
             }
 
             if (chunk.Usage is { } counted)
@@ -157,7 +159,7 @@ public sealed class OpenRouterModel(
         // Without a reason for stopping, what arrived may be only the start of the reply.
         if (finishReason is null or "error")
         {
-            throw Unreachable("The connection to OpenRouter ended before the reply did.", null);
+            throw Unreachable($"The connection to {provider.Display} ended before the reply did.", null);
         }
 
         foreach (var call in calls.Values)
@@ -169,13 +171,17 @@ public sealed class OpenRouterModel(
     }
 
     private async Task<HttpResponseMessage> SendAsync(
-        string key, ModelRequest request, CancellationTokenSource silence, CancellationToken cancellationToken)
+        string? key, ModelRequest request, CancellationTokenSource silence, CancellationToken cancellationToken)
     {
         using var message = new HttpRequestMessage(HttpMethod.Post, _completions)
         {
             Content = JsonContent.Create(Body(request), Json.CompletionRequest),
         };
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        if (key is not null)
+        {
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        }
+
         silence.CancelAfter(_silenceLimit);
         try
         {
@@ -188,12 +194,12 @@ public sealed class OpenRouterModel(
 
             using (response)
             {
-                throw await RefusalAsync(response, silence.Token);
+                throw await RefusalAsync(provider, response, silence.Token);
             }
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
-            throw Unreachable($"OpenRouter at {_completions.Host} could not be reached.", exception);
+            throw Unreachable($"{provider.Display} at {_completions.Host} could not be reached.", exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -221,7 +227,7 @@ public sealed class OpenRouterModel(
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
-            throw Unreachable("The connection to OpenRouter was lost during the reply.", exception);
+            throw Unreachable($"The connection to {provider.Display} was lost during the reply.", exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -229,7 +235,7 @@ public sealed class OpenRouterModel(
         }
     }
 
-    private static CompletionRequest Body(ModelRequest request)
+    private CompletionRequest Body(ModelRequest request)
     {
         var messages = new List<WireMessage>();
         if (request.SystemPrompt is { } prompt)
@@ -264,7 +270,7 @@ public sealed class OpenRouterModel(
             messages.Add(ShownByTools(shown));
         }
 
-        if (request.Cache && NeedsBreakpoints(request.Model))
+        if (request.Cache && provider.OpenRouterExtensions && NeedsBreakpoints(request.Model))
         {
             MarkBreakpoints(messages);
         }
@@ -277,9 +283,15 @@ public sealed class OpenRouterModel(
                 : [.. request.Tools.Select(tool => new WireTool("function", new WireFunction(tool.Name, tool.Description, tool.Parameters)))],
             Stream: true)
         {
-            Reasoning = request.Reasoning is { } level ? new WireReasoning(level == ReasoningLevels.Off ? "none" : level) : null,
+            Reasoning = provider.OpenRouterExtensions && Effort(request) is { } level ? new WireReasoning(level) : null,
+            ReasoningEffort = !provider.OpenRouterExtensions && provider.ReasoningEffort ? Effort(request) : null,
+            StreamOptions = provider.OpenRouterExtensions ? null : new WireStreamOptions(IncludeUsage: true),
         };
     }
+
+    // What providers call no reasoning at all is none.
+    private static string? Effort(ModelRequest request) =>
+        request.Reasoning is { } level ? level == ReasoningLevels.Off ? "none" : level : null;
 
     // Anthropic's models read from a cache only where a request marks the end of what to keep. The others cache by themselves,
     // and their requests stay as they are: Gemini's cost about five times more per call with the marks than without them.
@@ -362,21 +374,22 @@ public sealed class OpenRouterModel(
         return parts;
     }
 
-    private static CompletionChunk Parse(string data)
+    private CompletionChunk Parse(string data)
     {
         try
         {
             return JsonSerializer.Deserialize(data, Json.CompletionChunk)
-                ?? throw new ModelException(TurnErrorCodes.ProviderError, "OpenRouter sent an empty event.");
+                ?? throw new ModelException(TurnErrorCodes.ProviderError, $"{provider.Display} sent an empty event.");
         }
         catch (JsonException exception)
         {
             throw new ModelException(
-                TurnErrorCodes.ProviderError, "OpenRouter sent a reply that could not be read.", innerException: exception);
+                TurnErrorCodes.ProviderError, $"{provider.Display} sent a reply that could not be read.", innerException: exception);
         }
     }
 
-    internal static async Task<ModelException> RefusalAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    internal static async Task<ModelException> RefusalAsync(
+        ProviderEntry provider, HttpResponseMessage response, CancellationToken cancellationToken)
     {
         ChunkError? error = null;
         try
@@ -391,18 +404,22 @@ public sealed class OpenRouterModel(
         var status = response.IsSuccessStatusCode && error?.Code.ValueKind == JsonValueKind.Number
             ? error.Code.GetInt32()
             : (int)response.StatusCode;
-        return Failure(status, error?.Message, response.Headers.RetryAfter?.Delta);
+        return Failure(provider, status, error?.Message, response.Headers.RetryAfter?.Delta);
     }
 
-    internal static ModelException Failure(int status, string? providerMessage, TimeSpan? retryAfter = null)
+    internal static ModelException Failure(ProviderEntry provider, int status, string? providerMessage, TimeSpan? retryAfter = null)
     {
         var (code, message) = status switch
         {
-            401 => (TurnErrorCodes.ProviderAuth, $"OpenRouter refused the API key. Check {KeyName}."),
-            402 => (TurnErrorCodes.InsufficientCredit, "The OpenRouter account or key is out of credit."),
-            429 => (TurnErrorCodes.RateLimited, "OpenRouter is limiting the rate of requests. Try again shortly."),
-            408 or >= 500 or < 400 => (TurnErrorCodes.ProviderError, $"OpenRouter or the model's host failed ({status})."),
-            _ => (TurnErrorCodes.RequestRejected, $"OpenRouter rejected the request ({status})."),
+            401 => (
+                TurnErrorCodes.ProviderAuth,
+                provider.KeyName is { } keyName ? $"{provider.Display} refused the API key. Check {keyName}." : $"{provider.Display} refused the request."),
+            402 => (TurnErrorCodes.InsufficientCredit, $"The {provider.Display} account or key is out of credit."),
+            429 => (TurnErrorCodes.RateLimited, $"{provider.Display} is limiting the rate of requests. Try again shortly."),
+            408 or >= 500 or < 400 => (
+                TurnErrorCodes.ProviderError,
+                provider.OpenRouterExtensions ? $"OpenRouter or the model's host failed ({status})." : $"{provider.Display} failed ({status})."),
+            _ => (TurnErrorCodes.RequestRejected, $"{provider.Display} rejected the request ({status})."),
         };
         if (providerMessage?.Length > ProviderMessageLength)
         {
@@ -421,7 +438,7 @@ public sealed class OpenRouterModel(
 
     // Not tried again: the wait has been long already, and the model may be billing for the silence.
     private ModelException TimedOut(Exception exception) => new(
-        TurnErrorCodes.ProviderTimeout, $"OpenRouter sent nothing for {_silenceLimit.TotalSeconds:0} seconds.", innerException: exception);
+        TurnErrorCodes.ProviderTimeout, $"{provider.Display} sent nothing for {_silenceLimit.TotalSeconds:0} seconds.", innerException: exception);
 
     private sealed class PendingCall
     {

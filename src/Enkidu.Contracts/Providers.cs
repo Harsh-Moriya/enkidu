@@ -10,11 +10,12 @@ public static class KeySources
     public const string Environment = "environment";
 }
 
-/// <summary>A provider that is used with an API key. The key itself is never sent.</summary>
+/// <summary>A provider of models. The key it is used with is never sent.</summary>
 /// <param name="Name">The provider, as it starts a model id.</param>
-/// <param name="KeyName">The name of its key in <c>secrets.env</c> and in the environment.</param>
-/// <param name="KeySource">One of <see cref="KeySources"/>; null when no key is set.</param>
-public sealed record ProviderInfo(string Name, string KeyName, string? KeySource);
+/// <param name="KeyName">The name of its key in <c>secrets.env</c> and in the environment; null for a provider that needs none.</param>
+/// <param name="KeySource">One of <see cref="KeySources"/>; null when no key is set, and for a provider that needs none.</param>
+/// <param name="Untried">Whether Enkidu has so far been tried only against a stand-in for the provider, and not against the provider itself.</param>
+public sealed record ProviderInfo(string Name, string? KeyName, string? KeySource, bool Untried = false);
 
 public sealed record ProviderList(IReadOnlyList<ProviderInfo> Items);
 

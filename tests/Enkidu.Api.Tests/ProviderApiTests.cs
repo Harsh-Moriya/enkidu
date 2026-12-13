@@ -20,11 +20,40 @@ public sealed class ProviderApiTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Fact]
-    public async Task Without_a_key_the_provider_is_listed_with_the_name_its_key_goes_by()
+    public async Task Without_a_key_each_provider_is_listed_with_the_name_its_key_goes_by_and_whether_it_has_been_tried()
     {
         var list = await ListAsync();
 
-        Assert.Equal(new ProviderInfo("openrouter", "OPENROUTER_API_KEY", null), Assert.Single(list.Items));
+        Assert.Equal(
+            [
+                new ProviderInfo("openrouter", "OPENROUTER_API_KEY", null),
+                new ProviderInfo("openai", "OPENAI_API_KEY", null, Untried: true),
+                new ProviderInfo("gemini", "GEMINI_API_KEY", null, Untried: true),
+                new ProviderInfo("mistral", "MISTRAL_API_KEY", null, Untried: true),
+                new ProviderInfo("groq", "GROQ_API_KEY", null, Untried: true),
+                new ProviderInfo("xai", "XAI_API_KEY", null, Untried: true),
+                new ProviderInfo("deepseek", "DEEPSEEK_API_KEY", null, Untried: true),
+                new ProviderInfo("ollama", null, null, Untried: true),
+            ],
+            list.Items);
+    }
+
+    [Fact]
+    public async Task The_key_of_another_provider_is_stored_under_its_own_name_and_one_that_needs_none_takes_no_key()
+    {
+        using var put = await PutAsync("gemini", "AIza-0123456789abcdef");
+        using var keyless = await PutAsync("ollama", Key);
+        using var removeKeyless = await _host.Client.DeleteAsync(ApiV1.ProviderKey("ollama"), Cancellation);
+        var list = await ListAsync();
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        Assert.Contains("GEMINI_API_KEY=AIza-0123456789abcdef", SecretsText);
+        await AssertProblemAsync(keyless, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        await AssertProblemAsync(removeKeyless, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        Assert.Equal(
+            [("openrouter", null), ("gemini", KeySources.File)],
+            list.Items.Where(item => item.Name is "openrouter" or "gemini").Select(item => (item.Name, item.KeySource)));
+        Assert.DoesNotContain("sk-or-v1", SecretsText);
     }
 
     [Fact]
@@ -119,7 +148,7 @@ public sealed class ProviderApiTests : IAsyncLifetime
 
         await AssertProblemAsync(put, HttpStatusCode.Conflict, ErrorCodes.KeyFromEnvironment);
         await AssertProblemAsync(delete, HttpStatusCode.Conflict, ErrorCodes.KeyFromEnvironment);
-        Assert.Equal(KeySources.Environment, Assert.Single(list.Items).KeySource);
+        Assert.Equal(KeySources.Environment, list.Items.Single(item => item.Name == "openrouter").KeySource);
         Assert.Equal(before, SecretsText);
     }
 

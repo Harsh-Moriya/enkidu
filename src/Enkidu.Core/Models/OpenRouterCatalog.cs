@@ -44,8 +44,8 @@ public sealed class OpenRouterCatalog(HttpClient http, Uri address, TimeSpan? ti
             ? tokens
             : (int?)null;
         var info = new ModelInfo(
-            $"{OpenRouterModel.ProviderName}:{id}",
-            OpenRouterModel.ProviderName,
+            $"{ProviderTable.OpenRouterName}:{id}",
+            ProviderTable.OpenRouterName,
             Text(model, "name") ?? id,
             context,
             Price(pricing, "prompt"),

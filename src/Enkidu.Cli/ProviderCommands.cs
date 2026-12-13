@@ -34,8 +34,8 @@ internal static class ProviderCommands
 
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var output = openOutput();
-            var stored = (await service.ListProvidersAsync(CancellationToken.None)).Items
-                .Any(provider => provider.Name == name && provider.KeySource == KeySources.File);
+            var listed = (await service.ListProvidersAsync(CancellationToken.None)).Items.FirstOrDefault(provider => provider.Name == name);
+            var stored = listed?.KeySource == KeySources.File;
             if (stored && !result.GetValue(replace))
             {
                 // The input is the key when it is piped, so there is nothing to answer a question with.
@@ -63,6 +63,15 @@ internal static class ProviderCommands
 
             await service.ChangeProviderKeyAsync(name, key, CancellationToken.None);
             await output.WriteLineAsync($"The key of {TerminalText.Clean(name)} is stored in secrets.env. The service uses it from the next message.");
+
+            // OpenRouter is what a chat uses until config.yaml says otherwise, and the other providers are used only by naming them there.
+            if (listed is { Untried: true })
+            {
+                var provider = TerminalText.Clean(name);
+                await output.WriteLineAsync(
+                    $"Its models are listed by \"enkidu models\". To chat with one by default, set model.default to {provider}:<model> in config.yaml and restart the service.");
+            }
+
             return 0;
         });
 

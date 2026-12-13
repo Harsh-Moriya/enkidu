@@ -27,7 +27,7 @@ public sealed class EnkiduService : IAsyncDisposable
     private const int LogFilesKept = 14;
 
     /// <summary>Sends OpenRouter's requests somewhere else, such as to a proxy.</summary>
-    public const string OpenRouterAddressVariable = "ENKIDU_OPENROUTER_URL";
+    public static string OpenRouterAddressVariable => ProviderTable.OpenRouter.AddressVariable;
 
     // One for the whole process; connections are renewed now and then so that address changes are noticed.
     private static readonly HttpClient ProviderHttp =
@@ -93,7 +93,7 @@ public sealed class EnkiduService : IAsyncDisposable
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
                 conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root));
-            var openRouter = OpenRouterAddress(environment, logger);
+            var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
             List<Tool> tools =
             [
                 ReadFileTool.Create(sandbox, paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
@@ -117,14 +117,14 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
-            if (config.CheapModel.StartsWith($"{OpenRouterModel.ProviderName}:", StringComparison.Ordinal))
+            if (config.CheapModel.StartsWith($"{ProviderTable.OpenRouterName}:", StringComparison.Ordinal))
             {
                 var search = new OpenRouterSearch(
                     ProviderHttp,
-                    openRouter,
-                    () => secrets.Find(OpenRouterModel.KeyName),
+                    addresses[ProviderTable.OpenRouterName],
+                    () => secrets.Find(ProviderTable.OpenRouterKeyName),
                     paths.SecretsFile,
-                    config.CheapModel[(OpenRouterModel.ProviderName.Length + 1)..],
+                    config.CheapModel[(ProviderTable.OpenRouterName.Length + 1)..],
                     config.SkipsReasoning(config.CheapModel));
                 tools.Add(WebSearchTool.Create(search.SearchAsync));
             }
@@ -134,17 +134,30 @@ public sealed class EnkiduService : IAsyncDisposable
             // Known once the API is listening, and asked for only when a reply is made.
             Uri? listening = null;
             var providers = model is null
-                ? Providers(paths, config, secrets, openRouter, claudeProgram, schemas, () => listening!)
+                ? Providers(paths, config, secrets, addresses, claudeProgram, schemas, () => listening!)
                 : null;
+            // A provider can be used when its program is installed, when its key is set, or when it needs none.
+            Func<string, bool> available = provider => provider == ClaudeCodeModel.ProviderName
+                ? claudeProgram() is not null
+                : ProviderTable.Find(provider) is { } entry && (entry.KeyName is null || secrets.Find(entry.KeyName) is not null);
+            var sources = new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
+            {
+                [ClaudeCodeModel.ProviderName] = cancellationToken => ClaudeCatalog.FetchAsync(config.ClaudeModels ?? [], cancellationToken),
+                [ProviderTable.OpenRouterName] = new OpenRouterCatalog(ProviderHttp, addresses[ProviderTable.OpenRouterName]).FetchAsync,
+            };
+            foreach (var provider in ProviderTable.All.Skip(1))
+            {
+                sources[provider.Name] = new OpenAiCompatibleCatalog(
+                    ProviderHttp, provider, addresses[provider.Name], () => provider.KeyName is { } name ? secrets.Find(name) : null).FetchAsync;
+            }
+
+            // OpenRouter lists its models to anyone, and the others only to a key.
             catalog ??= new ModelCatalog(
-                new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
-                {
-                    [OpenRouterModel.ProviderName] = new OpenRouterCatalog(ProviderHttp, openRouter).FetchAsync,
-                    [ClaudeCodeModel.ProviderName] = cancellationToken => ClaudeCatalog.FetchAsync(config.ClaudeModels ?? [], cancellationToken),
-                },
-                provider => provider == ClaudeCodeModel.ProviderName ? claudeProgram() is not null : secrets.Find(OpenRouterModel.KeyName) is not null,
+                sources,
+                available,
                 TimeProvider.System,
-                (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider));
+                (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider),
+                provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);
             var usage = new UsageLog(database, TimeProvider.System);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
@@ -305,18 +318,18 @@ public sealed class EnkiduService : IAsyncDisposable
         instanceLock.Dispose();
     }
 
-    private static Uri OpenRouterAddress(Func<string, string?> environment, Logger logger)
+    private static Uri AddressOf(ProviderEntry provider, Func<string, string?> environment, Logger logger)
     {
-        var address = OpenRouterModel.DefaultAddress;
-        if (environment(OpenRouterAddressVariable) is { Length: > 0 } replaced)
+        var address = provider.Address;
+        if (environment(provider.AddressVariable) is { Length: > 0 } replaced)
         {
             if (!Uri.TryCreate(replaced, UriKind.Absolute, out address) || address.Scheme is not ("http" or "https"))
             {
-                throw new InvalidDataException($"{OpenRouterAddressVariable} must be an http or https address.");
+                throw new InvalidDataException($"{provider.AddressVariable} must be an http or https address.");
             }
 
             // The key goes wherever this points, so the log says where that is.
-            logger.Information("OpenRouter requests go to {Server}", address.GetLeftPart(UriPartial.Authority));
+            logger.Information("{Provider} requests go to {Server}", provider.Display, address.GetLeftPart(UriPartial.Authority));
         }
 
         return address;
@@ -326,18 +339,23 @@ public sealed class EnkiduService : IAsyncDisposable
         EnkiduPaths paths,
         EnkiduConfig config,
         Secrets secrets,
-        Uri address,
+        IReadOnlyDictionary<string, Uri> addresses,
         Func<string?> claudeProgram,
         ToolSchemas schemas,
         Func<Uri> toolsAddress)
     {
-        var openRouter = new OpenRouterModel(
-            ProviderHttp, address, () => secrets.Find(OpenRouterModel.KeyName), paths.SecretsFile, TimeProvider.System);
-        var claude = new ClaudeCodeModel(
+        var models = ProviderTable.All.ToDictionary(
+            provider => provider.Name,
+            provider => (IChatModel)new OpenAiCompatibleModel(
+                ProviderHttp,
+                provider,
+                addresses[provider.Name],
+                () => provider.KeyName is { } name ? secrets.Find(name) : null,
+                paths.SecretsFile,
+                TimeProvider.System));
+        models[ClaudeCodeModel.ProviderName] = new ClaudeCodeModel(
             () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"), schemas, toolsAddress);
-        return new ModelRouter(
-            new Dictionary<string, IChatModel> { [OpenRouterModel.ProviderName] = openRouter, [ClaudeCodeModel.ProviderName] = claude },
-            config.SkipsReasoning);
+        return new ModelRouter(models, config.SkipsReasoning);
     }
 
     private static Logger CreateLogger(EnkiduPaths paths) => new LoggerConfiguration()

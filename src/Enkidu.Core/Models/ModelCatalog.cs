@@ -30,11 +30,13 @@ public sealed class ModelCatalogException(string message, Exception? inner = nul
 /// <param name="sources">Fetches each provider's models, by provider name.</param>
 /// <param name="available">Says whether a provider can be used now.</param>
 /// <param name="failed">Told which provider could not be fetched, and why.</param>
+/// <param name="listable">Says whether a provider's list can be fetched now, which for one that lists only to a key is when a key is set; every list can when null.</param>
 public sealed class ModelCatalog(
     IReadOnlyDictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>> sources,
     Func<string, bool> available,
     TimeProvider time,
-    Action<string, Exception> failed)
+    Action<string, Exception> failed,
+    Func<string, bool>? listable = null)
 {
     private static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
 
@@ -95,6 +97,12 @@ public sealed class ModelCatalog(
 
     private async Task<IReadOnlyList<CatalogEntry>> EntriesAsync(string provider, CancellationToken cancellationToken)
     {
+        // Asked again once a key is set, and not before, so that a provider with none is not asked at every listing.
+        if (listable?.Invoke(provider) == false)
+        {
+            return [];
+        }
+
         await _fetching.WaitAsync(cancellationToken);
         try
         {

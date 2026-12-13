@@ -482,6 +482,28 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public void A_released_one_off_task_whose_run_a_dead_service_left_is_held_again_and_a_recurring_one_is_not()
+    {
+        var once = Write("once", "Once", "Do it.");
+        var weekly = Write("weekly", "Weekly", "Do it.", cron: "0 9 * * 1");
+        var done = Write("done", "Done", "Do it.");
+        foreach (var task in new[] { once, weekly })
+        {
+            _states.SetStatus(task, TaskStatuses.Released);
+        }
+
+        _states.SetStatus(done, TaskStatuses.Done);
+        foreach (var task in new[] { once, weekly, done })
+        {
+            _states.QueueRun(task, dueAt: null);
+        }
+
+        _runs.InterruptLeftRuns();
+
+        Assert.Equal((TaskStatuses.Held, TaskStatuses.Released, TaskStatuses.Done), (Status(once), Status(weekly), Status(done)));
+    }
+
+    [Fact]
     public async Task Runs_that_are_waiting_for_a_place_are_stopped_when_the_service_stops()
     {
         _model.Close();

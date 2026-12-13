@@ -99,9 +99,13 @@ public sealed class TaskStore(Database database, TimeProvider time)
     }
 
     /// <summary>Ends the runs a service that died left going or waiting, as stopped.</summary>
-    public void InterruptRuns()
+    /// <returns>The tasks those runs were of.</returns>
+    public IReadOnlyList<Guid> InterruptRuns()
     {
         using var connection = database.Open();
+        var tasks = connection
+            .Query<Guid>("SELECT DISTINCT task_id FROM task_runs WHERE status IN (@queued, @running)", new { queued = TaskRunStatuses.Queued, running = TaskRunStatuses.Running })
+            .ToList();
         connection.Execute(
             "UPDATE task_runs SET status = @stopped, reason = @reason, ended_at = @now WHERE status IN (@queued, @running)",
             new
@@ -112,6 +116,7 @@ public sealed class TaskStore(Database database, TimeProvider time)
                 queued = TaskRunStatuses.Queued,
                 running = TaskRunStatuses.Running,
             });
+        return tasks;
     }
 
     /// <summary>The runs of a task, newest first.</summary>

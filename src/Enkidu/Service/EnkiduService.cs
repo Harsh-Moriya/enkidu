@@ -208,7 +208,14 @@ public sealed class EnkiduService : IAsyncDisposable
                 usage,
                 config.DailyCapUsd,
                 TimeProvider.System,
-                (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
+                (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
+                new ClaudeCodeJob(
+                    () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath),
+                    Path.Combine(paths.StateDirectory, "claude"),
+                    schemas,
+                    () => listening!,
+                    conversations,
+                    approvals));
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.

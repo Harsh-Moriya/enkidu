@@ -5,21 +5,32 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 // Stands in for the claude program in tests. What it does is named on the first line of the system prompt file, or by a
-// user message that starts with "script:" when the prompt is the service's own.
-var promptFile = args[Array.IndexOf(args, "--system-prompt-file") + 1];
-var prompt = File.ReadAllText(promptFile);
+// user message that starts with "script:" when the prompt is the service's own. A program run as a job, which is told where
+// to ask its permission questions, is given its prompt as plain text, and the script is the prompt's first line.
+var job = args.Contains("--permission-prompt-tool");
+var prompt = job ? "" : File.ReadAllText(args[Array.IndexOf(args, "--system-prompt-file") + 1]);
 
 var frames = new List<JsonNode>();
-while (Console.In.ReadLine() is { } line)
+var jobPrompt = "";
+if (job)
 {
-    frames.Add(JsonNode.Parse(line)!);
+    jobPrompt = Console.In.ReadToEnd();
+}
+else
+{
+    while (Console.In.ReadLine() is { } line)
+    {
+        frames.Add(JsonNode.Parse(line)!);
+    }
 }
 
 // The words of the first user message that start with "script:", if any.
-var asked = frames
-    .SelectMany(frame => frame["message"]?["content"]?.AsArray() ?? [])
-    .Select(block => block?["text"]?.GetValue<string>())
-    .FirstOrDefault(text => text?.StartsWith("script:", StringComparison.Ordinal) == true)?["script:".Length..].Trim();
+var asked = job
+    ? jobPrompt.Split('\n')[0].Trim() is ['s', 'c', 'r', 'i', 'p', 't', ':', ..] first ? first["script:".Length..].Trim() : null
+    : frames
+        .SelectMany(frame => frame["message"]?["content"]?.AsArray() ?? [])
+        .Select(block => block?["text"]?.GetValue<string>())
+        .FirstOrDefault(text => text?.StartsWith("script:", StringComparison.Ordinal) == true)?["script:".Length..].Trim();
 var scriptWords = (asked ?? prompt.Split('\n')[0].Trim()).Split(' ', 2);
 var script = scriptWords[0];
 var scriptArgument = scriptWords.Length > 1 ? scriptWords[1] : "";
@@ -31,7 +42,7 @@ var environment = new JsonObject();
 foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
 {
     var name = (string)variable.Key;
-    if (name.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase) || name.StartsWith("ANTHROPIC", StringComparison.OrdinalIgnoreCase) || name.StartsWith("DISABLE_", StringComparison.Ordinal))
+    if (name.StartsWith("CLAUDE", StringComparison.OrdinalIgnoreCase) || name.StartsWith("ANTHROPIC", StringComparison.OrdinalIgnoreCase) || name.StartsWith("DISABLE_", StringComparison.Ordinal) || name.StartsWith("MCP_TOOL", StringComparison.Ordinal))
     {
         environment[name] = (string?)variable.Value;
     }
@@ -44,6 +55,8 @@ File.WriteAllText(
         ["pid"] = Environment.ProcessId,
         ["args"] = new JsonArray(args.Select(argument => (JsonNode?)argument).ToArray()),
         ["prompt"] = prompt,
+        ["jobPrompt"] = jobPrompt,
+        ["folder"] = Directory.GetCurrentDirectory(),
         ["frames"] = new JsonArray(frames.Select(frame => (JsonNode?)frame.DeepClone()).ToArray()),
         ["environment"] = environment,
         ["mcpConfig"] = mcpConfig?.DeepClone(),
@@ -96,6 +109,34 @@ static void ToolUse(string id, string name, string input) => Send(new JsonObject
     },
 }.ToJsonString());
 
+static void Words(string text) => Send(new JsonObject
+{
+    ["type"] = "assistant",
+    ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) },
+}.ToJsonString());
+
+static void ToolResult(string id, string content, bool failed) => Send(new JsonObject
+{
+    ["type"] = "user",
+    ["message"] = new JsonObject
+    {
+        ["role"] = "user",
+        ["content"] = new JsonArray(new JsonObject { ["type"] = "tool_result", ["tool_use_id"] = id, ["content"] = content, ["is_error"] = failed }),
+    },
+}.ToJsonString());
+
+static void Result(string subtype, bool failed, string words, double cost) => Send(new JsonObject
+{
+    ["type"] = "result",
+    ["subtype"] = subtype,
+    ["is_error"] = failed,
+    ["result"] = words,
+    ["total_cost_usd"] = cost,
+    ["usage"] = new JsonObject { ["input_tokens"] = 10, ["cache_creation_input_tokens"] = 20, ["cache_read_input_tokens"] = 30, ["output_tokens"] = 5 },
+}.ToJsonString());
+
+const string JobInit = """{"type":"system","subtype":"init","model":"stub","mcp_servers":[{"name":"enkidu","status":"connected"}]}""";
+
 static string Lines(IEnumerable<string> lines) => string.Join(",", lines);
 
 static async Task<JsonNode?> Rpc(HttpClient http, Uri endpoint, string token, string method, JsonNode? parameters, int? id)
@@ -126,6 +167,85 @@ static async Task<JsonNode?> Rpc(HttpClient http, Uri endpoint, string token, st
 
 switch (script)
 {
+    case "jobok":
+        Send(JobInit);
+        Words("I will write the file.");
+        ToolUse("toolu_job1", "Write", """{"file_path":"a.txt","content":"hi"}""");
+        ToolResult("toolu_job1", "File created", false);
+        Words("All done.");
+        Result("success", false, "All done.", 0.0123);
+        break;
+    case "jobask":
+    {
+        // Asks permission the way the real program does, once for the call, and again if it was declined.
+        Send(JobInit);
+        ToolUse("toolu_job1", "Write", """{"file_path":"a.txt","content":"hi"}""");
+        var address = new Uri(mcpConfig!["mcpServers"]!["enkidu"]!["url"]!.GetValue<string>());
+        var token = mcpConfig["mcpServers"]!["enkidu"]!["headers"]!["Authorization"]!.GetValue<string>()["Bearer ".Length..];
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+        await Rpc(http, address, token, "initialize", new JsonObject
+        {
+            ["protocolVersion"] = "2025-06-18",
+            ["capabilities"] = new JsonObject(),
+            ["clientInfo"] = new JsonObject { ["name"] = "stub", ["version"] = "0" },
+        }, 1);
+        await Rpc(http, address, token, "notifications/initialized", null, null);
+        var answers = new List<string>();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var called = await Rpc(
+                http,
+                address,
+                token,
+                "tools/call",
+                new JsonObject
+                {
+                    ["name"] = "approve",
+                    ["arguments"] = new JsonObject
+                    {
+                        ["tool_name"] = "Write",
+                        ["input"] = new JsonObject { ["file_path"] = "a.txt", ["content"] = "hi" },
+                        ["tool_use_id"] = "toolu_job1",
+                    },
+                },
+                2 + attempt);
+            var decision = JsonNode.Parse(called!["result"]!["content"]![0]!["text"]!.GetValue<string>())!;
+            answers.Add(decision["behavior"]!.GetValue<string>() + (decision["message"] is { } message ? $" ({message.GetValue<string>()})" : ""));
+            if (decision["behavior"]!.GetValue<string>() == "allow")
+            {
+                ToolResult("toolu_job1", "File created", false);
+                break;
+            }
+
+            ToolResult("toolu_job1", decision["message"]!.GetValue<string>(), true);
+        }
+
+        var said = string.Join("; ", answers);
+        Words(said);
+        Result("success", false, said, 0.002);
+        break;
+    }
+    case "jobfail":
+        Send(JobInit);
+        Fail(429, "You've hit your limit", 1);
+        break;
+    case "jobbudget":
+        Send(JobInit);
+        Words("Working.");
+        Result("error_max_budget_usd", true, "", 0.52);
+        break;
+    case "jobnoresult":
+        Console.Error.WriteLine("boom");
+        Environment.Exit(3);
+        break;
+    case "jobhang":
+        Send(JobInit);
+        Thread.Sleep(TimeSpan.FromSeconds(60));
+        break;
+    case "jobunreachable":
+        Send("""{"type":"system","subtype":"init","model":"stub","mcp_servers":[{"name":"enkidu","status":"failed"}]}""");
+        Thread.Sleep(TimeSpan.FromSeconds(60));
+        break;
     case "maxtokens":
         Reply("max_tokens", "Cut");
         Thread.Sleep(TimeSpan.FromSeconds(60));

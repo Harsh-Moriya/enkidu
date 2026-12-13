@@ -250,7 +250,7 @@ public sealed class TurnRunner(
         });
     }
 
-    private static TurnError Explain(Exception error) => error switch
+    internal static TurnError Explain(Exception error) => error switch
     {
         ModelException { ProviderMessage: { } said } failure =>
             new TurnError(failure.Code, $"{failure.Message} The provider said: {said}"),

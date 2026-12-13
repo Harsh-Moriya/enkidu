@@ -168,7 +168,7 @@ public sealed class ClaudeCodeModel(
         }
     }
 
-    private static bool ToolsUnreachable(JsonObject frame) =>
+    internal static bool ToolsUnreachable(JsonObject frame) =>
         Str(frame["subtype"]) == "init"
         && frame["mcp_servers"] is JsonArray servers
         && servers.OfType<JsonObject>().Any(server => Str(server["name"]) == "enkidu" && Str(server["status"]) is "failed" or "needs-auth");
@@ -187,7 +187,7 @@ public sealed class ClaudeCodeModel(
         return new ModelException(code, message, Truncate(text));
     }
 
-    private static string ToolsConfig(Uri address, string token) => new JsonObject
+    internal static string ToolsConfig(Uri address, string token) => new JsonObject
     {
         ["mcpServers"] = new JsonObject
         {
@@ -301,7 +301,7 @@ public sealed class ClaudeCodeModel(
         }
     }
 
-    private static JsonObject? Parse(string line)
+    internal static JsonObject? Parse(string line)
     {
         try
         {
@@ -313,7 +313,7 @@ public sealed class ClaudeCodeModel(
         }
     }
 
-    private static ModelUsage? Usage(JsonNode? usage, string model)
+    internal static ModelUsage? Usage(JsonNode? usage, string model)
     {
         if (usage is not JsonObject counted)
         {
@@ -328,11 +328,11 @@ public sealed class ClaudeCodeModel(
 
     private static long Count(JsonObject counted, string name) => counted[name] is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0;
 
-    private static JsonArray? ContentOf(JsonObject frame) => frame["message"]?["content"] as JsonArray;
+    internal static JsonArray? ContentOf(JsonObject frame) => frame["message"]?["content"] as JsonArray;
 
-    private static string? Str(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+    internal static string? Str(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
-    private static int? Status(JsonNode? status) => status is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
+    internal static int? Status(JsonNode? status) => status is JsonValue value && value.TryGetValue<int>(out var number) ? number : null;
 
     private static string FinishReason(string? stopReason) => stopReason switch
     {

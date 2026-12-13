@@ -65,6 +65,11 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
         var ended = await EndedAsync(task);
 
         Assert.Equal((TaskRunStatuses.Stopped, "It was stopped before it finished."), (ended.Status, ended.Reason));
+        using (var connection = _store.Database.Open())
+        {
+            Assert.Equal(TurnStatuses.Interrupted, connection.ExecuteScalar<string>("SELECT status FROM turns WHERE conversation_id = @id", new { id = run.ConversationId }));
+        }
+
         Assert.Equal(TaskStatuses.Held, _states.Statuses().GetValueOrDefault(task));
         Assert.True(await Task.Run(() => ProgramGone(pid)), "The program is still running.");
     }

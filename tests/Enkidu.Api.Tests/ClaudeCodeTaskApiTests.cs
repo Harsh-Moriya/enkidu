@@ -43,18 +43,50 @@ public sealed class ClaudeCodeTaskApiTests : IAsyncLifetime
             [("user", "script: jobok"), ("assistant", "I will write the file."), ("tool", "File created"), ("assistant", "All done.")],
             detail.Messages.Select(message => (message.Role, message.Content)));
         Assert.Equal(("Write", "Write"), (detail.Messages[1].ToolCalls!.Single().Name, detail.Messages[2].Tool));
+        // The file that told the program where to ask its questions is not left behind.
+        Assert.Empty(Directory.GetFiles(Path.Combine(_host.Paths.StateDirectory, "claude"), "job-*.json"));
     }
 
-    [Fact]
-    public async Task A_job_is_told_to_spend_no_more_than_what_its_task_and_the_day_leave()
+    [Theory]
+    [InlineData("cap_usd: 5", "2", "2")]
+    [InlineData("cap_usd: 0.5", "2", "0.5")]
+    [InlineData("cap_usd: 0.5", "", "0.5")]
+    [InlineData("", "3", "3")]
+    [InlineData("", "", null)]
+    public async Task A_job_is_told_to_spend_no_more_than_what_its_task_and_the_day_leave(string front, string daily, string? expected)
     {
-        await StartAsync("caps:\n  daily_usd: 2\n");
-        Write("build", "cap_usd: 5", "script: jobok");
+        await StartAsync(daily == "" ? "" : $"caps:\n  daily_usd: {daily}\n");
+        Write("build", front, "script: jobok");
 
         await RunAsync("build");
 
         var args = Recorded()["args"]!.AsArray().Select(argument => argument!.GetValue<string>()).ToList();
-        Assert.Equal("2", args[args.IndexOf("--max-budget-usd") + 1]);
+        Assert.Equal(expected, args.Contains("--max-budget-usd") ? args[args.IndexOf("--max-budget-usd") + 1] : null);
+    }
+
+    [Fact]
+    public async Task What_earlier_jobs_spent_today_is_taken_off_the_budget_of_the_next()
+    {
+        await StartAsync("caps:\n  daily_usd: 2\n");
+        Write("first", "", "script: jobok");
+        Write("second", "", "script: jobok");
+
+        await RunAsync("first");
+        await RunAsync("second");
+
+        var args = Recorded()["args"]!.AsArray().Select(argument => argument!.GetValue<string>()).ToList();
+        Assert.Equal("1.9877", args[args.IndexOf("--max-budget-usd") + 1]);
+    }
+
+    [Fact]
+    public async Task A_question_may_be_waited_for_as_long_as_the_task_says_and_a_little_more()
+    {
+        await StartAsync();
+        Write("build", "hold_hours: 1", "script: jobok");
+
+        await RunAsync("build");
+
+        Assert.Equal("4200000", Recorded()["environment"]!["MCP_TOOL_TIMEOUT"]!.GetValue<string>());
     }
 
     [Fact]

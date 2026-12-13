@@ -211,6 +211,27 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.SkillList, cancellationToken))!;
     }
 
+    /// <param name="spaceId">Lists the knowledge of this space too; null lists that which works everywhere.</param>
+    public async Task<KnowledgeList> ListKnowledgeAsync(CancellationToken cancellationToken, Guid? spaceId = null)
+    {
+        using var response = await _http.GetAsync(In(ApiV1.Knowledge, spaceId), cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.KnowledgeList, cancellationToken))!;
+    }
+
+    /// <exception cref="ServiceException">There is no such document.</exception>
+    public async Task<KnowledgeText> GetKnowledgeAsync(string path, CancellationToken cancellationToken, Guid? spaceId = null)
+    {
+        using var response = await _http.GetAsync(In(ApiV1.KnowledgeDocument(path), spaceId), cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.KnowledgeText, cancellationToken))!;
+    }
+
     /// <param name="spaceId">Lists what a chat in this space is given; null lists every custom tool there is.</param>
     public async Task<CustomToolList> ListToolsAsync(CancellationToken cancellationToken, Guid? spaceId = null)
     {

@@ -500,6 +500,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapModels(catalog, defaultModel);
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
+        app.MapKnowledge(paths);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

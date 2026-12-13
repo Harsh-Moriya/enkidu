@@ -91,7 +91,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
+            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -148,6 +148,27 @@ public static class CliApp
             return 0;
         });
         return tools;
+    }
+
+    private static Command Knowledge(Installation installation)
+    {
+        var knowledge = new Command("knowledge", "List the knowledge documents agents can read, or show one.");
+        var space = KnowledgeCommands.SpaceOption();
+        knowledge.Options.Add(space);
+        knowledge.SetAction(async (result, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var spaceId = await KnowledgeCommands.SpaceIdAsync(service, result.GetValue(space));
+            var output = OpenOutput();
+            foreach (var line in KnowledgeListing.Lines(await service.ListKnowledgeAsync(CancellationToken.None, spaceId)))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        KnowledgeCommands.Add(knowledge, installation, OpenOutput);
+        return knowledge;
     }
 
     private static Command Providers(Installation installation)

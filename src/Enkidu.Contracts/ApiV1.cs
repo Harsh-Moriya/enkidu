@@ -26,6 +26,17 @@ public static class ApiV1
     public const string Skills = "/v1/skills";
 
     /// <summary>
+    /// GET lists the knowledge documents (<c>?spaceId=</c> adds that space's, which take the place of one at the same path), and the files
+    /// and folders left out with the reason.
+    /// </summary>
+    public const string Knowledge = "/v1/knowledge";
+
+    /// <summary>GET returns one knowledge document as a <see cref="KnowledgeText"/>; <c>?spaceId=</c> as for the list.</summary>
+    public const string KnowledgeDocumentRoute = Knowledge + "/{**path}";
+
+    public static string KnowledgeDocument(string path) => $"{Knowledge}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}";
+
+    /// <summary>
     /// GET lists the custom tools the user wrote and whether each is trusted (<c>?spaceId=</c> for those a chat in that space
     /// is given; every tool there is without it), and the tool folders left out with the reason.
     /// </summary>

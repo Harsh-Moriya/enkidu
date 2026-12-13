@@ -69,7 +69,8 @@ internal static class ProviderCommands
             {
                 var provider = TerminalText.Clean(name);
                 await output.WriteLineAsync(
-                    $"Its models are listed by \"enkidu models\". To chat with one by default, set model.default to {provider}:<model> in config.yaml and restart the service.");
+                    $"Its models are listed by \"enkidu models\". To chat with one by default, set model.default to {provider}:<model> in config.yaml and restart the service. "
+                    + $"Titles and summaries use model.cheap, or the model of the chat while the provider of that has no key.");
             }
 
             return 0;

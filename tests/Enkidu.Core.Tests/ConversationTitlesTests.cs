@@ -57,13 +57,32 @@ public sealed class ConversationTitlesTests : IDisposable
         var turn = _store.Conversations.PostMessage(chat.Id, "Read the README of the servers repository.")!.TurnId;
         _store.Conversations.CompleteTurn(
             chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "It holds the reference MCP servers."), usage: null);
-        var titles = new ConversationTitles(_store.Library, model, "p:cheap", (_, error) => throw error);
+        var titles = new ConversationTitles(_store.Library, model, new SideModel("p:cheap"), (_, error) => throw error);
 
         titles.Request(chat.Id);
         await titles.IdleAsync();
 
         Assert.Equal(title, _store.Library.Summary(chat.Id)!.Title);
         Assert.Equal(asked, model.Asked);
+    }
+
+    [Theory]
+    [InlineData(true, "p:cheap")]
+    [InlineData(false, "q:chat")]
+    public async Task A_chat_is_titled_by_the_cheap_model_or_while_its_provider_has_no_key_by_the_model_of_the_chat(bool usable, string asked)
+    {
+        var model = new AnswersInTurn(["Reading the servers"]);
+        var chat = _store.Conversations.Create(spaceId: null);
+        var turn = _store.Conversations.PostMessage(chat.Id, "Read the servers repository.")!.TurnId;
+        _store.Conversations.StartTurn(chat.Id, turn, "q:chat");
+        _store.Conversations.CompleteTurn(
+            chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "It holds the reference servers."), usage: null);
+        var titles = new ConversationTitles(_store.Library, model, new SideModel("p:cheap", id => usable || id != "p:cheap"), (_, error) => throw error);
+
+        titles.Request(chat.Id);
+        await titles.IdleAsync();
+
+        Assert.Equal(["Reading the servers", asked], [_store.Library.Summary(chat.Id)!.Title, Assert.Single(model.Models)]);
     }
 
     [Fact]
@@ -85,7 +104,7 @@ public sealed class ConversationTitlesTests : IDisposable
         var turn = _store.Conversations.PostMessage(chat.Id, "hello")!.TurnId;
         _store.Conversations.CompleteTurn(chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "Hi."), usage: null);
         var titles = new ConversationTitles(
-            _store.Library, model, "p:cheap", (_, error) => throw error, new UsageLog(_store.Database, TimeProvider.System));
+            _store.Library, model, new SideModel("p:cheap"), (_, error) => throw error, new UsageLog(_store.Database, TimeProvider.System));
 
         titles.Request(chat.Id);
         await titles.IdleAsync();
@@ -104,9 +123,12 @@ file sealed class AnswersInTurn(string[] answers) : IChatModel
 {
     public int Asked { get; private set; }
 
+    public List<string> Models { get; } = [];
+
     public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.Yield();
+        Models.Add(request.Model);
         yield return new ReplyText(answers[Asked++]);
         yield return new ReplyEnd("stop", null);
     }

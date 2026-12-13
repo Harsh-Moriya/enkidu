@@ -158,6 +158,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 TimeProvider.System,
                 (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider),
                 provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
+            var sideModel = new SideModel(config.CheapModel, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);
             var usage = new UsageLog(database, TimeProvider.System);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
@@ -167,7 +168,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 : new ConversationTitles(
                     library,
                     namer,
-                    config.CheapModel,
+                    sideModel,
                     (conversationId, error) => logger.Warning(
                         error, "Could not title conversation {ConversationId}", conversationId),
                     usage);
@@ -175,7 +176,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversations,
                 namer ?? model ?? providers!,
                 catalog,
-                config.CheapModel,
+                sideModel,
                 (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId),
                 usage);
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);

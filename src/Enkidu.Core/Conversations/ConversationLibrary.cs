@@ -219,6 +219,15 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             "SELECT EXISTS (SELECT 1 FROM conversations WHERE id = @conversationId AND title IS NULL)", new { conversationId });
     }
 
+    /// <summary>The model that answered the latest turn that was begun, or null when none was.</summary>
+    public string? ModelOfLastTurn(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return connection.QueryFirstOrDefault<string>(
+            "SELECT model FROM turns WHERE conversation_id = @conversationId AND model IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+            new { conversationId });
+    }
+
     /// <summary>The first thing the user said and the first complete reply, or null while there is no reply.</summary>
     public (string Said, string Replied)? FirstExchange(Guid conversationId)
     {

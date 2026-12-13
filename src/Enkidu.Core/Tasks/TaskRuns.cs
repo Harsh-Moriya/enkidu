@@ -163,15 +163,27 @@ public sealed class TaskRuns(
         return stop;
     }
 
-    private string? RunLimit(TaskDefinition? task, Guid runId) =>
-        task?.CapUsd is { } cap && usage.RunSpend(runId) is var spent && spent >= cap
-            ? $"This run has spent {Money(spent)}, which is its limit of {Money(cap)}, so it was stopped."
-            : null;
+    private string? RunLimit(TaskDefinition? task, Guid runId)
+    {
+        if (task?.CapUsd is not { } cap)
+        {
+            return null;
+        }
 
-    private string? DayLimit(string consequence) =>
-        dailyCapUsd is { } cap && usage.RunsSpendOnDayOf(time.GetUtcNow()) is var spent && spent >= cap
-            ? $"Task runs have spent {Money(spent)} today, which is the daily limit of {Money(cap)}, {consequence}."
-            : null;
+        var spent = usage.RunSpend(runId);
+        return spent >= cap ? $"This run has spent {Money(spent)}, which is its limit of {Money(cap)}, so it was stopped." : null;
+    }
+
+    private string? DayLimit(string consequence)
+    {
+        if (dailyCapUsd is not { } cap)
+        {
+            return null;
+        }
+
+        var spent = usage.RunsSpendOnDayOf(time.GetUtcNow());
+        return spent >= cap ? $"Task runs have spent {Money(spent)} today, which is the daily limit of {Money(cap)}, {consequence}." : null;
+    }
 
     private static string Money(double dollars) => $"${dollars.ToString("0.00####", System.Globalization.CultureInfo.InvariantCulture)}";
 

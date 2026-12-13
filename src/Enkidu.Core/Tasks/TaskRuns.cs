@@ -234,7 +234,16 @@ public sealed class TaskRuns(
         switch (status)
         {
             case TurnStatuses.Completed:
-                store.EndRun(runId, task.Id, TaskRunStatuses.Completed, null, task.IsRecurring ? null : TaskStatuses.Done);
+                // The agent finished, but may have gone without a call that nobody answered a question about.
+                var unanswered = conversations.ExpiredApprovalsUnder(conversationId);
+                store.EndRun(
+                    runId,
+                    task.Id,
+                    TaskRunStatuses.Completed,
+                    unanswered == 0
+                        ? null
+                        : $"{unanswered} {(unanswered == 1 ? "call was" : "calls were")} declined because nobody answered in time.",
+                    task.IsRecurring ? null : TaskStatuses.Done);
                 break;
             case TurnStatuses.Failed:
                 store.EndRun(runId, task.Id, TaskRunStatuses.Failed, error ?? "The agent could not finish.", AfterFailure(task));

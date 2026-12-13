@@ -558,6 +558,22 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
+    /// <summary>How many questions went unanswered in a chat, or in work handed on from it, and were declined for it.</summary>
+    public int ExpiredApprovalsUnder(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<int>(
+            """
+            WITH RECURSIVE tree(id) AS (
+              SELECT @conversationId
+              UNION ALL
+              SELECT c.id FROM conversations c JOIN tree ON c.parent_id = tree.id
+            )
+            SELECT COUNT(*) FROM approvals WHERE status = @expired AND conversation_id IN (SELECT id FROM tree)
+            """,
+            new { conversationId, expired = ApprovalStatuses.Expired });
+    }
+
     /// <summary>The questions still waiting for an answer, oldest first.</summary>
     public IReadOnlyList<AskedApproval> PendingApprovals()
     {

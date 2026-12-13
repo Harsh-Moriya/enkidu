@@ -435,6 +435,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
         var result = TemporaryStore.Data<ToolCompletedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.ToolCompleted).Single());
         Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+        Assert.Equal("1 call was declined because nobody answered in time.", run.Reason);
         Assert.Equal((true, "Nobody answered in time, so this call was declined."), (result.Failed, result.Content));
         Assert.Empty(_acted);
         Assert.Empty(_waiting.List());

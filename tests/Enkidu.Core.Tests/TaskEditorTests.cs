@@ -247,6 +247,21 @@ public sealed class TaskEditorTests : IDisposable
     }
 
     [Fact]
+    public void A_task_run_by_claude_code_is_written_with_its_folder_and_made_ordinary_by_taking_both_out()
+    {
+        var folder = Path.GetFullPath(Path.GetTempPath());
+        Create("job", new(Title: "Job", Prompt: "Do.", Runner: "claude-code", Folder: folder));
+        var file = Path.Combine(Paths.TasksDirectory, "job.md");
+        Assert.Contains("runner: claude-code", File.ReadAllText(file));
+
+        var alone = Assert.Throws<TeamException>(() => _editor.Edit("job", new(Unset: ["runner"])));
+        _editor.Make(editor => editor.Edit("job", new(Unset: ["runner", "folder"])));
+
+        Assert.Contains("folder applies only", alone.Message);
+        Assert.DoesNotContain("runner:", File.ReadAllText(file));
+    }
+
+    [Fact]
     public void A_cron_and_the_catch_up_that_needs_it_are_taken_out_together_and_alone_the_cron_is_refused()
     {
         Create("report", new(Title: "Report", Prompt: "Do.", Cron: "0 9 * * 1", CatchUp: "skip"));
@@ -265,7 +280,7 @@ public sealed class TaskEditorTests : IDisposable
 
         var refused = Assert.Throws<TeamException>(() => _editor.Edit("report", new(Unset: ["title"])));
 
-        Assert.Equal("title cannot be unset. What can: agent, cron, at, timezone, catch_up, hold_hours, cap_usd.", refused.Message);
+        Assert.Equal("title cannot be unset. What can: agent, cron, at, timezone, catch_up, hold_hours, cap_usd, runner, folder.", refused.Message);
     }
 
     [Fact]

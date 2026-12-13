@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Team;
 
@@ -19,6 +20,7 @@ namespace Enkidu.Core.Tasks;
 /// <param name="dailyCapUsd">The most all runs may spend in a local day, in dollars; null for no limit.</param>
 /// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
+/// <param name="job">Does the tasks that the claude program is to do; null where it cannot be had.</param>
 public sealed class TaskRuns(
     EnkiduPaths paths,
     TaskStore store,
@@ -27,7 +29,8 @@ public sealed class TaskRuns(
     UsageLog usage,
     double? dailyCapUsd,
     TimeProvider time,
-    Action<Guid, Exception> failed)
+    Action<Guid, Exception> failed,
+    ClaudeCodeJob? job = null)
 {
     /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
     internal const int MostAtOnce = 2;
@@ -288,7 +291,15 @@ public sealed class TaskRuns(
         }
 
         store.StartRun(runId, conversationId);
-        await turns.RunUntilEndOfAsync(conversationId, turnId);
+        if (task.IsClaudeCode)
+        {
+            await DoJobAsync(task, runId, conversationId, turnId);
+        }
+        else
+        {
+            await turns.RunUntilEndOfAsync(conversationId, turnId);
+        }
+
         var (status, _, error) = conversations.Outcome(conversationId, turnId);
         switch (status)
         {
@@ -325,6 +336,53 @@ public sealed class TaskRuns(
         _limited.TryRemove(runId, out _);
     }
 
+    // The claude program does the work, and the turn is ended here as the turn runner would end it.
+    private async Task DoJobAsync(TaskDefinition task, Guid runId, Guid conversationId, Guid turnId)
+    {
+        if (!conversations.StartTurn(conversationId, turnId, ClaudeCodeJob.ModelName))
+        {
+            return;
+        }
+
+        // The user can stop the job from its chat as they can stop any turn, and a stopping service stops it too.
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
+        using var adopted = turns.Adopt(turnId, cancel);
+        try
+        {
+            if (job is null)
+            {
+                throw new ModelException(TurnErrorCodes.ProviderNotInstalled, "Tasks run by claude-code cannot be run in this service.");
+            }
+
+            await job.RunAsync(
+                task, conversationId, turnId, Budget(task), TimeSpan.FromHours(task.HoldHours ?? DefaultHoldHours), cancel.Token);
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            conversations.AbandonTurn(conversationId, turnId, TurnStatuses.Interrupted);
+        }
+        catch (Exception exception)
+        {
+            if (exception is ModelException { Code: TurnErrorCodes.SpendingLimit } limit)
+            {
+                _limited[runId] = limit.Message;
+            }
+            else if (exception is not ModelException)
+            {
+                failed(runId, exception);
+            }
+
+            conversations.AbandonTurn(conversationId, turnId, TurnStatuses.Failed, TurnRunner.Explain(exception));
+        }
+    }
+
+    // What a job may spend: its own limit, or what is left of the day's if that is less. Null when there is no limit.
+    private double? Budget(TaskDefinition task)
+    {
+        var left = dailyCapUsd is { } cap ? Math.Max(cap - usage.RunsSpendOnDayOf(time.GetUtcNow()), 0) : (double?)null;
+        return task.CapUsd is { } own ? left is { } rest ? Math.Min(own, rest) : own : left;
+    }
+
     // A one-off task that failed or was stopped is held again, so that the user releases it when ready. A recurring one tries again at its next time.
     private static string? AfterFailure(TaskDefinition task) => task.IsRecurring ? null : TaskStatuses.Held;
 
@@ -345,6 +403,20 @@ public sealed class TaskRuns(
         if (space?.WorkingFolder is { } folder && !Directory.Exists(folder))
         {
             return $"The working folder of the space {space.Name}, {folder}, is not a folder on this computer.";
+        }
+
+        if (task.IsClaudeCode)
+        {
+            if (!Directory.Exists(task.Folder))
+            {
+                return $"The folder of the task, {task.Folder}, is not a folder on this computer.";
+            }
+
+            var job = conversations.Create(space?.Id, Path.GetFullPath(task.Folder), null, ConversationTitles.Clean(task.Title));
+            conversationId = job.Id;
+            // The prompt is the task's own words: the program is the user's Claude Code and needs no telling who started it.
+            turnId = conversations.PostMessage(job.Id, task.Prompt)!.TurnId;
+            return null;
         }
 
         // A named agent that cannot be found leaves the work to the lead agent, as the task list says it will.

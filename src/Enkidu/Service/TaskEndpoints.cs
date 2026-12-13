@@ -91,7 +91,9 @@ internal static class TaskEndpoints
                         lastRuns.GetValueOrDefault(task.Id),
                         task.HoldHours,
                         asking.GetValueOrDefault(task.QualifiedName),
-                        task.CapUsd);
+                        task.CapUsd,
+                        task.Runner,
+                        task.Folder);
                 })
                 .OrderBy(item => item.Name, StringComparer.Ordinal)
                 .ToList();

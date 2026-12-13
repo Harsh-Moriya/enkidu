@@ -18,6 +18,7 @@ internal static class TaskListing
             : runs.Items.Select(run =>
                 $"{TimeZoneInfo.ConvertTime(run.CreatedAt, local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}  {run.Status}"
                 + (run.Reason is null ? "" : $". {run.Reason}")
+                + (run.CostUsd is { } cost ? $"  spent ${cost.ToString("0.00##", CultureInfo.InvariantCulture)}" : "")
                 + (run.ConversationId is { } chat ? $"  chat {chat}" : "")))
         .Select(TerminalText.Clean);
 

@@ -37,6 +37,16 @@ public sealed class TaskLibraryTests : IDisposable
     }
 
     [Theory]
+    [InlineData("5", 5)]
+    [InlineData("0.25", 0.25)]
+    public void A_task_says_the_most_a_run_may_spend(string written, double expected)
+    {
+        Task("report", $"---\nname: report\ntitle: Report\ncap_usd: {written}\n---\nDo it.");
+
+        Assert.Equal(expected, Assert.Single(TaskLibrary.ScanAll(_home.Paths).Tasks).CapUsd);
+    }
+
+    [Theory]
     [InlineData("once", CatchUp.Once)]
     [InlineData("skip", CatchUp.Skip)]
     public void A_recurring_task_catches_up_once_or_skips_the_runs_it_missed(string written, CatchUp expected)
@@ -138,6 +148,8 @@ public sealed class TaskLibraryTests : IDisposable
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: 0\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: -2\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: 721\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
+    [InlineData("---\nname: bad\ntitle: T\ncap_usd: 0\n---\nDo.", "cap_usd must be more than 0")]
+    [InlineData("---\nname: bad\ntitle: T\ncap_usd: -1\n---\nDo.", "cap_usd must be more than 0")]
     public void A_file_that_cannot_be_used_is_left_out_with_the_reason(string content, string reason)
     {
         Task("bad", content);

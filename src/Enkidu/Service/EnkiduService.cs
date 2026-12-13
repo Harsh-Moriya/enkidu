@@ -196,11 +196,19 @@ public sealed class EnkiduService : IAsyncDisposable
 
                     return own;
                 },
-                scope => SandboxRule.For(sandbox.Settings, scope));
+                scope => SandboxRule.For(sandbox.Settings, scope),
+                conversationId => taskRuns?.SpendStop(conversationId));
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             taskRuns = new TaskRuns(
-                paths, taskStates, conversations, turns, TimeProvider.System, (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
+                paths,
+                taskStates,
+                conversations,
+                turns,
+                usage,
+                config.DailyCapUsd,
+                TimeProvider.System,
+                (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId));
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.

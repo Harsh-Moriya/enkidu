@@ -90,7 +90,8 @@ internal static class TaskEndpoints
                         status == TaskStatuses.Done ? null : TaskTiming.NextDue(task, now, time.LocalTimeZone),
                         lastRuns.GetValueOrDefault(task.Id),
                         task.HoldHours,
-                        asking.GetValueOrDefault(task.QualifiedName));
+                        asking.GetValueOrDefault(task.QualifiedName),
+                        task.CapUsd);
                 })
                 .OrderBy(item => item.Name, StringComparer.Ordinal)
                 .ToList();

@@ -54,7 +54,8 @@ public sealed record TaskRunInfo(
     DateTimeOffset? DueAt,
     DateTimeOffset CreatedAt,
     DateTimeOffset? StartedAt,
-    DateTimeOffset? EndedAt);
+    DateTimeOffset? EndedAt,
+    double? CostUsd = null);
 
 /// <summary>A task the user can release.</summary>
 /// <param name="Id">The task's permanent id, kept in its file; what its state and runs record.</param>
@@ -73,6 +74,7 @@ public sealed record TaskRunInfo(
 /// <param name="LastRun">The newest run, if there has been one.</param>
 /// <param name="HoldHours">The hours a run waits for an answer about a call that needs approval; null is the default, 12.</param>
 /// <param name="WaitingApprovals">How many questions about calls in the task's runs are waiting for an answer.</param>
+/// <param name="CapUsd">The most a run of the task may spend, in dollars; null for no limit of its own.</param>
 public sealed record TaskInfo(
     Guid Id,
     string Name,
@@ -89,7 +91,8 @@ public sealed record TaskInfo(
     DateTimeOffset? NextDue,
     TaskRunInfo? LastRun,
     double? HoldHours = null,
-    int WaitingApprovals = 0);
+    int WaitingApprovals = 0,
+    double? CapUsd = null);
 
 /// <summary>What is wrong with a task file. The task is left out of the list, unless the reason says its fault is ignored.</summary>
 /// <param name="Name">The task's name, <c>space:name</c> for a space's.</param>
@@ -112,6 +115,7 @@ public sealed record TaskList(IReadOnlyList<TaskInfo> Items, IReadOnlyList<TaskP
 /// <param name="TimeZone">The time zone of <paramref name="Cron"/> or <paramref name="At"/>, such as <c>Europe/London</c>.</param>
 /// <param name="CatchUp">once or skip, for a recurring task.</param>
 /// <param name="HoldHours">The hours a run waits for an answer about a call that needs approval, more than 0 and at most 720.</param>
+/// <param name="CapUsd">The most a run may spend, in dollars, more than 0 and at most 100000.</param>
 /// <param name="Unset">Fields to take out of the file, by the names the file gives them, such as <c>catch_up</c>.</param>
 /// <param name="Released">When making a task: whether it starts released. It starts held when this is not true.</param>
 public sealed record TaskChange(
@@ -124,6 +128,7 @@ public sealed record TaskChange(
     string? TimeZone = null,
     string? CatchUp = null,
     double? HoldHours = null,
+    double? CapUsd = null,
     IReadOnlyList<string>? Unset = null,
     bool? Released = null);
 

@@ -200,6 +200,8 @@ public static class TurnErrorCodes
 
     public const string StepLimit = "step_limit";
 
+    public const string SpendingLimit = "spending_limit";
+
     public const string InvalidPolicy = "invalid_policy";
 
     public const string InternalError = "internal_error";

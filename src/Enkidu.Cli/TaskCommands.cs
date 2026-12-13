@@ -144,12 +144,17 @@ internal static class TaskCommands
             Description = "The hours a run waits for you to answer a question about a call before it is declined. Without it, 12.",
         };
         command.Options.Add(holdHours);
+        var capUsd = new Option<double?>("--cap-usd")
+        {
+            Description = "The most a run may spend, in dollars, before it is stopped. Without it, only the daily limit applies.",
+        };
+        command.Options.Add(capUsd);
         Option<string[]>? unset = null;
         if (!adding)
         {
             unset = new Option<string[]>("--unset")
             {
-                Description = "Take a setting out: agent, cron, at, timezone, catch-up or hold-hours. May be repeated.",
+                Description = "Take a setting out: agent, cron, at, timezone, catch-up, hold-hours or cap-usd. May be repeated.",
             };
             command.Options.Add(unset);
         }
@@ -166,6 +171,7 @@ internal static class TaskCommands
                 TimeZone: result.GetValue(timeZone),
                 CatchUp: result.GetValue(catchUp),
                 HoldHours: result.GetValue(holdHours),
+                CapUsd: result.GetValue(capUsd),
                 // Named as the options are, and sent as the file names them.
                 Unset: removed is { Length: > 0 } ? [.. removed.Select(field => field.Replace('-', '_'))] : null);
         };

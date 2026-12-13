@@ -50,6 +50,18 @@ public sealed class TaskListingTests
     }
 
     [Fact]
+    public void A_run_lists_what_it_spent_before_its_chat()
+    {
+        var chat = Guid.NewGuid();
+        var spent = new TaskRunInfo(Guid.NewGuid(), "stopped", "Over its limit.", chat, null, DateTimeOffset.UnixEpoch, null, null, 1.2);
+        var free = new TaskRunInfo(Guid.NewGuid(), "completed", null, null, null, DateTimeOffset.UnixEpoch, null, null);
+
+        Assert.Equal(
+            [$"1970-01-01 09:00  stopped. Over its limit.  spent $1.20  chat {chat}", "1970-01-01 09:00  completed"],
+            TaskListing.RunLines(new TaskRunList([spent, free]), Tokyo));
+    }
+
+    [Fact]
     public void Without_tasks_the_listing_says_so()
     {
         Assert.Equal(["There are no tasks."], TaskListing.Lines(new TaskList([], []), Tokyo));

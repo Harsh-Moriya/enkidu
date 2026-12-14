@@ -50,6 +50,18 @@ public sealed class FileRecordingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_file_the_agent_only_writes_is_recorded_for_the_chat()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_store.Paths.FilesDirectory, "job")).FullName;
+        var chat = _store.Conversations.Create(null, folder).Id;
+        var model = new ListedModel([Calls("1", "write_file", Json(new { path = "draft.md", content = "hello\n" })), new ReplyEnd("tool_calls", null)], Says("Done."));
+
+        await AnswerAsync(model, chat);
+
+        Assert.Equal("files/job/draft.md", Assert.Single(_catalog.List(new FileFilter(ConversationId: chat))).Path);
+    }
+
+    [Fact]
     public async Task A_file_written_outside_the_files_folders_is_not_recorded()
     {
         var folder = Directory.CreateTempSubdirectory("enkidu-work-");

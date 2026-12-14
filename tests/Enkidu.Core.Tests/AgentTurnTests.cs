@@ -3,6 +3,7 @@ using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Knowledge;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tools;
@@ -91,13 +92,13 @@ public sealed class AgentTurnTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_agent_with_a_tools_list_is_offered_read_knowledge_too_unless_its_knowledge_is_none()
+    public async Task An_agent_with_a_tools_list_is_offered_the_knowledge_tools_too_unless_its_knowledge_is_none()
     {
         Add("careful", "tools: [alpha]");
         Add("blind", "knowledge: none");
         Add("blind-and-careful", "tools: [alpha]\nknowledge: none");
         var model = new ListedModel(Says("one"), Says("two"), Says("three"));
-        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths));
+        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths), KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System)));
 
         foreach (var name in new[] { "careful", "blind", "blind-and-careful" })
         {
@@ -105,7 +106,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
         }
 
         Assert.Equal(
-            [["alpha", "read_knowledge"], ["alpha"], ["alpha"]],
+            [["alpha", "read_knowledge", "knowledge"], ["alpha"], ["alpha"]],
             model.Requests.Select(request => request.Tools.Select(tool => tool.Name).ToArray()));
     }
 

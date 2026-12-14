@@ -44,9 +44,9 @@ public sealed class AgentLoop(
         var scope = scopes?.Invoke(turn) ?? TurnScope.Lead;
         var agent = scope.Agent;
         var prompt = instructions(turn.WorkingDirectory, scope);
-        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory,
-        // which asks the user before it saves anything, and spawn, whose sub-agent can do nothing the agent cannot. It reads
-        // the knowledge it is allowed, for the same reason as the skills.
+        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory and
+        // knowledge, which ask the user before they save anything, and spawn, whose sub-agent can do nothing the agent cannot.
+        // It reads and writes only the knowledge it is allowed, for the same reason as the skills.
         List<Tool> custom = [.. customTools?.Invoke(scope) ?? []];
         HashSet<string> offered =
         [
@@ -55,10 +55,12 @@ public sealed class AgentLoop(
             MemoryTool.Name,
             SpawnTool.Name,
             ReadKnowledgeTool.Name,
+            KnowledgeTool.Name,
         ];
         if (agent.Knowledge is { Count: 0 })
         {
             offered.Remove(ReadKnowledgeTool.Name);
+            offered.Remove(KnowledgeTool.Name);
         }
 
         // Whoever has servers is given the tool that starts them, whatever tools the agent is limited to.
@@ -71,6 +73,7 @@ public sealed class AgentLoop(
         {
             offered.Remove(SpawnTool.Name);
             offered.Remove(MemoryTool.Name);
+            offered.Remove(KnowledgeTool.Name);
         }
 
         // Whether the agent can hand work over is said by delegates_to, not by its list of tools.

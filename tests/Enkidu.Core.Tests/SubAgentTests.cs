@@ -2,6 +2,7 @@ using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Knowledge;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 using static Enkidu.Core.Tests.ListedModel;
@@ -62,7 +63,7 @@ public sealed class SubAgentTests : IAsyncLifetime
         Assert.Equal(["read_file", "load_skill"], asked.Tools.Select(tool => tool.Name));
         // An agent limited to some tools may start one all the same.
         Assert.Equal(
-            ["read_file", "load_skill", "memory", "delegate", "spawn"], model.Requests.First().Tools.Select(tool => tool.Name));
+            ["read_file", "load_skill", "memory", "knowledge", "delegate", "spawn"], model.Requests.First().Tools.Select(tool => tool.Name));
         Assert.Equal(id, Assert.Single(_store.Library.List(ArchiveFilters.All, null, 10)).Id);
         Assert.DoesNotContain(_store.Library.List(ArchiveFilters.All, "timeouts", 10), found => found.Id == child.Id);
         Assert.Contains(_store.Library.List(ArchiveFilters.All, null, 10, subAgents: true), found => found.Id == child.Id);
@@ -80,7 +81,7 @@ public sealed class SubAgentTests : IAsyncLifetime
         await AnswerAsync(runner, child, "tell me more");
 
         // There is no one to hand to here, so delegate is not among them.
-        Assert.Equal(["read_file", "load_skill", "memory", "spawn"], model.Requests.Last().Tools.Select(tool => tool.Name));
+        Assert.Equal(["read_file", "load_skill", "memory", "knowledge", "spawn"], model.Requests.Last().Tools.Select(tool => tool.Name));
     }
 
     [Fact]
@@ -185,6 +186,7 @@ public sealed class SubAgentTests : IAsyncLifetime
             ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf),
             LoadSkillTool.Create(_store.Paths),
             MemoryTool.Create(_store.Paths),
+            KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System)),
             DelegateTool.Create(_store.Paths, handOffs),
             SpawnTool.Create(handOffs),
         ];

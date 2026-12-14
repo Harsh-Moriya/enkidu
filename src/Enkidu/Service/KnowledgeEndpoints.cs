@@ -2,6 +2,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -9,7 +10,7 @@ namespace Enkidu.Service;
 
 internal static class KnowledgeEndpoints
 {
-    public static void MapKnowledge(this WebApplication app, EnkiduPaths paths, KnowledgeEditor editor)
+    public static void MapKnowledge(this WebApplication app, EnkiduPaths paths, KnowledgeEditor editor, TaskEditor tasks)
     {
         app.MapGet(ApiV1.Knowledge, IResult (Guid? spaceId) =>
         {
@@ -47,6 +48,16 @@ internal static class KnowledgeEndpoints
 
         app.MapDelete(ApiV1.KnowledgeDocumentRoute, IResult (string path, Guid? spaceId) =>
             Change(paths, editor, spaceId, (knowledge, space) => knowledge.Retire(space, path)));
+
+        app.MapPost(ApiV1.KnowledgeLibrarian, IResult (Guid? spaceId) =>
+        {
+            var space = SpaceLibrary.Find(paths, spaceId);
+            return spaceId is not null && space is null
+                ? ApiProblems.UnknownSpace()
+                : TeamEndpoints.Result(
+                    () => tasks.Make(editor => editor.Create(KnowledgeLibrarian.NameIn(space?.Name), KnowledgeLibrarian.Change(space?.Name))),
+                    StatusCodes.Status201Created);
+        });
     }
 
     /// <summary>What was done as the response, or why it could not be done.</summary>

@@ -211,6 +211,51 @@ public sealed class KnowledgeApiTests : IAsyncLifetime
         Assert.Empty((await service.ListKnowledgeAsync(Cancellation)).Items);
     }
 
+    [Fact]
+    public async Task The_librarian_is_made_as_a_held_weekly_task_for_the_knowledge_that_works_everywhere_and_once_only()
+    {
+        using var created = await _host.Client.PostAsync(ApiV1.KnowledgeLibrarian, content: null, Cancellation);
+        using var again = await _host.Client.PostAsync(ApiV1.KnowledgeLibrarian, content: null, Cancellation);
+
+        var task = Assert.Single((await GetAsync<TaskList>(ApiV1.Tasks)).Items);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.StartsWith("Created the task knowledge-librarian", (await created.Content.ReadFromJsonAsync<DefinitionResult>(Cancellation))!.Message);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal(("knowledge-librarian", TaskStatuses.Held, TaskKinds.Recurring, "0 9 * * 1", null), (task.Name, task.Status, task.Kind, task.Cron, task.Space));
+        Assert.Contains("read_knowledge", task.Prompt);
+    }
+
+    [Fact]
+    public async Task The_librarian_of_a_space_is_a_task_of_that_space_and_an_unknown_space_is_refused()
+    {
+        var space = Guid.NewGuid();
+        Directory.CreateDirectory(Path.Combine(_host.Paths.SpacesDirectory, "hunt"));
+        File.WriteAllText(
+            Path.Combine(_host.Paths.SpacesDirectory, "hunt", "SPACE.md"), $"---\nid: {space}\nname: hunt\ndescription: Job hunt.\n---\n");
+
+        using var created = await _host.Client.PostAsync($"{ApiV1.KnowledgeLibrarian}?spaceId={space}", content: null, Cancellation);
+        using var unknown = await _host.Client.PostAsync($"{ApiV1.KnowledgeLibrarian}?spaceId={Guid.NewGuid()}", content: null, Cancellation);
+
+        var task = Assert.Single((await GetAsync<TaskList>(ApiV1.Tasks)).Items);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal(("hunt:knowledge-librarian", "hunt", TaskStatuses.Held), (task.Name, task.Space, task.Status));
+    }
+
+    [Fact]
+    public async Task The_librarian_cannot_be_made_without_the_token_and_the_client_says_when_it_is_there_already()
+    {
+        using var anonymous = new HttpClient { BaseAddress = _host.Service.Address };
+        using var refused = await anonymous.PostAsync(ApiV1.KnowledgeLibrarian, content: null, Cancellation);
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Empty((await GetAsync<TaskList>(ApiV1.Tasks)).Items);
+        Assert.StartsWith("Created the task knowledge-librarian", await service.CreateLibrarianAsync(Cancellation));
+        var again = await Assert.ThrowsAsync<ServiceException>(() => service.CreateLibrarianAsync(Cancellation));
+        Assert.Contains("There is already a task at tasks/knowledge-librarian.md", again.Message);
+    }
+
     private void Document(string path, string content, string? space = null)
     {
         var file = Path.Combine(_host.Paths.KnowledgeDirectoryOf(space), $"{path}.md");

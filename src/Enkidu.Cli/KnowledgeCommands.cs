@@ -95,10 +95,20 @@ internal static class KnowledgeCommands
                     HttpMethod.Delete, result.GetValue(retirePath)!, null, CancellationToken.None, spaceId));
         });
 
+        var librarianSpace = WriteSpaceOption();
+        var librarian = new Command(
+            "librarian", "Make the weekly task that tidies the knowledge. It is held until you release it, and asks you about every change.")
+        {
+            librarianSpace,
+        };
+        librarian.SetAction((result, _) => RunAsync(
+            result.GetValue(librarianSpace), (service, spaceId) => service.CreateLibrarianAsync(CancellationToken.None, spaceId)));
+
         group.Subcommands.Add(add);
         group.Subcommands.Add(edit);
         group.Subcommands.Add(move);
         group.Subcommands.Add(retire);
+        group.Subcommands.Add(librarian);
 
         async Task<int> RunAsync(string? space, Func<ServiceClient, Guid?, Task<string>> change)
         {

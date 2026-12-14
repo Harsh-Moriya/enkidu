@@ -243,6 +243,12 @@ internal sealed class ServiceClient : IDisposable
             change is null ? null : JsonContent.Create(change, Json.KnowledgeChange),
             cancellationToken);
 
+    /// <summary>Makes the held weekly task that tidies the knowledge, and returns what the service says was done.</summary>
+    /// <param name="spaceId">The space whose knowledge it tidies; null for the knowledge that works everywhere.</param>
+    /// <exception cref="ServiceException">The task cannot be made, as when it is already there.</exception>
+    public Task<string> CreateLibrarianAsync(CancellationToken cancellationToken, Guid? spaceId = null) =>
+        ChangeAsync(HttpMethod.Post, In(ApiV1.KnowledgeLibrarian, spaceId), content: null, cancellationToken);
+
     /// <param name="spaceId">Lists what a chat in this space is given; null lists every custom tool there is.</param>
     public async Task<CustomToolList> ListToolsAsync(CancellationToken cancellationToken, Guid? spaceId = null)
     {

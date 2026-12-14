@@ -232,6 +232,17 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.KnowledgeText, cancellationToken))!;
     }
 
+    /// <summary>Writes, changes, moves or retires a knowledge document, and returns what the service says was done.</summary>
+    /// <param name="spaceId">The space whose knowledge it is; null for the knowledge that works everywhere.</param>
+    /// <exception cref="ServiceException">The change cannot be made, and why.</exception>
+    public Task<string> ChangeKnowledgeAsync(
+        HttpMethod method, string path, KnowledgeChange? change, CancellationToken cancellationToken, Guid? spaceId = null) =>
+        ChangeAsync(
+            method,
+            In(ApiV1.KnowledgeDocument(path), spaceId),
+            change is null ? null : JsonContent.Create(change, Json.KnowledgeChange),
+            cancellationToken);
+
     /// <param name="spaceId">Lists what a chat in this space is given; null lists every custom tool there is.</param>
     public async Task<CustomToolList> ListToolsAsync(CancellationToken cancellationToken, Guid? spaceId = null)
     {

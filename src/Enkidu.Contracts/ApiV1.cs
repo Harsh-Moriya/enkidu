@@ -31,7 +31,10 @@ public static class ApiV1
     /// </summary>
     public const string Knowledge = "/v1/knowledge";
 
-    /// <summary>GET returns one knowledge document as a <see cref="KnowledgeText"/>; <c>?spaceId=</c> as for the list.</summary>
+    /// <summary>
+    /// GET returns one knowledge document as a <see cref="KnowledgeText"/>; <c>?spaceId=</c> as for the list. POST writes a new one from a
+    /// <see cref="KnowledgeChange"/>, PATCH changes or moves it, and DELETE retires it into <c>removed/</c>; each answers with a <see cref="DefinitionResult"/>.
+    /// </summary>
     public const string KnowledgeDocumentRoute = Knowledge + "/{**path}";
 
     public static string KnowledgeDocument(string path) => $"{Knowledge}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}";

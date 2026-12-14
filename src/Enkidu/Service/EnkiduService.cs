@@ -265,6 +265,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 toolNames,
                 trusted,
                 editor,
+                knowledgeEditor,
                 usage,
                 mcp,
                 secrets,
@@ -454,6 +455,7 @@ public sealed class EnkiduService : IAsyncDisposable
         IReadOnlyCollection<string> builtInTools,
         TrustedTools trusted,
         TeamEditor editor,
+        KnowledgeEditor knowledgeEditor,
         UsageLog usage,
         McpServers mcp,
         Secrets secrets,
@@ -503,7 +505,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapModels(catalog, defaultModel);
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
-        app.MapKnowledge(paths);
+        app.MapKnowledge(paths, knowledgeEditor);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

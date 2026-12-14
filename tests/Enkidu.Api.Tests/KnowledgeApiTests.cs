@@ -114,6 +114,103 @@ public sealed class KnowledgeApiTests : IAsyncLifetime
         Assert.StartsWith("(There is no knowledge.", Assert.Single(KnowledgeListing.Lines(new KnowledgeList([], []))));
     }
 
+    [Fact]
+    public async Task A_document_is_made_changed_moved_and_retired_and_each_answer_says_what_was_done()
+    {
+        using var created = await _host.Client.PostAsJsonAsync(ApiV1.KnowledgeDocument("career/cv"), new KnowledgeChange("Work history.", "Ten years."), Cancellation);
+        using var changed = await _host.Client.PatchAsJsonAsync(ApiV1.KnowledgeDocument("career/cv"), new KnowledgeChange(Text: "Twelve years."), Cancellation);
+        var afterChange = await GetAsync<KnowledgeText>(ApiV1.KnowledgeDocument("career/cv"));
+        using var moved = await _host.Client.PatchAsJsonAsync(ApiV1.KnowledgeDocument("career/cv"), new KnowledgeChange(To: "career/resume"), Cancellation);
+        var afterMove = await GetAsync<KnowledgeList>(ApiV1.Knowledge);
+        using var retired = await _host.Client.DeleteAsync(ApiV1.KnowledgeDocument("career/resume"), Cancellation);
+        var afterRetire = await GetAsync<KnowledgeList>(ApiV1.Knowledge);
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK],
+            [created.StatusCode, changed.StatusCode, moved.StatusCode, retired.StatusCode]);
+        Assert.StartsWith("Added the document career/cv", (await created.Content.ReadFromJsonAsync<DefinitionResult>(Cancellation))!.Message);
+        Assert.Equal(("Twelve years.", "Work history."), (afterChange.Text, afterChange.Info.Description));
+        Assert.Equal(["career/resume"], afterMove.Items.Select(item => item.Path));
+        Assert.Empty(afterRetire.Items);
+        Assert.Single(Directory.GetFiles(Path.Combine(_host.Paths.KnowledgeDirectory, "removed", "career")));
+    }
+
+    [Theory]
+    [InlineData("POST", "note", """{"description":"d","text":"t"}""", HttpStatusCode.Conflict)]
+    [InlineData("POST", "Bad Name", """{"description":"d","text":"t"}""", HttpStatusCode.BadRequest)]
+    [InlineData("POST", "other", """{"description":"d"}""", HttpStatusCode.BadRequest)]
+    [InlineData("PATCH", "note", """{"description":"d"}""", HttpStatusCode.BadRequest)]
+    [InlineData("PATCH", "note", """{"text":"new","to":"elsewhere"}""", HttpStatusCode.BadRequest)]
+    [InlineData("PATCH", "none", """{"text":"new"}""", HttpStatusCode.NotFound)]
+    [InlineData("PATCH", "note", """{"to":"note"}""", HttpStatusCode.BadRequest)]
+    [InlineData("DELETE", "none", "", HttpStatusCode.NotFound)]
+    public async Task A_change_that_cannot_be_made_is_refused_with_its_reason_and_the_document_is_left_as_it_was(
+        string method, string path, string body, HttpStatusCode expected)
+    {
+        Document("note", "---\ndescription: d\n---\nText.");
+        using var request = new HttpRequestMessage(new HttpMethod(method), ApiV1.KnowledgeDocument(path));
+        if (body.Length > 0)
+        {
+            request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+        }
+
+        using var response = await _host.Client.SendAsync(request, Cancellation);
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Contains("\"detail\"", await response.Content.ReadAsStringAsync(Cancellation));
+        Assert.Equal(["note"], (await GetAsync<KnowledgeList>(ApiV1.Knowledge)).Items.Select(item => item.Path));
+        Assert.Equal("Text.", (await GetAsync<KnowledgeText>(ApiV1.KnowledgeDocument("note"))).Text);
+    }
+
+    [Fact]
+    public async Task A_space_is_written_to_by_its_id_and_an_unknown_space_is_refused_for_every_write()
+    {
+        var space = Guid.NewGuid();
+        Directory.CreateDirectory(Path.Combine(_host.Paths.SpacesDirectory, "hunt"));
+        File.WriteAllText(Path.Combine(_host.Paths.SpacesDirectory, "hunt", "SPACE.md"), $"---\nid: {space}\nname: hunt\ndescription: Job hunt.\n---\n");
+
+        using var created = await _host.Client.PostAsJsonAsync($"{ApiV1.KnowledgeDocument("targets")}?spaceId={space}", new KnowledgeChange("Companies.", "Acme."), Cancellation);
+        var unknown = Guid.NewGuid();
+        using var post = await _host.Client.PostAsJsonAsync($"{ApiV1.KnowledgeDocument("x")}?spaceId={unknown}", new KnowledgeChange("d", "t"), Cancellation);
+        using var patch = await _host.Client.PatchAsJsonAsync($"{ApiV1.KnowledgeDocument("x")}?spaceId={unknown}", new KnowledgeChange(Text: "t"), Cancellation);
+        using var delete = await _host.Client.DeleteAsync($"{ApiV1.KnowledgeDocument("x")}?spaceId={unknown}", Cancellation);
+
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.True(File.Exists(Path.Combine(_host.Paths.SpacesDirectory, "hunt", "knowledge", "targets.md")));
+        Assert.Empty((await GetAsync<KnowledgeList>(ApiV1.Knowledge)).Items);
+        Assert.Equal([HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest], [post.StatusCode, patch.StatusCode, delete.StatusCode]);
+    }
+
+    [Fact]
+    public async Task A_write_without_the_token_is_refused_and_writes_nothing()
+    {
+        Document("note", "---\ndescription: d\n---\nText.");
+        using var anonymous = new HttpClient { BaseAddress = _host.Service.Address };
+
+        using var post = await anonymous.PostAsJsonAsync(ApiV1.KnowledgeDocument("new"), new KnowledgeChange("d", "t"), Cancellation);
+        using var patch = await anonymous.PatchAsJsonAsync(ApiV1.KnowledgeDocument("note"), new KnowledgeChange(Text: "x"), Cancellation);
+        using var delete = await anonymous.DeleteAsync(ApiV1.KnowledgeDocument("note"), Cancellation);
+
+        Assert.Equal([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized], [post.StatusCode, patch.StatusCode, delete.StatusCode]);
+        Assert.Equal(["note"], (await GetAsync<KnowledgeList>(ApiV1.Knowledge)).Items.Select(item => item.Path));
+    }
+
+    [Fact]
+    public async Task The_client_writes_documents_and_says_why_a_change_was_refused()
+    {
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+
+        var added = await service.ChangeKnowledgeAsync(HttpMethod.Post, "career/cv", new KnowledgeChange("Work history.", "Ten years."), Cancellation);
+        var again = await Assert.ThrowsAsync<ServiceException>(
+            () => service.ChangeKnowledgeAsync(HttpMethod.Post, "career/cv", new KnowledgeChange("Work history.", "Ten years."), Cancellation));
+        var retired = await service.ChangeKnowledgeAsync(HttpMethod.Delete, "career/cv", null, Cancellation);
+
+        Assert.StartsWith("Added the document career/cv", added);
+        Assert.Contains("There is already a document career/cv", again.Message);
+        Assert.StartsWith("Retired the document career/cv", retired);
+        Assert.Empty((await service.ListKnowledgeAsync(Cancellation)).Items);
+    }
+
     private void Document(string path, string content, string? space = null)
     {
         var file = Path.Combine(_host.Paths.KnowledgeDirectoryOf(space), $"{path}.md");

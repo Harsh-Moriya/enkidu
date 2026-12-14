@@ -64,11 +64,6 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     {
         foreach (var home in FileReach.WithReal([Home]))
         {
-            if (!FileReach.IsWithin(path, home))
-            {
-                continue;
-            }
-
             var parts = Path.GetRelativePath(home, path).Split(Path.DirectorySeparatorChar);
             if (parts is ["files", ..] or ["spaces", _, "files", ..])
             {

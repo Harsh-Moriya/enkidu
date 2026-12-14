@@ -37,6 +37,12 @@ public static class ApiV1
     /// </summary>
     public const string KnowledgeDocumentRoute = Knowledge + "/{**path}";
 
+    /// <summary>
+    /// POST makes the held weekly task that tidies the knowledge, in the space of <c>?spaceId=</c> or for the knowledge that works
+    /// everywhere, and answers with a <see cref="DefinitionResult"/>. It is a 409 when the task is already there.
+    /// </summary>
+    public const string KnowledgeLibrarian = "/v1/knowledge-librarian";
+
     public static string KnowledgeDocument(string path) => $"{Knowledge}/{string.Join('/', path.Split('/').Select(Uri.EscapeDataString))}";
 
     /// <summary>

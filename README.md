@@ -655,6 +655,18 @@ The rules:
 - A document is never deleted. `retire` moves it into the `removed` folder of the knowledge it was in, with the date and time added to its name, such as `removed/career/cv-20261214-193715.md`. Nothing in `removed` is listed or read, and you can move a file back by hand.
 - A document that is left out of the knowledge because something is wrong with its file is not changed here: mend it by hand.
 
+### Tidying the knowledge
+
+Documents pile up, overlap and go stale. `enkidu knowledge librarian` makes a [task](#tasks) named `knowledge-librarian` that tidies them:
+
+```
+enkidu knowledge librarian                 Make the task for the knowledge that works everywhere
+enkidu knowledge librarian --space hunt    Make hunt:knowledge-librarian, which tidies that space's knowledge
+enkidu tasks release knowledge-librarian   Let it run (hunt:knowledge-librarian for the space's)
+```
+
+The task is held until you release it, so nothing runs by surprise. Once released it runs on Mondays at 9:00 in the time zone of the computer the service runs on, and a Monday missed while the service was off is skipped. A run reads every document, then looks for documents that overlap, documents that cover more than one topic, descriptions that do not say what the document holds, and documents whose `updated` day is old or missing. It makes each change with the `knowledge` tool, one at a time, and each of them asks you as that tool always does: a run that is waiting for your answer shows in `enkidu approvals`, as for any [task](#tasks). It does not correct a document that may be out of date, since it cannot know what is true now, and names it in its report instead. A run may spend at most $2 and waits two days for your answers. It is an ordinary task, so you change any of that as you would for another: `enkidu tasks edit knowledge-librarian --cron "0 8 * * 5"`. The command refuses when the task is already there, so one you have changed is never written over.
+
 ## Spaces
 
 A space keeps what belongs to one part of your life or work together: instructions, memory, skills, agents, tools and a working folder. Each is a folder in your home folder:
@@ -1287,6 +1299,8 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 ```
 
 `POST /v1/knowledge/{path}` writes a new document from `{"description":"...","text":"..."}` and answers 201. `PATCH` changes one from `{"description":"..."}`, `{"text":"..."}` or both, or moves it from `{"to":"new/path"}`, which is given alone. `DELETE` retires it. Each takes `spaceId` to work on a space's knowledge, and answers with what was done. The rules are those of [Writing documents](#writing-documents): a path that is not valid, a missing description or text, text that is too long and a move combined with another change are a 400, a missing document is a 404, and a document that is already there is a 409.
+
+`POST /v1/knowledge-librarian` makes the task of [Tidying the knowledge](#tidying-the-knowledge), for the space of `spaceId` or for the knowledge that works everywhere. It is held, answers 201 with what was done, and is a 409 when the task is already there.
 
 ```json
 {"message":"Added the document visa to the knowledge that works everywhere. It holds 19 of the 4000 characters it may."}

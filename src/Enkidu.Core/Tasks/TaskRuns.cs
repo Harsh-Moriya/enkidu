@@ -147,6 +147,9 @@ public sealed class TaskRuns(
             ? TimeSpan.FromHours(TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId)?.HoldHours ?? DefaultHoldHours)
             : null;
 
+    /// <summary>Whether a chat is that of a run that is going, or work handed on from one.</summary>
+    public bool InRun(Guid conversationId) => store.RunOfChat(conversationId) is not null;
+
     /// <summary>
     /// Why no more calls to the model may be made for a chat, or null when they may: the chat is that of a run, or work
     /// handed on from it, and the run or the day has spent what it may, or a limit applies and the model's price is not known.

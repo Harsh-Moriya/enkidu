@@ -375,6 +375,62 @@ public sealed class KnowledgeTests : IDisposable
         Assert.Contains("\n- career/: cv\n- targets: Companies.\n", prompt);
     }
 
+    [Fact]
+    public void An_interactive_prompt_ends_the_knowledge_section_with_when_to_save_and_other_prompts_do_not()
+    {
+        Document("career/cv", "---\ndescription: Work history.\n---\nTen years.");
+        File.WriteAllText(_home.Paths.InstructionsFile, "Answer in French.");
+
+        var chat = SystemPrompt.Build(_home.Paths, TimeProvider.System, null, interactive: true);
+        var unattended = SystemPrompt.Build(_home.Paths, TimeProvider.System, null);
+        var subAgent = SystemPrompt.Build(_home.Paths, TimeProvider.System, null, subAgent: true);
+
+        Assert.Contains(
+            "\n- career/: cv\n\nAfter you have done what the user asked, you may save one lasting fact with knowledge. Save it only if all of these hold:\n"
+            + "- It will still be true in months.\n"
+            + "- It is about the user, their work or their projects.\n"
+            + "- It will be useful in other conversations, not just this one.\n"
+            + "- It is not in the documents above yet. If one covers the topic, update it rather than adding a second.\n"
+            + "- It is not about how you should work (that belongs in memory), not something you can read from the files in the working folder, "
+            + "and not a secret such as a password or a key.\n"
+            + "If you are unsure whether something belongs, save nothing and say nothing. Finish the request first, make at most one knowledge "
+            + "call in a turn, never ask the user a question only to file something, and do not mention knowledge unless you saved something."
+            + "\n\n# Instructions from ENKIDU.md",
+            chat);
+        Assert.DoesNotContain("save one lasting fact", unattended);
+        Assert.DoesNotContain("save one lasting fact", subAgent);
+        Assert.Contains("\n- career/: cv\n\n# Instructions from ENKIDU.md", unattended);
+    }
+
+    [Fact]
+    public void A_chat_with_no_documents_yet_is_still_told_when_to_save_unless_its_agent_may_use_no_knowledge()
+    {
+        Agent("limited", "knowledge: [career]");
+        Agent("blind", "knowledge: none");
+        var agents = AgentLibrary.Scan(_home.Paths).Agents;
+
+        var bare = SystemPrompt.Build(_home.Paths, TimeProvider.System, null, interactive: true);
+        var limited = SystemPrompt.Build(_home.Paths, TimeProvider.System, null, agents.Single(agent => agent.Name == "limited"), interactive: true);
+        var blind = SystemPrompt.Build(_home.Paths, TimeProvider.System, null, agents.Single(agent => agent.Name == "blind"), interactive: true);
+
+        Assert.Contains("# Knowledge\n\nThe user keeps documents about themselves and their work, and there are none yet.\n\nAfter you have done", bare);
+        Assert.Contains("there are none yet.", limited);
+        Assert.DoesNotContain("# Knowledge", blind);
+        Assert.DoesNotContain("save one lasting fact", blind);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    public void Only_a_turn_a_person_asked_for_outside_a_run_is_interactive(bool subAgent, bool handedOver, bool inRun, bool expected)
+    {
+        var caller = handedOver ? new TurnScope(AgentDefinition.BuiltIn) : null;
+
+        Assert.Equal(expected, new TurnScope(AgentDefinition.BuiltIn, Caller: caller, SubAgent: subAgent, InRun: inRun).Interactive);
+    }
+
     private void Document(string path, string content, string? space = null)
     {
         var file = Path.Combine(_home.Paths.KnowledgeDirectoryOf(space), $"{path}{KnowledgeLibrary.Extension}");

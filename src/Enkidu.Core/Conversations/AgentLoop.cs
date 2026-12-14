@@ -19,6 +19,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="customTools">Makes the user's own tools for a turn, as they are now; null offers none.</param>
 /// <param name="sandbox">Says how a turn's programs are confined; null runs them as they are.</param>
 /// <param name="spendStop">Says, for a chat and the model about to be asked, why no more calls may be made, or null when they may; null never stops one.</param>
+/// <param name="inRun">Says whether a chat belongs to a task run that is going, or to work handed on from one; null says no.</param>
 public sealed class AgentLoop(
     ConversationStore conversations,
     IChatModel model,
@@ -32,7 +33,8 @@ public sealed class AgentLoop(
     Func<TurnScope, bool>? canHandOver = null,
     Func<TurnScope, IReadOnlyList<Tool>>? customTools = null,
     Func<TurnScope, SandboxRule>? sandbox = null,
-    Func<Guid, string, string?>? spendStop = null)
+    Func<Guid, string, string?>? spendStop = null,
+    Func<Guid, bool>? inRun = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -41,7 +43,7 @@ public sealed class AgentLoop(
     /// <exception cref="ModelException">No answer could be had.</exception>
     public async Task AnswerAsync(Guid conversationId, QueuedTurn turn, string modelId, CancellationToken cancellationToken)
     {
-        var scope = scopes?.Invoke(turn) ?? TurnScope.Lead;
+        var scope = (scopes?.Invoke(turn) ?? TurnScope.Lead) with { InRun = inRun?.Invoke(conversationId) == true };
         var agent = scope.Agent;
         var prompt = instructions(turn.WorkingDirectory, scope);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory and

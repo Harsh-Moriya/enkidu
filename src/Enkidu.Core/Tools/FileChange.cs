@@ -12,7 +12,7 @@ internal static class FileChange
     /// The file as the links on its way lead, what to add to the line the user reads, whether to ask, and whether
     /// to ask even if the user has said not to about the tool. The user is asked about anything outside the working
     /// folder, and always about Enkidu's own folders, where a change could loosen the policy, take the secrets or
-    /// alter the database.
+    /// alter the database. The files folders are in Enkidu's home but are not its own: what agents make is kept there.
     /// </returns>
     public static (string Target, string Note, bool MustAsk, bool Guarded) Reach(string file, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
@@ -28,7 +28,8 @@ internal static class FileChange
             sandbox.Keep($"{file}{leads}", target, context.WorkingDirectory, [], changing: true);
         }
 
-        if (own.Any(folder => FileReach.IsWithin(target, folder)))
+        // The target has its links followed, so that a link out of a files folder leads to what it leads to.
+        if (own.Any(folder => FileReach.IsWithin(target, folder)) && !paths.IsInFiles(target))
         {
             return (target, $"{leads}, in Enkidu's own folders, which are always asked about", true, true);
         }

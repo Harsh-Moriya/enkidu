@@ -82,7 +82,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var config = EnkiduConfig.Load(paths);
             var secrets = new Secrets(paths, environment);
             var token = secrets.GetOrCreateApiToken();
-            var sandbox = Sandbox.Detect(config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory]);
+            var sandbox = Sandbox.Detect(config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory], paths.IsInFiles);
             LogSandbox(logger, sandbox);
             database.Migrate();
             var events = new EventLog(database, TimeProvider.System);

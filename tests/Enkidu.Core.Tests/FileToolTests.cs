@@ -256,6 +256,60 @@ public sealed class FileToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_files_folder_is_not_one_of_Enkidus_own_folders_but_the_rest_of_the_home_folder_still_is()
+    {
+        var everywhere = Directory.CreateDirectory(_home.Paths.FilesDirectory).FullName;
+        var space = Directory.CreateDirectory(_home.Paths.FilesDirectoryOf("work")).FullName;
+        File.WriteAllText(Path.Combine(everywhere, "old.txt"), "old\n");
+
+        await WriteInAsync(everywhere, new { path = "report/summary.txt", content = "x" });
+        await WriteInAsync(space, new { path = "report.txt", content = "x" });
+        await EditInAsync(everywhere, "old.txt", "old", "new");
+        await WriteInAsync(_home.Paths.Home, new { path = "knowledge/people.md", content = "x" });
+        await WriteInAsync(_home.Paths.Home, new { path = "spaces/work/SPACE.md", content = "x" });
+
+        Assert.Equal([false, false, false, true, true], _asked.Select(intent => intent.MustAsk));
+        Assert.Equal([false, false, false, true, true], _asked.Select(intent => intent.AskEvenIfGranted));
+        Assert.Equal("x", File.ReadAllText(Path.Combine(everywhere, "report", "summary.txt")));
+        Assert.Equal("new\n", File.ReadAllText(Path.Combine(everywhere, "old.txt")));
+    }
+
+    [Fact]
+    public async Task A_files_folder_is_asked_about_like_any_folder_outside_the_working_folder_but_not_forced()
+    {
+        var space = Directory.CreateDirectory(_home.Paths.FilesDirectoryOf("work")).FullName;
+
+        await WriteAsync(new { path = Path.Combine(space, "report.txt"), content = "x" });
+
+        var intent = Assert.Single(_asked);
+        Assert.True(intent.MustAsk);
+        Assert.False(intent.AskEvenIfGranted);
+        Assert.Contains(", outside the working folder", intent.Summary);
+    }
+
+    [Fact]
+    public async Task A_link_from_a_files_folder_into_the_rest_of_the_home_folder_is_still_forced_to_be_asked_about()
+    {
+        var files = Directory.CreateDirectory(_home.Paths.FilesDirectory).FullName;
+        var policies = Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.PolicyFile)!).FullName;
+        var link = Path.Combine(files, "p");
+        LinkFolder(link, policies);
+        try
+        {
+            await WriteInAsync(files, new { path = "p/default.yaml", content = "tools: {}\n" });
+
+            var intent = Assert.Single(_asked);
+            Assert.True(intent.MustAsk);
+            Assert.True(intent.AskEvenIfGranted);
+            Assert.Contains($", which leads to {_home.Paths.PolicyFile}, in Enkidu's own folders", intent.Summary);
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [Fact]
     public async Task A_link_in_the_working_folder_that_leads_to_Enkidus_folders_or_elsewhere_is_seen_through()
     {
         var elsewhere = Directory.CreateTempSubdirectory("enkidu-elsewhere-").FullName;

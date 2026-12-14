@@ -379,7 +379,6 @@ public sealed class FileCatalogTests : IDisposable
     [InlineData("a/../../escape.txt")]
     [InlineData("..")]
     [InlineData("/etc/passwd")]
-    [InlineData("C:\\Windows\\x.txt")]
     [InlineData("a//b.txt")]
     [InlineData("removed/x.txt")]
     [InlineData("a/b.txt/")]
@@ -399,13 +398,25 @@ public sealed class FileCatalogTests : IDisposable
     [InlineData("a/b.txt")]
     [InlineData("..")]
     [InlineData("")]
-    [InlineData("bad:name?.txt")]
     public void A_name_that_is_a_path_or_not_a_name_is_refused(string name)
     {
         Put("files/a.txt", "x");
         var id = Only();
 
         Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Name: name)));
+        Assert.Equal("files/a.txt", _catalog.Get(id)!.Path);
+    }
+
+    [Theory]
+    [InlineData("C:\\Windows\\x.txt", true)]
+    [InlineData("bad:name?.txt", false)]
+    public void A_name_or_drive_path_that_Windows_does_not_allow_is_refused_there(string to, bool asPath)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Other systems allow these names, and they stay inside the files folder.");
+        Put("files/a.txt", "x");
+        var id = Only();
+
+        Assert.Throws<FileCatalogException>(() => _catalog.Change(id, asPath ? new AgentFileChange(Path: to) : new AgentFileChange(Name: to)));
         Assert.Equal("files/a.txt", _catalog.Get(id)!.Path);
     }
 

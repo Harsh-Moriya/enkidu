@@ -41,7 +41,7 @@ enkidu providers add openrouter
 
 [Provider keys](#provider-keys) tells more. You can set `OPENROUTER_API_KEY` as an environment variable instead. It is read when the service starts, so stop the service first if it is already running.
 
-Each run starts a new conversation, whose working folder is the one you are in, unless you [resume an earlier chat](#earlier-chats). Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
+Each run starts a new conversation, whose working folder is the one you are in, unless you [resume an earlier chat](#earlier-chats). A chat in a [space](#spaces) works in the space's folder instead. Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
 
 At a terminal the prompt is a small editor:
 
@@ -258,7 +258,7 @@ Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed befor
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`, but not the [files folders](#where-agents-keep-what-they-make) inside the home folder), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
 
 #### Rules for a space or an agent
 
@@ -315,12 +315,12 @@ Approvals decide what runs, and do not confine it. On Linux with bubblewrap inst
 On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.com/containers/bubblewrap) when it is installed (`sudo apt install bubblewrap` on Debian and Ubuntu). A confined command:
 
 - can change files only in the chat's working folder, at the same path as outside;
-- sees the system's own folders (`/usr`, `/etc`, `/opt` and the `/bin` and `/lib` folders) read-only, and none of your other files: not your home folder, not Enkidu's home folder and not `secrets.env`, even when the working folder contains them;
+- sees the system's own folders (`/usr`, `/etc`, `/opt` and the `/bin` and `/lib` folders) read-only, and none of your other files: not your home folder, not Enkidu's home folder and not `secrets.env`, even when the working folder contains them. The one exception is a [files folder](#where-agents-keep-what-they-make) used as the working folder, which the command sees and changes like any other and which shows nothing else of the home folder;
 - starts with an empty `HOME` and `/tmp`, which are lost when it ends;
 - has no network unless a setting allows it, and "the network" then includes this computer's own loopback and its abstract Unix sockets, so a confined command that may reach the network can also reach whatever listens on `127.0.0.1`, such as Enkidu's own service, which still needs its API token, and a desktop's X server where it listens on an abstract socket;
 - shares at most 2048 MB of memory and 512 processes with what it starts, where a user systemd manager is running (`systemd-run --user`); without one there are no limits besides the time limit.
 
-Programs you keep in your home folder, such as a Node.js installed with nvm, are not there unless you list their folder under `read_only`. A chat whose working folder is inside Enkidu's own folders cannot use the confined shell.
+Programs you keep in your home folder, such as a Node.js installed with nvm, are not there unless you list their folder under `read_only`. A chat whose working folder is inside Enkidu's own folders, other than a files folder, cannot use the confined shell.
 
 [Custom tools](#custom-tools) and the [MCP servers](#mcp-servers) Enkidu starts are confined the same way, by the chat's mode, with two differences:
 
@@ -355,7 +355,7 @@ enkidu 0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f, service process 888, API 
 Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
 ```
 
-The file tools keep to the same boundary where the chat is confined, and under `required` even where the sandbox cannot run: `read_file` reads only the working folder, the skills, the kept copies of long tool output and the `read_only` folders, and `write_file` and `edit_file` change only the working folder. A path outside, a link that leads outside, and anything in Enkidu's own folders, the working folder or not, is refused with a message and no question. Under `off`, and under `auto` where there is no sandbox, they ask as described under [approvals](#approvals). `manage` and the API never write the sandbox settings: edit `config.yaml` and `SPACE.md` yourself.
+The file tools keep to the same boundary where the chat is confined, and under `required` even where the sandbox cannot run: `read_file` reads only the working folder, the skills, the kept copies of long tool output and the `read_only` folders, and `write_file` and `edit_file` change only the working folder. A path outside, a link that leads outside, and anything in Enkidu's own folders, the working folder or not, is refused with a message and no question. A files folder is not one of Enkidu's own folders for this: a chat working in one reads and changes it, and reaches nothing else of the home folder. Under `off`, and under `auto` where there is no sandbox, they ask as described under [approvals](#approvals). `manage` and the API never write the sandbox settings: edit `config.yaml` and `SPACE.md` yourself.
 
 ## Skills
 
@@ -699,9 +699,19 @@ Run the tests before saying a change works.
 | `name` | Required, and the same as the folder's name: lowercase letters, digits and single hyphens, up to 64 characters. `none` is taken |
 | `description` | Required, one line of up to 1024 characters. Say what work belongs there |
 | `lead` | Optional. The agent that answers a chat of the space that names no other: one of the space's agents or one of yours. Without it, `enkidu` |
-| `working_folder` | Optional, a full path. Chats of the space work there, wherever you start them from. Without it they work in the folder you are in |
+| `working_folder` | Optional, a full path. Chats of the space work there, wherever you start them from. Without it they work in the space's [files folder](#where-agents-keep-what-they-make) |
 | `sandbox` | Optional, `auto`, `required` or `off`: whether the space's commands run in the [sandbox](#sandbox). Without it, `config.yaml` decides. A global `required` cannot be turned off here |
 | `sandbox_network` | Optional, `true` or `false`: whether its confined commands may reach the network. Without it, `config.yaml` decides |
+
+### Where agents keep what they make
+
+Where nobody chose a folder to work in, what an agent makes goes in a files folder, so a task run or a chat in a space is never left with nowhere to put a file:
+
+- A chat in a space works in `~/.enkidu/spaces/<name>/files/` when the space has no `working_folder`.
+- A [task](#tasks) run works in `files/<task name>/` of its layer when its space names no `working_folder`: `~/.enkidu/files/<task name>/` for a task that works everywhere, and `~/.enkidu/spaces/<name>/files/<task name>/` for a task of a space.
+- A chat that works everywhere keeps the folder you started it in, and a `working_folder` in `SPACE.md` always wins.
+
+The folders are made when first used. They are in Enkidu's home folder but are not Enkidu's own folders in the sense of the [approvals](#approvals): a chat working in one writes there without a forced question, and the policy still decides whether `write_file`, `edit_file` and `shell` ask. A link from a files folder that leads to the rest of the home folder is seen for what it leads to and is asked about as before. A chat working somewhere else is asked about a write in a files folder like any write outside its working folder.
 
 ```
 enkidu spaces                    List the spaces, and what cannot be used or followed with the reason
@@ -829,7 +839,7 @@ enkidu tasks release-all         Release every held task
 enkidu tasks runs tidy           List its runs, newest first, with the chat of each
 ```
 
-- **A run is a chat.** It is made in the task's space, with the space's working folder, and is named after the task's title. It is answered by the `agent` the task names. Without one, it goes to the lead agent (or the space's lead), which is told to hand the work to the agent in your team best suited to it with `delegate`, and to report what was done. The message tells the agent that nobody is watching, so it should not ask questions. `enkidu tasks runs` and `GET /v1/tasks/{name}/runs` give the chat of each run, so you can read what happened, or carry on in it. A task that names an agent there is not is left to the lead agent.
+- **A run is a chat.** It is made in the task's space, with the space's working folder (else a folder of its own among the [files](#where-agents-keep-what-they-make)), and is named after the task's title. It is answered by the `agent` the task names. Without one, it goes to the lead agent (or the space's lead), which is told to hand the work to the agent in your team best suited to it with `delegate`, and to report what was done. The message tells the agent that nobody is watching, so it should not ask questions. `enkidu tasks runs` and `GET /v1/tasks/{name}/runs` give the chat of each run, so you can read what happened, or carry on in it. A task that names an agent there is not is left to the lead agent.
 - **Release** starts a task with no time (no `cron` and no `at`) at once. A task with a time is recorded as released and starts when its time comes, and the answer says when that is. Releasing a task that is released already does nothing, so it does not run twice. Releasing a one-off task that is done runs it again.
 - **Release-all** releases the tasks that are held, and leaves the done ones. At most two runs go at once; the others wait their turn, shown as `queued`.
 - **Hold** stops new runs. A run that is going finishes, and a one-off task is then done, or held again with the reason.
@@ -1131,6 +1141,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
 | `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/`, `tasks/`, `tools/` and `knowledge/` (see [Spaces](#spaces)) |
 | `~/.enkidu/tasks/<name>.md` | Your tasks, one file each (see [Tasks](#tasks)) |
+| `~/.enkidu/files/`, `~/.enkidu/spaces/<name>/files/` | What agents make where no working folder was chosen (see [Where agents keep what they make](#where-agents-keep-what-they-make)) |
 | `~/.enkidu/removed/` | The folders of removed spaces and agents and the files of removed tasks, each named with the time it was removed. Nothing deletes them |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept). Each run of a custom tool and each start and call of an MCP server is logged with its name, space, how it ended and how long it took, never with its arguments or output |
@@ -1178,7 +1189,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version, process id and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
-| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
+| `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's `working_folder`, else its files folder (made when needed), and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
 | `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason. Query: `spaceId` |
 | `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |

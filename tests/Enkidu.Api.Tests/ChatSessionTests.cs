@@ -873,7 +873,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_chat_started_in_a_space_without_a_folder_works_here_and_says_so_when_resumed_after_the_space_is_gone()
+    public async Task A_chat_started_in_a_space_without_a_folder_works_in_its_files_and_says_so_when_resumed_after_the_space_is_gone()
     {
         AddSpace("home", "");
         using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
@@ -886,11 +886,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Directory.Delete(Path.Combine(_host.Paths.SpacesDirectory, "home"), recursive: true);
         await ChatAsync(_host.Service.Address, "", resume: chat);
 
-        Assert.Contains("(In the space home.)", _screen.Text);
+        var files = _host.Paths.FilesDirectoryOf("home");
+        Assert.Contains($"(In the space home, working in {files}.)", _screen.Text);
         Assert.Contains("(Space: home.)", _screen.Text);
         Assert.Contains("(Its space can no longer be read, so nothing of it applies and no tool runs without your yes.)", _screen.Text);
         var summary = await SummaryOfAsync(chat);
-        Assert.Equal((space.Id, _host.Paths.Home), (summary.SpaceId, summary.WorkingDirectory));
+        Assert.Equal((space.Id, files), (summary.SpaceId, summary.WorkingDirectory));
     }
 
     [Fact]

@@ -1,3 +1,5 @@
+using Enkidu.Core.Tools;
+
 namespace Enkidu.Core;
 
 /// <summary>Where Enkidu keeps user files and secrets.</summary>
@@ -50,6 +52,27 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     /// <summary>The knowledge of a space, or that which works everywhere when <paramref name="space"/> is null.</summary>
     public string KnowledgeDirectoryOf(string? space) => space is null ? KnowledgeDirectory : Path.Combine(SpacesDirectory, space, "knowledge");
+
+    /// <summary>What agents make: one folder for everywhere, and one inside each space.</summary>
+    public string FilesDirectory => Path.Combine(Home, "files");
+
+    /// <summary>The files of a space, or those made everywhere when <paramref name="space"/> is null.</summary>
+    public string FilesDirectoryOf(string? space) => space is null ? FilesDirectory : Path.Combine(SpacesDirectory, space, "files");
+
+    /// <summary>Whether the path is a files folder or inside one, as the home folder is found by its name or by where it leads.</summary>
+    public bool IsInFiles(string path)
+    {
+        foreach (var home in FileReach.WithReal([Home]))
+        {
+            var parts = Path.GetRelativePath(home, path).Split(Path.DirectorySeparatorChar);
+            if (parts is ["files", ..] or ["spaces", _, "files", ..])
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>The agents of a space, or those that work everywhere when <paramref name="space"/> is null.</summary>
     public string AgentsDirectoryOf(string? space) => space is null ? AgentsDirectory : Path.Combine(SpacesDirectory, space, "agents");

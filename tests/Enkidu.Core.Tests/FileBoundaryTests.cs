@@ -20,6 +20,10 @@ public sealed class FileBoundaryTests : IDisposable
     private Sandbox Working => Sandbox.ForTests(
         new SandboxSettings(ReadOnly: [_listed]), [_home.Paths.Home, _home.Paths.ConfigDirectory], []);
 
+    // The same, with the files folders open, as the service has them.
+    private Sandbox WithFiles => Sandbox.ForTests(
+        new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], opened: _home.Paths.IsInFiles);
+
     private Sandbox Missing => Sandbox.ForTests(
         new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], unavailable: "bwrap is not installed.");
 
@@ -118,6 +122,31 @@ public sealed class FileBoundaryTests : IDisposable
         Assert.Contains("is in Enkidu's own folders", secrets.Output);
         Assert.DoesNotContain("sk-very-secret-value", secrets.Output);
         Assert.Empty(_asked);
+    }
+
+    [Theory]
+    [InlineData("read_file")]
+    [InlineData("write_file")]
+    [InlineData("edit_file")]
+    public async Task A_chat_working_in_a_files_folder_keeps_to_it_and_reaches_nothing_else_of_Enkidus_home(string tool)
+    {
+        var files = Directory.CreateDirectory(_home.Paths.FilesDirectoryOf("work")).FullName;
+        var made = Path.Combine(files, "notes.txt");
+        File.WriteAllText(made, "private");
+        Directory.CreateDirectory(Path.GetDirectoryName(_home.Paths.PolicyFile)!);
+        File.WriteAllText(_home.Paths.PolicyFile, "private");
+
+        var inside = await RunAsync(WithFiles, tool, Arguments(tool, made), SandboxMode.Auto, working: files);
+        var policy = await RunAsync(WithFiles, tool, Arguments(tool, _home.Paths.PolicyFile), SandboxMode.Auto, working: files);
+        var other = await RunAsync(
+            WithFiles, tool, Arguments(tool, Path.Combine(_home.Paths.FilesDirectoryOf("play"), "x.txt")), SandboxMode.Auto, working: files);
+
+        Assert.False(inside.Failed);
+        Assert.True(policy.Failed);
+        Assert.Contains("is in Enkidu's own folders", policy.Output);
+        Assert.Equal("private", File.ReadAllText(_home.Paths.PolicyFile));
+        Assert.True(other.Failed);
+        Assert.Contains("is outside the working folder", other.Output);
     }
 
     [Fact]

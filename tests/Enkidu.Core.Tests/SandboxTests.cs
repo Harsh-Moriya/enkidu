@@ -237,6 +237,49 @@ public sealed class SandboxTests : IDisposable
     }
 
     [Fact]
+    public void A_working_folder_that_is_a_files_folder_is_bound_alone_and_after_whatever_covers_Enkidus_home()
+    {
+        var files = Directory.CreateDirectory(_home.Paths.FilesDirectoryOf("work")).FullName;
+        var parent = Path.GetDirectoryName(_home.Paths.Home)!;
+        var sandbox = Sandbox.ForTests(
+            new SandboxSettings(ReadOnly: [parent]), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], opened: _home.Paths.IsInFiles);
+
+        var arguments = Joined(sandbox.Wrap("bash", ["-c", "true"], SandboxMode.Auto, new SandboxReach(false, [files], files))!.Value.Arguments);
+
+        var bound = $"--bind {Sandbox.Real(files)} {Sandbox.Real(files)}";
+        Assert.DoesNotContain($"--bind {_home.Paths.Home} ", arguments);
+        Assert.Contains($"--tmpfs {_home.Paths.Home}", arguments);
+        Assert.True(arguments.IndexOf($"--tmpfs {_home.Paths.Home}", StringComparison.Ordinal) < arguments.LastIndexOf(bound, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Only_the_files_folders_are_opened_and_the_rest_of_Enkidus_home_is_still_refused()
+    {
+        var inside = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "spaces", "work")).FullName;
+        var sandbox = Sandbox.ForTests(
+            new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], opened: _home.Paths.IsInFiles);
+
+        var refused = Assert.Throws<ToolException>(() => sandbox.Confine(Program(), new SandboxRule(SandboxMode.Auto, false), inside));
+
+        Assert.Contains("inside Enkidu's own folders", refused.Message);
+    }
+
+    [Fact]
+    public void A_link_from_a_files_folder_to_the_rest_of_Enkidus_home_is_refused_as_a_working_folder()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        var files = Directory.CreateDirectory(_home.Paths.FilesDirectory).FullName;
+        var link = Path.Combine(files, "policies");
+        Directory.CreateSymbolicLink(link, Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "policies")).FullName);
+        var sandbox = Sandbox.ForTests(
+            new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], opened: _home.Paths.IsInFiles);
+
+        var refused = Assert.Throws<ToolException>(() => sandbox.Confine(Program(), new SandboxRule(SandboxMode.Auto, false), link));
+
+        Assert.Contains("inside Enkidu's own folders", refused.Message);
+    }
+
+    [Fact]
     public void The_model_is_told_whether_its_commands_are_confined()
     {
         var available = Sandbox.ForTests(new SandboxSettings(), [], []);
@@ -280,6 +323,26 @@ public sealed class SandboxTests : IDisposable
         Assert.DoesNotContain("ENKIDU.md", output);
         Assert.Contains("No such file or directory", output);
         Assert.Contains("home=/tmp/home", output);
+    }
+
+    [Fact]
+    public async Task A_confined_command_in_a_files_folder_keeps_what_it_writes_and_sees_nothing_else_of_Enkidus_home()
+    {
+        var sandbox = Real();
+        var files = Directory.CreateDirectory(_home.Paths.FilesDirectoryOf("work")).FullName;
+        Directory.CreateDirectory(_home.Paths.ConfigDirectory);
+        File.WriteAllText(_home.Paths.SecretsFile, "OPENROUTER_API_KEY=sk-very-secret-value\n");
+        File.WriteAllText(_home.Paths.InstructionsFile, "private instructions");
+
+        var output = await RunAsync(
+            sandbox, $"echo made > report.txt; pwd; cat '{_home.Paths.SecretsFile}'; ls -A '{_home.Paths.Home}'", files);
+
+        Assert.Equal("made", (await File.ReadAllTextAsync(Path.Combine(files, "report.txt"), Cancellation)).Trim());
+        Assert.Contains(Sandbox.Real(files), output);
+        Assert.DoesNotContain("sk-very-secret-value", output);
+        // The way to the files folder exists, and nothing beside it.
+        Assert.DoesNotContain("ENKIDU.md", output);
+        Assert.Contains("spaces", output);
     }
 
     [Fact]
@@ -375,7 +438,7 @@ public sealed class SandboxTests : IDisposable
     private Sandbox Real(SandboxSettings? settings = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Programs are confined on Linux only.");
-        var sandbox = Sandbox.Detect(settings ?? new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory]);
+        var sandbox = Sandbox.Detect(settings ?? new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], _home.Paths.IsInFiles);
         Assert.True(sandbox.Unavailable is null, sandbox.Unavailable);
         return sandbox;
     }

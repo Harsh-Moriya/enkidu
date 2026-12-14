@@ -99,6 +99,7 @@ public sealed class Sandbox
 
     private readonly SandboxSettings _settings;
     private readonly IReadOnlyList<string> _hidden;
+    private readonly Func<string, bool>? _opened;
     private readonly IReadOnlyList<string> _system;
     private readonly string? _resolver;
     private readonly string? _bubblewrap;
@@ -107,6 +108,7 @@ public sealed class Sandbox
     private Sandbox(
         SandboxSettings settings,
         IReadOnlyList<string> hidden,
+        Func<string, bool>? opened,
         IReadOnlyList<string> system,
         string? resolver,
         string? bubblewrap,
@@ -116,6 +118,7 @@ public sealed class Sandbox
         _settings = settings;
         // Both where they are said to be and where they really are, since a program may be given either.
         _hidden = FileReach.WithReal(hidden);
+        _opened = opened;
         _system = system;
         _resolver = resolver;
         _bubblewrap = bubblewrap;
@@ -133,27 +136,28 @@ public sealed class Sandbox
 
     /// <summary>Looks for bubblewrap and a user systemd manager, and tries each once.</summary>
     /// <param name="hidden">Folders no confined program may see: Enkidu's home and config folders.</param>
-    public static Sandbox Detect(SandboxSettings settings, IReadOnlyList<string> hidden)
+    /// <param name="opened">Says which paths inside them are not hidden after all, as the files agents make are kept there.</param>
+    public static Sandbox Detect(SandboxSettings settings, IReadOnlyList<string> hidden, Func<string, bool>? opened = null)
     {
         if (!OperatingSystem.IsLinux())
         {
-            return new Sandbox(settings, hidden, [], null, null, null, "Programs are confined on Linux only.");
+            return new Sandbox(settings, hidden, opened, [], null, null, null, "Programs are confined on Linux only.");
         }
 
         var system = SystemMounts();
         var resolver = Resolver();
         if (OnPath("bwrap") is not { } bubblewrap)
         {
-            return new Sandbox(settings, hidden, system, resolver, null, null, "bwrap is not installed. On Debian and Ubuntu: sudo apt install bubblewrap.");
+            return new Sandbox(settings, hidden, opened, system, resolver, null, null, "bwrap is not installed. On Debian and Ubuntu: sudo apt install bubblewrap.");
         }
 
         if (Try(bubblewrap, [.. Isolated(network: false, system), "--", "true"]) is { } failure)
         {
-            return new Sandbox(settings, hidden, system, resolver, null, null, $"bwrap could not make a sandbox here: {failure}");
+            return new Sandbox(settings, hidden, opened, system, resolver, null, null, $"bwrap could not make a sandbox here: {failure}");
         }
 
         var scopeRunner = OnPath("systemd-run") is { } runner && Try(runner, [.. Limits(settings), "true"]) is null ? runner : null;
-        return new Sandbox(settings, hidden, system, resolver, bubblewrap, scopeRunner, null);
+        return new Sandbox(settings, hidden, opened, system, resolver, bubblewrap, scopeRunner, null);
     }
 
     /// <summary>Says whether a program run under the mode is confined here.</summary>
@@ -195,7 +199,7 @@ public sealed class Sandbox
             return;
         }
 
-        if (_hidden.Any(folder => FileReach.IsWithin(target, folder)))
+        if (Shut(target))
         {
             throw new ToolException($"{shown} is in Enkidu's own folders, which this conversation's file tools cannot reach.");
         }
@@ -216,6 +220,9 @@ public sealed class Sandbox
                 ? $"{shown} is outside the working folder, and this conversation's file tools change only files in it. Ask the user for a working folder that holds it."
                 : $"{shown} is outside the working folder, and this conversation's file tools read only that folder, the skills, kept tool output and the folders the user listed as read-only. Ask the user for a working folder that holds it.");
     }
+
+    /// <summary>Whether the path is in a hidden folder and not in a part of it that is open.</summary>
+    private bool Shut(string path) => _hidden.Any(folder => FileReach.IsWithin(path, folder)) && _opened?.Invoke(path) != true;
 
     private static bool Within(string target, IEnumerable<string> folders) =>
         FileReach.WithReal(folders).Any(folder => FileReach.IsWithin(target, folder));
@@ -267,7 +274,7 @@ public sealed class Sandbox
         {
             // The folder as the system finds it, since a link to Enkidu's folders would be mounted as what it leads to.
             var folder = Real(given);
-            if (_hidden.Any(hidden => FileReach.IsWithin(folder, hidden) || FileReach.IsWithin(given, hidden)))
+            if (Shut(folder) || Shut(given))
             {
                 throw new ToolException($"The folder {given} is inside Enkidu's own folders, which a confined program cannot reach.");
             }
@@ -334,6 +341,12 @@ public sealed class Sandbox
             arguments.AddRange(["--tmpfs", hidden]);
         }
 
+        // A files folder is inside Enkidu's home, which a folder mounted above it may have covered just now.
+        foreach (var folder in reach.Writable.Where(folder => _hidden.Any(hidden => FileReach.IsWithin(folder, hidden))))
+        {
+            arguments.AddRange(["--bind", folder, folder]);
+        }
+
         // Last, as a tool's own folder is inside Enkidu's and would be covered too.
         foreach (var own in reach.Own ?? [])
         {
@@ -351,10 +364,11 @@ public sealed class Sandbox
         IReadOnlyList<string> system,
         string? resolver = null,
         bool limits = false,
-        string? unavailable = null) =>
+        string? unavailable = null,
+        Func<string, bool>? opened = null) =>
         unavailable is null
-            ? new(settings, hidden, system, resolver, "/usr/bin/bwrap", limits ? "/usr/bin/systemd-run" : null, null)
-            : new(settings, hidden, system, resolver, null, null, unavailable);
+            ? new(settings, hidden, opened, system, resolver, "/usr/bin/bwrap", limits ? "/usr/bin/systemd-run" : null, null)
+            : new(settings, hidden, opened, system, resolver, null, null, unavailable);
 
     private static List<string> Isolated(bool network, IReadOnlyList<string> system)
     {

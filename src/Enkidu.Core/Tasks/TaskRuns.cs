@@ -462,13 +462,21 @@ public sealed class TaskRuns(
             : space?.Lead is { } lead ? agents.FirstOrDefault(listed => listed.Name == lead) : null;
         var created = conversations.Create(
             space?.Id,
-            space?.WorkingFolder is { } own ? Path.GetFullPath(own) : null,
+            space?.WorkingFolder is { } own ? Path.GetFullPath(own) : TaskFolder(task),
             // The lead agent is recorded as none, so that its file can be replaced without leaving chats behind.
             agent is { IsOrchestrator: false } ? agent.Id : null,
             ConversationTitles.Clean(task.Title));
         conversationId = created.Id;
         turnId = conversations.PostMessage(created.Id, Framed(task, handOn: task.Agent is null || agent is null))!.TurnId;
         return null;
+    }
+
+    // Where nobody picked a folder, a run works in a folder of its own among the files of its layer.
+    private string TaskFolder(TaskDefinition task)
+    {
+        var folder = Path.Combine(paths.FilesDirectoryOf(task.Space), task.Name);
+        Directory.CreateDirectory(folder);
+        return folder;
     }
 
     // The agent is told that nobody is watching, as a task is not started by a message from the user.

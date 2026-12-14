@@ -30,7 +30,7 @@ public static class HomeBootstrap
         # What each tool may do: allow (it runs), ask (it waits for your yes) or deny (it never runs).
         # A tool that is not listed here is asked about. Whatever this file says, reading a file outside
         # a chat's working folder is asked about too, and so is changing one there. So is reading the secrets
-        # and changing anything in Enkidu's own folders, this file included. A change applies from the next tool call.
+        # and changing anything in Enkidu's own folders, this file included (its files folders are not its own in that sense). A change applies from the next tool call.
         # A policy.yaml written like this one, beside a SPACE.md or an AGENT.md, takes the place of what this file
         # says for that space or agent. A deny here is final.
         tools:

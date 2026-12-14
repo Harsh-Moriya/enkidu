@@ -295,6 +295,27 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_task_with_no_folder_to_work_in_works_in_a_folder_of_its_own_among_the_files_of_its_layer()
+    {
+        var everywhere = Write("digest", "Digest", "Gather.");
+        var space = Space("billing", folder: null, lead: null);
+        var inSpace = Write("invoices", "Invoices", "Send them.", space: "billing");
+
+        _runs.Run(_runs.Find("digest"));
+        var first = await EndedAsync(everywhere);
+        _runs.Run(_runs.Find("billing:invoices"));
+        var second = await EndedAsync(inSpace);
+
+        var global = Path.Combine(_store.Paths.FilesDirectory, "digest");
+        var own = Path.Combine(_store.Paths.FilesDirectoryOf("billing"), "invoices");
+        Assert.Equal((global, own), (WorkingFolderOf(first), WorkingFolderOf(second)));
+        Assert.True(Directory.Exists(global));
+        Assert.True(Directory.Exists(own));
+        using var connection = _store.Database.Open();
+        Assert.Equal(space, connection.QuerySingle<Guid>("SELECT space_id FROM conversations WHERE id = @id", new { id = second.ConversationId }));
+    }
+
+    [Fact]
     public async Task A_one_off_task_that_fails_is_held_again_with_the_reason_on_its_run()
     {
         var task = Write("tidy", "Tidy up", "FAIL");
@@ -1000,14 +1021,20 @@ public sealed class TaskRunsTests : IAsyncLifetime
         return id.Value;
     }
 
-    private Guid Space(string name, string folder, string? lead)
+    private Guid Space(string name, string? folder, string? lead)
     {
         var id = Guid.CreateVersion7();
         var directory = Directory.CreateDirectory(Path.Combine(_store.Paths.SpacesDirectory, name)).FullName;
         File.WriteAllText(
             Path.Combine(directory, SpaceLibrary.FileName),
-            $"---\nid: {id}\nname: {name}\ndescription: A space.\nworking_folder: '{folder}'\n{(lead is null ? "" : $"lead: {lead}\n")}---\n");
+            $"---\nid: {id}\nname: {name}\ndescription: A space.\n{(folder is null ? "" : $"working_folder: '{folder}'\n")}{(lead is null ? "" : $"lead: {lead}\n")}---\n");
         return id;
+    }
+
+    private string? WorkingFolderOf(TaskRunInfo run)
+    {
+        using var connection = _store.Database.Open();
+        return connection.QuerySingle<string?>("SELECT working_dir FROM conversations WHERE id = @id", new { id = run.ConversationId });
     }
 
     private Guid Agent(string name, string? space = null, string? model = null)

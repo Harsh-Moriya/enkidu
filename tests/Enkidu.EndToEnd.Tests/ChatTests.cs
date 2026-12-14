@@ -269,8 +269,8 @@ public sealed class ChatTests : IAsyncLifetime
         var resumed = await RunAsync("", ["--space", "work", "--resume"]);
 
         Assert.Contains("work  The billing service.", listed.Output);
-        Assert.Contains("(In the space work.)", named.Output);
-        Assert.Contains("(In the space work, with the agent reviewer.)", byAgent.Output);
+        Assert.Contains($"(In the space work, working in {_home.Paths.FilesDirectoryOf("work")}.)", named.Output);
+        Assert.Contains($"(In the space work, working in {_home.Paths.FilesDirectoryOf("work")}, with the agent reviewer.)", byAgent.Output);
         Assert.Equal(1, resumed.ExitCode);
         Assert.Contains("--space starts a new chat", resumed.Errors);
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);

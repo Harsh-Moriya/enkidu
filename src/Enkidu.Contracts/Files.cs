@@ -28,6 +28,7 @@ public static class FileStates
 /// <param name="RunId">The task run behind that chat, if there is one.</param>
 /// <param name="Task">The name of that run's task, as <c>space:name</c> for a space's.</param>
 /// <param name="AgentId">The agent that made it; null for the lead agent or no one.</param>
+/// <param name="FullPath">Where it is on this computer, which a program running here can open.</param>
 public sealed record AgentFile(
     Guid Id,
     string Path,
@@ -46,7 +47,8 @@ public sealed record AgentFile(
     Guid? RunId = null,
     Guid? TaskId = null,
     string? Task = null,
-    Guid? AgentId = null);
+    Guid? AgentId = null,
+    string? FullPath = null);
 
 public sealed record AgentFileList(IReadOnlyList<AgentFile> Items);
 

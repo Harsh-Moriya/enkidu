@@ -541,7 +541,8 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
             .. rows.Select(row => new AgentFile(
                 row.Id, row.Path, row.Name, row.Description, row.MediaType, row.SizeBytes, row.Sha256, row.State, row.CreatedAt, row.UpdatedAt,
                 row.SpaceId, row.SpaceId is { } spaceId ? spaces.GetValueOrDefault(spaceId) : null, row.ConversationId, row.ConversationTitle, row.RunId, row.TaskId,
-                row.TaskId is { } taskId ? tasks.GetValueOrDefault(taskId) : null, row.AgentId)),
+                row.TaskId is { } taskId ? tasks.GetValueOrDefault(taskId) : null, row.AgentId,
+                Path.Combine(paths.Home, row.Path.Replace('/', Path.DirectorySeparatorChar)))),
         ];
     }
 

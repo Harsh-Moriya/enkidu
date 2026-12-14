@@ -83,6 +83,20 @@ public sealed class FileCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_bare_name_finds_a_file_when_only_one_has_it_and_is_refused_as_a_path_when_two_do()
+    {
+        Put("files/one/report.md", "1");
+        Put("files/two/report.md", "2");
+        Put("files/two/unique.md", "3");
+
+        var unique = await RunAsync("show", "unique.md");
+        var twice = await Assert.ThrowsAsync<ServiceException>(() => RunAsync("show", "report.md"));
+
+        Assert.Contains("files/two/unique.md", unique.Output);
+        Assert.StartsWith("No file has the path or the id ending report.md.", twice.Message);
+    }
+
+    [Fact]
     public async Task A_file_that_is_not_there_is_said_not_to_be()
     {
         var failure = await Assert.ThrowsAsync<ServiceException>(() => RunAsync("show", "nothing/here.txt"));

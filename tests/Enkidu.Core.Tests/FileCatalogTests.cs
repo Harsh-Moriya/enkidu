@@ -116,6 +116,18 @@ public sealed class FileCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_space_made_after_its_files_were_first_seen_takes_them_as_its_own()
+    {
+        Put("spaces/billing/files/b.txt", "b");
+        Assert.Null(Assert.Single(_catalog.List(new FileFilter())).Space);
+
+        var id = Space("billing");
+
+        var file = Assert.Single(_catalog.List(new FileFilter()));
+        Assert.Equal(("billing", id), (file.Space, file.SpaceId));
+    }
+
+    [Fact]
     public void A_changed_file_gets_a_new_size_and_hash_and_a_gone_file_is_marked_missing_and_found_again()
     {
         var path = Put("files/a.txt", "one");

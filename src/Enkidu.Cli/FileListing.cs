@@ -59,7 +59,7 @@ internal static class FileListing
         return lines.Select(TerminalText.Clean);
     }
 
-    /// <summary>The file a person means by its full id, the end of one that no other file shares, or its path.</summary>
+    /// <summary>The file a person means by its path, its name if no other file has it, its full id, or the end of one that no other file shares.</summary>
     /// <exception cref="ServiceException">There is no such file, or the text fits several.</exception>
     public static async Task<AgentFile> FindAsync(ServiceClient service, string text, CancellationToken cancellationToken)
     {
@@ -69,6 +69,12 @@ internal static class FileListing
         if (files.FirstOrDefault(file => file.Path == normal || file.Path == $"files/{normal}") is { } byPath)
         {
             return byPath;
+        }
+
+        // A bare file name will do when only one file has it.
+        if (files.Where(file => file.Name == text).ToArray() is [var named])
+        {
+            return named;
         }
 
         var ending = text.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();

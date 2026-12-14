@@ -129,6 +129,17 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                 .Query<Row>($"SELECT {Columns} FROM {From} WHERE f.state <> @removed", new { removed = FileStates.Removed })
                 .Where(row => prefix is null || row.Path.StartsWith(prefix, StringComparison.Ordinal))
                 .ToDictionary(row => row.Path);
+
+            // A space made after its files were first seen takes them as its own.
+            foreach (var row in known.Values.Where(row => row.SpaceId is null))
+            {
+                if (LayerOf(row.Path)!.Value.Space is { } space && spaces.TryGetValue(space, out var spaceId))
+                {
+                    connection.Execute("UPDATE files SET space_id = @spaceId WHERE id = @id", new { spaceId, id = row.Id });
+                    row.SpaceId = spaceId;
+                }
+            }
+
             var seen = new HashSet<string>();
             foreach (var root in roots.Where(Directory.Exists))
             {

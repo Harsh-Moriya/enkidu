@@ -40,7 +40,7 @@ public sealed class FileApiTests : IAsyncLifetime
 
         var chat = await ChatAsync(space, "Make the files.");
 
-        var files = (await GetAsync<AgentFileList>($"{ApiV1.Files}?conversationId={chat}")).Items.OrderBy(file => file.Name).ToList();
+        var files = await CreditedToAsync(chat, count: 2);
         Assert.Equal(["made.txt", "report.md"], files.Select(file => file.Name));
         Assert.Equal(["spaces/billing/files/made.txt", "spaces/billing/files/report.md"], files.Select(file => file.Path));
         Assert.All(files, file => Assert.Equal(("billing", space), (file.Space, file.SpaceId)));
@@ -278,6 +278,23 @@ public sealed class FileApiTests : IAsyncLifetime
         var events = await stream.UntilAsync(EventTypes.TurnCompleted);
         Assert.Equal(TurnStatuses.Completed, ApiTestHost.Data<TurnCompletedData>(events[^1]).Status);
         return chat.Id;
+    }
+
+    // The file a command left is credited when the turn's folder is looked at, which is just after the turn's end is announced.
+    private async Task<List<AgentFile>> CreditedToAsync(Guid chat, int count)
+    {
+        for (var attempt = 0; attempt < 200; attempt++)
+        {
+            var files = (await GetAsync<AgentFileList>($"{ApiV1.Files}?conversationId={chat}")).Items.OrderBy(file => file.Name).ToList();
+            if (files.Count >= count)
+            {
+                return files;
+            }
+
+            await Task.Delay(25, Cancellation);
+        }
+
+        throw new TimeoutException("The files were not credited to the chat.");
     }
 
     private async Task<T> GetAsync<T>(string url)

@@ -69,6 +69,19 @@ public sealed class FileCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Writing_the_same_content_again_in_another_chat_still_credits_that_chat()
+    {
+        var first = _store.Conversations.Create(null, Folder("x")).Id;
+        var second = _store.Conversations.Create(null, Folder("x")).Id;
+        var path = Put("files/x/a.txt", "same");
+        _catalog.Record(path, first);
+
+        _catalog.Record(path, second);
+
+        Assert.Equal(second, Assert.Single(_catalog.List(new FileFilter())).ConversationId);
+    }
+
+    [Fact]
     public void A_file_outside_the_files_folders_or_in_removed_is_not_recorded()
     {
         var chat = _store.Conversations.Create(null).Id;
@@ -289,6 +302,19 @@ public sealed class FileCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_removed_file_is_no_longer_named_as_made_by_its_run()
+    {
+        var chat = _store.Conversations.Create(null, Folder("t")).Id;
+        var (runId, _) = StartRun(chat);
+        _catalog.Record(Put("files/t/a.txt", "a"), chat);
+        _catalog.Record(Put("files/t/b.txt", "b"), chat);
+
+        _catalog.Remove(_catalog.List(new FileFilter()).Single(file => file.Name == "a.txt").Id);
+
+        Assert.Equal(["files/t/b.txt"], _catalog.PathsOfRun(runId));
+    }
+
+    [Fact]
     public void A_file_written_in_a_chat_handed_work_from_a_run_is_credited_to_that_run()
     {
         var taskId = Guid.CreateVersion7();
@@ -394,6 +420,22 @@ public sealed class FileCatalogTests : IDisposable
         Assert.Equal(ErrorCodes.AlreadyExists, Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Name: "b.txt"))).Code);
         Assert.Equal(ErrorCodes.AlreadyExists, Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Path: "dir"))).Code);
         Assert.Equal("a", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "a.txt")));
+    }
+
+    [Fact]
+    public void A_move_onto_the_path_of_a_file_that_is_missing_is_refused_and_not_a_database_error()
+    {
+        var gone = Put("files/gone.txt", "g");
+        Put("files/a.txt", "a");
+        _catalog.Reconcile();
+        File.Delete(gone);
+        _catalog.Reconcile();
+        var id = _catalog.List(new FileFilter()).Single(file => file.Name == "a.txt").Id;
+
+        var refused = Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Name: "gone.txt")));
+
+        Assert.Equal(ErrorCodes.AlreadyExists, refused.Code);
+        Assert.True(File.Exists(Path.Combine(_store.Paths.FilesDirectory, "a.txt")));
     }
 
     [Fact]

@@ -190,6 +190,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
 | `read_knowledge` | Lists your [knowledge](#knowledge) or returns one document of it, read on demand and not sent with every message |
+| `knowledge` | Adds, changes, moves or retires a document of your [knowledge](#writing-documents), showing you the change and asking every time |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
@@ -215,6 +216,7 @@ tools:
   delegate: allow
   spawn: allow
   memory: ask
+  knowledge: ask
   web_search: allow
   write_file: ask
   edit_file: ask
@@ -539,10 +541,10 @@ Search before you answer. Give every claim a link, and say so when you found non
 | `description` | Required, one line of up to 1024 characters |
 | `model` | Optional, as `provider:model`. The model the agent's chats start with. A model you choose in the chat with `/model` wins over it |
 | `reasoning` | Optional, one of `off`, `low`, `medium`, `high`, `xhigh` or `max`. A level you choose in the chat wins over it, and the model must allow it |
-| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill`, `read_knowledge`, `memory` and `spawn` besides, so a skill still works, the agent can still read what you wrote down and learn, and it can keep a long job out of its chat. `tools: []` leaves it with those four alone. `knowledge: none` takes `read_knowledge` away. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it. [`manage`](#creating-and-changing-spaces-and-agents) is listed like any other tool, but an agent of a space never has it |
+| `tools` | Optional, a YAML list. Without it the agent has every tool. With it the agent has only those, and `load_skill`, `read_knowledge`, `memory`, `knowledge` and `spawn` besides, so a skill still works, the agent can still read what you wrote down and learn, and it can keep a long job out of its chat. `tools: []` leaves it with those five alone. `knowledge: none` takes `read_knowledge` and `knowledge` away. Any other tool is refused as if it did not exist. `delegate` is not set here: the two fields below decide it. [`manage`](#creating-and-changing-spaces-and-agents) is listed like any other tool, but an agent of a space never has it |
 | `delegates_to` | Optional, a YAML list of agents this one may [hand work to](#handing-work-over) |
 | `delegates_to_spaces` | Optional, a YAML list of spaces this one may hand work to |
-| `knowledge` | Optional, `none` or a YAML list of the folders and documents at the top of your [knowledge](#knowledge) this agent may read. Without it the agent may read all of it. With `none` it is not offered `read_knowledge` and its prompt lists nothing |
+| `knowledge` | Optional, `none` or a YAML list of the folders and documents at the top of your [knowledge](#knowledge) this agent may read and write. Without it the agent may use all of it. With `none` it is offered neither `read_knowledge` nor `knowledge`, and its prompt lists nothing |
 
 Other front matter fields are ignored. What follows the front matter is added to the system prompt after your `ENKIDU.md` and `USER.md`, headed with the agent's name. A tool the agent has is still asked about under the [policy](#approvals), which a [`policy.yaml` of the agent's own](#rules-for-a-space-or-an-agent) can adjust.
 
@@ -617,7 +619,7 @@ An agent can be kept to part of it with `knowledge:` in its [`AGENT.md`](#agents
 knowledge: [career, visa]
 ```
 
-The list names folders and documents at the top, and a chat of a [space](#spaces) holds to it too. You write the documents yourself.
+The list names folders and documents at the top, and a chat of a [space](#spaces) holds to it too. It limits what the agent may write as well as what it may read.
 
 ```
 enkidu knowledge                        List the documents, and any files that were left out with the reason
@@ -626,6 +628,32 @@ enkidu knowledge show career/cv         Show one document
 ```
 
 A long document is still read. One over 4000 characters is marked `long` in the list, since that is as much as a document written by Enkidu itself may hold.
+
+### Writing documents
+
+You can write a document by hand, as above, or have Enkidu write it. All of these go through one writer, so they follow the same rules:
+
+- **An agent**, with the `knowledge` tool. Ask it to keep your CV in your knowledge and it adds a document, or changes, moves or retires one. `where` says whether the document works everywhere (`global`) or belongs to the space the chat is in (`space`). Every call asks you first, and the question shows the document as it would be written, or for a change the lines that change, so that you read exactly what is saved. A sub-agent has no `knowledge` tool, and an agent limited by `knowledge:` can write only the folders and documents it may read. `knowledge: allow` in the [policy](#approvals) stops the questions, as `memory: allow` does for memory.
+- **The command line**, as below.
+- **The [API](#knowledge-1)**.
+
+```
+enkidu knowledge add career/cv --description "Work history." --file cv.txt   Write a new document (--text "..." gives short text in place of --file)
+enkidu knowledge edit career/cv --text "New text."                           Change the description, the text or both; only what you name changes
+enkidu knowledge move career/cv career/resume                                Give it another path
+enkidu knowledge retire career/cv                                            Take it out of the knowledge, after asking (--yes does not ask)
+```
+
+Each takes `--space hunt` to work on that space's knowledge. Without it they work on the knowledge that works everywhere.
+
+The rules:
+
+- A path is folders and a document, as above, and `.md` at its end is ignored. A path that goes through a link is refused, so that nothing is written outside the knowledge folder.
+- `add` needs a description and text, and is refused where there is already a document: change that one instead.
+- The text is at most 4000 characters. A change that would leave a document longer than that is refused, unless the document is already longer and the change makes it shorter.
+- `updated` is set to the day of the change. A change to the text replaces all of the old text, and one to the description or the text leaves any other line of the front matter as it was. A move leaves the day alone, and takes away a folder that it leaves empty.
+- A document is never deleted. `retire` moves it into the `removed` folder of the knowledge it was in, with the date and time added to its name, such as `removed/career/cv-20261214-193715.md`. Nothing in `removed` is listed or read, and you can move a file back by hand.
+- A document that is left out of the knowledge because something is wrong with its file is not changed here: mend it by hand.
 
 ## Spaces
 
@@ -901,7 +929,7 @@ Two files in `logs/` mention a timeout: `logs/day2.log` and `logs/day5.log`.
 ```
 
 - It is the same agent: the same instructions, memory, space, working folder, model and reasoning level, under the same [rules](#approvals). It sees only the task, not your conversation.
-- It has the agent's tools except `spawn`, `delegate`, `manage` and `memory`.
+- It has the agent's tools except `spawn`, `delegate`, `manage`, `memory` and `knowledge`.
 - Its questions come to your chat. `a` covers only the rest of that sub-agent, and what you answered `a` to in your chat does not carry over to it.
 - Starting one is not asked about unless a [policy](#approvals) says `ask`, and `spawn: deny` turns it off.
 - One runs at a time, and one message of yours can lead to at most ten sub-agents and [hand-offs](#handing-work-over) together. Cancelling the reply ends it.
@@ -1256,6 +1284,16 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ```json
 {"info":{"path":"career/cv","description":"Work history, roles and dates.","updated":"2026-12-01","size":53,"oversized":false,"space":null},"text":"Ten years of backend work.\nLast role: staff engineer."}
+```
+
+`POST /v1/knowledge/{path}` writes a new document from `{"description":"...","text":"..."}` and answers 201. `PATCH` changes one from `{"description":"..."}`, `{"text":"..."}` or both, or moves it from `{"to":"new/path"}`, which is given alone. `DELETE` retires it. Each takes `spaceId` to work on a space's knowledge, and answers with what was done. The rules are those of [Writing documents](#writing-documents): a path that is not valid, a missing description or text, text that is too long and a move combined with another change are a 400, a missing document is a 404, and a document that is already there is a 409.
+
+```json
+{"message":"Added the document visa to the knowledge that works everywhere. It holds 19 of the 4000 characters it may."}
+```
+
+```json
+{"message":"Retired the document immigration/visa of the knowledge that works everywhere. It is now knowledge/removed/immigration/visa-20261214-193723.md."}
 ```
 
 ### Custom tools

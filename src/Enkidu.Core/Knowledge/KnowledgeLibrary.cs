@@ -154,7 +154,7 @@ public static class KnowledgeLibrary
         $"{what}'s name has lowercase letters, digits and single hyphens only, and is at most {FrontMatter.LongestName} characters.";
 
     // The document, or what is wrong with the file.
-    private static (KnowledgeDocument? Document, string? Problem) Load(string path, string? space, string text)
+    internal static (KnowledgeDocument? Document, string? Problem) Load(string path, string? space, string text)
     {
         if (FrontMatter.Split(text) is not { } parts)
         {

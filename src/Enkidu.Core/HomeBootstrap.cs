@@ -41,6 +41,7 @@ public static class HomeBootstrap
           spawn: allow
           use_server: allow
           memory: ask
+          knowledge: ask
           web_search: allow
           write_file: ask
           edit_file: ask

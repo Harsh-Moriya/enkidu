@@ -19,3 +19,12 @@ public sealed record KnowledgeList(IReadOnlyList<KnowledgeInfo> Items, IReadOnly
 /// <summary>One document with its text.</summary>
 /// <param name="Text">What follows the front matter.</param>
 public sealed record KnowledgeText(KnowledgeInfo Info, string Text);
+
+/// <summary>
+/// What to write in a knowledge document. For a new one the description and the text are required. For a change, whatever
+/// is null stays as it is, and <paramref name="To"/> moves the document and is given alone.
+/// </summary>
+/// <param name="Description">What it holds and when it matters, on one line.</param>
+/// <param name="Text">All of its text, in place of the old.</param>
+/// <param name="To">The path it is to be moved to, in the same knowledge.</param>
+public sealed record KnowledgeChange(string? Description = null, string? Text = null, string? To = null);

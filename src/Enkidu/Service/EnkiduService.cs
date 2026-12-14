@@ -3,6 +3,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
+using Enkidu.Core.Knowledge;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -111,7 +112,9 @@ public sealed class EnkiduService : IAsyncDisposable
             var editor = new TeamEditor(paths, knownTools, TimeProvider.System);
             var taskStates = new TaskStore(database, TimeProvider.System);
             var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
+            var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System);
             tools.Add(ManageTool.Create(editor, taskEditor));
+            tools.Add(KnowledgeTool.Create(knowledgeEditor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
@@ -262,6 +265,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 toolNames,
                 trusted,
                 editor,
+                knowledgeEditor,
                 usage,
                 mcp,
                 secrets,
@@ -451,6 +455,7 @@ public sealed class EnkiduService : IAsyncDisposable
         IReadOnlyCollection<string> builtInTools,
         TrustedTools trusted,
         TeamEditor editor,
+        KnowledgeEditor knowledgeEditor,
         UsageLog usage,
         McpServers mcp,
         Secrets secrets,
@@ -500,7 +505,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapModels(catalog, defaultModel);
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
-        app.MapKnowledge(paths);
+        app.MapKnowledge(paths, knowledgeEditor);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

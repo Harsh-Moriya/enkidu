@@ -28,7 +28,7 @@ public sealed class FileCatalogTests : IDisposable
     public void A_file_a_tool_wrote_is_recorded_with_the_chat_the_agent_and_the_run_behind_it()
     {
         var agent = Guid.CreateVersion7();
-        var chat = _store.Conversations.Create(null, Folder("report"), agent).Id;
+        var chat = _store.Conversations.Create(null, Folder("report"), agent, "The Q3 report").Id;
         var (runId, taskId) = StartRun(chat);
 
         var path = Put(Path.Combine("files", "report", "q3.md"), "# Q3\n");
@@ -40,7 +40,7 @@ public sealed class FileCatalogTests : IDisposable
         Assert.Equal("text/markdown", file.MediaType);
         Assert.Equal(5, file.SizeBytes);
         Assert.Equal(FileStates.Present, file.State);
-        Assert.Equal(chat, file.ConversationId);
+        Assert.Equal((chat, "The Q3 report"), (file.ConversationId, file.ConversationTitle));
         Assert.Equal(agent, file.AgentId);
         Assert.Equal(runId, file.RunId);
         Assert.Equal(taskId, file.TaskId);

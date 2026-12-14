@@ -24,6 +24,7 @@ public static class FileStates
 /// <param name="Sha256">Of its content when last seen, in lower case hex.</param>
 /// <param name="Space">The space whose files folder holds it; null for the folder that works everywhere.</param>
 /// <param name="ConversationId">The chat that made it, or last changed it; null for a file put there by hand.</param>
+/// <param name="ConversationTitle">The title of that chat; null when it has none yet.</param>
 /// <param name="RunId">The task run behind that chat, if there is one.</param>
 /// <param name="Task">The name of that run's task, as <c>space:name</c> for a space's.</param>
 /// <param name="AgentId">The agent that made it; null for the lead agent or no one.</param>
@@ -41,6 +42,7 @@ public sealed record AgentFile(
     Guid? SpaceId = null,
     string? Space = null,
     Guid? ConversationId = null,
+    string? ConversationTitle = null,
     Guid? RunId = null,
     Guid? TaskId = null,
     string? Task = null,

@@ -44,10 +44,13 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
     private const string Columns =
         """
-        id AS Id, space_id AS SpaceId, path AS Path, name AS Name, description AS Description, media_type AS MediaType,
-        size_bytes AS SizeBytes, sha256 AS Sha256, created_at AS CreatedAt, updated_at AS UpdatedAt,
-        conversation_id AS ConversationId, run_id AS RunId, task_id AS TaskId, agent_id AS AgentId, state AS State
+        f.id AS Id, f.space_id AS SpaceId, f.path AS Path, f.name AS Name, f.description AS Description, f.media_type AS MediaType,
+        f.size_bytes AS SizeBytes, f.sha256 AS Sha256, f.created_at AS CreatedAt, f.updated_at AS UpdatedAt,
+        f.conversation_id AS ConversationId, f.run_id AS RunId, f.task_id AS TaskId, f.agent_id AS AgentId, f.state AS State,
+        c.title AS ConversationTitle
         """;
+
+    private const string From = "files f LEFT JOIN conversations c ON c.id = f.conversation_id";
 
     // Two writers could both find a path free, and a move must not meet a look at the folder half way.
     private readonly Lock _gate = new();
@@ -123,7 +126,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
             using var connection = database.Open();
             var spaces = SpaceIds();
             var known = connection
-                .Query<Row>($"SELECT {Columns} FROM files WHERE state <> @removed", new { removed = FileStates.Removed })
+                .Query<Row>($"SELECT {Columns} FROM {From} WHERE f.state <> @removed", new { removed = FileStates.Removed })
                 .Where(row => prefix is null || row.Path.StartsWith(prefix, StringComparison.Ordinal))
                 .ToDictionary(row => row.Path);
             var seen = new HashSet<string>();
@@ -287,11 +290,11 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
         using var connection = database.Open();
         var rows = connection.Query<Row>(
             $"""
-            SELECT {Columns} FROM files
-            WHERE (@state IS NULL AND state <> @removed OR state = @state)
-              AND (@spaceId IS NULL OR space_id = @spaceId) AND (@taskId IS NULL OR task_id = @taskId)
-              AND (@runId IS NULL OR run_id = @runId) AND (@conversationId IS NULL OR conversation_id = @conversationId)
-            ORDER BY updated_at DESC, id DESC
+            SELECT {Columns} FROM {From}
+            WHERE (@state IS NULL AND f.state <> @removed OR f.state = @state)
+              AND (@spaceId IS NULL OR f.space_id = @spaceId) AND (@taskId IS NULL OR f.task_id = @taskId)
+              AND (@runId IS NULL OR f.run_id = @runId) AND (@conversationId IS NULL OR f.conversation_id = @conversationId)
+            ORDER BY f.updated_at DESC, f.id DESC
             """,
             new
             {
@@ -522,10 +525,10 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
     private static FileCatalogException NotFound(Guid id) => new(ErrorCodes.NotFound, $"There is no file with the id {id}.");
 
     private static Row? Find(SqliteConnection connection, Guid id) =>
-        connection.QuerySingleOrDefault<Row>($"SELECT {Columns} FROM files WHERE id = @id", new { id });
+        connection.QuerySingleOrDefault<Row>($"SELECT {Columns} FROM {From} WHERE f.id = @id", new { id });
 
     private static Row? Find(SqliteConnection connection, string path) =>
-        connection.QuerySingleOrDefault<Row>($"SELECT {Columns} FROM files WHERE path = @path AND state <> @removed", new { path, removed = FileStates.Removed });
+        connection.QuerySingleOrDefault<Row>($"SELECT {Columns} FROM {From} WHERE f.path = @path AND f.state <> @removed", new { path, removed = FileStates.Removed });
 
     private List<AgentFile> Describe(List<Row> rows)
     {
@@ -537,7 +540,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
         [
             .. rows.Select(row => new AgentFile(
                 row.Id, row.Path, row.Name, row.Description, row.MediaType, row.SizeBytes, row.Sha256, row.State, row.CreatedAt, row.UpdatedAt,
-                row.SpaceId, row.SpaceId is { } spaceId ? spaces.GetValueOrDefault(spaceId) : null, row.ConversationId, row.RunId, row.TaskId,
+                row.SpaceId, row.SpaceId is { } spaceId ? spaces.GetValueOrDefault(spaceId) : null, row.ConversationId, row.ConversationTitle, row.RunId, row.TaskId,
                 row.TaskId is { } taskId ? tasks.GetValueOrDefault(taskId) : null, row.AgentId)),
         ];
     }
@@ -573,6 +576,8 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
         public Guid? AgentId { get; set; }
 
         public string State { get; set; } = "";
+
+        public string? ConversationTitle { get; set; }
     }
 
     private sealed class RunRow

@@ -283,6 +283,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 trusted,
                 editor,
                 knowledgeEditor,
+                files,
                 usage,
                 mcp,
                 secrets,
@@ -473,6 +474,7 @@ public sealed class EnkiduService : IAsyncDisposable
         TrustedTools trusted,
         TeamEditor editor,
         KnowledgeEditor knowledgeEditor,
+        FileCatalog files,
         UsageLog usage,
         McpServers mcp,
         Secrets secrets,
@@ -523,6 +525,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
+        app.MapFiles(files);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

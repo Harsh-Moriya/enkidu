@@ -91,7 +91,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
+            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -169,6 +169,31 @@ public static class CliApp
         });
         KnowledgeCommands.Add(knowledge, installation, OpenOutput);
         return knowledge;
+    }
+
+    private static Command Files(Installation installation)
+    {
+        var files = new Command("files", "List the files agents made and the ones in the files folders, or show, open, rename, describe or remove one.");
+        var space = FileCommands.SpaceOption();
+        var task = FileCommands.TaskOption();
+        var state = FileCommands.StateOption();
+        files.Options.Add(space);
+        files.Options.Add(task);
+        files.Options.Add(state);
+        files.SetAction(async (result, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var query = await FileCommands.QueryAsync(service, result.GetValue(space), result.GetValue(task), result.GetValue(state));
+            var output = OpenOutput();
+            foreach (var line in FileListing.Lines(await service.ListFilesAsync(CancellationToken.None, query), TimeZoneInfo.Local))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        FileCommands.Add(files, installation, OpenOutput, FileOpener.Open);
+        return files;
     }
 
     private static Command Providers(Installation installation)

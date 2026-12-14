@@ -3,6 +3,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
+using Enkidu.Core.Files;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
@@ -85,6 +86,10 @@ public sealed class EnkiduService : IAsyncDisposable
             var sandbox = Sandbox.Detect(config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory], paths.IsInFiles);
             LogSandbox(logger, sandbox);
             database.Migrate();
+            var files = new FileCatalog(
+                paths, database, TimeProvider.System, error => logger.Warning(error, "Could not bring the file catalog in step with the files folders"));
+            // Files put in or taken from the folders while the service was off.
+            files.Reconcile();
             var events = new EventLog(database, TimeProvider.System);
             var images = new ImageFiles(paths.AttachmentsDirectory);
             var conversations = new ConversationStore(database, events, TimeProvider.System, images);
@@ -98,8 +103,8 @@ public sealed class EnkiduService : IAsyncDisposable
             List<Tool> tools =
             [
                 ReadFileTool.Create(sandbox, paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
-                WriteFileTool.Create(sandbox, paths),
-                EditFileTool.Create(sandbox, paths),
+                WriteFileTool.Create(sandbox, paths, files),
+                EditFileTool.Create(sandbox, paths, files),
                 ShellTool.Create(secrets, sandbox),
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
@@ -220,7 +225,17 @@ public sealed class EnkiduService : IAsyncDisposable
                 (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId),
                 conversationId => taskRuns?.InRun(conversationId) == true);
             turns = new TurnRunner(
-                conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
+                conversations,
+                agent,
+                config.DefaultModel,
+                report => LogTurn(logger, report),
+                conversationId =>
+                {
+                    titles?.Request(conversationId);
+                    // Files made by a command or another tool are found by looking at the chat's folder.
+                    files.ReconcileChat(conversationId);
+                },
+                scopeFor);
             var claudeJob = new ClaudeCodeJob(
                 () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath),
                 Path.Combine(paths.StateDirectory, "claude"),
@@ -239,7 +254,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 TimeProvider.System,
                 (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
                 claudeJob,
-                ProviderTable.KnowsPrice);
+                ProviderTable.KnowsPrice,
+                files);
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.
@@ -267,6 +283,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 trusted,
                 editor,
                 knowledgeEditor,
+                files,
                 usage,
                 mcp,
                 secrets,
@@ -457,6 +474,7 @@ public sealed class EnkiduService : IAsyncDisposable
         TrustedTools trusted,
         TeamEditor editor,
         KnowledgeEditor knowledgeEditor,
+        FileCatalog files,
         UsageLog usage,
         McpServers mcp,
         Secrets secrets,
@@ -507,12 +525,13 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
+        app.MapFiles(files);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

@@ -35,6 +35,7 @@ public sealed class DatabaseTests : IDisposable
                 "conversation_grants",
                 "conversations",
                 "events",
+                "files",
                 "messages",
                 "messages_fts",
                 "messages_fts_config",
@@ -49,8 +50,33 @@ public sealed class DatabaseTests : IDisposable
                 "usage",
             ],
             tables);
-        Assert.Equal(14, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
+    }
+
+    [Fact]
+    public void A_database_at_schema_14_gains_the_file_catalog_and_keeps_its_data()
+    {
+        using var connection = _database.Open();
+        var assembly = typeof(Database).Assembly;
+        foreach (var script in assembly.GetManifestResourceNames().Where(name => name.StartsWith("Migrations/")).Order().Take(14))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
+            connection.Execute(reader.ReadToEnd());
+        }
+
+        connection.Execute("PRAGMA user_version = 14; INSERT INTO conversations (id, created_at, updated_at) VALUES ('c', 'now', 'now')");
+
+        _database.Migrate();
+
+        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM conversations"));
+        const string Row = "INSERT INTO files (id, path, name, media_type, size_bytes, sha256, created_at, updated_at, state) VALUES ('{0}', 'files/a.txt', 'a.txt', 'text/plain', 1, 'h', 'now', 'now', '{1}')";
+        connection.Execute(string.Format(Row, "1", "present"));
+        Assert.Throws<SqliteException>(() => connection.Execute(string.Format(Row, "2", "missing")));
+        connection.Execute("UPDATE files SET state = 'removed' WHERE id = '1'");
+        connection.Execute(string.Format(Row, "3", "present"));
+        Assert.Throws<SqliteException>(() => connection.Execute(string.Format(Row, "4", "lost").Replace("files/a.txt", "files/b.txt")));
     }
 
     [Fact]

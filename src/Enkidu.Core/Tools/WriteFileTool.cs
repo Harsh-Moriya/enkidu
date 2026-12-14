@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
@@ -23,10 +24,10 @@ public static class WriteFileTool
             }
             """));
 
-    public static Tool Create(Sandbox sandbox, EnkiduPaths paths) => new(
+    public static Tool Create(Sandbox sandbox, EnkiduPaths paths, FileCatalog? files = null) => new(
         Definition,
         (arguments, context) => Examine(arguments, context, paths, sandbox),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, files, cancellationToken));
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
@@ -45,7 +46,7 @@ public static class WriteFileTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, FileCatalog? files, CancellationToken cancellationToken)
     {
         var (file, content) = Read(arguments, context);
         // What is written is where the links were followed to, so that it is what was examined.
@@ -54,6 +55,11 @@ public static class WriteFileTool
         var existed = File.Exists(target);
         var encoding = existed ? FileChange.Read(target, file, strict: false).Encoding : new UTF8Encoding(false);
         await FileChange.WriteAsync(target, content, encoding, cancellationToken);
+        if (context.ConversationId is { } chat)
+        {
+            files?.Record(target, chat);
+        }
+
         return $"{(existed ? "Replaced" : "Created")} {file}, {FileChange.Lines(content)}.";
     }
 

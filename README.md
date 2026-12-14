@@ -705,16 +705,6 @@ Run the tests before saying a change works.
 | `sandbox` | Optional, `auto`, `required` or `off`: whether the space's commands run in the [sandbox](#sandbox). Without it, `config.yaml` decides. A global `required` cannot be turned off here |
 | `sandbox_network` | Optional, `true` or `false`: whether its confined commands may reach the network. Without it, `config.yaml` decides |
 
-### Where agents keep what they make
-
-Where nobody chose a folder to work in, what an agent makes goes in a files folder, so a task run or a chat in a space is never left with nowhere to put a file:
-
-- A chat in a space works in `~/.enkidu/spaces/<name>/files/` when the space has no `working_folder`.
-- A [task](#tasks) run works in `files/<task name>/` of its layer when its space names no `working_folder`: `~/.enkidu/files/<task name>/` for a task that works everywhere, and `~/.enkidu/spaces/<name>/files/<task name>/` for a task of a space.
-- A chat that works everywhere keeps the folder you started it in, and a `working_folder` in `SPACE.md` always wins.
-
-The folders are made when first used. They are in Enkidu's home folder but are not Enkidu's own folders in the sense of the [approvals](#approvals): a chat working in one writes there without a forced question, and the policy still decides whether `write_file`, `edit_file` and `shell` ask. A link from a files folder that leads to the rest of the home folder is seen for what it leads to and is asked about as before. A chat working somewhere else is asked about a write in a files folder like any write outside its working folder.
-
 ```
 enkidu spaces                    List the spaces, and what cannot be used or followed with the reason
 enkidu chat --space work         Start a new chat in a space
@@ -736,6 +726,40 @@ Outside a space, none of it is sent to the model: a chat that is in no space kno
 A chat stays in its space for good, as it keeps its agent, so `--space` cannot be combined with `--resume`. A resumed chat says which space it is in. If the space's folder has been removed or its `SPACE.md` cannot be used, the chat carries on without it, no tool [runs without asking](#rules-for-a-space-or-an-agent), and a resumed chat says so. The folders are read again for every message.
 
 A space can also change what tools may do in its chats, with a [`policy.yaml` of its own](#rules-for-a-space-or-an-agent).
+
+### Where agents keep what they make
+
+Where nobody chose a folder to work in, what an agent makes goes in a files folder, so a task run or a chat in a space is never left with nowhere to put a file:
+
+- A chat in a space works in `~/.enkidu/spaces/<name>/files/` when the space has no `working_folder`.
+- A [task](#tasks) run works in `files/<task name>/` of its layer when its space names no `working_folder`: `~/.enkidu/files/<task name>/` for a task that works everywhere, and `~/.enkidu/spaces/<name>/files/<task name>/` for a task of a space.
+- A chat that works everywhere keeps the folder you started it in, and a `working_folder` in `SPACE.md` always wins.
+
+The folders are made when first used. They are in Enkidu's home folder but are not Enkidu's own folders in the sense of the [approvals](#approvals): a chat working in one writes there without a forced question, and the policy still decides whether `write_file`, `edit_file` and `shell` ask. A link from a files folder that leads to the rest of the home folder is seen for what it leads to and is asked about as before. A chat working somewhere else is asked about a write in a files folder like any write outside its working folder.
+
+#### The list of files
+
+Enkidu keeps a list of the files in the files folders, so that you can see what agents made and who made it without walking the folders. The files are what counts: a row says where a file is, what kind it is, how big it was, a hash of what it held, and the chat, [task](#tasks) run and agent that made it.
+
+- `write_file` and `edit_file` put a file on the list as they write it. After each turn of a chat that works in a files folder, and when a task run ends, Enkidu also looks at that folder, which adds what a command or another tool made and credits it to that chat or run. Looking at the folders when the service starts and when you list the files adds what you put there by hand and notices what you deleted.
+- A file that was there and is gone is listed as `missing`, and comes back to `present` if it reappears. Files in `removed/` and links are not looked at.
+- A file two chats touch is credited to the chat that changed it last. A file you put there by hand has no chat.
+- Only the latest content is kept in the list, as a size and a hash. There is no history of a file, and nothing cleans old files up.
+
+```
+enkidu files                          List the files, newest change first
+enkidu files --space work             Only the files in a space's files folder
+enkidu files --task digest            Only the files the runs of a task made
+enkidu files --state missing          Only files that are present, missing or removed (without it, present or missing)
+enkidu files show report/q3.md        Everything known about a file: where it came from, what it holds, when it changed
+enkidu files open report/q3.md        Open it with the program your system uses for it
+enkidu files rename q3.md q4.md       Give it another name where it is
+enkidu files rename q3.md old/q3.md   Move it to another folder of the same files folder
+enkidu files describe q3.md "The Q3 report"   Say what it holds, so the list shows it (an empty text takes it away)
+enkidu files remove q3.md             Take it away, after asking (--yes does not ask)
+```
+
+A file is named by its path in the files folder (`report/q3.md`, or `files/report/q3.md`), by its bare name when no other file has it, or by its id from the list, or the end of one. `remove` moves the file into the `removed` folder of its files folder, with the date and time added to its name, and nothing deletes it from there. `rename` and `remove` only work inside the folder the file is in: a path that leaves it, or that passes through a link, is refused. `open` does not open a program or a script (`.exe`, `.bat`, `.ps1`, `.sh` and the like), since opening one would run what an agent wrote; it says where the file is so that you can run it yourself if you trust it. `enkidu tasks runs` shows the files a run made.
 
 ## Creating and changing spaces and agents
 
@@ -841,7 +865,7 @@ enkidu tasks release-all         Release every held task
 enkidu tasks runs tidy           List its runs, newest first, with the chat of each
 ```
 
-- **A run is a chat.** It is made in the task's space, with the space's working folder (else a folder of its own among the [files](#where-agents-keep-what-they-make)), and is named after the task's title. It is answered by the `agent` the task names. Without one, it goes to the lead agent (or the space's lead), which is told to hand the work to the agent in your team best suited to it with `delegate`, and to report what was done. The message tells the agent that nobody is watching, so it should not ask questions. `enkidu tasks runs` and `GET /v1/tasks/{name}/runs` give the chat of each run, so you can read what happened, or carry on in it. A task that names an agent there is not is left to the lead agent.
+- **A run is a chat.** It is made in the task's space, with the space's working folder (else a folder of its own among the [files](#where-agents-keep-what-they-make)), and is named after the task's title. It is answered by the `agent` the task names. Without one, it goes to the lead agent (or the space's lead), which is told to hand the work to the agent in your team best suited to it with `delegate`, and to report what was done. The message tells the agent that nobody is watching, so it should not ask questions. `enkidu tasks runs` and `GET /v1/tasks/{name}/runs` give the chat of each run, so you can read what happened, or carry on in it, and the [files](#the-list-of-files) the run made. A task that names an agent there is not is left to the lead agent.
 - **Release** starts a task with no time (no `cron` and no `at`) at once. A task with a time is recorded as released and starts when its time comes, and the answer says when that is. Releasing a task that is released already does nothing, so it does not run twice. Releasing a one-off task that is done runs it again.
 - **Release-all** releases the tasks that are held, and leaves the done ones. At most two runs go at once; the others wait their turn, shown as `queued`.
 - **Hold** stops new runs. A run that is going finishes, and a one-off task is then done, or held again with the reason.
@@ -1143,7 +1167,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/agents/<name>/MEMORY.md` | What that agent has learned, made when it first saves something (see [Memory](#memory)) |
 | `~/.enkidu/spaces/<name>/` | Your spaces: `SPACE.md`, `MEMORY.md` and the space's own `skills/`, `agents/`, `tasks/`, `tools/` and `knowledge/` (see [Spaces](#spaces)) |
 | `~/.enkidu/tasks/<name>.md` | Your tasks, one file each (see [Tasks](#tasks)) |
-| `~/.enkidu/files/`, `~/.enkidu/spaces/<name>/files/` | What agents make where no working folder was chosen (see [Where agents keep what they make](#where-agents-keep-what-they-make)) |
+| `~/.enkidu/files/`, `~/.enkidu/spaces/<name>/files/` | What agents make where no working folder was chosen (see [Where agents keep what they make](#where-agents-keep-what-they-make)). What is in them is [listed](#the-list-of-files); a file taken away is moved into the `removed` folder of the files folder, which nothing deletes |
 | `~/.enkidu/removed/` | The folders of removed spaces and agents and the files of removed tasks, each named with the time it was removed. Nothing deletes them |
 | `~/.enkidu/policies/default.yaml` | What tools may do without asking (see [Approvals](#approvals)). A `policy.yaml` beside a `SPACE.md` or `AGENT.md` [adjusts it](#rules-for-a-space-or-an-agent) |
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept). Each run of a custom tool and each start and call of an MCP server is logged with its name, space, how it ended and how long it took, never with its arguments or output |
@@ -1322,6 +1346,20 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 ```json
 {"message":"Retired the document immigration/visa of the knowledge that works everywhere. It is now knowledge/removed/immigration/visa-20261214-193723.md."}
 ```
+
+### Files in the API
+
+`GET /v1/files` lists the [files](#the-list-of-files), newest change first, after looking at the files folders. Query: `spaceId`, `taskId`, `runId`, `conversationId` and `state` (`present`, `missing` or `removed`; without it, the files that are present or missing). A `state` that is none of the three is a 400.
+
+```json
+{"items":[{"id":"01a27543-e474-7fe4-a75f-03e0bc20fe6e","path":"files/removed/page-20261214-155524.html","name":"page-20261214-155524.html","description":null,"mediaType":"text/html","sizeBytes":10,"sha256":"ad60668963d8dc89c3214a05722e59d7bbd6873ea17a2434c17434ebaf45971a","state":"removed","createdAt":"2026-12-14T15:55:13.3907399+00:00","updatedAt":"2026-12-14T15:55:24.6032114+00:00","spaceId":null,"space":null,"conversationId":null,"conversationTitle":null,"runId":null,"taskId":null,"task":null,"agentId":null,"fullPath":"/home/you/.enkidu/files/removed/page-20261214-155524.html"}]}
+```
+
+`path` is relative to the home folder, and `fullPath` is where the file is on this computer. `conversationId`, `runId`, `taskId` and `agentId` say who made the file or changed it last, and are `null` for a file put there by hand; `agentId` is also `null` for the lead agent. `GET /v1/files/{id}` returns one file, and is a 404 when there is none. `GET /v1/files/{id}/content` returns what is in it with its `mediaType` as `Content-Type`, as a download, under a `Content-Security-Policy` that keeps a page or script in it from running; a file that is missing or removed is a 404.
+
+`PATCH /v1/files/{id}` changes a file from `{"name":"q4.md"}` (renames it where it is), `{"path":"old/q4.md"}` (moves it, to a path inside the files folder it is in) or `{"description":"The Q4 report"}` (an empty text takes the description away), and answers with the file. A name or path that is not valid or leaves the files folder is a 400, and a path that is taken is a 409. `DELETE /v1/files/{id}` moves the file into `removed/` and answers with the file, now `removed` and at its new path; a file that was removed already is a 400.
+
+A run in `GET /v1/tasks/{name}/runs` has `files`, the paths of what the run made, and it is empty for a run that made none.
 
 ### Custom tools
 

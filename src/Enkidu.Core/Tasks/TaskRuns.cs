@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Team;
@@ -32,7 +33,8 @@ public sealed class TaskRuns(
     TimeProvider time,
     Action<Guid, Exception> failed,
     ClaudeCodeJob? job = null,
-    Func<string, bool>? knowsPrice = null)
+    Func<string, bool>? knowsPrice = null,
+    FileCatalog? files = null)
 {
     /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
     internal const int MostAtOnce = 2;
@@ -339,6 +341,8 @@ public sealed class TaskRuns(
             await turns.RunUntilEndOfAsync(conversationId, turnId);
         }
 
+        // The run's answer lists what it made, so what a command left in the folder must be in the catalog by now.
+        files?.ReconcileChat(conversationId);
         var (status, _, error) = conversations.Outcome(conversationId, turnId);
         switch (status)
         {

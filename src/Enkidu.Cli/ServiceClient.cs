@@ -249,6 +249,44 @@ internal sealed class ServiceClient : IDisposable
     public Task<string> CreateLibrarianAsync(CancellationToken cancellationToken, Guid? spaceId = null) =>
         ChangeAsync(HttpMethod.Post, In(ApiV1.KnowledgeLibrarian, spaceId), content: null, cancellationToken);
 
+    /// <summary>The files agents made and the ones put in the files folders, newest first.</summary>
+    /// <param name="query">The filters, as a query string such as <c>?state=missing</c>; empty for none.</param>
+    /// <exception cref="ServiceException">A filter is not allowed.</exception>
+    public async Task<AgentFileList> ListFilesAsync(CancellationToken cancellationToken, string query = "")
+    {
+        using var response = await _http.GetAsync(ApiV1.Files + query, cancellationToken);
+        await RequireFileAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync(Json.AgentFileList, cancellationToken))!;
+    }
+
+    /// <summary>Renames, moves or describes a file.</summary>
+    /// <exception cref="ServiceException">The change cannot be made, and why.</exception>
+    public async Task<AgentFile> ChangeFileAsync(Guid id, AgentFileChange change, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PatchAsJsonAsync(ApiV1.FileOf(id), change, Json.AgentFileChange, cancellationToken);
+        await RequireFileAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync(Json.AgentFile, cancellationToken))!;
+    }
+
+    /// <summary>Moves a file into removed/.</summary>
+    /// <exception cref="ServiceException">There is no such file, or it was removed already.</exception>
+    public async Task<AgentFile> RemoveFileAsync(Guid id, CancellationToken cancellationToken)
+    {
+        using var response = await _http.DeleteAsync(ApiV1.FileOf(id), cancellationToken);
+        await RequireFileAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync(Json.AgentFile, cancellationToken))!;
+    }
+
+    private async Task RequireFileAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+    }
+
     /// <param name="spaceId">Lists what a chat in this space is given; null lists every custom tool there is.</param>
     public async Task<CustomToolList> ListToolsAsync(CancellationToken cancellationToken, Guid? spaceId = null)
     {

@@ -68,7 +68,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
             {
                 using var connection = database.Open();
                 var spaces = SpaceIds();
-                Sync(connection, relative, new FileInfo(target), Find(connection, relative), conversationId, force: true, spaces);
+                Sync(connection, relative, new FileInfo(target), Find(connection, relative), new Credit(conversationId, DateTimeOffset.MinValue), force: true, spaces);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
@@ -82,12 +82,17 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
     /// one a new size and hash, and one that is gone is marked missing. Links are not followed.
     /// </summary>
     /// <param name="folder">A folder in a files folder; null looks at all of them.</param>
-    /// <param name="conversationId">The chat credited with what is new or changed there; null for no one.</param>
-    public void Reconcile(string? folder = null, Guid? conversationId = null)
+    public void Reconcile(string? folder = null) => Look(folder, credit: null);
+
+    // What is new or changed is credited to the chat, and so is a file a look at the folders found while the chat was working
+    // and could credit to no one: any file in the chat's folder that was written since its latest turn began.
+    private sealed record Credit(Guid ConversationId, DateTimeOffset Since);
+
+    private void Look(string? folder, Credit? credit)
     {
         try
         {
-            ReconcileFolder(folder, conversationId);
+            ReconcileFolder(folder, credit);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
         {
@@ -95,7 +100,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
         }
     }
 
-    private void ReconcileFolder(string? folder, Guid? conversationId)
+    private void ReconcileFolder(string? folder, Credit? credit)
     {
         string? prefix = null;
         List<string> roots;
@@ -132,7 +137,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                     }
 
                     seen.Add(relative);
-                    Sync(connection, relative, file, known.GetValueOrDefault(relative), conversationId, force: false, spaces);
+                    Sync(connection, relative, file, known.GetValueOrDefault(relative), credit, force: false, spaces);
                 }
             }
 
@@ -152,14 +157,16 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
     public void ReconcileChat(Guid conversationId)
     {
         string? folder;
+        string? began;
         using (var connection = database.Open())
         {
             folder = connection.ExecuteScalar<string?>("SELECT working_dir FROM conversations WHERE id = @conversationId", new { conversationId });
+            began = connection.ExecuteScalar<string?>("SELECT MAX(created_at) FROM turns WHERE conversation_id = @conversationId", new { conversationId });
         }
 
-        if (folder is not null)
+        if (folder is not null && began is not null)
         {
-            Reconcile(folder, conversationId);
+            Look(folder, new Credit(conversationId, DateTimeOffset.Parse(began, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)));
         }
     }
 
@@ -174,9 +181,22 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                 AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System,
             });
 
-    private void Sync(SqliteConnection connection, string relative, FileInfo file, Row? row, Guid? conversationId, bool force, Dictionary<string, Guid> spaces)
+    private void Sync(SqliteConnection connection, string relative, FileInfo file, Row? row, Credit? credit, bool force, Dictionary<string, Guid> spaces)
     {
         var now = time.GetUtcNow();
+        var conversationId = credit?.ConversationId;
+        if (row is { State: FileStates.Present, ConversationId: null } && credit is not null && file.LastWriteTimeUtc >= credit.Since.UtcDateTime)
+        {
+            var (adoptedRun, adoptedTask) = RunOf(connection, credit.ConversationId);
+            connection.Execute(
+                """
+                UPDATE files SET conversation_id = @conversationId, run_id = @runId, task_id = @taskId,
+                  agent_id = (SELECT agent_id FROM conversations WHERE id = @conversationId)
+                WHERE id = @id
+                """,
+                new { conversationId, runId = adoptedRun, taskId = adoptedTask, id = row.Id });
+        }
+
         if (row is { State: FileStates.Present } && !force && file.Length == row.SizeBytes && file.LastWriteTimeUtc <= row.UpdatedAt.UtcDateTime)
         {
             return;

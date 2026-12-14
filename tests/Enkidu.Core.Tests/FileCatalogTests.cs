@@ -152,15 +152,36 @@ public sealed class FileCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_file_a_listing_found_while_the_chat_worked_is_credited_to_it_when_its_turn_ends_and_an_older_one_is_not()
+    {
+        var folder = Folder("job");
+        var old = Put("files/job/old.txt", "put here by hand");
+        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-1));
+        var chat = _store.Conversations.Create(null, folder).Id;
+        _store.Conversations.PostMessage(chat, "Make it.");
+        Put("files/job/made.txt", "made by a command");
+
+        // Someone listing the files while the turn runs finds both, and can credit neither.
+        Assert.All(_catalog.List(new FileFilter()), file => Assert.Null(file.ConversationId));
+        _catalog.ReconcileChat(chat);
+
+        var byName = _catalog.List(new FileFilter()).ToDictionary(file => file.Name);
+        Assert.Equal(chat, byName["made.txt"].ConversationId);
+        Assert.Null(byName["old.txt"].ConversationId);
+    }
+
+    [Fact]
     public void Looking_at_a_chats_folder_credits_it_with_what_is_new_or_changed_and_leaves_the_rest_alone()
     {
         var folder = Folder("job");
         var first = _store.Conversations.Create(null, folder).Id;
         var second = _store.Conversations.Create(null, folder).Id;
+        _store.Conversations.PostMessage(first, "Make files.");
         var kept = Put("files/job/kept.txt", "kept");
         Put("files/job/shared.txt", "v1");
         _catalog.ReconcileChat(first);
 
+        _store.Conversations.PostMessage(second, "Change them.");
         File.WriteAllText(Path.Combine(folder, "shared.txt"), "v2 by the second chat");
         Put("files/job/new.txt", "second made this");
         _catalog.ReconcileChat(second);

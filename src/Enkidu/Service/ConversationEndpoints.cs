@@ -57,6 +57,12 @@ internal static class ConversationEndpoints
 
                 folder = own;
             }
+            else if (folder is null && space is not null)
+            {
+                // A space that names no folder keeps what its chats make among its files.
+                folder = paths.FilesDirectoryOf(space.Name);
+                Directory.CreateDirectory(folder);
+            }
 
             AgentDefinition? agent = null;
             if (request?.AgentId is { } wanted)

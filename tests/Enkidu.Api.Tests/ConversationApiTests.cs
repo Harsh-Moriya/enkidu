@@ -72,6 +72,34 @@ public sealed class ConversationApiTests : IAsyncLifetime
             ApiV1.Conversations, new CreateConversationRequest(SpaceId: null, folder), Cancellation);
     }
 
+    [Fact]
+    public async Task A_chat_in_a_space_with_no_folder_works_in_the_files_of_the_space_unless_a_folder_is_given()
+    {
+        await _host.StartAsync(_model);
+        var bare = AddSpace("bare", "");
+        var own = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "code")).FullName;
+        var named = AddSpace("named", $"working_folder: {own}\n");
+
+        var inFiles = await CreateAsync(new CreateConversationRequest(bare));
+        var asked = await CreateAsync(new CreateConversationRequest(bare, _host.Paths.Home));
+        var inOwn = await CreateAsync(new CreateConversationRequest(named));
+        var nowhere = await CreateAsync(new CreateConversationRequest(SpaceId: null));
+
+        var files = _host.Paths.FilesDirectoryOf("bare");
+        Assert.Equal(
+            [files, _host.Paths.Home, own, null],
+            [inFiles.WorkingDirectory, asked.WorkingDirectory, inOwn.WorkingDirectory, nowhere.WorkingDirectory]);
+        Assert.True(Directory.Exists(files));
+        Assert.False(Directory.Exists(_host.Paths.FilesDirectoryOf("named")));
+
+        async Task<Conversation> CreateAsync(CreateConversationRequest request)
+        {
+            using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, request, Cancellation);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            return (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
+        }
+    }
+
     [Theory]
     [InlineData(null, true)]
     [InlineData("model:\n  cheap: other:small\n", false)]
@@ -421,5 +449,13 @@ public sealed class ConversationApiTests : IAsyncLifetime
         {
             await Task.Delay(20, deadline.Token);
         }
+    }
+
+    private Guid AddSpace(string name, string front)
+    {
+        var id = Guid.CreateVersion7();
+        var directory = Directory.CreateDirectory(Path.Combine(_host.Paths.SpacesDirectory, name)).FullName;
+        File.WriteAllText(Path.Combine(directory, "SPACE.md"), $"---\nid: {id}\nname: {name}\ndescription: Test space.\n{front}---\n");
+        return id;
     }
 }

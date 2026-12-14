@@ -224,24 +224,25 @@ internal sealed class ChatSession(
         return true;
     }
 
-    // A new conversation, which carries on from here. A space with a folder of its own is worked in; otherwise this one.
+    // A new conversation, which carries on from here. A space chat is worked where the service puts it: the folder the
+    // space names, or else the space's files.
     private async Task<Conversation> StartAsync(SpaceInfo? inSpace, Guid? agentId, CancellationToken cancellationToken)
     {
         var created = await service.CreateConversationAsync(
-            inSpace?.WorkingDirectory is null ? workingDirectory : null, cancellationToken, agentId, inSpace?.Id);
+            inSpace is null ? workingDirectory : null, cancellationToken, agentId, inSpace?.Id);
         _conversationId = created.Id;
         _space = inSpace;
         _seen = 0;
         return created;
     }
 
-    // Where a new conversation of a space works and who answers it, when the space decided that.
+    // Where a new conversation of a space works and who answers it.
     private async Task<string> DetailsAsync(Conversation created, CancellationToken cancellationToken)
     {
-        var folder = _space!.WorkingDirectory is null ? "" : $", working in {created.WorkingDirectory}";
+        var folder = created.WorkingDirectory is null ? "" : $", working in {created.WorkingDirectory}";
         var chosen = created.AgentId is null
             ? null
-            : (await service.ListAgentsAsync(cancellationToken, _space.Id)).Items.FirstOrDefault(listed => listed.Id == created.AgentId);
+            : (await service.ListAgentsAsync(cancellationToken, _space!.Id)).Items.FirstOrDefault(listed => listed.Id == created.AgentId);
         return folder + (chosen is null ? "" : $", with the agent {chosen.Name}");
     }
 

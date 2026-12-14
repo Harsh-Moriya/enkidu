@@ -108,6 +108,7 @@ public sealed class AgentLoop(
             Extra: custom,
             Sandbox: sandbox?.Invoke(scope),
             Knowledge: agent.Knowledge,
+            ConversationId: conversationId,
             AddTools: loaded =>
             {
                 // A server's tools are listed from the next step on; a tool made again takes the place of its old self.

@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
@@ -25,10 +26,10 @@ public static class EditFileTool
             }
             """));
 
-    public static Tool Create(Sandbox sandbox, EnkiduPaths paths) => new(
+    public static Tool Create(Sandbox sandbox, EnkiduPaths paths, FileCatalog? files = null) => new(
         Definition,
         (arguments, context) => Examine(arguments, context, paths, sandbox),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, files, cancellationToken));
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
@@ -37,11 +38,16 @@ public static class EditFileTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, FileCatalog? files, CancellationToken cancellationToken)
     {
         // Worked out again from the file as it is now, as it may have changed since the user was asked.
         var edit = Plan(arguments, context, paths, sandbox);
         await FileChange.WriteAsync(edit.Target, edit.After, edit.Encoding, cancellationToken);
+        if (context.ConversationId is { } chat)
+        {
+            files?.Record(edit.Target, chat);
+        }
+
         return $"Edited {edit.File}.";
     }
 

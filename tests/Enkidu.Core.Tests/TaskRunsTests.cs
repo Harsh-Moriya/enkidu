@@ -3,6 +3,7 @@ using System.Text.Json;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tasks;
@@ -19,6 +20,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     private readonly TaskModel _model = new();
     private readonly TurnRunner _turns;
     private readonly TaskRuns _runs;
+    private readonly FileCatalog _files;
     private readonly WaitingApprovals _waiting;
     private readonly List<Exception> _broken = [];
     private readonly List<string> _acted = [];
@@ -39,11 +41,18 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var work = new Tool(
             new ToolDefinition("work", "Works.", JsonElement.Parse("""{"type":"object"}""")),
             (_, _) => new ToolIntent("Work", MustAsk: false, AskEvenIfGranted: false),
-            (_, _, _) => Task.FromResult<ToolOutput>("worked"));
+            (_, context, _) =>
+            {
+                // What a command in the run's folder would leave, which no tool of Enkidu's wrote.
+                File.WriteAllText(Path.Combine(context.WorkingDirectory!, "made.txt"), "made");
+                return Task.FromResult<ToolOutput>("worked");
+            });
+        _files = new FileCatalog(_store.Paths, _store.Database, TimeProvider.System, _broken.Add);
         _turns = new TurnRunner(_store.Conversations, _store.Agent(_model, act, work), "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
-            knowsPrice: Priced);
+            knowsPrice: Priced,
+            files: _files);
         _store.SpendStop = (conversationId, modelId) => _runs.SpendStop(conversationId, modelId);
         _store.ApprovalLimit = root => _runs.WaitLimit(root);
         _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs);
@@ -313,6 +322,20 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.True(Directory.Exists(own));
         using var connection = _store.Database.Open();
         Assert.Equal(space, connection.QuerySingle<Guid>("SELECT space_id FROM conversations WHERE id = @id", new { id = second.ConversationId }));
+    }
+
+    [Fact]
+    public async Task What_a_run_left_in_its_folder_is_in_the_catalog_credited_to_the_run_when_the_run_ends()
+    {
+        var task = Write("digest", "Digest", "SPEND ONCE");
+        _runs.Run(_runs.Find("digest"));
+
+        var run = await EndedAsync(task);
+
+        // Read without looking at the folders again, as the run's own listing is.
+        Assert.Equal(["files/digest/made.txt"], _files.PathsOfRun(run.Id));
+        var file = Assert.Single(_files.List(new FileFilter(RunId: run.Id)));
+        Assert.Equal((run.ConversationId, task), (file.ConversationId, file.TaskId));
     }
 
     [Fact]

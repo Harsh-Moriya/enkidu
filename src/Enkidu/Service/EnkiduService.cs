@@ -197,7 +197,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 approvals,
                 (folder, scope) => SystemPrompt.Build(
                     paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
-                    UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope))),
+                    UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope)), scope.Interactive),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
@@ -217,7 +217,8 @@ public sealed class EnkiduService : IAsyncDisposable
                     return own;
                 },
                 scope => SandboxRule.For(sandbox.Settings, scope),
-                (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId));
+                (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId),
+                conversationId => taskRuns?.InRun(conversationId) == true);
             turns = new TurnRunner(
                 conversations, agent, config.DefaultModel, report => LogTurn(logger, report), titles is null ? null : titles.Request, scopeFor);
             var claudeJob = new ClaudeCodeJob(

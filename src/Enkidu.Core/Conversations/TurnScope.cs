@@ -9,9 +9,13 @@ namespace Enkidu.Core.Conversations;
 /// <param name="Incomplete">Whether the conversation's space or agent could not be had, so that its policy is not known.</param>
 /// <param name="Caller">Who handed the turn its work; null when a person asked for it.</param>
 /// <param name="SubAgent">Whether the turn is the job a sub-agent was started for.</param>
+/// <param name="InRun">Whether the turn belongs to a task run that is going, or to work handed on from one.</param>
 public sealed record TurnScope(
-    AgentDefinition Agent, SpaceDefinition? Space = null, bool Incomplete = false, TurnScope? Caller = null, bool SubAgent = false)
+    AgentDefinition Agent, SpaceDefinition? Space = null, bool Incomplete = false, TurnScope? Caller = null, bool SubAgent = false, bool InRun = false)
 {
+    /// <summary>Whether a person is answering through the turn, rather than a sub-agent, another agent or a task run.</summary>
+    public bool Interactive => !SubAgent && Caller is null && !InRun;
+
     internal static TurnScope Lead { get; } = new(AgentDefinition.BuiltIn);
 
     /// <summary>

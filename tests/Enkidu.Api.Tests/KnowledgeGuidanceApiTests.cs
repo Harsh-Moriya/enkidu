@@ -1,0 +1,70 @@
+using System.Net.Http.Json;
+using Enkidu.Contracts;
+using Enkidu.Core.Tests;
+
+namespace Enkidu.Api.Tests;
+
+public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
+{
+    private const string Guidance = "you may save one lasting fact with knowledge";
+
+    private readonly ApiTestHost _host = new();
+    private readonly ListedModel _model = new(ListedModel.Says("Done."));
+
+    private static CancellationToken Cancellation => ApiTestHost.Cancellation;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _host.StartAsync(_model);
+        var file = Path.Combine(_host.Paths.KnowledgeDirectory, "career", $"cv.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "---\ndescription: Work history.\n---\nTen years.");
+    }
+
+    public ValueTask DisposeAsync() => _host.DisposeAsync();
+
+    [Fact]
+    public async Task A_person_chatting_is_told_when_to_save_what_it_learns()
+    {
+        using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(SpaceId: null), Cancellation);
+        var chat = (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
+        using var stream = await _host.FollowAsync(chat.Id);
+
+        using var posted = await _host.Client.PostAsJsonAsync(ApiV1.Messages(chat.Id), new PostMessageRequest("hello"), Cancellation);
+        await stream.UntilAsync(EventTypes.TurnCompleted);
+
+        var prompt = Assert.Single(_model.Requests).SystemPrompt!;
+        Assert.Contains("# Knowledge", prompt);
+        Assert.Contains(Guidance, prompt);
+    }
+
+    [Fact]
+    public async Task A_task_run_sees_the_knowledge_but_is_not_told_to_save_to_it()
+    {
+        Directory.CreateDirectory(_host.Paths.TasksDirectory);
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectory, "tidy.md"), "---\nname: tidy\ntitle: Tidy up\n---\nSort the downloads folder.");
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("tidy"), content: null, Cancellation);
+        await RunEndedAsync("tidy");
+
+        var prompt = _model.Requests.First().SystemPrompt!;
+        Assert.Contains("# Knowledge", prompt);
+        Assert.DoesNotContain(Guidance, prompt);
+    }
+
+    private async Task RunEndedAsync(string name)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            var tasks = (await _host.Client.GetFromJsonAsync<TaskList>(ApiV1.Tasks, Cancellation))!;
+            if (tasks.Items.Single(task => task.Name == name).LastRun?.Status == TaskRunStatuses.Completed)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException($"The run of {name} did not end.");
+    }
+}

@@ -637,6 +637,8 @@ You can write a document by hand, as above, or have Enkidu write it. All of thes
 - **The command line**, as below.
 - **The [API](#knowledge-1)**.
 
+In a chat with you, the agent is also told when to save on its own: after it has done what you asked, it may save one lasting fact, and only if the fact will still be true in months, is about you or your work, will help in other conversations, is not in your documents already (it then updates the document instead), and is not a note on how it should work (that is [memory](#memory)), something it can read from the files in the working folder, or a secret. When it is unsure, it saves nothing and says nothing. It does not ask you a question just to file something, and it makes at most one `knowledge` call in a turn. You still approve each save as above. A [task](#tasks) run, a [sub-agent](#sub-agents), work handed over from another agent and an agent with `knowledge: none` get no such guidance, so the weekly librarian below is the only task that edits your knowledge. This is written guidance to the model, not a limit in the code, so a model may not follow it.
+
 ```
 enkidu knowledge add career/cv --description "Work history." --file cv.txt   Write a new document (--text "..." gives short text in place of --file)
 enkidu knowledge edit career/cv --text "New text."                           Change the description, the text or both; only what you name changes

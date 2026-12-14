@@ -21,6 +21,19 @@ public static class SystemPrompt
 
     private const int MostDocumentsNamed = 10;
 
+    // When to save a document, in the user's own words of what belongs: the writes are approved by the user and capped, and
+    // the weekly librarian tidies, so this is what keeps the filing from taking over the work.
+    private static readonly string Saving =
+        $"After you have done what the user asked, you may save one lasting fact with {KnowledgeTool.Name}. Save it only if all of these hold:\n"
+        + "- It will still be true in months.\n"
+        + "- It is about the user, their work or their projects.\n"
+        + "- It will be useful in other conversations, not just this one.\n"
+        + "- It is not in the documents above yet. If one covers the topic, update it rather than adding a second.\n"
+        + "- It is not about how you should work (that belongs in memory), not something you can read from the files in the working folder, "
+        + "and not a secret such as a password or a key.\n"
+        + $"If you are unsure whether something belongs, save nothing and say nothing. Finish the request first, make at most one {KnowledgeTool.Name} "
+        + "call in a turn, never ask the user a question only to file something, and do not mention knowledge unless you saved something.";
+
     private const string Job =
         "# Your job\n\nYou are a sub-agent: another run of this agent gave you the task and waits for your reply. Your reply "
         + "is all it gets, not what you read or did, so end with what it needs, briefly: what you found or did, with the "
@@ -33,9 +46,11 @@ public static class SystemPrompt
     /// <param name="subAgent">Whether the reply is the job of a sub-agent, which is told so.</param>
     /// <param name="servers">The MCP servers the reply may use, listed by name; null for none.</param>
     /// <param name="sandbox">What the model is told about how its commands are confined; null for nothing.</param>
+    /// <param name="interactive">Whether a person is answering through the reply, who is then told when to save what it learns as knowledge.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
-        HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null)
+        HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null,
+        bool interactive = false)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -46,7 +61,7 @@ public static class SystemPrompt
         [
             Base,
             Skills(paths, space?.Name),
-            Knowledge(paths, space?.Name, agent?.Knowledge),
+            Knowledge(paths, space?.Name, agent?.Knowledge, interactive),
             servers is { Count: > 0 } ? Servers(servers) : null,
             targets is { IsEmpty: false } ? HandingOver(targets) : null,
             Section("Instructions from ENKIDU.md", paths.InstructionsFile),
@@ -96,12 +111,14 @@ public static class SystemPrompt
         return text.ToString();
     }
 
-    private static string? Knowledge(EnkiduPaths paths, string? space, IReadOnlyList<string>? allowed)
+    private static string? Knowledge(EnkiduPaths paths, string? space, IReadOnlyList<string>? allowed, bool interactive)
     {
         var scan = KnowledgeLibrary.Scan(paths, space, allowed);
+        // An agent that may use none is told nothing, and an unattended run is not told to save: it keeps to its task.
+        var saves = interactive && allowed is not { Count: 0 };
         if (scan.Documents.Count == 0)
         {
-            return null;
+            return saves ? $"# Knowledge\n\nThe user keeps documents about themselves and their work, and there are none yet.\n\n{Saving}" : null;
         }
 
         var text = new StringBuilder("# Knowledge\n\nThe user keeps documents about themselves and their work. They are not part of this ")
@@ -119,7 +136,7 @@ public static class SystemPrompt
             text.Append($"\n- {document.Path}: {document.Description}");
         }
 
-        return text.ToString();
+        return saves ? $"{text}\n\n{Saving}" : text.ToString();
     }
 
     private static string HandingOver(HandOffTargets targets)

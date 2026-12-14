@@ -1,0 +1,564 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using Dapper;
+using Enkidu.Contracts;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Spaces;
+using Enkidu.Core.Storage;
+using Enkidu.Core.Tasks;
+using Enkidu.Core.Tools;
+using Microsoft.Data.Sqlite;
+
+namespace Enkidu.Core.Files;
+
+/// <summary>Which files to list; what is null does not narrow the list.</summary>
+/// <param name="State">One of <see cref="FileStates"/>; null lists the files that are present or missing.</param>
+public sealed record FileFilter(Guid? SpaceId = null, Guid? TaskId = null, Guid? RunId = null, Guid? ConversationId = null, string? State = null);
+
+/// <summary>A file to hand to a client: where it is, and how to serve it.</summary>
+public sealed record FileContent(string FullPath, string MediaType, string Name);
+
+/// <summary>Why a change to a file was not made.</summary>
+/// <param name="code">One of <see cref="ErrorCodes"/>.</param>
+/// <param name="message">What is wrong, for whoever asked.</param>
+public sealed class FileCatalogException(string code, string message) : Exception(message)
+{
+    public string Code => code;
+}
+
+/// <summary>
+/// The rows about the files in the files folders, and the only code that writes them or moves a tracked file. The files are
+/// the truth: a row is made when a tool writes a file and is brought in step by looking at the folder, which also catches a
+/// file made by a command or put there by hand.
+/// </summary>
+/// <param name="paths">Where the files folders are.</param>
+/// <param name="database">Holds the rows.</param>
+/// <param name="time">Dates the rows and the names of removed files.</param>
+/// <param name="failed">Told of a row that could not be kept, which the next look at the folder repairs.</param>
+public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvider time, Action<Exception>? failed = null)
+{
+    /// <summary>The folder of each files folder that holds what was removed. It is not listed and not looked at.</summary>
+    public const string RemovedFolder = "removed";
+
+    public const int LongestDescription = 1024;
+
+    private const string Columns =
+        """
+        id AS Id, space_id AS SpaceId, path AS Path, name AS Name, description AS Description, media_type AS MediaType,
+        size_bytes AS SizeBytes, sha256 AS Sha256, created_at AS CreatedAt, updated_at AS UpdatedAt,
+        conversation_id AS ConversationId, run_id AS RunId, task_id AS TaskId, agent_id AS AgentId, state AS State
+        """;
+
+    // Two writers could both find a path free, and a move must not meet a look at the folder half way.
+    private readonly Lock _gate = new();
+
+    // ##### Keeping the rows in step #####
+
+    /// <summary>Notes a file a tool has just written in a chat. A file outside the files folders is not the catalog's.</summary>
+    public void Record(string target, Guid conversationId)
+    {
+        if (RelativeToHome(target) is not { } relative || LayerOf(relative) is null || IsRemoved(relative))
+        {
+            return;
+        }
+
+        try
+        {
+            lock (_gate)
+            {
+                using var connection = database.Open();
+                var spaces = SpaceIds();
+                Sync(connection, relative, new FileInfo(target), Find(connection, relative), conversationId, force: true, spaces);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            failed?.Invoke(exception);
+        }
+    }
+
+    /// <summary>
+    /// Looks at the files folders, or at one folder inside them, and brings the rows in step: a new file gets a row, a changed
+    /// one a new size and hash, and one that is gone is marked missing. Links are not followed.
+    /// </summary>
+    /// <param name="folder">A folder in a files folder; null looks at all of them.</param>
+    /// <param name="conversationId">The chat credited with what is new or changed there; null for no one.</param>
+    public void Reconcile(string? folder = null, Guid? conversationId = null)
+    {
+        try
+        {
+            ReconcileFolder(folder, conversationId);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            failed?.Invoke(exception);
+        }
+    }
+
+    private void ReconcileFolder(string? folder, Guid? conversationId)
+    {
+        string? prefix = null;
+        List<string> roots;
+        if (folder is null)
+        {
+            roots = [paths.FilesDirectory, .. SpaceFolders().Select(paths.FilesDirectoryOf)];
+        }
+        else if (RelativeToHome(folder) is { } within && LayerOf(within) is not null)
+        {
+            prefix = $"{within}/";
+            roots = [folder];
+        }
+        else
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            using var connection = database.Open();
+            var spaces = SpaceIds();
+            var known = connection
+                .Query<Row>($"SELECT {Columns} FROM files WHERE state <> @removed", new { removed = FileStates.Removed })
+                .Where(row => prefix is null || row.Path.StartsWith(prefix, StringComparison.Ordinal))
+                .ToDictionary(row => row.Path);
+            var seen = new HashSet<string>();
+            foreach (var root in roots.Where(Directory.Exists))
+            {
+                foreach (var file in Files(root))
+                {
+                    if (RelativeToHome(file.FullName) is not { } relative || LayerOf(relative) is null || IsRemoved(relative))
+                    {
+                        continue;
+                    }
+
+                    seen.Add(relative);
+                    Sync(connection, relative, file, known.GetValueOrDefault(relative), conversationId, force: false, spaces);
+                }
+            }
+
+            var now = time.GetUtcNow();
+            foreach (var gone in known.Values.Where(row => row.State == FileStates.Present && !seen.Contains(row.Path)))
+            {
+                connection.Execute(
+                    "UPDATE files SET state = @missing, updated_at = @now WHERE id = @id", new { missing = FileStates.Missing, now, id = gone.Id });
+            }
+        }
+    }
+
+    /// <summary>
+    /// Looks at the working folder of a chat when it is a files folder, crediting the chat with what it finds new or changed.
+    /// This is what puts the files a command or another tool made into the catalog.
+    /// </summary>
+    public void ReconcileChat(Guid conversationId)
+    {
+        string? folder;
+        using (var connection = database.Open())
+        {
+            folder = connection.ExecuteScalar<string?>("SELECT working_dir FROM conversations WHERE id = @conversationId", new { conversationId });
+        }
+
+        if (folder is not null)
+        {
+            Reconcile(folder, conversationId);
+        }
+    }
+
+    // Every file below the folder that is not a link, and none of what was removed.
+    private static IEnumerable<FileInfo> Files(string root) =>
+        new DirectoryInfo(root).EnumerateFiles(
+            "*",
+            new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System,
+            });
+
+    private void Sync(SqliteConnection connection, string relative, FileInfo file, Row? row, Guid? conversationId, bool force, Dictionary<string, Guid> spaces)
+    {
+        var now = time.GetUtcNow();
+        if (row is { State: FileStates.Present } && !force && file.Length == row.SizeBytes && file.LastWriteTimeUtc <= row.UpdatedAt.UtcDateTime)
+        {
+            return;
+        }
+
+        string hash;
+        using (var stream = SharedFile.OpenRead(file.FullName))
+        {
+            hash = Convert.ToHexStringLower(SHA256.HashData(stream));
+        }
+
+        if (row is { State: FileStates.Present } && !force && hash == row.Sha256)
+        {
+            return;
+        }
+
+        var (runId, taskId) = conversationId is { } chat ? RunOf(connection, chat) : (null, null);
+        if (row is null)
+        {
+            var space = LayerOf(relative)!.Value.Space;
+            connection.Execute(
+                """
+                INSERT INTO files (id, space_id, path, name, media_type, size_bytes, sha256, created_at, updated_at, conversation_id, run_id, task_id, agent_id, state)
+                VALUES (@id, @spaceId, @relative, @name, @mediaType, @size, @hash, @now, @now, @conversationId, @runId, @taskId,
+                  (SELECT agent_id FROM conversations WHERE id = @conversationId), @present)
+                """,
+                new
+                {
+                    id = Guid.CreateVersion7(),
+                    spaceId = space is not null && spaces.TryGetValue(space, out var spaceId) ? spaceId : (Guid?)null,
+                    relative,
+                    name = file.Name,
+                    mediaType = MediaTypes.Of(file.Name),
+                    size = file.Length,
+                    hash,
+                    now,
+                    conversationId,
+                    runId,
+                    taskId,
+                    present = FileStates.Present,
+                });
+            return;
+        }
+
+        // The last chat to change a file is the one it is credited to; a change nobody is credited with keeps the old credit.
+        connection.Execute(
+            """
+            UPDATE files SET size_bytes = @size, sha256 = @hash, media_type = @mediaType, updated_at = @now, state = @present,
+              conversation_id = COALESCE(@conversationId, conversation_id), run_id = CASE WHEN @conversationId IS NULL THEN run_id ELSE @runId END,
+              task_id = CASE WHEN @conversationId IS NULL THEN task_id ELSE @taskId END,
+              agent_id = CASE WHEN @conversationId IS NULL THEN agent_id ELSE (SELECT agent_id FROM conversations WHERE id = @conversationId) END
+            WHERE id = @id
+            """,
+            new
+            {
+                size = file.Length,
+                hash,
+                mediaType = MediaTypes.Of(file.Name),
+                now,
+                present = FileStates.Present,
+                conversationId,
+                runId,
+                taskId,
+                id = row.Id,
+            });
+    }
+
+    // The run whose chat the chat is, or is handed work from, however long ago that run ended.
+    private static (Guid? RunId, Guid? TaskId) RunOf(SqliteConnection connection, Guid conversationId)
+    {
+        var run = connection.QuerySingleOrDefault<RunRow>(
+            $"SELECT r.id AS RunId, r.task_id AS TaskId FROM task_runs r WHERE r.id = ({UsageLog.RunOfChatSql})", new { ConversationId = conversationId });
+        return run is null ? (null, null) : (run.RunId, run.TaskId);
+    }
+
+    // ##### Reading #####
+
+    /// <summary>The files that match, newest change first, after looking at the folders.</summary>
+    /// <exception cref="FileCatalogException">The state is not one of <see cref="FileStates.All"/>.</exception>
+    public IReadOnlyList<AgentFile> List(FileFilter filter)
+    {
+        if (filter.State is not null && !FileStates.All.Contains(filter.State))
+        {
+            throw new FileCatalogException(ErrorCodes.InvalidRequest, $"state must be one of {string.Join(", ", FileStates.All)}.");
+        }
+
+        Reconcile();
+        using var connection = database.Open();
+        var rows = connection.Query<Row>(
+            $"""
+            SELECT {Columns} FROM files
+            WHERE (@state IS NULL AND state <> @removed OR state = @state)
+              AND (@spaceId IS NULL OR space_id = @spaceId) AND (@taskId IS NULL OR task_id = @taskId)
+              AND (@runId IS NULL OR run_id = @runId) AND (@conversationId IS NULL OR conversation_id = @conversationId)
+            ORDER BY updated_at DESC, id DESC
+            """,
+            new
+            {
+                state = filter.State,
+                removed = FileStates.Removed,
+                spaceId = filter.SpaceId,
+                taskId = filter.TaskId,
+                runId = filter.RunId,
+                conversationId = filter.ConversationId,
+            }).ToList();
+        return Describe(rows);
+    }
+
+    /// <summary>The paths of the files a run made, which its chat or a chat handed work from it wrote.</summary>
+    public IReadOnlyList<string> PathsOfRun(Guid runId)
+    {
+        using var connection = database.Open();
+        return [.. connection.Query<string>(
+            "SELECT path FROM files WHERE run_id = @runId AND state <> @removed ORDER BY path", new { runId, removed = FileStates.Removed })];
+    }
+
+    public AgentFile? Get(Guid id)
+    {
+        using var connection = database.Open();
+        return Find(connection, id) is { } row ? Describe([row])[0] : null;
+    }
+
+    /// <summary>A file to serve.</summary>
+    /// <exception cref="FileCatalogException">There is no such file, it is gone, or a link now leads out of its folder.</exception>
+    public FileContent Content(Guid id)
+    {
+        using var connection = database.Open();
+        var row = Find(connection, id) ?? throw NotFound(id);
+        if (row.State != FileStates.Present)
+        {
+            throw new FileCatalogException(ErrorCodes.NotFound, $"The file {row.Path} is {row.State}.");
+        }
+
+        return new FileContent(Resolve(row), row.MediaType, row.Name);
+    }
+
+    // ##### Changing #####
+
+    /// <summary>Renames, moves or describes a file; the file is moved as the row says.</summary>
+    /// <exception cref="FileCatalogException">The file is not there, the name or path is not allowed or is taken, or the text is too long.</exception>
+    public AgentFile Change(Guid id, AgentFileChange change)
+    {
+        if (change.Name is not null && change.Path is not null)
+        {
+            throw new FileCatalogException(ErrorCodes.InvalidRequest, "Rename a file, or move it, but not both at once.");
+        }
+
+        if (change.Description is { } text && (text.Length > LongestDescription || text.Contains('\n') || text.Contains('\r')))
+        {
+            throw new FileCatalogException(ErrorCodes.InvalidRequest, $"The description is one line of up to {LongestDescription} characters.");
+        }
+
+        lock (_gate)
+        {
+            using var connection = database.Open();
+            var row = Find(connection, id) ?? throw NotFound(id);
+            if (row.State == FileStates.Removed)
+            {
+                throw new FileCatalogException(ErrorCodes.InvalidRequest, $"The file {row.Path} was removed, so it cannot be changed.");
+            }
+
+            var layer = LayerOf(row.Path)!.Value;
+            var to = row.Path;
+            if (change.Name is not null || change.Path is not null)
+            {
+                if (row.State != FileStates.Present)
+                {
+                    throw new FileCatalogException(ErrorCodes.NotFound, $"The file {row.Path} is missing, so it cannot be moved.");
+                }
+
+                string[] inside = change.Name is { } name
+                    ? [.. row.Path[LayerPrefix(layer.Space).Length..].Split('/')[..^1], Segment(name)]
+                    : Segments(change.Path!);
+                to = $"{LayerPrefix(layer.Space)}{string.Join('/', inside)}";
+                if (to != row.Path)
+                {
+                    var from = Resolve(row);
+                    var destination = Path.Combine(paths.Home, to.Replace('/', Path.DirectorySeparatorChar));
+                    if (File.Exists(destination) || Directory.Exists(destination) || Find(connection, to) is not null)
+                    {
+                        throw new FileCatalogException(ErrorCodes.AlreadyExists, $"There is already a file at {to}.");
+                    }
+
+                    // A folder in the files folder may have become a link since, which would take the file out of it.
+                    if (FileReach.Follow(destination, FileReach.WithReal([layer.Root])) is not (var reached, true) || reached != destination)
+                    {
+                        throw new FileCatalogException(ErrorCodes.InvalidRequest, $"{to} passes through a link, so a file cannot be moved there.");
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Move(from, destination);
+                }
+            }
+
+            connection.Execute(
+                "UPDATE files SET path = @to, name = @name, description = @description, updated_at = @now WHERE id = @id",
+                new
+                {
+                    to,
+                    name = to[(to.LastIndexOf('/') + 1)..],
+                    description = change.Description is null ? row.Description : change.Description.Trim() is { Length: > 0 } trimmed ? trimmed : null,
+                    now = time.GetUtcNow(),
+                    id,
+                });
+            return Describe([Find(connection, id)!])[0];
+        }
+    }
+
+    /// <summary>
+    /// Moves a file into the <c>removed</c> folder of its files folder, with the time in its name, and marks it removed. It is
+    /// never deleted. A file that is already gone is only marked.
+    /// </summary>
+    /// <exception cref="FileCatalogException">There is no such file, or it was removed already.</exception>
+    public AgentFile Remove(Guid id)
+    {
+        lock (_gate)
+        {
+            using var connection = database.Open();
+            var row = Find(connection, id) ?? throw NotFound(id);
+            if (row.State == FileStates.Removed)
+            {
+                throw new FileCatalogException(ErrorCodes.InvalidRequest, $"The file {row.Path} was removed already.");
+            }
+
+            var to = row.Path;
+            if (row.State == FileStates.Present)
+            {
+                var from = Resolve(row);
+                var layer = LayerOf(row.Path)!.Value;
+                var stamp = time.GetUtcNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+                var extension = Path.GetExtension(row.Name);
+                var stem = Path.GetFileNameWithoutExtension(row.Name);
+                var folder = Path.Combine(layer.Root, RemovedFolder);
+                Directory.CreateDirectory(folder);
+                var name = $"{stem}-{stamp}{extension}";
+                for (var attempt = 2; File.Exists(Path.Combine(folder, name)); attempt++)
+                {
+                    name = $"{stem}-{stamp}-{attempt}{extension}";
+                }
+
+                File.Move(from, Path.Combine(folder, name));
+                to = $"{LayerPrefix(layer.Space)}{RemovedFolder}/{name}";
+            }
+
+            connection.Execute(
+                "UPDATE files SET path = @to, name = @name, state = @removed, updated_at = @now WHERE id = @id",
+                new { to, name = to[(to.LastIndexOf('/') + 1)..], removed = FileStates.Removed, now = time.GetUtcNow(), id });
+            return Describe([Find(connection, id)!])[0];
+        }
+    }
+
+    // ##### Paths #####
+
+    // The text of a path below the files folder: a name, or folders and a name, none of which may climb out or be the removed folder.
+    private static string[] Segments(string path)
+    {
+        var parts = path.Replace('\\', '/').Split('/');
+        if (parts is [RemovedFolder, ..])
+        {
+            throw new FileCatalogException(ErrorCodes.InvalidRequest, $"A file cannot be moved into {RemovedFolder}: remove it instead.");
+        }
+
+        return [.. parts.Select(Segment)];
+    }
+
+    private static string Segment(string name)
+    {
+        var invalid = name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+            || name.EndsWith('.') || name.EndsWith(' ') || name.Contains('/') || name.Contains('\\');
+        return invalid ? throw new FileCatalogException(ErrorCodes.InvalidRequest, $"\"{name}\" is not a name a file can have.") : name;
+    }
+
+    private static string LayerPrefix(string? space) => space is null ? "files/" : $"spaces/{space}/files/";
+
+    // The files folder a path under the home folder is in: the space it belongs to, null for the one that works everywhere.
+    private (string? Space, string Root)? LayerOf(string relative) => relative.Split('/') switch
+    {
+        ["files", ..] => (null, paths.FilesDirectory),
+        ["spaces", var space, "files", ..] => (space, paths.FilesDirectoryOf(space)),
+        _ => null,
+    };
+
+    private static bool IsRemoved(string relative) => relative.Split('/') switch
+    {
+        ["files", RemovedFolder, ..] or ["spaces", _, "files", RemovedFolder, ..] => true,
+        _ => false,
+    };
+
+    private string? RelativeToHome(string full)
+    {
+        foreach (var home in FileReach.WithReal([paths.Home]))
+        {
+            if (FileReach.IsWithin(full, home))
+            {
+                return Path.GetRelativePath(home, full).Replace('\\', '/');
+            }
+        }
+
+        return null;
+    }
+
+    // The file as it is now, which must be in its files folder with no link on the way, as one may have been put there since.
+    private string Resolve(Row row)
+    {
+        var layer = LayerOf(row.Path)!.Value;
+        var full = Path.Combine(paths.Home, row.Path.Replace('/', Path.DirectorySeparatorChar));
+        var (target, inside) = FileReach.Follow(full, FileReach.WithReal([layer.Root]));
+        if (!inside || target != full)
+        {
+            throw new FileCatalogException(ErrorCodes.NotFound, $"The file {row.Path} leads out of its folder through a link, so Enkidu leaves it alone.");
+        }
+
+        return File.Exists(full) ? full : throw new FileCatalogException(ErrorCodes.NotFound, $"The file {row.Path} is not there.");
+    }
+
+    private IEnumerable<string> SpaceFolders() =>
+        Directory.Exists(paths.SpacesDirectory) ? Directory.EnumerateDirectories(paths.SpacesDirectory).Select(folder => Path.GetFileName(folder)) : [];
+
+    private Dictionary<string, Guid> SpaceIds() => SpaceLibrary.Scan(paths).Spaces.ToDictionary(space => space.Name, space => space.Id);
+
+    // ##### Rows #####
+
+    private static FileCatalogException NotFound(Guid id) => new(ErrorCodes.NotFound, $"There is no file with the id {id}.");
+
+    private static Row? Find(SqliteConnection connection, Guid id) =>
+        connection.QuerySingleOrDefault<Row>($"SELECT {Columns} FROM files WHERE id = @id", new { id });
+
+    private static Row? Find(SqliteConnection connection, string path) =>
+        connection.QuerySingleOrDefault<Row>($"SELECT {Columns} FROM files WHERE path = @path AND state <> @removed", new { path, removed = FileStates.Removed });
+
+    private List<AgentFile> Describe(List<Row> rows)
+    {
+        var spaces = SpaceLibrary.Scan(paths).Spaces.ToDictionary(space => space.Id, space => space.Name);
+        var tasks = rows.Any(row => row.TaskId is not null)
+            ? TaskLibrary.ScanAll(paths).Tasks.ToDictionary(task => task.Id, task => task.QualifiedName)
+            : [];
+        return
+        [
+            .. rows.Select(row => new AgentFile(
+                row.Id, row.Path, row.Name, row.Description, row.MediaType, row.SizeBytes, row.Sha256, row.State, row.CreatedAt, row.UpdatedAt,
+                row.SpaceId, row.SpaceId is { } spaceId ? spaces.GetValueOrDefault(spaceId) : null, row.ConversationId, row.RunId, row.TaskId,
+                row.TaskId is { } taskId ? tasks.GetValueOrDefault(taskId) : null, row.AgentId)),
+        ];
+    }
+
+    private sealed class Row
+    {
+        public Guid Id { get; set; }
+
+        public Guid? SpaceId { get; set; }
+
+        public string Path { get; set; } = "";
+
+        public string Name { get; set; } = "";
+
+        public string? Description { get; set; }
+
+        public string MediaType { get; set; } = "";
+
+        public long SizeBytes { get; set; }
+
+        public string Sha256 { get; set; } = "";
+
+        public DateTimeOffset CreatedAt { get; set; }
+
+        public DateTimeOffset UpdatedAt { get; set; }
+
+        public Guid? ConversationId { get; set; }
+
+        public Guid? RunId { get; set; }
+
+        public Guid? TaskId { get; set; }
+
+        public Guid? AgentId { get; set; }
+
+        public string State { get; set; } = "";
+    }
+
+    private sealed class RunRow
+    {
+        public Guid RunId { get; set; }
+
+        public Guid TaskId { get; set; }
+    }
+}

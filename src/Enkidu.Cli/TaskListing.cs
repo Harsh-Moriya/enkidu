@@ -19,7 +19,8 @@ internal static class TaskListing
                 $"{TimeZoneInfo.ConvertTime(run.CreatedAt, local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}  {run.Status}"
                 + (run.Reason is null ? "" : $". {run.Reason}")
                 + (run.CostUsd is { } cost ? $"  spent ${cost.ToString("0.00####", CultureInfo.InvariantCulture)}" : "")
-                + (run.ConversationId is { } chat ? $"  chat {chat}" : "")))
+                + (run.ConversationId is { } chat ? $"  chat {chat}" : "")
+                + (run.Files is { Count: > 0 } files ? $"  made {string.Join(", ", files)}" : "")))
         .Select(TerminalText.Clean);
 
     /// <summary>A line for each question that is waiting, cleared of what would steer the terminal, as a summary may quote anyone.</summary>

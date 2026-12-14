@@ -62,6 +62,17 @@ public sealed class TaskListingTests
     }
 
     [Fact]
+    public void A_run_lists_the_files_it_made_cleared_of_what_would_steer_the_terminal()
+    {
+        var run = new TaskRunInfo(
+            Guid.NewGuid(), "completed", null, null, null, DateTimeOffset.UnixEpoch, null, null, Files: ["files/digest/a.md", "files/digest/b\u001b[2J.txt"]);
+
+        Assert.Equal(
+            ["1970-01-01 09:00  completed  made files/digest/a.md, files/digest/b[2J.txt"],
+            TaskListing.RunLines(new TaskRunList([run]), Tokyo));
+    }
+
+    [Fact]
     public void Without_tasks_the_listing_says_so()
     {
         Assert.Equal(["There are no tasks."], TaskListing.Lines(new TaskList([], []), Tokyo));

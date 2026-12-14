@@ -531,7 +531,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

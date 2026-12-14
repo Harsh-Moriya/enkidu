@@ -187,6 +187,37 @@ public sealed class FileApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_runs_listing_names_the_files_it_made_and_the_catalog_names_the_task_and_run()
+    {
+        AllowTools();
+        Directory.CreateDirectory(_host.Paths.TasksDirectory);
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectory, "report.md"), "---\nname: report\ntitle: Report\n---\nWrite the report.");
+        await _host.StartAsync(new ListedModel(
+            [ListedModel.Calls("1", "write_file", JsonSerializer.Serialize(new { path = "out.md", content = "# Out\n" })), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done.")));
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("report"), content: null, Cancellation);
+        var run = await RunEndedAsync("report");
+
+        Assert.Equal(["files/report/out.md"], run.Files);
+        var file = Assert.Single((await GetAsync<AgentFileList>($"{ApiV1.Files}?runId={run.Id}")).Items);
+        Assert.Equal(("report", run.ConversationId, "Report"), (file.Task, file.ConversationId, file.ConversationTitle));
+    }
+
+    [Fact]
+    public async Task A_run_that_made_no_file_lists_none()
+    {
+        Directory.CreateDirectory(_host.Paths.TasksDirectory);
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectory, "quiet.md"), "---\nname: quiet\ntitle: Quiet\n---\nSay hello.");
+        await _host.StartAsync(new ListedModel(ListedModel.Says("Hello.")));
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("quiet"), content: null, Cancellation);
+        var run = await RunEndedAsync("quiet");
+
+        Assert.Empty(run.Files ?? []);
+    }
+
+    [Fact]
     public async Task A_request_without_the_token_is_refused()
     {
         await _host.StartAsync();
@@ -196,6 +227,22 @@ public sealed class FileApiTests : IAsyncLifetime
         using var content = await anonymous.GetAsync(ApiV1.FileContentOf(Guid.NewGuid()), Cancellation);
 
         Assert.Equal([HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized], [list.StatusCode, content.StatusCode]);
+    }
+
+    private async Task<TaskRunInfo> RunEndedAsync(string task)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            var runs = await GetAsync<TaskRunList>(ApiV1.TaskRuns(task));
+            if (runs.Items.FirstOrDefault() is { Status: TaskRunStatuses.Completed } run)
+            {
+                return run;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException($"The run of {task} did not end.");
     }
 
     // The tools that make files run without asking, as a person who trusts the agent would have it.

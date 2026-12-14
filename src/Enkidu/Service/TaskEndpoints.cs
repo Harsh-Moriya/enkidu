@@ -2,6 +2,7 @@ using System.Globalization;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Agents;
+using Enkidu.Core.Files;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
@@ -19,6 +20,7 @@ internal static class TaskEndpoints
         TaskEditor editor,
         TaskRuns runs,
         WaitingApprovals waiting,
+        FileCatalog files,
         TimeProvider time)
     {
         app.MapGet(ApiV1.Approvals, IResult (HttpRequest request) => !request.Query.ContainsKey("pending")
@@ -41,7 +43,7 @@ internal static class TaskEndpoints
         {
             try
             {
-                return TypedResults.Ok(new TaskRunList(store.Runs(runs.Find(name).Id, MostRuns)));
+                return TypedResults.Ok(new TaskRunList([.. store.Runs(runs.Find(name).Id, MostRuns).Select(run => run with { Files = files.PathsOfRun(run.Id) })]));
             }
             catch (TeamException refused)
             {

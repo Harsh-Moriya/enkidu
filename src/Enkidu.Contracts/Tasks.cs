@@ -46,6 +46,7 @@ public static class TaskKinds
 /// <param name="Reason">Why it failed, was skipped or was stopped.</param>
 /// <param name="ConversationId">The run's chat; null once the chat is deleted, and while a queued run has none yet.</param>
 /// <param name="DueAt">The time a timed task was due; null for a run the user asked for.</param>
+/// <param name="Files">Where the files the run made are, relative to the home folder; none for a run that made none.</param>
 public sealed record TaskRunInfo(
     Guid Id,
     string Status,
@@ -55,7 +56,8 @@ public sealed record TaskRunInfo(
     DateTimeOffset CreatedAt,
     DateTimeOffset? StartedAt,
     DateTimeOffset? EndedAt,
-    double? CostUsd = null);
+    double? CostUsd = null,
+    IReadOnlyList<string>? Files = null);
 
 /// <summary>A task the user can release.</summary>
 /// <param name="Id">The task's permanent id, kept in its file; what its state and runs record.</param>

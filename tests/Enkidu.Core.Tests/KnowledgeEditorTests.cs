@@ -138,6 +138,22 @@ public sealed class KnowledgeEditorTests : IDisposable
         Assert.EndsWith("The folder nothing holds no documents yet.", _editor.Add(null, "nothing/new", "d", "t").Summary);
     }
 
+    [Theory]
+    [InlineData(20, "")]
+    [InlineData(21, ", and 1 more")]
+    public void The_question_for_an_add_names_at_most_twenty_documents_of_the_folder(int count, string more)
+    {
+        for (var number = 1; number <= count; number++)
+        {
+            Add(null, $"notes/n{number:00}", "d", "Text.");
+        }
+
+        var summary = _editor.Add(null, "notes/new", "d", "Text.").Summary;
+
+        Assert.EndsWith($"n20{more}.", summary);
+        Assert.DoesNotContain("n21,", summary);
+    }
+
     [Fact]
     public void A_space_has_its_own_documents_and_the_question_says_when_one_takes_the_place_of_a_global_one()
     {

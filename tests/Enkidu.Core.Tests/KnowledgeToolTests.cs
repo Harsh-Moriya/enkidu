@@ -61,16 +61,24 @@ public sealed class KnowledgeToolTests : IDisposable
         Assert.Equal("This conversation is in no space. Use where global.", outside.Output);
     }
 
-    [Fact]
-    public async Task An_agent_limited_to_some_knowledge_cannot_write_beyond_it()
+    [Theory]
+    [InlineData("""{"action":"add","where":"global","path":"health/new","description":"d","text":"t"}""")]
+    [InlineData("""{"action":"update","where":"global","path":"health/diet","text":"new"}""")]
+    [InlineData("""{"action":"move","where":"global","path":"health/diet","to":"career/diet"}""")]
+    [InlineData("""{"action":"move","where":"global","path":"career/cv","to":"health/cv"}""")]
+    [InlineData("""{"action":"retire","where":"global","path":"health/diet"}""")]
+    public async Task An_agent_limited_to_some_knowledge_cannot_write_beyond_it_by_any_action(string arguments)
     {
-        var result = await RunAsync(
-            """{"action":"add","where":"global","path":"health/diet","description":"d","text":"t"}""", new ToolContext(null, Knowledge: ["career"]));
+        Write("career/cv", "---\ndescription: d\n---\nCV.");
+        Write("health/diet", "---\ndescription: d\n---\nDiet.");
+
+        var result = await RunAsync(arguments, new ToolContext(null, Knowledge: ["career"]));
 
         Assert.True(result.Failed);
         Assert.Contains("may use only career", result.Output);
         Assert.Empty(_asked);
-        Assert.False(Directory.Exists(_home.Paths.KnowledgeDirectory));
+        Assert.Equal(["career/cv", "health/diet"], KnowledgeLibrary.Scan(_home.Paths).Documents.Select(document => document.Path));
+        Assert.Equal("Diet.", KnowledgeLibrary.Scan(_home.Paths).Documents.Single(document => document.Path == "health/diet").Body);
     }
 
     [Theory]

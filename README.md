@@ -1143,15 +1143,61 @@ Things to know:
 
 ## Starting at login
 
-Timed tasks run only while the service does, so on Windows you can have it start when you log in:
+Timed tasks run only while the service does, so you can have it start when you log in:
 
 ```
-enkidu startup on        Start the service when you log in to Windows
+enkidu startup on        Start the service when you log in
 enkidu startup off       Stop doing so
-enkidu startup status    Say whether it is on, and what Windows runs
+enkidu startup status    Say whether it is on, and what is run
 ```
 
-It is off unless you turn it on. `on` adds one value, `Enkidu`, to your own Run key (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`), which needs no administrator rights, and `off` removes it. What Windows runs at login is `enkidu status`, which starts the service if none is running and shows a console window for a moment; the service itself has no window. If you move or reinstall enkidu, `status` says that the value runs another copy, and `on` points it at this one. The service reads the same home folder and settings as one started by hand, so a `ENKIDU_HOME` that you set only for one terminal is not seen at login: set it for your user account if you use one. On Linux the command says it is not available yet.
+It is off unless you turn it on.
+
+**On Windows**, `on` adds one value, `Enkidu`, to your own Run key (`HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run`), which needs no administrator rights, and `off` removes it. What Windows runs at login is `enkidu status`, which starts the service if none is running and shows a console window for a moment; the service itself has no window. If you move or reinstall enkidu, `status` says that the value runs another copy, and `on` points it at this one. The service reads the same home folder and settings as one started by hand, so a `ENKIDU_HOME` that you set only for one terminal is not seen at login: set it for your user account if you use one.
+
+**On Linux**, `on` writes a systemd user unit, `~/.config/systemd/user/enkidu.service` (or under `XDG_CONFIG_HOME`), runs `systemctl --user daemon-reload` and `enable`, and starts the service unless one that you started yourself is running (two services cannot share a home folder; that one carries on, and the next enkidu command after `enkidu stop` starts it through systemd). This needs no administrator rights, only systemd's user manager, which a login session has. The unit runs this enkidu with the home and config folders that this enkidu uses, written into it, so a unit made for one install is not used for another: a command that finds no service running starts one through systemd only when the enabled unit is the one `on` would write now, and starts one itself otherwise. If you move or reinstall enkidu, `status` says that the unit runs another copy, and `on` writes it again.
+
+The unit restarts the service after a crash, 10 seconds later, and gives up after 5 failed starts in 5 minutes, such as for a config that is not valid; it does not restart a service you ended with `enkidu stop`. `off` disables the unit and removes the file, and leaves a service that is running to run until `enkidu stop`. Systemd starts the service with its own small environment, not your shell's, so keys set as environment variables in your shell are not seen: store them with `enkidu providers add`, which writes them to `secrets.env`, where the service always finds them.
+
+Without lingering, systemd starts a user's services when the user first logs in and stops them with the last session. To have the service run from boot and keep running after you log out, which is what a server needs, turn lingering on once: `sudo loginctl enable-linger <user>`. `enkidu startup on` and `status` say whether it is on. Over ssh you need a normal login (not `su` or `sudo -u`), so that `systemctl --user` can find the user's session.
+
+## Run on a server
+
+Until there is an installer, a Linux server (a VPS, say) runs a published copy of enkidu as an ordinary user of its own. On the server, as an administrator:
+
+```
+sudo apt install bubblewrap                          For the sandbox, recommended
+sudo adduser --disabled-password --gecos "" enkidu   The user the service runs as
+sudo loginctl enable-linger enkidu                   Keep its services running when nobody is logged in
+```
+
+On your computer, build a self-contained copy, which needs no .NET on the server, and copy it over (replace `server` with the address or `~/.ssh/config` name of the server, and add your ssh key to the `enkidu` user's `~/.ssh/authorized_keys`):
+
+```
+dotnet publish src/Enkidu -c Release -r linux-x64 --self-contained -o publish
+scp -r publish enkidu@server:enkidu
+```
+
+Then, on the server as the `enkidu` user:
+
+```
+ssh enkidu@server
+chmod +x ~/enkidu/enkidu
+~/enkidu/enkidu startup on                  Write the unit and start the service
+~/enkidu/enkidu providers add openrouter    Store a key; it asks without showing it
+~/enkidu/enkidu                             Chat, over this ssh session
+```
+
+The unit runs the program where it is when you turn startup on, so put it where it is to stay, and run `startup on` again after moving it. To update, stop the service, copy the new build over the old, and start it again:
+
+```
+~/enkidu/enkidu stop
+scp -r publish/. enkidu@server:enkidu
+```
+
+The next enkidu command starts the new copy, which `status` reports. Everything the service keeps is in `~/.enkidu` on the server, and its keys in `~/.config/enkidu/secrets.env`, which are not on your computer.
+
+Each install is independent: the server has its own chats, tasks and keys. Do not run the service on the server as `root` or as your own user with other things in it; give it its own user so that the files agents can reach are only its own, and the sandbox adds to that.
 
 ## Run the service in the foreground
 

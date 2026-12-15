@@ -74,7 +74,8 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                 Sync(connection, relative, new FileInfo(target), Find(connection, relative), new Credit(conversationId, DateTimeOffset.MinValue), force: true, spaces);
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        // The catalog is kept in step after the work it follows is done, so whatever goes wrong here must not fail that work.
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             failed?.Invoke(exception);
         }
@@ -97,7 +98,8 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
         {
             ReconcileFolder(folder, credit);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        // The catalog is kept in step after the work it follows is done, so whatever goes wrong here must not fail that work.
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             failed?.Invoke(exception);
         }

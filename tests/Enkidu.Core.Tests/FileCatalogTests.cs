@@ -446,6 +446,49 @@ public sealed class FileCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_name_that_differs_only_in_case_renames_the_file_itself()
+    {
+        Put("files/report.md", "x");
+        var id = Only();
+
+        var renamed = _catalog.Change(id, new AgentFileChange(Name: "Report.md"));
+
+        Assert.Equal("files/Report.md", renamed.Path);
+        Assert.Equal(["Report.md"], Directory.EnumerateFiles(_store.Paths.FilesDirectory).Select(Path.GetFileName));
+        Assert.Equal((id, "files/Report.md"), (Assert.Single(_catalog.List(new FileFilter())).Id, Assert.Single(_catalog.List(new FileFilter())).Path));
+    }
+
+    [Fact]
+    public void Where_names_differing_in_case_are_two_files_a_rename_onto_the_other_is_still_refused()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only a case-sensitive file system holds both names.");
+        Put("files/report.md", "lower");
+        var id = Only();
+        // Made after the catalog last looked, so that only the file itself, and no row, stands in the way.
+        Put("files/Report.md", "upper");
+
+        var refused = Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Name: "Report.md")));
+
+        Assert.Equal(ErrorCodes.AlreadyExists, refused.Code);
+        Assert.Equal("lower", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "report.md")));
+        Assert.Equal("upper", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "Report.md")));
+    }
+
+    [Fact]
+    public void A_move_to_another_folder_with_a_name_in_other_case_is_refused_when_that_folder_has_the_name_in_its_own_case()
+    {
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "A case-sensitive file system has two files here, so there is nothing in the way.");
+        Put("files/a/x.md", "mine");
+        Put("files/b/x.md", "theirs");
+        var id = _catalog.List(new FileFilter()).Single(file => file.Path == "files/a/x.md").Id;
+
+        var refused = Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Path: "b/X.md")));
+
+        Assert.Equal(ErrorCodes.AlreadyExists, refused.Code);
+        Assert.Equal("theirs", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "b", "x.md")));
+    }
+
+    [Fact]
     public void A_move_onto_the_path_of_a_file_that_is_missing_is_refused_and_not_a_database_error()
     {
         var gone = Put("files/gone.txt", "g");

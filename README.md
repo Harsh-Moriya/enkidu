@@ -735,6 +735,17 @@ Where nobody chose a folder to work in, what an agent makes goes in a files fold
 - A [task](#tasks) run works in `files/<task name>/` of its layer when its space names no `working_folder`: `~/.enkidu/files/<task name>/` for a task that works everywhere, and `~/.enkidu/spaces/<name>/files/<task name>/` for a task of a space.
 - A chat that works everywhere keeps the folder you started it in, and a `working_folder` in `SPACE.md` always wins.
 
+A task run has nobody to answer, so a call that asks is held and then declined (see `hold_hours` under [Tasks](#tasks)). With the default `policies/default.yaml`, which has `write_file: ask`, a run in a space with no `working_folder` therefore cannot save its files. To let the runs and chats of one space write and edit unasked, give the space a [`policy.yaml`](#rules-for-a-space-or-an-agent):
+
+```yaml
+# spaces/job-hunt/policy.yaml
+tools:
+  write_file: allow
+  edit_file: allow
+```
+
+This covers every chat of that space, not only tasks, and only inside the folder the chat works in: a write anywhere else, and `shell`, are still asked about. A file a run makes by another tool, such as a command, still needs that tool to be allowed.
+
 The folders are made when first used. They are in Enkidu's home folder but are not Enkidu's own folders in the sense of the [approvals](#approvals): a chat working in one writes there without a forced question, and the policy still decides whether `write_file`, `edit_file` and `shell` ask. A link from a files folder that leads to the rest of the home folder is seen for what it leads to and is asked about as before. A chat working somewhere else is asked about a write in a files folder like any write outside its working folder.
 
 #### The list of files

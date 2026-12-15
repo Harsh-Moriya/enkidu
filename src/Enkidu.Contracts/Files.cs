@@ -21,7 +21,7 @@ public static class FileStates
 /// <param name="Description">What it holds, on one line; null until someone says.</param>
 /// <param name="MediaType">What kind of file it is, as the content route serves it.</param>
 /// <param name="SizeBytes">How big it was when last seen.</param>
-/// <param name="Sha256">Of its content when last seen, in lower case hex.</param>
+/// <param name="Sha256">Of its content when last seen, in lower case hex; empty for a file too big to be hashed (64 MiB).</param>
 /// <param name="Space">The space whose files folder holds it; null for the folder that works everywhere.</param>
 /// <param name="ConversationId">The chat that made it, or last changed it; null for a file put there by hand.</param>
 /// <param name="ConversationTitle">The title of that chat; null when it has none yet.</param>

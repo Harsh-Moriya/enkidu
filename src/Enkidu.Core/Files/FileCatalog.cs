@@ -42,6 +42,9 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
     public const int LongestDescription = 1024;
 
+    /// <summary>The biggest file whose content is hashed. A bigger one is told from its old self by size and time alone.</summary>
+    public const long LargestHashedBytes = 64L * 1024 * 1024;
+
     private const string Columns =
         """
         f.id AS Id, f.space_id AS SpaceId, f.path AS Path, f.name AS Name, f.description AS Description, f.media_type AS MediaType,
@@ -218,13 +221,16 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
             return;
         }
 
-        string hash;
-        using (var stream = SharedFile.OpenRead(file.FullName))
+        // Reading every byte of a very big file at each look would slow the service, so its hash is left empty.
+        var hash = "";
+        if (file.Length <= LargestHashedBytes)
         {
+            using var stream = SharedFile.OpenRead(file.FullName);
             hash = Convert.ToHexStringLower(SHA256.HashData(stream));
         }
 
-        if (row is { State: FileStates.Present } && !force && hash == row.Sha256)
+        // A touched file with the same content is no change, which only a hash can tell.
+        if (row is { State: FileStates.Present } && !force && hash.Length > 0 && hash == row.Sha256)
         {
             return;
         }

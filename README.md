@@ -756,6 +756,7 @@ Enkidu keeps a list of the files in the files folders, so that you can see what 
 - A file that was there and is gone is listed as `missing`, and comes back to `present` if it reappears. Files in `removed/` and links are not looked at.
 - A file two chats touch is credited to the chat that changed it last. A file you put there by hand has no chat.
 - Only the latest content is kept in the list, as a size and a hash. There is no history of a file, and nothing cleans old files up.
+- A file over 64 MiB is not hashed, as reading all of it at every look would slow the service. It is listed with no hash, and a change to it is noticed by its size and its time.
 
 ```
 enkidu files                          List the files, newest change first

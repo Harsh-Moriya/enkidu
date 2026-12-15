@@ -288,6 +288,45 @@ public sealed class FileCatalogTests : IDisposable
         }
     }
 
+    // ##### Large files #####
+
+    [Fact]
+    public void A_file_over_the_hashing_limit_is_listed_without_a_hash_and_its_changes_are_seen_by_size()
+    {
+        var chat = _store.Conversations.Create(null, Folder("big")).Id;
+        var path = Path.Combine(Folder("big"), "dump.bin");
+        Resize(path, FileCatalog.LargestHashedBytes + 1);
+
+        _catalog.Record(path, chat);
+        var recorded = Assert.Single(_catalog.List(new FileFilter()));
+        Assert.Equal(FileCatalog.LargestHashedBytes + 1, recorded.SizeBytes);
+        Assert.Equal("", recorded.Sha256);
+
+        Resize(path, FileCatalog.LargestHashedBytes + 2);
+        _catalog.Reconcile();
+        var grown = Assert.Single(_catalog.List(new FileFilter()));
+        Assert.Equal(recorded.Id, grown.Id);
+        Assert.Equal(FileCatalog.LargestHashedBytes + 2, grown.SizeBytes);
+        Assert.Equal("", grown.Sha256);
+        Assert.Equal(FileStates.Present, grown.State);
+    }
+
+    [Fact]
+    public void A_file_gains_and_loses_its_hash_as_it_crosses_the_limit()
+    {
+        var path = Put("files/x/a.bin", "small");
+        _catalog.Reconcile();
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("small"u8)), Assert.Single(_catalog.List(new FileFilter())).Sha256);
+
+        Resize(path, FileCatalog.LargestHashedBytes + 1);
+        _catalog.Reconcile();
+        Assert.Equal("", Assert.Single(_catalog.List(new FileFilter())).Sha256);
+
+        File.WriteAllText(path, "small again");
+        _catalog.Reconcile();
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("small again"u8)), Assert.Single(_catalog.List(new FileFilter())).Sha256);
+    }
+
     // ##### Naming a task and filtering #####
 
     [Fact]
@@ -693,6 +732,13 @@ public sealed class FileCatalogTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
         return path;
+    }
+
+    // Sets the length without writing the bytes, which is how a file past the hashing limit is made quickly.
+    private static void Resize(string path, long length)
+    {
+        using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        stream.SetLength(length);
     }
 
     private string Folder(string name) => Directory.CreateDirectory(Path.Combine(_store.Paths.FilesDirectory, name)).FullName;

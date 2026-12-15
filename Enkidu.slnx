@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Enkidu/Enkidu.csproj" />
     <Project Path="src/Enkidu.Cli/Enkidu.Cli.csproj" />
+    <Project Path="src/Enkidu.Client/Enkidu.Client.csproj" />
     <Project Path="src/Enkidu.Contracts/Enkidu.Contracts.csproj" />
     <Project Path="src/Enkidu.Core/Enkidu.Core.csproj" />
   </Folder>

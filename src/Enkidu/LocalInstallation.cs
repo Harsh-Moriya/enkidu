@@ -1,4 +1,5 @@
 using Enkidu.Cli;
+using Enkidu.Client;
 using Enkidu.Core;
 
 namespace Enkidu;

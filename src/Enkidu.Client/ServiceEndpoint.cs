@@ -1,4 +1,4 @@
-namespace Enkidu.Cli;
+namespace Enkidu.Client;
 
 /// <summary>Where the service listens and what to present to it.</summary>
 /// <param name="Address">The service's base address.</param>

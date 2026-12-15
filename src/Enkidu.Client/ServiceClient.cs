@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Enkidu.Contracts;
 
-namespace Enkidu.Cli;
+namespace Enkidu.Client;
 
 /// <summary>Speaks to a service through its API.</summary>
 internal sealed class ServiceClient : IDisposable

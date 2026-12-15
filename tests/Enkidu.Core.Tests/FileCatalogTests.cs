@@ -196,6 +196,18 @@ public sealed class FileCatalogTests : IDisposable
     }
 
     [Fact]
+    public void A_look_that_fails_is_reported_and_does_not_throw_into_the_turn_it_follows()
+    {
+        var chat = _store.Conversations.Create(null, Path.Combine(_store.Paths.FilesDirectory, "a\0b")).Id;
+        _store.Conversations.PostMessage(chat, "Hello.");
+
+        _catalog.ReconcileChat(chat);
+
+        Assert.NotEmpty(_failures);
+        _failures.Clear();
+    }
+
+    [Fact]
     public void Looking_at_a_chats_folder_credits_it_with_what_is_new_or_changed_and_leaves_the_rest_alone()
     {
         var folder = Folder("job");

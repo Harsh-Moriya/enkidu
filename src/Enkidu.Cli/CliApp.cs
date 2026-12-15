@@ -91,7 +91,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(), stop,
+            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -274,23 +274,39 @@ public static class CliApp
         return tasks;
     }
 
-    private static Command StartAtLogin()
+    private static Command StartAtLogin(Installation installation)
     {
-        var action = new Argument<string>("action") { Description = "on to start the service when you log in to Windows, off to stop doing so, or status." };
+        var action = new Argument<string>("action") { Description = "on to start the service when you log in, off to stop doing so, or status." };
         action.AcceptOnlyFromAmong("on", "off", "status");
-        var startup = new Command("startup", "Start the service when you log in to Windows. Off unless you turn it on.") { action };
+        var startup = new Command(
+            "startup", "Start the service when you log in: through the Run key on Windows, or a systemd user unit on Linux. Off unless you turn it on.") { action };
         startup.SetAction((result, _) =>
         {
-            if (!OperatingSystem.IsWindows())
+            var (exitCode, message) = (0, "");
+            if (OperatingSystem.IsWindows())
             {
-                Console.Error.WriteLine($"enkidu: {Startup.Linux}");
-                return Task.FromResult(1);
+                var command = Startup.Command(Environment.ProcessPath!, Environment.GetCommandLineArgs());
+                (exitCode, message) = Startup.Apply(
+                    result.GetValue(action)!, new StartupEntry(StartupEntry.RunKey, StartupEntry.ValueName), command);
+            }
+            else if (OperatingSystem.IsLinux())
+            {
+                var unit = LinuxStartup.UnitText(
+                    Startup.Program(Environment.ProcessPath!, Environment.GetCommandLineArgs()), installation.ServiceEnvironment);
+                (exitCode, message) = LinuxStartup.Apply(
+                    result.GetValue(action)!,
+                    LinuxStartup.UnitPath(Environment.GetEnvironmentVariable),
+                    unit,
+                    Environment.UserName,
+                    installation.ReadEndpoint().ProcessId is not null,
+                    LinuxStartup.RunProgram);
+            }
+            else
+            {
+                (exitCode, message) = (1, Startup.Unsupported);
             }
 
-            var command = Startup.Command(Environment.ProcessPath!, Environment.GetCommandLineArgs());
-            var (exitCode, message) = Startup.Apply(
-                result.GetValue(action)!, new StartupEntry(StartupEntry.RunKey, StartupEntry.ValueName), command);
-            Console.WriteLine(message);
+            (exitCode == 0 ? Console.Out : Console.Error).WriteLine(exitCode == 0 ? message : $"enkidu: {message}");
             return Task.FromResult(exitCode);
         });
         return startup;

@@ -38,20 +38,19 @@ internal sealed class StartupEntry(string key, string name)
 /// <summary>What <c>enkidu startup on|off|status</c> says and does.</summary>
 internal static class Startup
 {
-    public const string Linux = "Starting at login is set up on Windows only. On Linux it is not available yet.";
+    public const string Unsupported = "Starting at login is set up on Windows and Linux only.";
 
     /// <summary>
     /// The command Windows runs at login. It asks the service for its status, which starts the service when none is running,
     /// and is the same command whichever way this program was started, so it is not a <c>serve</c> that holds a window open.
     /// </summary>
-    public static string Command(string processPath, string[] commandLine)
-    {
+    public static string Command(string processPath, string[] commandLine) =>
+        $"{string.Join(' ', Program(processPath, commandLine).Select(part => $"\"{part}\""))} status";
+
+    /// <summary>The program and its first arguments that start this enkidu, whichever way it was started.</summary>
+    public static string[] Program(string processPath, string[] commandLine) =>
         // Under `dotnet enkidu.dll` the process is the shared host, which has to be told what to run.
-        var program = Path.GetFileNameWithoutExtension(processPath) == "dotnet"
-            ? $"\"{processPath}\" \"{commandLine[0]}\""
-            : $"\"{processPath}\"";
-        return $"{program} status";
-    }
+        Path.GetFileNameWithoutExtension(processPath) == "dotnet" ? [processPath, commandLine[0]] : [processPath];
 
     /// <summary>Does what was asked and says what happened. Zero means it did, or already was so.</summary>
     [SupportedOSPlatform("windows")]

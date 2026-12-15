@@ -73,27 +73,6 @@ public sealed class StartupTests : IDisposable
         Assert.Equal(Command, ReadBack());
     }
 
-    [Fact]
-    public async Task On_Linux_the_command_says_it_is_not_available_and_fails()
-    {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has it.");
-        var installation = new Installation(() => throw new InvalidOperationException(), new Dictionary<string, string>(), "");
-        var error = new StringWriter();
-        var original = Console.Error;
-        Console.SetError(error);
-        try
-        {
-            var exitCode = await CliApp.RunAsync(["startup", "on"], installation, () => Task.FromResult(0));
-
-            Assert.Equal(1, exitCode);
-            Assert.Equal($"enkidu: {Startup.Linux}", error.ToString().Trim());
-        }
-        finally
-        {
-            Console.SetError(original);
-        }
-    }
-
     [SupportedOSPlatform("windows")]
     private string? ReadBack()
     {

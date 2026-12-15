@@ -27,7 +27,8 @@ internal static class BackgroundService
         }
 
         await notices.WriteLineAsync("Starting the enkidu service...");
-        using var process = Start(installation.ServiceEnvironment);
+        // Where the user turned on starting at login, systemd runs the service, and keeps it up.
+        using var process = StartedThroughSystemd(installation) ? null : Start(installation.ServiceEnvironment);
         var waiting = Stopwatch.StartNew();
         TimeSpan? exited = null;
         while (waiting.Elapsed < StartTimeout)
@@ -41,7 +42,7 @@ internal static class BackgroundService
                 return started;
             }
 
-            if (process.HasExited)
+            if (process is { HasExited: true })
             {
                 // Another client may have started a service at the same moment, which made this one give up.
                 exited ??= waiting.Elapsed;
@@ -55,6 +56,25 @@ internal static class BackgroundService
 
         throw new ServiceException(
             $"The service did not answer within {StartTimeout.TotalSeconds:0} seconds. Its logs are in {installation.LogDirectory}.");
+    }
+
+    // Only a unit that `enkidu startup on` would write for this install counts: another unit may serve another home folder.
+    private static bool StartedThroughSystemd(Installation installation)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return false;
+        }
+
+        var unit = LinuxStartup.UnitText(
+            Startup.Program(Environment.ProcessPath!, Environment.GetCommandLineArgs()), installation.ServiceEnvironment);
+        if (!LinuxStartup.IsEnabledFor(LinuxStartup.UnitPath(Environment.GetEnvironmentVariable), unit, LinuxStartup.RunProgram))
+        {
+            return false;
+        }
+
+        LinuxStartup.Start(LinuxStartup.RunProgram);
+        return true;
     }
 
     private static async Task<ServiceClient?> TryConnectAsync(

@@ -42,6 +42,9 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
     public const int LongestDescription = 1024;
 
+    /// <summary>The biggest file whose content is hashed. A bigger one is told from its old self by size and time alone.</summary>
+    public const long LargestHashedBytes = 64L * 1024 * 1024;
+
     private const string Columns =
         """
         f.id AS Id, f.space_id AS SpaceId, f.path AS Path, f.name AS Name, f.description AS Description, f.media_type AS MediaType,
@@ -218,13 +221,16 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
             return;
         }
 
-        string hash;
-        using (var stream = SharedFile.OpenRead(file.FullName))
+        // Reading every byte of a very big file at each look would slow the service, so its hash is left empty.
+        var hash = "";
+        if (file.Length <= LargestHashedBytes)
         {
+            using var stream = SharedFile.OpenRead(file.FullName);
             hash = Convert.ToHexStringLower(SHA256.HashData(stream));
         }
 
-        if (row is { State: FileStates.Present } && !force && hash == row.Sha256)
+        // A touched file with the same content is no change, which only a hash can tell.
+        if (row is { State: FileStates.Present } && !force && hash.Length > 0 && hash == row.Sha256)
         {
             return;
         }
@@ -391,7 +397,8 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                 {
                     var from = Resolve(row);
                     var destination = Path.Combine(paths.Home, to.Replace('/', Path.DirectorySeparatorChar));
-                    if (File.Exists(destination) || Directory.Exists(destination) || Find(connection, to) is not null)
+                    var taken = (File.Exists(destination) || Directory.Exists(destination)) && !IsItselfUnderOtherCase(row.Path, to, destination);
+                    if (taken || Find(connection, to) is not null)
                     {
                         throw new FileCatalogException(ErrorCodes.AlreadyExists, $"There is already a file at {to}.");
                     }
@@ -483,6 +490,20 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
         var invalid = name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || name.EndsWith('.') || name.EndsWith(' ') || name.Contains('/') || name.Contains('\\');
         return invalid ? throw new FileCatalogException(ErrorCodes.InvalidRequest, $"\"{name}\" is not a name a file can have.") : name;
+    }
+
+    // Whether what is found at the destination is the file being renamed, because the file system ignores case and the new name
+    // differs from the old only in case. Where two such names are two files, the other file is listed under the new name too.
+    private static bool IsItselfUnderOtherCase(string from, string to, string destination)
+    {
+        var (oldName, newName) = (from[(from.LastIndexOf('/') + 1)..], to[(to.LastIndexOf('/') + 1)..]);
+        if (oldName == newName || !string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase) || from[..^oldName.Length] != to[..^newName.Length])
+        {
+            return false;
+        }
+
+        return Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(destination)!)
+            .Count(entry => string.Equals(Path.GetFileName(entry), newName, StringComparison.OrdinalIgnoreCase)) == 1;
     }
 
     private static string LayerPrefix(string? space) => space is null ? "files/" : $"spaces/{space}/files/";

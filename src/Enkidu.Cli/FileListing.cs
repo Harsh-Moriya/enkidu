@@ -28,7 +28,7 @@ internal static class FileListing
         {
             $"{file.Path}{StateNote(file)}",
             $"Id {file.Id}",
-            $"{file.MediaType}, {Size(file.SizeBytes).Trim()}, sha256 {file.Sha256}",
+            $"{file.MediaType}, {Size(file.SizeBytes).Trim()}, {(file.Sha256.Length == 0 ? "not hashed (too big)" : $"sha256 {file.Sha256}")}",
             $"Made {Time(file.CreatedAt)}, changed {Time(file.UpdatedAt)}",
         };
         if (file.Description is not null)

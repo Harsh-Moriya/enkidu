@@ -56,6 +56,15 @@ public sealed class FileCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public void A_file_too_big_to_be_hashed_is_shown_without_an_empty_hash()
+    {
+        var details = FileListing.Details(File("files/dump.bin", 70_000_000) with { Sha256 = "" }, Tokyo).ToList();
+
+        Assert.Contains("not hashed (too big)", details[2]);
+        Assert.DoesNotContain("sha256", details[2]);
+    }
+
+    [Fact]
     public void Only_a_file_that_is_not_a_program_or_a_script_is_opened()
     {
         Assert.All(["a.exe", "b.BAT", "c.ps1", "d.sh", "e.lnk", "f.js", "g.py", "h.cmd", "i.desktop"], name => Assert.True(FileOpener.RunsAsProgram(name), name));

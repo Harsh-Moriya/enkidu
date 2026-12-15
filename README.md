@@ -756,6 +756,7 @@ Enkidu keeps a list of the files in the files folders, so that you can see what 
 - A file that was there and is gone is listed as `missing`, and comes back to `present` if it reappears. Files in `removed/` and links are not looked at.
 - A file two chats touch is credited to the chat that changed it last. A file you put there by hand has no chat.
 - Only the latest content is kept in the list, as a size and a hash. There is no history of a file, and nothing cleans old files up.
+- A file over 64 MiB is not hashed, as reading all of it at every look would slow the service. It is listed with no hash, and a change to it is noticed by its size and its time.
 
 ```
 enkidu files                          List the files, newest change first
@@ -770,7 +771,7 @@ enkidu files describe q3.md "The Q3 report"   Say what it holds, so the list sho
 enkidu files remove q3.md             Take it away, after asking (--yes does not ask)
 ```
 
-A file is named by its path in the files folder (`report/q3.md`, or `files/report/q3.md`), by its bare name when no other file has it, or by its id from the list, or the end of one. `remove` moves the file into the `removed` folder of its files folder, with the date and time added to its name, and nothing deletes it from there. `rename` and `remove` only work inside the folder the file is in: a path that leaves it, or that passes through a link, is refused. `open` does not open a program or a script (`.exe`, `.bat`, `.ps1`, `.sh` and the like), since opening one would run what an agent wrote; it says where the file is so that you can run it yourself if you trust it. `enkidu tasks runs` shows the files a run made.
+A file is named by its path in the files folder (`report/q3.md`, or `files/report/q3.md`), by its bare name when no other file has it, or by its id from the list, or the end of one. `remove` moves the file into the `removed` folder of its files folder, with the date and time added to its name, and nothing deletes it from there. `rename` and `remove` only work inside the folder the file is in: a path that leaves it, or that passes through a link, is refused. A name that differs from the old one only in case (`q3.md` to `Q3.md`) renames the file on systems that ignore case, such as Windows, and on Linux it is refused only if a file of that exact name is there. `open` does not open a program or a script (`.exe`, `.bat`, `.ps1`, `.sh` and the like), since opening one would run what an agent wrote; it says where the file is so that you can run it yourself if you trust it. `enkidu tasks runs` shows the files a run made.
 
 ## Creating and changing spaces and agents
 

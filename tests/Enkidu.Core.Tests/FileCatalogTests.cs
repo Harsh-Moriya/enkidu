@@ -288,6 +288,45 @@ public sealed class FileCatalogTests : IDisposable
         }
     }
 
+    // ##### Large files #####
+
+    [Fact]
+    public void A_file_over_the_hashing_limit_is_listed_without_a_hash_and_its_changes_are_seen_by_size()
+    {
+        var chat = _store.Conversations.Create(null, Folder("big")).Id;
+        var path = Path.Combine(Folder("big"), "dump.bin");
+        Resize(path, FileCatalog.LargestHashedBytes + 1);
+
+        _catalog.Record(path, chat);
+        var recorded = Assert.Single(_catalog.List(new FileFilter()));
+        Assert.Equal(FileCatalog.LargestHashedBytes + 1, recorded.SizeBytes);
+        Assert.Equal("", recorded.Sha256);
+
+        Resize(path, FileCatalog.LargestHashedBytes + 2);
+        _catalog.Reconcile();
+        var grown = Assert.Single(_catalog.List(new FileFilter()));
+        Assert.Equal(recorded.Id, grown.Id);
+        Assert.Equal(FileCatalog.LargestHashedBytes + 2, grown.SizeBytes);
+        Assert.Equal("", grown.Sha256);
+        Assert.Equal(FileStates.Present, grown.State);
+    }
+
+    [Fact]
+    public void A_file_gains_and_loses_its_hash_as_it_crosses_the_limit()
+    {
+        var path = Put("files/x/a.bin", "small");
+        _catalog.Reconcile();
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("small"u8)), Assert.Single(_catalog.List(new FileFilter())).Sha256);
+
+        Resize(path, FileCatalog.LargestHashedBytes + 1);
+        _catalog.Reconcile();
+        Assert.Equal("", Assert.Single(_catalog.List(new FileFilter())).Sha256);
+
+        File.WriteAllText(path, "small again");
+        _catalog.Reconcile();
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData("small again"u8)), Assert.Single(_catalog.List(new FileFilter())).Sha256);
+    }
+
     // ##### Naming a task and filtering #####
 
     [Fact]
@@ -443,6 +482,49 @@ public sealed class FileCatalogTests : IDisposable
         Assert.Equal(ErrorCodes.AlreadyExists, Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Name: "b.txt"))).Code);
         Assert.Equal(ErrorCodes.AlreadyExists, Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Path: "dir"))).Code);
         Assert.Equal("a", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "a.txt")));
+    }
+
+    [Fact]
+    public void A_name_that_differs_only_in_case_renames_the_file_itself()
+    {
+        Put("files/report.md", "x");
+        var id = Only();
+
+        var renamed = _catalog.Change(id, new AgentFileChange(Name: "Report.md"));
+
+        Assert.Equal("files/Report.md", renamed.Path);
+        Assert.Equal(["Report.md"], Directory.EnumerateFiles(_store.Paths.FilesDirectory).Select(Path.GetFileName));
+        Assert.Equal((id, "files/Report.md"), (Assert.Single(_catalog.List(new FileFilter())).Id, Assert.Single(_catalog.List(new FileFilter())).Path));
+    }
+
+    [Fact]
+    public void Where_names_differing_in_case_are_two_files_a_rename_onto_the_other_is_still_refused()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only a case-sensitive file system holds both names.");
+        Put("files/report.md", "lower");
+        var id = Only();
+        // Made after the catalog last looked, so that only the file itself, and no row, stands in the way.
+        Put("files/Report.md", "upper");
+
+        var refused = Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Name: "Report.md")));
+
+        Assert.Equal(ErrorCodes.AlreadyExists, refused.Code);
+        Assert.Equal("lower", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "report.md")));
+        Assert.Equal("upper", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "Report.md")));
+    }
+
+    [Fact]
+    public void A_move_to_another_folder_with_a_name_in_other_case_is_refused_when_that_folder_has_the_name_in_its_own_case()
+    {
+        Assert.SkipWhen(OperatingSystem.IsLinux(), "A case-sensitive file system has two files here, so there is nothing in the way.");
+        Put("files/a/x.md", "mine");
+        Put("files/b/x.md", "theirs");
+        var id = _catalog.List(new FileFilter()).Single(file => file.Path == "files/a/x.md").Id;
+
+        var refused = Assert.Throws<FileCatalogException>(() => _catalog.Change(id, new AgentFileChange(Path: "b/X.md")));
+
+        Assert.Equal(ErrorCodes.AlreadyExists, refused.Code);
+        Assert.Equal("theirs", File.ReadAllText(Path.Combine(_store.Paths.FilesDirectory, "b", "x.md")));
     }
 
     [Fact]
@@ -650,6 +732,13 @@ public sealed class FileCatalogTests : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
         return path;
+    }
+
+    // Sets the length without writing the bytes, which is how a file past the hashing limit is made quickly.
+    private static void Resize(string path, long length)
+    {
+        using var stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        stream.SetLength(length);
     }
 
     private string Folder(string name) => Directory.CreateDirectory(Path.Combine(_store.Paths.FilesDirectory, name)).FullName;

@@ -68,10 +68,12 @@ public sealed class TelegramTests : IDisposable
         const string Token = "123456:from-the-environment-0123456789";
         var fromEnvironment = new Secrets(_store.Paths, name => name == Secrets.TelegramTokenName ? Token : null);
         var fromFile = new Secrets(_store.Paths, _ => null);
+        var names = fromEnvironment.Names();
+        var redacted = fromEnvironment.Redact($"a {Token} b");
         fromFile.Set(Secrets.TelegramTokenName, "654321:from-the-file-0123456789");
 
-        Assert.Contains(Secrets.TelegramTokenName, fromEnvironment.Names());
-        Assert.Equal("a [secret removed] b", fromEnvironment.Redact($"a {Token} b"));
+        Assert.Contains(Secrets.TelegramTokenName, names);
+        Assert.Equal("a [secret removed] b", redacted);
         Assert.Equal("[secret removed]", fromFile.Redact("654321:from-the-file-0123456789"));
     }
 

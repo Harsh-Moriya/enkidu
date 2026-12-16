@@ -51,6 +51,7 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         Assert.NotNull(_bot.Status().Pairing);
 
         _time.Advance(TimeSpan.FromMinutes(2));
+        Assert.Null(_bot.Status().Pairing);
         _telegram.Say(Me, $"/pair {code}");
         Assert.True(await _telegram.UntilAsync(() => _telegram.Offsets.Count >= 2));
         await Task.Delay(300, TestContext.Current.CancellationToken);

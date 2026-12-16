@@ -34,6 +34,9 @@ public static class ErrorCodes
     /// <summary>The provider's key comes from an environment variable of the service, which the app cannot change.</summary>
     public const string KeyFromEnvironment = "key_from_environment";
 
+    /// <summary>The Telegram bot could not be reached with the token.</summary>
+    public const string TelegramUnavailable = "telegram_unavailable";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

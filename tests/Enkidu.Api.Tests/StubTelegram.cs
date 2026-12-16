@@ -1,0 +1,230 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace Enkidu.Api.Tests;
+
+/// <summary>A stand-in for the Telegram Bot API, which a test fills with updates and reads the bot's calls from.</summary>
+internal sealed class StubTelegram : IAsyncDisposable
+{
+    public const string Token = "123456:TEST-token-of-the-stub-bot_0123456789";
+
+    private readonly WebApplication _app;
+    private readonly Lock _gate = new();
+    private readonly List<(long Id, string Json)> _updates = [];
+    private readonly Dictionary<string, byte[]> _files = [];
+    private TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private long _lastUpdate;
+    private long _lastMessage = 100;
+    private long _lastIncoming = 5000;
+    private (int Code, string Description)? _failNextUpdates;
+
+    private StubTelegram(WebApplication app) => _app = app;
+
+    public Uri Address => new(_app.Urls.Single());
+
+    /// <summary>Every call the bot made, in order.</summary>
+    public ConcurrentQueue<Call> Calls { get; } = new();
+
+    /// <summary>The offsets that getUpdates was asked from.</summary>
+    public ConcurrentQueue<long> Offsets { get; } = new();
+
+    /// <summary>The token the stub accepts; others get Telegram's 401.</summary>
+    public string AcceptedToken { get; set; } = Token;
+
+    public static async Task<StubTelegram> StartAsync()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        var app = builder.Build();
+        var stub = new StubTelegram(app);
+        // The route cannot say "bot" and then a token, as a token that holds "bot" would not match.
+        app.MapPost("/{botToken}/{method}", (string botToken, string method, HttpRequest request) => stub.HandleAsync(botToken[3..], method, request));
+        app.MapGet("/file/{botToken}/{**path}", (string path) => stub.File(path));
+        await app.StartAsync();
+        return stub;
+    }
+
+    public IEnumerable<Call> Of(string method) => Calls.Where(call => call.Method == method);
+
+    /// <summary>Every message the bot sent, in order.</summary>
+    public ConcurrentQueue<Outgoing> Outbox { get; } = new();
+
+    /// <summary>What the bot sent to the chat, in order.</summary>
+    public IReadOnlyList<string> Sent(long chatId) => [.. Outbox.Where(message => message.ChatId == chatId).Select(message => message.Text)];
+
+    /// <summary>A person writes to the bot.</summary>
+    /// <returns>The number of the message.</returns>
+    public long Say(long chatId, string text, long? replyTo = null, string chatType = "private") =>
+        Incoming(message => Message(message, chatId, chatType, new { text }, replyTo));
+
+    /// <summary>A person sends a photo, in two sizes.</summary>
+    public long SendPhoto(long chatId, string? caption, byte[] small, byte[] large)
+    {
+        _files["photos/small.jpg"] = small;
+        _files["photos/large.jpg"] = large;
+        return Incoming(message => Message(
+            message,
+            chatId,
+            "private",
+            new
+            {
+                caption,
+                photo = new object[]
+                {
+                    new { file_id = "small", width = 90, height = 60, file_size = small.Length },
+                    new { file_id = "large", width = 900, height = 600, file_size = large.Length },
+                },
+            },
+            replyTo: null));
+    }
+
+    /// <summary>A person taps a button of a message.</summary>
+    public void Tap(long chatId, long messageId, string data) => Update(id => new
+    {
+        update_id = id,
+        callback_query = new { id = $"tap-{id}", data, message = new { message_id = messageId, chat = new { id = chatId, type = "private" } } },
+    });
+
+    /// <summary>The next getUpdates is refused the way Telegram does.</summary>
+    public void FailUpdates(int code, string description)
+    {
+        lock (_gate)
+        {
+            _failNextUpdates = (code, description);
+        }
+    }
+
+    public async Task<bool> UntilAsync(Func<bool> condition, int seconds = 15)
+    {
+        var until = DateTime.UtcNow.AddSeconds(seconds);
+        while (DateTime.UtcNow < until)
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+        }
+
+        return condition();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+    }
+
+    private long Incoming(Func<long, object> make)
+    {
+        var message = Interlocked.Increment(ref _lastIncoming);
+        Update(id => new { update_id = id, message = make(message) });
+        return message;
+    }
+
+    private static object Message(long messageId, long chatId, string chatType, object content, long? replyTo)
+    {
+        var fields = JsonSerializer.SerializeToElement(content).EnumerateObject().ToDictionary(field => field.Name, field => (object)field.Value);
+        fields["message_id"] = messageId;
+        fields["chat"] = new { id = chatId, type = chatType };
+        if (replyTo is { } to)
+        {
+            fields["reply_to_message"] = new { message_id = to };
+        }
+
+        return fields;
+    }
+
+    private long Update(Func<long, object> make)
+    {
+        lock (_gate)
+        {
+            var id = ++_lastUpdate;
+            _updates.Add((id, JsonSerializer.Serialize(make(id))));
+            var arrived = _arrived;
+            _arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            arrived.SetResult();
+            return id;
+        }
+    }
+
+    private IResult File(string path) =>
+        _files.TryGetValue(path, out var bytes) ? Results.Bytes(bytes, "image/jpeg") : Results.NotFound();
+
+    private async Task<IResult> HandleAsync(string token, string method, HttpRequest request)
+    {
+        using var body = await JsonDocument.ParseAsync(request.Body);
+        var call = new Call(method, token, body.RootElement.Clone());
+        Calls.Enqueue(call);
+        if (token != AcceptedToken)
+        {
+            return Failed(401, "Unauthorized");
+        }
+
+        switch (method)
+        {
+            case "getMe":
+                return Ok(new { id = 1, username = "enkidu_test_bot", is_bot = true });
+            case "getUpdates":
+                return await UpdatesAsync(call.Body);
+            case "sendMessage":
+                var sent = Interlocked.Increment(ref _lastMessage);
+                Outbox.Enqueue(new Outgoing(
+                    call.Body.GetProperty("chat_id").GetInt64(),
+                    sent,
+                    call.Body.GetProperty("text").GetString()!,
+                    call.Body.TryGetProperty("reply_markup", out var markup) ? markup : null));
+                return Ok(new { message_id = sent });
+            case "getFile":
+                var id = call.Body.GetProperty("file_id").GetString();
+                return Ok(new { file_id = id, file_path = $"photos/{id}.jpg", file_size = _files.GetValueOrDefault($"photos/{id}.jpg")?.Length ?? 0 });
+            default:
+                return Ok(true);
+        }
+    }
+
+    private async Task<IResult> UpdatesAsync(JsonElement body)
+    {
+        var offset = body.GetProperty("offset").GetInt64();
+        Offsets.Enqueue(offset);
+        TaskCompletionSource arrived;
+        lock (_gate)
+        {
+            if (_failNextUpdates is { } failure)
+            {
+                _failNextUpdates = null;
+                return Failed(failure.Code, failure.Description);
+            }
+
+            var due = _updates.Where(update => update.Id >= offset).Select(update => JsonDocument.Parse(update.Json).RootElement).ToList();
+            if (due.Count > 0)
+            {
+                return Ok(due);
+            }
+
+            arrived = _arrived;
+        }
+
+        // A real long poll waits for the timeout, which a test does not.
+        await Task.WhenAny(arrived.Task, Task.Delay(500));
+        return Ok(Array.Empty<object>());
+    }
+
+    private static IResult Ok(object result) => Results.Json(new { ok = true, result });
+
+    private static IResult Failed(int code, string description) =>
+        Results.Json(new { ok = false, error_code = code, description }, statusCode: code);
+
+    /// <summary>A message the bot sent, with the keyboard that came with it.</summary>
+    public sealed record Outgoing(long ChatId, long Id, string Text, JsonElement? Markup);
+
+    /// <summary>A call of the bot to the Bot API.</summary>
+    public sealed record Call(string Method, string Token, JsonElement Body);
+}

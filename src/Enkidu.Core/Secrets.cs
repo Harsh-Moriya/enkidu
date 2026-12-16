@@ -11,6 +11,8 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
 {
     public const string ApiTokenName = "ENKIDU_API_TOKEN";
 
+    public const string TelegramTokenName = "ENKIDU_TELEGRAM_TOKEN";
+
     private const int ShortestSecret = ProviderTable.ShortestKey;
 
     private static readonly Lock WriteLock = new();
@@ -72,7 +74,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     /// <summary>The names under which secrets may be found in the environment of a program.</summary>
     public IReadOnlyList<string> Names() =>
     [
-        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Concat(ProviderTable.KeyNames).Distinct(),
+        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(TelegramTokenName).Concat(ProviderTable.KeyNames).Distinct(),
     ];
 
     /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
@@ -81,6 +83,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     {
         var values = FileEntries().Select(entry => entry.Value)
             .Append(Find(ApiTokenName))
+            .Append(Find(TelegramTokenName))
             .Concat(ProviderTable.KeyNames.Select(Find));
         foreach (var value in values)
         {

@@ -1,0 +1,657 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Enkidu.Client;
+using Enkidu.Contracts;
+using Enkidu.Core;
+using Enkidu.Core.Telegram;
+using Serilog.Core;
+
+namespace Enkidu.Service;
+
+/// <summary>
+/// The Telegram bot, a client of the service's own API: it takes the messages of one paired private chat, posts them to the current
+/// conversation and sends the answers back. It polls for updates, so the service needs no public address.
+/// </summary>
+internal sealed partial class TelegramBot : IAsyncDisposable
+{
+    private const int PairingAttempts = 5;
+
+    private const int RecentChats = 8;
+
+    private const string SwitchPrefix = "c:";
+
+    private static readonly TimeSpan PairingLife = TimeSpan.FromMinutes(10);
+
+    private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(1);
+
+    private readonly TelegramApi _api;
+    private readonly TelegramStore _store;
+    private readonly Secrets _secrets;
+    private readonly Func<Uri> _service;
+    private readonly TimeProvider _time;
+    private readonly Logger _logger;
+    private readonly TimeSpan _retry;
+    private readonly Lock _gate = new();
+    private readonly List<Task> _followers = [];
+    private (string Code, DateTimeOffset Expires, int Failures)? _pairing;
+    private CancellationTokenSource? _running;
+    private Task? _polling;
+    private string? _problem;
+    private string? _userName;
+    private ServiceClient? _client;
+    private string? _clientToken;
+
+    /// <param name="service">Where the service listens, known once it is up.</param>
+    /// <param name="retry">How long to wait before trying Telegram again after a failure, doubling up to a minute.</param>
+    public TelegramBot(
+        TelegramApi api, TelegramStore store, Secrets secrets, Func<Uri> service, TimeProvider time, Logger logger, TimeSpan retry)
+    {
+        _api = api;
+        _store = store;
+        _secrets = secrets;
+        _service = service;
+        _time = time;
+        _logger = logger;
+        _retry = retry;
+    }
+
+    [GeneratedRegex(@"^\d{3,}:[A-Za-z0-9_-]{20,}$")]
+    private static partial Regex TokenShape();
+
+    // ##### Setting the bot up #####
+
+    /// <summary>What is wrong with the text as a bot token, or null. The token goes into addresses, so nothing else may pass.</summary>
+    public static string? TokenProblem(string token) => TokenShape().IsMatch(token)
+        ? null
+        : "That is not a bot token. BotFather gives one that looks like 123456789:ABCdef...";
+
+    /// <summary>Asks Telegram who the bot is, to learn that the token works.</summary>
+    /// <returns>The bot's user name.</returns>
+    public static async Task<string> CheckAsync(TelegramApi probe, CancellationToken cancellationToken) =>
+        (await probe.GetMeAsync(cancellationToken)).UserName;
+
+    public TelegramStatus Status()
+    {
+        var configured = _secrets.Find(Secrets.TelegramTokenName) is not null;
+        lock (_gate)
+        {
+            var pairing = _pairing is { } open && open.Expires > _time.GetUtcNow() ? new TelegramPairing(open.Code, open.Expires) : null;
+            return new TelegramStatus(
+                configured,
+                !configured ? null : _secrets.IsFromEnvironment(Secrets.TelegramTokenName) ? KeySources.Environment : KeySources.File,
+                configured ? _userName : null,
+                configured && _store.Get(TelegramStore.ChatKey) is not null,
+                configured ? pairing : null,
+                configured ? _problem : null);
+        }
+    }
+
+    /// <summary>Makes a code to send to the bot, replacing any that is valid. A chat sends it with <c>/pair</c>.</summary>
+    public TelegramStatus StartPairing()
+    {
+        lock (_gate)
+        {
+            _pairing = (RandomNumberGenerator.GetInt32(1_000_000).ToString("D6"), _time.GetUtcNow() + PairingLife, 0);
+        }
+
+        return Status();
+    }
+
+    /// <summary>Takes the token that was checked in place of any other. A bot that is a different one has to be paired again.</summary>
+    public async Task UseTokenAsync(string token, string userName)
+    {
+        await StopAsync();
+        if (_secrets.Find(Secrets.TelegramTokenName) != token)
+        {
+            _store.Clear();
+            lock (_gate)
+            {
+                _pairing = null;
+            }
+        }
+
+        _secrets.Set(Secrets.TelegramTokenName, token);
+        lock (_gate)
+        {
+            _userName = userName;
+            _problem = null;
+        }
+
+        Start();
+    }
+
+    /// <summary>Takes the token and everything that was paired out, and stops the bot.</summary>
+    public async Task RemoveAsync()
+    {
+        await StopAsync();
+        _secrets.Remove(Secrets.TelegramTokenName);
+        _store.Clear();
+        lock (_gate)
+        {
+            _pairing = null;
+            _userName = null;
+            _problem = null;
+        }
+    }
+
+    // ##### Running #####
+
+    /// <summary>Starts polling when there is a token, and does nothing when it is polling already.</summary>
+    public void Start()
+    {
+        lock (_gate)
+        {
+            if (_polling is not null || _secrets.Find(Secrets.TelegramTokenName) is null)
+            {
+                return;
+            }
+
+            _running = new CancellationTokenSource();
+            var stopping = _running.Token;
+            _polling = Task.Run(() => PollAsync(stopping));
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        Task? polling;
+        Task[] followers;
+        lock (_gate)
+        {
+            _running?.Cancel();
+            polling = _polling;
+            followers = [.. _followers];
+        }
+
+        if (polling is not null)
+        {
+            await polling;
+        }
+
+        await Task.WhenAll(followers);
+        lock (_gate)
+        {
+            _running?.Dispose();
+            _running = null;
+            _polling = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync();
+        _client?.Dispose();
+    }
+
+    private async Task PollAsync(CancellationToken stopping)
+    {
+        var failures = 0;
+        var offset = long.TryParse(_store.Get(TelegramStore.OffsetKey), out var saved) ? saved : 0;
+        while (!stopping.IsCancellationRequested)
+        {
+            try
+            {
+                if (_userName is null)
+                {
+                    _userName = await CheckAsync(_api, stopping);
+                }
+
+                foreach (var update in await _api.GetUpdatesAsync(offset, waitSeconds: 25, stopping))
+                {
+                    await HandleAsync(update, stopping);
+                    offset = update.Id + 1;
+                    _store.Set(TelegramStore.OffsetKey, offset.ToString());
+                }
+
+                failures = 0;
+                SetProblem(null);
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (TelegramException exception) when (exception.IsRejectedToken)
+            {
+                SetProblem("Telegram does not accept the bot token. Set a new one with `enkidu telegram setup`.");
+                _logger.Warning("Telegram does not accept the bot token, so the bot is not polling");
+                return;
+            }
+            catch (Exception exception)
+            {
+                SetProblem(exception is TelegramException { IsConflict: true }
+                    ? "Another program is receiving this bot's messages, or a webhook is set on it. Only one may."
+                    : $"Telegram could not be reached: {Describe(exception)}");
+                _logger.Warning("Telegram polling failed: {Reason}", Describe(exception));
+                var wait = exception is TelegramException { RetryAfter: { } after }
+                    ? TimeSpan.FromSeconds(after)
+                    : TimeSpan.FromTicks(Math.Min(LongestRetry.Ticks, _retry.Ticks << Math.Min(failures++, 10)));
+                try
+                {
+                    await Task.Delay(wait, _time, stopping);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    private void SetProblem(string? problem)
+    {
+        lock (_gate)
+        {
+            _problem = problem;
+        }
+    }
+
+    // What can be said or logged about a failure: the address holds the token, so only the reason is used.
+    private string Describe(Exception exception) => _secrets.Redact(exception.Message);
+
+    // ##### Handling what arrives #####
+
+    private async Task HandleAsync(TelegramUpdate update, CancellationToken stopping)
+    {
+        try
+        {
+            if (update.Message is { } message)
+            {
+                await HandleMessageAsync(message, stopping);
+            }
+            else if (update.Callback is { } callback)
+            {
+                await HandleCallbackAsync(callback, stopping);
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !stopping.IsCancellationRequested)
+        {
+            // One update that cannot be dealt with must not stop the ones after it.
+            _logger.Warning("A Telegram update could not be dealt with: {Reason}", Describe(exception));
+            if ((update.Message?.ChatId ?? update.Callback?.ChatId) is { } chat && IsPaired(chat))
+            {
+                await TrySayAsync(chat, exception is ServiceException ? exception.Message : "That did not work.", stopping);
+            }
+        }
+    }
+
+    private bool IsPaired(long chatId) => _store.Get(TelegramStore.ChatKey) == chatId.ToString();
+
+    private async Task HandleMessageAsync(TelegramMessage message, CancellationToken stopping)
+    {
+        var (command, argument) = ParseCommand(message.Text);
+        if (!message.Private || !IsPaired(message.ChatId))
+        {
+            if (message.Private && command == "pair" && TryPair(message.ChatId, argument))
+            {
+                await SendAsync(message.ChatId, "Paired. Send a message to talk to Enkidu. /help lists what else I do.", stopping);
+                return;
+            }
+
+            // What a stranger wrote is not logged.
+            _logger.Information("Dropped a Telegram message from a chat that is not paired");
+            return;
+        }
+
+        switch (command)
+        {
+            case null:
+                await RelayAsync(message, stopping);
+                break;
+            case "start" or "help":
+                await SendAsync(message.ChatId, Help, stopping);
+                break;
+            case "new":
+                await NewChatAsync(message.ChatId, stopping);
+                break;
+            case "chats":
+                await ListChatsAsync(message.ChatId, stopping);
+                break;
+            case "stop":
+                await StopTurnAsync(message.ChatId, stopping);
+                break;
+            case "tasks":
+                await ListTasksAsync(message.ChatId, stopping);
+                break;
+            case "run":
+                await RunTaskAsync(message.ChatId, argument, stopping);
+                break;
+            default:
+                await SendAsync(message.ChatId, "I do not know that command. /help lists them.", stopping);
+                break;
+        }
+    }
+
+    private const string Help =
+        "Send a message to talk to Enkidu in the current chat, or reply to one of my messages to carry on with its chat. A photo goes with its caption.\n\n"
+        + "/new starts a new chat\n/chats lists recent chats to switch to\n/stop stops the reply being written\n"
+        + "/tasks lists the tasks\n/run <task> runs a task now";
+
+    // A command is text that starts with a slash: its name, without the bot's own name that a group adds, and what follows.
+    private static (string? Command, string Argument) ParseCommand(string? text)
+    {
+        if (text is not ['/', ..])
+        {
+            return (null, "");
+        }
+
+        var parts = text[1..].Split((char[]?)null, 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return parts.Length == 0 ? ("", "") : (parts[0].Split('@')[0].ToLowerInvariant(), parts.Length > 1 ? parts[1] : "");
+    }
+
+    private bool TryPair(long chatId, string given)
+    {
+        lock (_gate)
+        {
+            if (_pairing is not { } open || open.Expires <= _time.GetUtcNow())
+            {
+                _pairing = null;
+                return false;
+            }
+
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(open.Code)))
+            {
+                // Six digits are few, so a code that is guessed at is withdrawn.
+                _pairing = open.Failures + 1 >= PairingAttempts ? null : open with { Failures = open.Failures + 1 };
+                return false;
+            }
+
+            _pairing = null;
+        }
+
+        _store.Set(TelegramStore.ChatKey, chatId.ToString());
+        _logger.Information("A Telegram chat was paired");
+        return true;
+    }
+
+    // ##### Chats #####
+
+    private async Task RelayAsync(TelegramMessage message, CancellationToken stopping)
+    {
+        var text = message.Text ?? message.Caption ?? "";
+        if (text.Length == 0 && message.Photos.Count == 0)
+        {
+            await SendAsync(message.ChatId, "I can read text and photos only.", stopping);
+            return;
+        }
+
+        var images = new List<ImageInput>();
+        if (message.Photos.Count > 0)
+        {
+            // The largest size that Telegram lets a bot download.
+            var photo = message.Photos.Where(size => size.Bytes is null || size.Bytes <= TelegramApi.FileLimit).MaxBy(size => size.Width * size.Height);
+            if (photo is null || await _api.DownloadAsync(photo.FileId, stopping) is not { } bytes)
+            {
+                await SendAsync(message.ChatId, "That photo is too big for me to download.", stopping);
+                return;
+            }
+
+            images.Add(new ImageInput("image/jpeg", Convert.ToBase64String(bytes)));
+        }
+
+        var client = Client();
+        // A reply carries on with the chat of the message it answers, which then becomes the current one.
+        var conversationId = message.ReplyTo is { } replied && _store.ConversationOf(message.ChatId, replied) is { } known
+            ? known
+            : await CurrentAsync(client, stopping);
+        _store.Set(TelegramStore.CurrentKey, conversationId.ToString());
+        var after = (await client.GetConversationAsync(conversationId, stopping)).LastEventSeq;
+        var posted = await client.PostMessageAsync(conversationId, text, stopping, images.Count > 0 ? images : null);
+        _store.Remember(message.ChatId, message.Id, conversationId, "sent");
+        Follow(AnswerAsync(message.ChatId, conversationId, posted.TurnId, after));
+    }
+
+    private async Task<Guid> CurrentAsync(ServiceClient client, CancellationToken stopping)
+    {
+        if (Guid.TryParse(_store.Get(TelegramStore.CurrentKey), out var current))
+        {
+            try
+            {
+                await client.GetConversationAsync(current, stopping);
+                return current;
+            }
+            catch (ServiceException)
+            {
+                // The chat was deleted, so there is a new one.
+            }
+        }
+
+        return (await client.CreateConversationAsync(workingDirectory: null, stopping)).Id;
+    }
+
+    private async Task NewChatAsync(long chatId, CancellationToken stopping)
+    {
+        var created = await Client().CreateConversationAsync(workingDirectory: null, stopping);
+        _store.Set(TelegramStore.CurrentKey, created.Id.ToString());
+        await SendAsync(chatId, "Started a new chat. What would you like to do?", stopping);
+    }
+
+    private async Task ListChatsAsync(long chatId, CancellationToken stopping)
+    {
+        var chats = await Client().ListConversationsAsync(ArchiveFilters.Exclude, query: null, RecentChats, stopping);
+        if (chats.Count == 0)
+        {
+            await SendAsync(chatId, "There are no chats yet. Send a message to start one.", stopping);
+            return;
+        }
+
+        var current = Guid.TryParse(_store.Get(TelegramStore.CurrentKey), out var id) ? id : (Guid?)null;
+        var buttons = chats
+            .Select(chat => (IReadOnlyList<TelegramButton>)[new TelegramButton(Label(chat, chat.Id == current), SwitchPrefix + chat.Id)])
+            .ToList();
+        await _api.SendMessageAsync(chatId, "Which chat?", stopping, buttons);
+    }
+
+    private static string Label(ConversationSummary chat, bool current)
+    {
+        var name = (chat.Title ?? chat.Preview ?? "Untitled").ReplaceLineEndings(" ");
+        return (current ? "• " : "") + (name.Length > 40 ? name[..40] + "…" : name);
+    }
+
+    private async Task HandleCallbackAsync(TelegramCallback callback, CancellationToken stopping)
+    {
+        await _api.AnswerCallbackAsync(callback.Id, stopping);
+        if (!IsPaired(callback.ChatId))
+        {
+            _logger.Information("Dropped a Telegram button press from a chat that is not paired");
+            return;
+        }
+
+        if (callback.Data.StartsWith(SwitchPrefix, StringComparison.Ordinal) && Guid.TryParse(callback.Data[SwitchPrefix.Length..], out var id))
+        {
+            try
+            {
+                var chat = (await Client().GetConversationAsync(id, stopping)).Summary;
+                _store.Set(TelegramStore.CurrentKey, id.ToString());
+                await SendAsync(callback.ChatId, $"Now in: {Label(chat, current: false)}", stopping);
+            }
+            catch (ServiceException)
+            {
+                await SendAsync(callback.ChatId, "That chat is gone.", stopping);
+            }
+        }
+    }
+
+    private async Task StopTurnAsync(long chatId, CancellationToken stopping)
+    {
+        var client = Client();
+        if (Guid.TryParse(_store.Get(TelegramStore.CurrentKey), out var current)
+            && (await client.GetConversationAsync(current, stopping)).Active is { } turn)
+        {
+            await client.CancelTurnAsync(current, turn.TurnId, stopping);
+            await SendAsync(chatId, "Stopped.", stopping);
+            return;
+        }
+
+        await SendAsync(chatId, "Nothing is being written in this chat.", stopping);
+    }
+
+    // ##### Tasks #####
+
+    private async Task ListTasksAsync(long chatId, CancellationToken stopping)
+    {
+        var tasks = (await Client().ListTasksAsync(stopping)).Items;
+        await SendAsync(
+            chatId,
+            tasks.Count == 0 ? "There are no tasks." : string.Join('\n', tasks.Select(task => $"{task.Name}: {task.Title} ({task.Status})")),
+            stopping);
+    }
+
+    private async Task RunTaskAsync(long chatId, string name, CancellationToken stopping)
+    {
+        if (name.Length == 0)
+        {
+            await SendAsync(chatId, "Which task? /tasks lists them.", stopping);
+            return;
+        }
+
+        await SendAsync(chatId, (await Client().ActOnTasksAsync(ApiV1.RunTask(name), stopping)).Message, stopping);
+    }
+
+    // ##### Answers #####
+
+    // Follows the turn the message started, and sends what the agent said at its end, with "typing" shown in the meantime.
+    private async Task AnswerAsync(long chatId, Guid conversationId, Guid turnId, long after)
+    {
+        var stopping = CurrentStop();
+        using var done = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        var typing = TypeAsync(chatId, done.Token);
+        try
+        {
+            string? reply = null;
+            await foreach (var entry in Client().FollowAsync(conversationId, after, stopping))
+            {
+                if (entry.Type == EventTypes.MessageCompleted && entry.Data.Deserialize(ContractsJsonContext.Default.MessageData) is
+                    { Role: MessageRoles.Assistant } said && said.TurnId == turnId && !string.IsNullOrWhiteSpace(said.Content))
+                {
+                    reply = said.Content;
+                }
+                else if (entry.Type == EventTypes.ApprovalRequested
+                    && entry.Data.Deserialize(ContractsJsonContext.Default.ApprovalRequestedData) is { } asked && asked.TurnId == turnId)
+                {
+                    await SendAsync(
+                        chatId,
+                        $"{asked.Tool} waits for your approval: {asked.Summary}\nAnswer it in a terminal with `enkidu chat --resume {conversationId}`.",
+                        stopping,
+                        conversationId);
+                }
+                else if (entry.Type == EventTypes.TurnCompleted
+                    && entry.Data.Deserialize(ContractsJsonContext.Default.TurnCompletedData) is { } completed && completed.TurnId == turnId)
+                {
+                    await SendAsync(chatId, EndOf(completed, reply), stopping, conversationId);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception)
+        {
+            _logger.Warning("The answer in conversation {ConversationId} could not be followed: {Reason}", conversationId, Describe(exception));
+        }
+        finally
+        {
+            await done.CancelAsync();
+            await typing;
+        }
+    }
+
+    private static string EndOf(TurnCompletedData completed, string? reply) => completed.Status switch
+    {
+        TurnStatuses.Completed => reply ?? "The agent finished without writing anything.",
+        TurnStatuses.Interrupted => "That was stopped before it was done.",
+        _ => $"That did not work: {completed.Error?.Message ?? "the reply failed"}",
+    };
+
+    private async Task TypeAsync(long chatId, CancellationToken done)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(4), _time);
+        try
+        {
+            do
+            {
+                try
+                {
+                    await _api.SendTypingAsync(chatId, done);
+                }
+                catch (Exception exception) when (exception is TelegramException or HttpRequestException)
+                {
+                    // Showing that something is happening is not worth a failure.
+                }
+            }
+            while (await timer.WaitForNextTickAsync(done));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private async Task SendAsync(long chatId, string text, CancellationToken stopping, Guid? conversationId = null)
+    {
+        foreach (var piece in TelegramText.Split(text))
+        {
+            var sent = await _api.SendMessageAsync(chatId, piece, stopping);
+            if (conversationId is { } conversation)
+            {
+                _store.Remember(chatId, sent, conversation, "reply");
+            }
+        }
+    }
+
+    private async Task TrySayAsync(long chatId, string text, CancellationToken stopping)
+    {
+        try
+        {
+            await SendAsync(chatId, text, stopping);
+        }
+        catch (Exception exception) when (exception is TelegramException or HttpRequestException)
+        {
+            _logger.Warning("A Telegram message could not be sent: {Reason}", Describe(exception));
+        }
+    }
+
+    private CancellationToken CurrentStop()
+    {
+        lock (_gate)
+        {
+            return _running?.Token ?? new CancellationToken(canceled: true);
+        }
+    }
+
+    private void Follow(Task follower)
+    {
+        lock (_gate)
+        {
+            _followers.Add(follower);
+        }
+
+        _ = follower.ContinueWith(
+            finished =>
+            {
+                lock (_gate)
+                {
+                    _followers.Remove(finished);
+                }
+            },
+            TaskScheduler.Default);
+    }
+
+    // The client of this service, made again when the API token changes.
+    private ServiceClient Client()
+    {
+        var token = _secrets.CurrentApiToken(_clientToken ?? "");
+        lock (_gate)
+        {
+            if (_client is null || token != _clientToken)
+            {
+                _client?.Dispose();
+                _client = new ServiceClient(new ServiceEndpoint(_service(), token));
+                _clientToken = token;
+            }
+
+            return _client;
+        }
+    }
+}

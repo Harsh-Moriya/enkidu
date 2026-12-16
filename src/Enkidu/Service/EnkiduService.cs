@@ -9,6 +9,7 @@ using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tasks;
+using Enkidu.Core.Telegram;
 using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
 using Microsoft.AspNetCore.Builder;
@@ -31,6 +32,9 @@ public sealed class EnkiduService : IAsyncDisposable
     /// <summary>Sends OpenRouter's requests somewhere else, such as to a proxy.</summary>
     public static string OpenRouterAddressVariable => ProviderTable.OpenRouter.AddressVariable;
 
+    /// <summary>Sends the Telegram bot's requests somewhere else, such as to a stand-in for Telegram.</summary>
+    public const string TelegramAddressVariable = "ENKIDU_TELEGRAM_ADDRESS";
+
     // One for the whole process; connections are renewed now and then so that address changes are noticed.
     private static readonly HttpClient ProviderHttp =
         new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -40,10 +44,12 @@ public sealed class EnkiduService : IAsyncDisposable
     private readonly Database _database;
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
+    private readonly TelegramBot _telegram;
 
     private EnkiduService(
-        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock)
+        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock, TelegramBot telegram)
     {
+        _telegram = telegram;
         _paths = paths;
         _app = app;
         _database = database;
@@ -75,6 +81,7 @@ public sealed class EnkiduService : IAsyncDisposable
         var logger = CreateLogger(paths);
         var database = new Database(paths.DatabaseFile);
         WebApplication? app = null;
+        TelegramBot? telegram = null;
         try
         {
             // What a service that died left behind must not be taken for this one.
@@ -262,6 +269,15 @@ public sealed class EnkiduService : IAsyncDisposable
             taskRuns.InterruptLeftRuns();
             claudeJob.RemoveLeftFiles();
             taskEditor.Released = taskRuns.StartIfUntimed;
+            var telegramAddress = TelegramAddressOf(environment);
+            telegram = new TelegramBot(
+                new TelegramApi(ProviderHttp, telegramAddress, () => secrets.Find(Secrets.TelegramTokenName)),
+                new TelegramStore(database, TimeProvider.System),
+                secrets,
+                () => listening!,
+                TimeProvider.System,
+                logger,
+                TimeSpan.FromSeconds(2));
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -293,7 +309,9 @@ public sealed class EnkiduService : IAsyncDisposable
                 taskRuns,
                 taskSchedule,
                 new WaitingApprovals(conversations, approvals, taskRuns),
-                database);
+                database,
+                telegram,
+                token => new TelegramApi(ProviderHttp, telegramAddress, () => token));
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -303,7 +321,8 @@ public sealed class EnkiduService : IAsyncDisposable
             }
 
             taskSchedule.Start();
-            var service = new EnkiduService(paths, app, database, logger, instanceLock);
+            telegram.Start();
+            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram);
             new ServiceRecord(service.Address, Environment.ProcessId).Save(paths);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
@@ -315,6 +334,11 @@ public sealed class EnkiduService : IAsyncDisposable
         catch (Exception exception)
         {
             logger.Fatal(exception, "The service failed to start");
+            if (telegram is not null)
+            {
+                await telegram.DisposeAsync();
+            }
+
             await ReleaseAsync(paths, app, database, logger, instanceLock);
             throw;
         }
@@ -325,6 +349,8 @@ public sealed class EnkiduService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // The bot is a client of the API, so it stops before the API does.
+        await _telegram.DisposeAsync();
         // Stopping ends the running turns, which write to the database, before anything is released.
         await _app.StopAsync();
         _logger.Information("Service stopped");
@@ -361,6 +387,18 @@ public sealed class EnkiduService : IAsyncDisposable
         }
 
         return address;
+    }
+
+    private static Uri TelegramAddressOf(Func<string, string?> environment)
+    {
+        if (environment(TelegramAddressVariable) is not { Length: > 0 } replaced)
+        {
+            return new Uri("https://api.telegram.org/");
+        }
+
+        return Uri.TryCreate(replaced, UriKind.Absolute, out var address) && address.Scheme is "http" or "https"
+            ? address
+            : throw new InvalidDataException($"{TelegramAddressVariable} must be an http or https address.");
     }
 
     private static ModelRouter Providers(
@@ -485,7 +523,9 @@ public sealed class EnkiduService : IAsyncDisposable
         TaskRuns taskRuns,
         TaskSchedule taskSchedule,
         WaitingApprovals waiting,
-        Database database)
+        Database database,
+        TelegramBot telegram,
+        Func<string, TelegramApi> telegramProbe)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -529,6 +569,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
         app.MapFiles(files);
         app.MapBackup(paths, database, TimeProvider.System);
+        app.MapTelegram(telegram, secrets, telegramProbe, logger);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

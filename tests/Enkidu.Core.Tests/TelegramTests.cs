@@ -62,6 +62,19 @@ public sealed class TelegramTests : IDisposable
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM telegram_messages"));
     }
 
+    [Fact]
+    public void The_bot_token_is_kept_from_the_shell_and_taken_out_of_output_wherever_it_is_set()
+    {
+        const string Token = "123456:from-the-environment-0123456789";
+        var fromEnvironment = new Secrets(_store.Paths, name => name == Secrets.TelegramTokenName ? Token : null);
+        var fromFile = new Secrets(_store.Paths, _ => null);
+        fromFile.Set(Secrets.TelegramTokenName, "654321:from-the-file-0123456789");
+
+        Assert.Contains(Secrets.TelegramTokenName, fromEnvironment.Names());
+        Assert.Equal("a [secret removed] b", fromEnvironment.Redact($"a {Token} b"));
+        Assert.Equal("[secret removed]", fromFile.Redact("654321:from-the-file-0123456789"));
+    }
+
     // ##### Cutting a long answer into messages #####
 
     [Fact]

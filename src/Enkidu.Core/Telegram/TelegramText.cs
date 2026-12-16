@@ -1,6 +1,6 @@
 namespace Enkidu.Core.Telegram;
 
-internal static class TelegramText
+public static class TelegramText
 {
     /// <summary>Telegram refuses a message of more than this many characters.</summary>
     public const int Limit = 4096;

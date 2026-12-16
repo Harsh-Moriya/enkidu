@@ -85,6 +85,8 @@ public sealed class TelegramTests : IDisposable
 
         Assert.Equal([text], TelegramText.Split(text));
         Assert.Equal([$"{paragraph}\n\n{paragraph}", $"{paragraph} {paragraph}"], TelegramText.Split(text, 130));
+        // A break in the first half would leave a short piece, so the cut is made at the limit instead.
+        Assert.Equal(["aa bbbbbbb", "bbbbbbbbbb"], TelegramText.Split("aa bbbbbbbbbbbbbbbbb", 10));
         Assert.Empty(TelegramText.Split("  \n "));
     }
 

@@ -297,6 +297,19 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Something_the_bot_cannot_read_is_said_so_and_starts_no_chat()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        _telegram.SendSticker(Me);
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 2));
+        Assert.Equal("I can read text and photos only.", _telegram.Sent(Me)[1]);
+        Assert.Empty((await ConversationsAsync()).Items);
+    }
+
+    [Fact]
     public async Task A_long_answer_arrives_in_pieces_and_a_failed_turn_says_so()
     {
         await StartAsync();

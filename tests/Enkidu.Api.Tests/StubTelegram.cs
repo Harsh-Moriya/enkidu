@@ -63,6 +63,10 @@ internal sealed class StubTelegram : IAsyncDisposable
     public long Say(long chatId, string text, long? replyTo = null, string chatType = "private") =>
         Incoming(message => Message(message, chatId, chatType, new { text }, replyTo));
 
+    /// <summary>A person sends something the bot cannot read, a sticker.</summary>
+    public long SendSticker(long chatId) =>
+        Incoming(message => Message(message, chatId, "private", new { sticker = new { file_id = "s" } }, replyTo: null));
+
     /// <summary>A person sends a photo, in two sizes.</summary>
     public long SendPhoto(long chatId, string? caption, byte[] small, byte[] large)
     {

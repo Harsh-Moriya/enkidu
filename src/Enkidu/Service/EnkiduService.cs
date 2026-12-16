@@ -292,7 +292,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 taskEditor,
                 taskRuns,
                 taskSchedule,
-                new WaitingApprovals(conversations, approvals, taskRuns));
+                new WaitingApprovals(conversations, approvals, taskRuns),
+                database);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.Single());
             // Queued turns run only once the service is sure to stay up.
@@ -483,7 +484,8 @@ public sealed class EnkiduService : IAsyncDisposable
         TaskEditor taskEditor,
         TaskRuns taskRuns,
         TaskSchedule taskSchedule,
-        WaitingApprovals waiting)
+        WaitingApprovals waiting,
+        Database database)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -526,6 +528,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
         app.MapFiles(files);
+        app.MapBackup(paths, database, TimeProvider.System);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);

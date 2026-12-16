@@ -9,6 +9,9 @@ public static class ApiV1
 
     public const string StopService = "/v1/service/stop";
 
+    /// <summary>GET streams a zip of the home folder and a consistent copy of the database. The secrets are not in it.</summary>
+    public const string Backup = "/v1/backup";
+
     /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
     public const string Models = "/v1/models";
 

@@ -25,6 +25,18 @@ public static class ApiV1
 
     public static string ProviderKey(string name) => $"{Providers}/{Uri.EscapeDataString(name)}/key";
 
+    /// <summary>
+    /// GET says whether the Telegram bot has a token and a paired chat. DELETE takes the token out of <c>secrets.env</c> and forgets the
+    /// pairing. The token is never returned.
+    /// </summary>
+    public const string Telegram = "/v1/telegram";
+
+    /// <summary>PUT stores the bot's token from a <see cref="SetTelegramTokenRequest"/>, after the bot has been reached with it.</summary>
+    public const string TelegramToken = Telegram + "/token";
+
+    /// <summary>POST makes a new pairing code, which replaces any code that is valid, and answers with the status.</summary>
+    public const string TelegramPairing = Telegram + "/pairing";
+
     /// <summary>GET lists the skills in the home folder, and the skill folders left out with the reason.</summary>
     public const string Skills = "/v1/skills";
 

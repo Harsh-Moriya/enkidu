@@ -45,12 +45,14 @@ public sealed class DatabaseTests : IDisposable
                 "summaries",
                 "task_runs",
                 "task_states",
+                "telegram_messages",
+                "telegram_state",
                 "trusted_tools",
                 "turns",
                 "usage",
             ],
             tables);
-        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 
@@ -69,7 +71,7 @@ public sealed class DatabaseTests : IDisposable
 
         _database.Migrate();
 
-        Assert.Equal(15, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(Database.SchemaVersion, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM conversations"));
         const string Row = "INSERT INTO files (id, path, name, media_type, size_bytes, sha256, created_at, updated_at, state) VALUES ('{0}', 'files/a.txt', 'a.txt', 'text/plain', 1, 'h', 'now', 'now', '{1}')";
         connection.Execute(string.Format(Row, "1", "present"));

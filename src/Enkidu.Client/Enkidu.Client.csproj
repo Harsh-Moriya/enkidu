@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Enkidu.Cli" />
+    <InternalsVisibleTo Include="enkidu" />
     <InternalsVisibleTo Include="Enkidu.Api.Tests" />
   </ItemGroup>
 </Project>

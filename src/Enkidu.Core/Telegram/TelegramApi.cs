@@ -1,0 +1,247 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+
+namespace Enkidu.Core.Telegram;
+
+/// <summary>The Bot API refused a call.</summary>
+/// <param name="code">Telegram's error code, which is an HTTP status.</param>
+/// <param name="retryAfter">The seconds to wait before trying again, when Telegram said.</param>
+public sealed class TelegramException(int code, string description, int? retryAfter = null) : Exception(description)
+{
+    public int Code => code;
+
+    public int? RetryAfter => retryAfter;
+
+    /// <summary>Another program is getting this bot's updates, or a webhook is set.</summary>
+    public bool IsConflict => code == 409;
+
+    /// <summary>The token is not one of a bot.</summary>
+    public bool IsRejectedToken => code is 401 or 404;
+}
+
+/// <param name="Id">The bot's own number.</param>
+/// <param name="UserName">The name people find it by, without the @.</param>
+public sealed record TelegramBotInfo(long Id, string UserName);
+
+/// <param name="Id">Telegram's number for the update, which only grows.</param>
+public sealed record TelegramUpdate(long Id, TelegramMessage? Message, TelegramCallback? Callback);
+
+/// <param name="Private">Whether the chat is one with a single person.</param>
+/// <param name="ReplyTo">The message this one answers, when it is a reply.</param>
+/// <param name="Photos">The sizes of a photo that was sent, smallest first; empty when none.</param>
+public sealed record TelegramMessage(
+    long Id, long ChatId, bool Private, string? Text, string? Caption, long? ReplyTo, IReadOnlyList<TelegramPhoto> Photos);
+
+public sealed record TelegramPhoto(string FileId, int Width, int Height, long? Bytes);
+
+/// <summary>A tap on a button of a message the bot sent.</summary>
+public sealed record TelegramCallback(string Id, long ChatId, long MessageId, string Data);
+
+public sealed record TelegramButton(string Text, string Data);
+
+/// <summary>
+/// The calls of the Telegram Bot API that the bot makes, over an <see cref="HttpClient"/> with no timeout of its own. The token is in
+/// every address, so what is written or logged about a failure must not hold the address.
+/// </summary>
+/// <param name="address">Where the Bot API is, such as <c>https://api.telegram.org/</c>.</param>
+/// <param name="token">The bot's token, read for each call so that a changed one applies.</param>
+public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> token)
+{
+    /// <summary>Telegram refuses to send a file of more than this many bytes to a bot.</summary>
+    public const long FileLimit = 20 * 1024 * 1024;
+
+    private static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(30);
+
+    public async Task<TelegramBotInfo> GetMeAsync(CancellationToken cancellationToken)
+    {
+        var result = await CallAsync("getMe", _ => { }, CallLimit, cancellationToken);
+        return new TelegramBotInfo(result.GetProperty("id").GetInt64(), result.GetProperty("username").GetString()!);
+    }
+
+    /// <summary>Waits up to <paramref name="waitSeconds"/> for updates numbered from <paramref name="offset"/>.</summary>
+    public async Task<IReadOnlyList<TelegramUpdate>> GetUpdatesAsync(long offset, int waitSeconds, CancellationToken cancellationToken)
+    {
+        var result = await CallAsync(
+            "getUpdates",
+            writer =>
+            {
+                writer.WriteNumber("offset", offset);
+                writer.WriteNumber("timeout", waitSeconds);
+                writer.WriteStartArray("allowed_updates");
+                writer.WriteStringValue("message");
+                writer.WriteStringValue("callback_query");
+                writer.WriteEndArray();
+            },
+            TimeSpan.FromSeconds(waitSeconds) + CallLimit,
+            cancellationToken);
+        return [.. result.EnumerateArray().Select(ReadUpdate).OfType<TelegramUpdate>()];
+    }
+
+    /// <returns>The number of the message that was sent.</returns>
+    public async Task<long> SendMessageAsync(
+        long chatId, string text, CancellationToken cancellationToken, IReadOnlyList<IReadOnlyList<TelegramButton>>? buttons = null)
+    {
+        var result = await CallAsync(
+            "sendMessage",
+            writer =>
+            {
+                writer.WriteNumber("chat_id", chatId);
+                writer.WriteString("text", text);
+                if (buttons is not null)
+                {
+                    writer.WriteStartObject("reply_markup");
+                    writer.WriteStartArray("inline_keyboard");
+                    foreach (var row in buttons)
+                    {
+                        writer.WriteStartArray();
+                        foreach (var button in row)
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteString("text", button.Text);
+                            writer.WriteString("callback_data", button.Data);
+                            writer.WriteEndObject();
+                        }
+
+                        writer.WriteEndArray();
+                    }
+
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+            },
+            CallLimit,
+            cancellationToken);
+        return result.GetProperty("message_id").GetInt64();
+    }
+
+    /// <summary>Shows "typing" in the chat for a few seconds.</summary>
+    public async Task SendTypingAsync(long chatId, CancellationToken cancellationToken) => await CallAsync(
+        "sendChatAction",
+        writer =>
+        {
+            writer.WriteNumber("chat_id", chatId);
+            writer.WriteString("action", "typing");
+        },
+        CallLimit,
+        cancellationToken);
+
+    /// <summary>Tells Telegram a button was seen, which stops the spinner on it.</summary>
+    public async Task AnswerCallbackAsync(string callbackId, CancellationToken cancellationToken) => await CallAsync(
+        "answerCallbackQuery", writer => writer.WriteString("callback_query_id", callbackId), CallLimit, cancellationToken);
+
+    /// <summary>Downloads a file a person sent, or null when it is more than <see cref="FileLimit"/> bytes.</summary>
+    public async Task<byte[]?> DownloadAsync(string fileId, CancellationToken cancellationToken)
+    {
+        var file = await CallAsync("getFile", writer => writer.WriteString("file_id", fileId), CallLimit, cancellationToken);
+        if (file.TryGetProperty("file_size", out var size) && size.GetInt64() > FileLimit)
+        {
+            return null;
+        }
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromMinutes(2));
+        using var response = await http.GetAsync(
+            Endpoint($"file/bot{Token()}/{file.GetProperty("file_path").GetString()}"), HttpCompletionOption.ResponseContentRead, deadline.Token);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new TelegramException((int)response.StatusCode, "The file could not be downloaded.");
+        }
+
+        return await response.Content.ReadAsByteArrayAsync(deadline.Token);
+    }
+
+    // Written out, as a relative address that starts with "bot123:" would be read as one with a scheme.
+    private Uri Endpoint(string path) => new($"{address.ToString().TrimEnd('/')}/{path}");
+
+    private string Token() => token() ?? throw new TelegramException(401, "No bot token is set.");
+
+    private async Task<JsonElement> CallAsync(
+        string method, Action<Utf8JsonWriter> write, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        using var body = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(body))
+        {
+            writer.WriteStartObject();
+            write(writer);
+            writer.WriteEndObject();
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint($"bot{Token()}/{method}"))
+        {
+            Content = new ByteArrayContent(body.ToArray()) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } },
+        };
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(limit);
+        using var response = await http.SendAsync(request, deadline.Token);
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(deadline.Token));
+        }
+        catch (JsonException)
+        {
+            // A proxy or a gateway answering in the Bot API's place.
+            throw new TelegramException((int)response.StatusCode, "The answer was not one of the Bot API's.");
+        }
+
+        using var _ = document;
+        var root = document.RootElement;
+        if (root.TryGetProperty("ok", out var ok) && ok.GetBoolean())
+        {
+            return root.GetProperty("result").Clone();
+        }
+
+        var retry = root.TryGetProperty("parameters", out var parameters) && parameters.TryGetProperty("retry_after", out var after)
+            ? after.GetInt32()
+            : (int?)null;
+        throw new TelegramException(
+            root.TryGetProperty("error_code", out var code) ? code.GetInt32() : (int)response.StatusCode,
+            root.TryGetProperty("description", out var description) ? description.GetString() ?? "" : "Telegram refused the call.",
+            retry);
+    }
+
+    private static TelegramUpdate? ReadUpdate(JsonElement update)
+    {
+        var id = update.GetProperty("update_id").GetInt64();
+        if (update.TryGetProperty("message", out var message))
+        {
+            var chat = message.GetProperty("chat");
+            return new TelegramUpdate(
+                id,
+                new TelegramMessage(
+                    message.GetProperty("message_id").GetInt64(),
+                    chat.GetProperty("id").GetInt64(),
+                    chat.GetProperty("type").GetString() == "private",
+                    Text(message, "text"),
+                    Text(message, "caption"),
+                    message.TryGetProperty("reply_to_message", out var reply) ? reply.GetProperty("message_id").GetInt64() : null,
+                    message.TryGetProperty("photo", out var photos) ? [.. photos.EnumerateArray().Select(ReadPhoto)] : []),
+                null);
+        }
+
+        if (update.TryGetProperty("callback_query", out var callback) && callback.TryGetProperty("message", out var source)
+            && Text(callback, "data") is { } data)
+        {
+            return new TelegramUpdate(
+                id,
+                null,
+                new TelegramCallback(
+                    callback.GetProperty("id").GetString()!,
+                    source.GetProperty("chat").GetProperty("id").GetInt64(),
+                    source.GetProperty("message_id").GetInt64(),
+                    data));
+        }
+
+        // An update of a kind the bot does not use is still taken, so that it is not sent again.
+        return new TelegramUpdate(id, null, null);
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static TelegramPhoto ReadPhoto(JsonElement photo) => new(
+        photo.GetProperty("file_id").GetString()!,
+        photo.GetProperty("width").GetInt32(),
+        photo.GetProperty("height").GetInt32(),
+        photo.TryGetProperty("file_size", out var size) ? size.GetInt64() : null);
+}

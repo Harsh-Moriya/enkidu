@@ -351,6 +351,32 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.ProviderInfo, cancellationToken))!;
     }
 
+    /// <exception cref="ServiceException">The service would not take the token, or could not reach the bot with it.</exception>
+    public Task<TelegramStatus> GetTelegramAsync(CancellationToken cancellationToken) =>
+        TelegramAsync(HttpMethod.Get, ApiV1.Telegram, content: null, cancellationToken);
+
+    public Task<TelegramStatus> SetTelegramTokenAsync(string token, CancellationToken cancellationToken) => TelegramAsync(
+        HttpMethod.Put, ApiV1.TelegramToken, JsonContent.Create(new SetTelegramTokenRequest(token), Json.SetTelegramTokenRequest), cancellationToken);
+
+    public Task<TelegramStatus> StartTelegramPairingAsync(CancellationToken cancellationToken) =>
+        TelegramAsync(HttpMethod.Post, ApiV1.TelegramPairing, content: null, cancellationToken);
+
+    public Task<TelegramStatus> RemoveTelegramAsync(CancellationToken cancellationToken) =>
+        TelegramAsync(HttpMethod.Delete, ApiV1.Telegram, content: null, cancellationToken);
+
+    private async Task<TelegramStatus> TelegramAsync(
+        HttpMethod method, string address, HttpContent? content, CancellationToken cancellationToken)
+    {
+        using var response = await _http.SendAsync(new HttpRequestMessage(method, address) { Content = content }, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.BadGateway)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.TelegramStatus, cancellationToken))!;
+    }
+
     public async Task<ConversationDetail> GetConversationAsync(Guid conversationId, CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Conversation(conversationId), cancellationToken);

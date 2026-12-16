@@ -1260,6 +1260,33 @@ ssh enkidu@server '~/enkidu/enkidu stop; ~/enkidu/enkidu restore ~/enkidu-backup
 ssh enkidu@server '~/enkidu/enkidu providers add openrouter'
 ```
 
+## Telegram
+
+The service can answer you in Telegram, from a bot of your own. It polls Telegram for your messages, so a server needs no open port.
+
+1. In Telegram, talk to [BotFather](https://t.me/BotFather), send `/newbot`, and copy the token it gives you.
+2. Run `enkidu telegram setup`. The token is asked for without being shown (`--token-stdin` reads it from a pipe). Enkidu checks it with Telegram, stores it in `secrets.env` as `ENKIDU_TELEGRAM_TOKEN`, and prints a code.
+3. Within ten minutes, send `/pair <code>` to your bot from a private chat. That chat is the only one the bot answers. Messages from any other chat are dropped, and the log says only that one was.
+
+```
+enkidu telegram                  Show the bot, whether a chat is paired, and what is wrong if anything is
+enkidu telegram setup            Store the token, and make a code to pair a chat
+enkidu telegram pair             Make a new code. The chat that sends it takes the place of the paired one
+enkidu telegram off [--yes]      Remove the token and forget the paired chat
+```
+
+What you can do in the paired chat:
+
+- Send a message to talk to Enkidu. It goes to the current chat, which is the lead agent's chat that the first message starts. A reply shows that Enkidu is typing, and the answer arrives when it is done, as plain text in pieces of at most 4,096 characters.
+- Reply to one of the bot's messages to carry on with the chat that message came from. That chat becomes the current one.
+- Send a photo, with a caption if you like, to give the model an image. The model of the chat has to take images.
+- `/new` starts a new chat, `/chats` lists recent ones as buttons to switch to, `/stop` stops the reply being written, `/tasks` lists the tasks, `/run <task>` runs one now, and `/help` lists the commands.
+- A call that needs your approval is announced in the chat. Answer it in a terminal with `enkidu chat --resume <id>`, as the message says.
+
+Only one program may receive a bot's messages. If another one does, or the bot has a webhook set, `enkidu telegram` says so and the bot goes on when it stops. Telegram can read the messages that go through it, so keep to what you are content for it to hold. Whoever controls the paired chat can use everything Enkidu is allowed to do, so keep that account safe.
+
+The token is kept out of logs and out of what commands and tools see. It is not in a [backup](#backup-and-restore), so after a restore run `enkidu telegram setup` again. `ENKIDU_TELEGRAM_TOKEN` in the service's environment wins over the file; then `enkidu telegram setup` and `off` cannot change it. `ENKIDU_TELEGRAM_ADDRESS` sends the bot's requests to another address than `https://api.telegram.org`, such as a stand-in for Telegram.
+
 ## Run the service in the foreground
 
 ```
@@ -1334,6 +1361,9 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version, process id and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
+| `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid, and a `problem`. DELETE removes the token and the pairing. The token is never returned |
+| `PUT /v1/telegram/token` | `200` with the status after the token `{"token": "..."}` was checked with Telegram and stored. `400` for a text that is no token or one Telegram does not accept, `502` when Telegram cannot be reached, `409` when the token comes from the environment |
+| `POST /v1/telegram/pairing` | `200` with a new six-digit pairing code in the status. `400` while there is no token |
 | `GET /v1/backup` | `200` with a zip of the home folder, streamed as `application/zip` under a name such as `enkidu-backup-20261216-093005.zip`. See [Backup and restore](#backup-and-restore) |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's `working_folder`, else its files folder (made when needed), and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |

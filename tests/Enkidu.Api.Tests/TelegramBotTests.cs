@@ -406,12 +406,16 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.FailUpdates(409, "Conflict: terminated by other getUpdates request");
 
         await PutTokenAsync(StubTelegram.Token);
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Offsets.Count >= 1));
-        var status = await StatusAsync();
+        string? problem = null;
+        Assert.True(await _telegram.UntilAsync(() =>
+        {
+            problem = StatusAsync().GetAwaiter().GetResult().Problem;
+            return problem is not null;
+        }));
         Assert.True(await _telegram.UntilAsync(() => _telegram.Offsets.Count >= 2));
         Assert.True(await _telegram.UntilAsync(() => StatusAsync().GetAwaiter().GetResult().Problem is null));
 
-        Assert.Contains("Another program is receiving this bot's messages", status.Problem);
+        Assert.Contains("Another program is receiving this bot's messages", problem);
     }
 
     [Fact]

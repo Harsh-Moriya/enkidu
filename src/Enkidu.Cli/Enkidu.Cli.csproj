@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The CLI reaches the service only through its API, so it may reference the contracts and nothing else. -->
+  <!-- The CLI reaches the service only through its API, so it may reference the contracts and the client and nothing else. -->
   <ItemGroup>
     <ProjectReference Include="../Enkidu.Contracts/Enkidu.Contracts.csproj" />
+    <ProjectReference Include="../Enkidu.Client/Enkidu.Client.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Enkidu.Client" />
   </ItemGroup>
 
   <ItemGroup>

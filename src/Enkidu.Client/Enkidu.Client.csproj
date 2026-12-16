@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What speaks to a service through its API: the CLI, and any other program that is one more client of it. -->
+  <ItemGroup>
+    <ProjectReference Include="../Enkidu.Contracts/Enkidu.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Enkidu.Cli" />
+    <InternalsVisibleTo Include="Enkidu.Api.Tests" />
+  </ItemGroup>
+</Project>

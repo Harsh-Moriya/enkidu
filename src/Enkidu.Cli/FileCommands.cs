@@ -23,6 +23,35 @@ internal static class FileCommands
         return state;
     }
 
+    /// <summary>Opens a file with the program the system uses for it, and says so.</summary>
+    /// <param name="remote">Whether the service is on another computer, where the file is not here to open.</param>
+    public static async Task<string> OpenAsync(ServiceClient service, AgentFile found, bool remote, Action<string> openFile)
+    {
+        if (found.State != FileStates.Present)
+        {
+            throw new ServiceException($"The file {found.Path} is {found.State}, so there is nothing to open.");
+        }
+
+        if (FileOpener.RunsAsProgram(found.Name))
+        {
+            throw new ServiceException(
+                $"{found.Name} is a program or a script, and opening it would run it. Enkidu does not do that for a file an agent wrote. "
+                + $"If you trust it, it is at {found.FullPath}.");
+        }
+
+        if (!remote)
+        {
+            openFile(found.FullPath!);
+            return $"Opened {found.Path}.";
+        }
+
+        // A copy is made here, which edits do not go back from.
+        var copy = Path.Combine(Directory.CreateTempSubdirectory("enkidu-").FullName, found.Name);
+        await service.DownloadFileAsync(found.Id, copy, CancellationToken.None);
+        openFile(copy);
+        return $"Opened a copy of {found.Path} at {copy}. Changes to it do not go back.";
+    }
+
     /// <summary>The query that narrows the list to what was asked.</summary>
     public static async Task<string> QueryAsync(ServiceClient service, string? space, string? task, string? state)
     {
@@ -67,20 +96,7 @@ internal static class FileCommands
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var found = await FileListing.FindAsync(service, result.GetValue(file)!, CancellationToken.None);
-            if (found.State != FileStates.Present)
-            {
-                throw new ServiceException($"The file {found.Path} is {found.State}, so there is nothing to open.");
-            }
-
-            if (FileOpener.RunsAsProgram(found.Name))
-            {
-                throw new ServiceException(
-                    $"{found.Name} is a program or a script, and opening it would run it. Enkidu does not do that for a file an agent wrote. "
-                    + $"If you trust it, it is at {found.FullPath}.");
-            }
-
-            openFile(found.FullPath!);
-            await WriteAsync([$"Opened {found.Path}."]);
+            await WriteAsync([await OpenAsync(service, found, installation.Remote is not null, openFile)]);
             return 0;
         });
 

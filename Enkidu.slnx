@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Enkidu/Enkidu.csproj" />
     <Project Path="src/Enkidu.Cli/Enkidu.Cli.csproj" />
+    <Project Path="src/Enkidu.Client/Enkidu.Client.csproj" />
     <Project Path="src/Enkidu.Contracts/Enkidu.Contracts.csproj" />
     <Project Path="src/Enkidu.Core/Enkidu.Core.csproj" />
   </Folder>
@@ -11,5 +12,6 @@
     <Project Path="tests/Enkidu.EndToEnd.Tests/Enkidu.EndToEnd.Tests.csproj" />
     <Project Path="tests/Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
     <Project Path="tests/Enkidu.StubMcp/Enkidu.StubMcp.csproj" />
+    <Project Path="tests/Enkidu.StubSsh/Enkidu.StubSsh.csproj" />
   </Folder>
 </Solution>

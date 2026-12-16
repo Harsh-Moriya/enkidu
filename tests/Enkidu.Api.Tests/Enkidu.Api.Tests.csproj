@@ -8,4 +8,8 @@
     <Compile Include="../Enkidu.Core.Tests/CatalogModels.cs" Link="CatalogModels.cs" />
     <Compile Include="../Enkidu.Core.Tests/TestImages.cs" Link="TestImages.cs" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Enkidu.Client" />
+  </ItemGroup>
 </Project>

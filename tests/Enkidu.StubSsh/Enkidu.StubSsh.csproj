@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Named ssh, so that a program that runs "ssh" finds it first on the path. -->
+  <PropertyGroup>
+    <AssemblyName>ssh</AssemblyName>
+  </PropertyGroup>
+</Project>

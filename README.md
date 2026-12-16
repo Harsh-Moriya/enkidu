@@ -1199,6 +1199,31 @@ The next enkidu command starts the new copy, which `status` reports. Everything 
 
 Each install is independent: the server has its own chats, tasks and keys. Do not run the service on the server as `root` or as your own user with other things in it; give it its own user so that the files agents can reach are only its own, and the sandbox adds to that.
 
+## Use the service on a server from your computer
+
+Instead of logging in to the server, run enkidu on your own computer and have it talk to the service there, over ssh. Every command works as it does against a service on your computer: chats, tasks, approvals, models, providers and files.
+
+```
+enkidu --remote enkidu@server                  Chat with the service on the server
+enkidu --remote enkidu@server tasks            Any command
+export ENKIDU_REMOTE=enkidu@server             Or name the server once, for every command
+enkidu --remote "" status                      The service on this computer, whatever ENKIDU_REMOTE says
+```
+
+The server is whatever `ssh` accepts: a host, `user@host`, or a name from your `~/.ssh/config`, which is the place for a port, a key or a jump host. It must work without a question: enkidu runs `ssh` with `BatchMode=yes`, so log in with a key (and `ssh-agent` if it has a passphrase), and connect once by hand first, so that the server's host key is known. It uses the ssh that is installed on your computer (OpenSSH, which Windows 11 includes), and no library.
+
+Each command runs `enkidu remote-endpoint` on the server, which starts the service there if it is not running and says where it listens and what its token is, and then forwards a port of your computer to it for as long as the command lives. Nothing is opened to the network: the service still listens on the server's own loopback address only, and the token travels only inside the ssh connection. If enkidu is not on the server's path for a command run over ssh, say where it is: `--remote-program ~/enkidu/enkidu` (or `ENKIDU_REMOTE_PROGRAM`), or link it onto the path with `sudo ln -s /home/enkidu/enkidu/enkidu /usr/local/bin/enkidu`. The service and your enkidu must be the same version, and a service of another build is named when it is used.
+
+A few things differ, because the service is not on your computer:
+
+- A chat is not given the folder you are in, which means nothing there. It works where the service puts it, in the files folder, or in a space's folder. `--folder` of `enkidu spaces` and `enkidu agents` is a folder on the server.
+- `enkidu files open` makes a copy of the file in your temporary folder and opens that, and says so. Changes to the copy do not go back. Programs and scripts are not opened, as before.
+- Pictures with `/image`, knowledge files and the saved chat of `enkidu chats export` are files on your computer, as they always were.
+- `enkidu stop` stops the service on the server and waits for it to go. The next command starts it again, through systemd where `startup on` was run there.
+- `enkidu serve` and `enkidu startup` work on one computer only and refuse `--remote`: run them on the server.
+
+If the ssh connection drops while a chat is open, the chat says that it lost the connection. The service goes on with what it was doing, and `--resume` brings the chat back.
+
 ## Run the service in the foreground
 
 ```

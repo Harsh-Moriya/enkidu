@@ -14,6 +14,7 @@ namespace Enkidu.Cli;
 /// <param name="choose">Picks from a list at a terminal; null where there is none, and then <c>/model</c> is typed out.</param>
 /// <param name="agent">The agent a new conversation is had with; null for the space's lead, or the lead agent. Not used when resuming.</param>
 /// <param name="space">The space a new conversation is in; null for none. Not used when resuming.</param>
+/// <param name="remote">Whether the service is on another computer, where this computer's working folder means nothing.</param>
 internal sealed class ChatSession(
     ServiceClient service,
     string workingDirectory,
@@ -24,7 +25,8 @@ internal sealed class ChatSession(
     ChatChoice? choice = null,
     ChooseEntry? choose = null,
     AgentInfo? agent = null,
-    SpaceInfo? space = null)
+    SpaceInfo? space = null,
+    bool remote = false)
 {
     private const int ShownArguments = 100;
 
@@ -229,7 +231,7 @@ internal sealed class ChatSession(
     private async Task<Conversation> StartAsync(SpaceInfo? inSpace, Guid? agentId, CancellationToken cancellationToken)
     {
         var created = await service.CreateConversationAsync(
-            inSpace is null ? workingDirectory : null, cancellationToken, agentId, inSpace?.Id);
+            inSpace is null && !remote ? workingDirectory : null, cancellationToken, agentId, inSpace?.Id);
         _conversationId = created.Id;
         _space = inSpace;
         _seen = 0;
@@ -561,7 +563,7 @@ internal sealed class ChatSession(
     {
         var chat = await service.GetConversationAsync(conversationId, cancellationToken);
         await screen.HintAsync($"Resuming: {chat.Summary.Title ?? chat.Summary.Preview ?? "an empty chat"}");
-        if (chat.Summary.WorkingDirectory is { } folder && !string.Equals(folder, workingDirectory, StringComparison.OrdinalIgnoreCase))
+        if (!remote && chat.Summary.WorkingDirectory is { } folder && !string.Equals(folder, workingDirectory, StringComparison.OrdinalIgnoreCase))
         {
             await screen.HintAsync($"(Its tools work in {folder}, not here.)");
         }

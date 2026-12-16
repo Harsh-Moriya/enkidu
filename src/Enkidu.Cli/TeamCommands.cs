@@ -17,7 +17,7 @@ internal static class TeamCommands
 
         var newName = NameArgument(agents ? "Its name; space:name for an agent of a space." : "Its name.");
         var create = new Command("new", $"Create {(agents ? "an agent" : "a space")}.") { newName };
-        var createFields = Fields(create, agents, creating: true);
+        var createFields = Fields(create, installation, agents, creating: true);
         create.SetAction((result, _) => RunAsync(service => service.ChangeDefinitionAsync(
             HttpMethod.Post,
             agents ? ApiV1.Agents : ApiV1.Spaces,
@@ -26,7 +26,7 @@ internal static class TeamCommands
 
         var editName = NameArgument($"The {what} to change.");
         var edit = new Command("edit", $"Change what {(agents ? "an agent" : "a space")}'s file says. Only what you name changes.") { editName };
-        var editFields = Fields(edit, agents, creating: false);
+        var editFields = Fields(edit, installation, agents, creating: false);
         edit.SetAction((result, _) => RunAsync(service => service.ChangeDefinitionAsync(
             HttpMethod.Patch, Address(result.GetValue(editName)!), editFields(result), CancellationToken.None)));
 
@@ -91,7 +91,7 @@ internal static class TeamCommands
     public static Argument<string> NameArgument(string description) => new("name") { Description = description };
 
     // Adds the options for the fields of a file, and returns what reads them back as the change they ask for.
-    private static Func<ParseResult, DefinitionChange> Fields(Command command, bool agent, bool creating)
+    private static Func<ParseResult, DefinitionChange> Fields(Command command, Installation installation, bool agent, bool creating)
     {
         Option<string?> Text(string name, string description)
         {
@@ -132,8 +132,8 @@ internal static class TeamCommands
                 Description: Value(description),
                 Instructions: Value(instructions),
                 Lead: Value(lead),
-                // Meant from where the command is typed, not from where the service runs.
-                WorkingFolder: Value(folder) is { Length: > 0 } path ? Path.GetFullPath(path) : Value(folder),
+                // Meant from where the command is typed, not from where the service runs, unless that is another computer.
+                WorkingFolder: Value(folder) is { Length: > 0 } path && installation.Remote is null ? Path.GetFullPath(path) : Value(folder),
                 Model: Value(model),
                 Reasoning: Value(reasoning),
                 Tools: Listed(tools),

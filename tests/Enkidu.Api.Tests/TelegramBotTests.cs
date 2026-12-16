@@ -224,7 +224,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         await AnswerAsync("first", "One.");
 
         _telegram.Say(Me, "/new");
-        await WaitForSentAsync(2);
+        await WaitForSentAsync(3);
         _telegram.Say(Me, "second");
         await AnswerAsync("second", "Two.");
         _telegram.Say(Me, "/chats");

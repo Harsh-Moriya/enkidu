@@ -272,6 +272,18 @@ internal sealed class ServiceClient : IDisposable
         await response.Content.CopyToAsync(saved, cancellationToken);
     }
 
+    /// <summary>Saves a backup of the service's home folder into <paramref name="destination"/>, which is replaced.</summary>
+    /// <returns>The size of the file.</returns>
+    /// <exception cref="ServiceException">The service would not make one.</exception>
+    public async Task<long> DownloadBackupAsync(string destination, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Backup, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        Require(response);
+        await using var saved = File.Create(destination);
+        await response.Content.CopyToAsync(saved, cancellationToken);
+        return saved.Length;
+    }
+
     /// <summary>Renames, moves or describes a file.</summary>
     /// <exception cref="ServiceException">The change cannot be made, and why.</exception>
     public async Task<AgentFile> ChangeFileAsync(Guid id, AgentFileChange change, CancellationToken cancellationToken)

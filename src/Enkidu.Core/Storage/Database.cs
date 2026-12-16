@@ -26,6 +26,9 @@ public sealed class Database(string file) : IDisposable
         SqliteConnection.ClearPool(connection);
     }
 
+    /// <summary>The newest schema version this enkidu knows.</summary>
+    public static int SchemaVersion => ReadMigrations().Length;
+
     /// <summary>Brings the schema up to date, applying all pending migrations or none.</summary>
     /// <exception cref="InvalidDataException">A newer version of Enkidu wrote the database.</exception>
     public void Migrate()

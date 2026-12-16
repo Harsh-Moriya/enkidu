@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -184,6 +185,47 @@ public sealed class RemoteTests : IAsyncLifetime
         Assert.Contains("--remote", run.Errors);
         Assert.DoesNotContain("Unhandled exception", run.Errors);
         Assert.False(File.Exists(_log));
+    }
+
+    [Fact]
+    public async Task A_backup_of_the_other_computer_is_saved_here_and_restored_into_a_home_that_no_service_uses()
+    {
+        var root = Path.GetDirectoryName(_local.Paths.Home)!;
+        var folder = Directory.CreateDirectory(Path.Combine(root, "saved")).FullName;
+        var fresh = new Dictionary<string, string> { ["ENKIDU_HOME"] = Path.Combine(root, "fresh-home") };
+
+        var backup = await RunAsync(["--remote", "box", "backup", "--output", folder]);
+
+        var saved = Assert.Single(Directory.GetFiles(folder, "enkidu-backup-*.zip"));
+        Assert.Equal(0, backup.ExitCode);
+        Assert.Contains($"Saved {saved} (", backup.Output);
+        using (var archive = ZipFile.OpenRead(saved))
+        {
+            Assert.NotNull(archive.GetEntry("agents/enkidu/AGENT.md"));
+            Assert.NotNull(archive.GetEntry("state/enkidu.db"));
+        }
+
+        // The service over there is running, so its home folder cannot be restored into, and the PC's is not its home.
+        var service = await FindServiceAsync(_other, _otherPort);
+        var busy = await RunAsync(["restore", saved], new Dictionary<string, string> { ["ENKIDU_HOME"] = _other.Paths.Home });
+        var refused = await RunAsync(["--remote", "box", "restore", saved]);
+        var restored = await RunAsync(["restore", saved], fresh);
+        var again = await RunAsync(["restore", saved], fresh);
+        var replaced = await RunAsync(["restore", saved, "--replace"], fresh);
+
+        Assert.NotNull(service);
+        Assert.Equal(1, busy.ExitCode);
+        Assert.Contains("A service is using", busy.Errors);
+        Assert.Equal(1, refused.ExitCode);
+        Assert.Contains("works on this computer only", refused.Errors);
+        Assert.Equal(0, restored.ExitCode);
+        Assert.Contains($"Restored ", restored.Output);
+        Assert.True(File.Exists(Path.Combine(fresh["ENKIDU_HOME"], "agents", "enkidu", "AGENT.md")));
+        Assert.Equal(1, again.ExitCode);
+        Assert.Contains("already holds data", again.Errors);
+        Assert.Equal(0, replaced.ExitCode);
+        Assert.Contains("-before-restore-", replaced.Output);
+        Assert.Equal(0, (await RunAsync(["--remote", "box", "stop"])).ExitCode);
     }
 
     [Fact]

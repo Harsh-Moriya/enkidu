@@ -1,0 +1,282 @@
+using System.IO.Compression;
+using System.Text.Json;
+using Dapper;
+using Enkidu.Core.Storage;
+using Microsoft.Data.Sqlite;
+
+namespace Enkidu.Core.Backup;
+
+/// <summary>What a backup says about itself, in <c>backup.json</c>, its first entry.</summary>
+/// <param name="Format">The layout of the archive.</param>
+/// <param name="Version">The enkidu that made it.</param>
+/// <param name="Schema">The version of the database it holds.</param>
+public sealed record BackupManifest(int Format, string Version, int Schema, DateTimeOffset CreatedAt);
+
+/// <param name="Files">How many files were restored.</param>
+/// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
+public sealed record RestoreResult(BackupManifest Manifest, int Files, string? SetAside);
+
+/// <summary>
+/// A zip of the home folder: the settings, agents, knowledge and files, and the database as one consistent copy. Left out are the
+/// secrets, which are kept apart from the home folder, and what only the running service needs: its logs, its lock and record,
+/// and the state of the claude program.
+/// </summary>
+public static class HomeBackup
+{
+    public const string ManifestName = "backup.json";
+
+    private const int CurrentFormat = 1;
+
+    // Inside the state folder, what is left out; the database goes in as a copy of its own.
+    private static readonly string[] KeptOut =
+        ["enkidu.db", "enkidu.db-wal", "enkidu.db-shm", "service.lock", "service.json", "logs", "claude"];
+
+    private const string DatabaseEntry = "state/enkidu.db";
+
+    private const string ScratchPrefix = "backup-tmp-";
+
+    /// <summary>Writes the archive of a home folder that a service may be using, to a stream that need not seek.</summary>
+    /// <returns>The number of files in it.</returns>
+    public static int Write(Stream output, EnkiduPaths paths, Database database, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var manifest = new BackupManifest(CurrentFormat, Contracts.ProductVersion.Current, Database.SchemaVersion, time.GetUtcNow());
+        using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        var entry = archive.CreateEntry(ManifestName);
+        using (var writer = entry.Open())
+        {
+            JsonSerializer.Serialize(writer, manifest);
+        }
+
+        var files = AddDatabase(archive, paths, database);
+        files += AddFolder(archive, paths.Home, "", cancellationToken);
+        return files;
+    }
+
+    private static int AddDatabase(ZipArchive archive, EnkiduPaths paths, Database database)
+    {
+        // A copy made inside the state folder, which only the owner can enter, since it holds every chat.
+        var scratch = Path.Combine(paths.StateDirectory, ScratchPrefix + Guid.NewGuid().ToString("N"));
+        OwnerOnlyDirectory.Create(scratch);
+        try
+        {
+            var copy = Path.Combine(scratch, "enkidu.db");
+            using (var source = database.Open())
+            using (var target = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = copy, Pooling = false }.ToString()))
+            {
+                target.Open();
+                source.BackupDatabase(target);
+                // A file of its own, which needs no -wal beside it once restored.
+                target.Execute("PRAGMA journal_mode = DELETE");
+            }
+
+            AddFile(archive, copy, DatabaseEntry);
+        }
+        finally
+        {
+            Directory.Delete(scratch, recursive: true);
+        }
+
+        return 1;
+    }
+
+    private static int AddFolder(ZipArchive archive, string folder, string relative, CancellationToken cancellationToken)
+    {
+        var files = 0;
+        foreach (var info in new DirectoryInfo(folder).EnumerateFileSystemInfos())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var name = relative.Length == 0 ? info.Name : $"{relative}/{info.Name}";
+            // A link may lead anywhere, such as out of the home folder, and is not followed.
+            if (IsKeptOut(name) || info.LinkTarget is not null)
+            {
+                continue;
+            }
+
+            if (info is DirectoryInfo directory)
+            {
+                archive.CreateEntry(name + "/");
+                files += AddFolder(archive, directory.FullName, name, cancellationToken);
+            }
+            else if (AddFile(archive, info.FullName, name))
+            {
+                files++;
+            }
+        }
+
+        return files;
+    }
+
+    private static bool IsKeptOut(string name) =>
+        name.Split('/') is ["state", var inside, ..] && (KeptOut.Contains(inside, StringComparer.OrdinalIgnoreCase)
+            || inside.StartsWith(ScratchPrefix, StringComparison.Ordinal));
+
+    // False for a file that went away since it was listed.
+    private static bool AddFile(ZipArchive archive, string path, string name)
+    {
+        FileStream source;
+        try
+        {
+            source = SharedFile.OpenRead(path);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+
+        using (source)
+        {
+            var entry = archive.CreateEntry(name, CompressionLevel.Optimal);
+            // The zip format starts in 1980.
+            entry.LastWriteTime = File.GetLastWriteTimeUtc(path) is var written && written.Year >= 1980 ? written : new DateTime(1980, 1, 1);
+            if (!OperatingSystem.IsWindows())
+            {
+                // So that a script is still one after it comes back.
+                entry.ExternalAttributes = (int)File.GetUnixFileMode(path) << 16;
+            }
+
+            using var target = entry.Open();
+            source.CopyTo(target);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Puts the contents of an archive in place of the home folder. Nothing is touched unless the archive is whole and not newer
+    /// than this enkidu, no service is using the folder, and the folder is empty or <paramref name="replace"/> is given, in which
+    /// case what is there is moved aside, never deleted.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is not an archive made by enkidu, or is unsafe or newer.</exception>
+    /// <exception cref="IOException">A service is using the home folder, or it holds data and was not to be replaced.</exception>
+    public static RestoreResult Restore(EnkiduPaths paths, string archivePath, bool replace, TimeProvider time)
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+        var manifest = ReadManifest(archive);
+        var entries = archive.Entries.Where(entry => entry.FullName != ManifestName).ToArray();
+        foreach (var entry in entries)
+        {
+            CheckName(entry.FullName);
+        }
+
+        var staging = $"{paths.Home.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}.restoring-{time.GetUtcNow():yyyyMMdd-HHmmss}";
+        var held = ServiceLock.TryAcquire(paths)
+            ?? throw new IOException($"A service is using {paths.Home}. Run `enkidu stop` first, then restore.");
+        bool holdsData;
+        using (held)
+        {
+            holdsData = Directory.EnumerateFiles(paths.Home, "*", SearchOption.AllDirectories)
+                .Any(file => !string.Equals(file, paths.LockFile, StringComparison.OrdinalIgnoreCase));
+            if (holdsData && !replace)
+            {
+                throw new IOException($"{paths.Home} already holds data. Add --replace to set it aside and restore into a fresh one.");
+            }
+
+            Extract(entries, staging);
+        }
+
+        string? setAside = null;
+        try
+        {
+            if (holdsData)
+            {
+                setAside = $"{paths.Home.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}-before-restore-{time.GetUtcNow():yyyyMMdd-HHmmss}";
+                Directory.Move(paths.Home, setAside);
+            }
+            else
+            {
+                Directory.Delete(paths.Home, recursive: true);
+            }
+
+            try
+            {
+                Directory.Move(staging, paths.Home);
+            }
+            catch
+            {
+                if (setAside is not null)
+                {
+                    Directory.Move(setAside, paths.Home);
+                }
+
+                throw;
+            }
+        }
+        catch
+        {
+            Directory.Delete(staging, recursive: true);
+            throw;
+        }
+
+        return new RestoreResult(manifest, entries.Count(entry => !entry.FullName.EndsWith('/')), setAside);
+    }
+
+    private static BackupManifest ReadManifest(ZipArchive archive)
+    {
+        BackupManifest? manifest = null;
+        try
+        {
+            if (archive.GetEntry(ManifestName) is { } entry)
+            {
+                using var reader = entry.Open();
+                manifest = JsonSerializer.Deserialize<BackupManifest>(reader);
+            }
+        }
+        catch (JsonException)
+        {
+        }
+
+        if (manifest is null || manifest.Format != CurrentFormat)
+        {
+            throw new InvalidDataException("This is not a backup made by `enkidu backup`, or it was made by a different version of the format.");
+        }
+
+        if (manifest.Schema > Database.SchemaVersion)
+        {
+            throw new InvalidDataException(
+                $"This backup was made by enkidu {manifest.Version} with database version {manifest.Schema}, but this enkidu supports up to {Database.SchemaVersion}. Update enkidu.");
+        }
+
+        return manifest;
+    }
+
+    // Only what stays inside the folder it is extracted to: a name that climbs out or names a drive would write anywhere.
+    private static void CheckName(string name)
+    {
+        var segments = name.TrimEnd('/').Split('/');
+        if (name.Length == 0 || name.Contains('\\') || name.Contains(':')
+            || segments.Any(segment => segment is "" or "." or ".."))
+        {
+            throw new InvalidDataException($"The backup holds a name that is not safe to extract: {name}");
+        }
+    }
+
+    private static void Extract(ZipArchiveEntry[] entries, string staging)
+    {
+        OwnerOnlyDirectory.Create(staging);
+        try
+        {
+            foreach (var entry in entries)
+            {
+                var destination = Path.GetFullPath(Path.Combine(staging, entry.FullName));
+                if (entry.FullName.EndsWith('/'))
+                {
+                    Directory.CreateDirectory(destination);
+                    continue;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                entry.ExtractToFile(destination, overwrite: false);
+                if (!OperatingSystem.IsWindows() && (entry.ExternalAttributes >> 16) is var mode and not 0)
+                {
+                    // Permission bits only, and always the owner's to read and write.
+                    File.SetUnixFileMode(destination, (UnixFileMode)(mode & 0x1FF) | UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                }
+            }
+        }
+        catch
+        {
+            Directory.Delete(staging, recursive: true);
+            throw;
+        }
+    }
+}

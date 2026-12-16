@@ -5,11 +5,17 @@ namespace Enkidu.Cli;
 /// <param name="ServiceEnvironment">Variables that make a service started from here serve this same install.</param>
 /// <param name="LogDirectory">Where the service writes its logs.</param>
 /// <param name="Remote">Another computer whose service is used in place of one on this computer; null for this one.</param>
+/// <param name="Restore">Puts a backup in place of this computer's home folder, as the executable does since the CLI reads no files; null where it cannot.</param>
 public sealed record Installation(
     Func<ServiceEndpoint> ReadEndpoint,
     IReadOnlyDictionary<string, string> ServiceEnvironment,
     string LogDirectory,
-    RemoteTarget? Remote = null);
+    RemoteTarget? Remote = null,
+    Func<string, bool, RestoreOutcome>? Restore = null);
+
+/// <summary>What a restore did.</summary>
+/// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
+public sealed record RestoreOutcome(string Home, int Files, string Version, DateTimeOffset CreatedAt, string? SetAside);
 
 /// <summary>A service on another computer, reached over ssh.</summary>
 /// <param name="Destination">What ssh is given to name the computer: a host, user@host, or a name from its config file.</param>

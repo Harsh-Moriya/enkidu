@@ -171,6 +171,16 @@ public sealed class TelegramTests : IDisposable
     }
 
     [Fact]
+    public async Task An_answer_that_is_not_the_bot_apis_is_a_failure_that_says_so()
+    {
+        _handler.Reply("<html>502 Bad Gateway</html>");
+
+        var failure = await Assert.ThrowsAsync<TelegramException>(() => _api.GetMeAsync(Cancellation));
+
+        Assert.Equal("The answer was not one of the Bot API's.", failure.Message);
+    }
+
+    [Fact]
     public async Task A_photo_is_downloaded_from_the_file_address_and_one_that_is_too_big_is_not()
     {
         _handler.Reply("""{"ok":true,"result":{"file_id":"l","file_path":"photos/a.jpg","file_size":3}}""");

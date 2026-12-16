@@ -173,7 +173,18 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(limit);
         using var response = await http.SendAsync(request, deadline.Token);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(deadline.Token));
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(deadline.Token));
+        }
+        catch (JsonException)
+        {
+            // A proxy or a gateway answering in the Bot API's place.
+            throw new TelegramException((int)response.StatusCode, "The answer was not one of the Bot API's.");
+        }
+
+        using var _ = document;
         var root = document.RootElement;
         if (root.TryGetProperty("ok", out var ok) && ok.GetBoolean())
         {

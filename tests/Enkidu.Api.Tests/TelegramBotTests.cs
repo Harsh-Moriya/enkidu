@@ -138,6 +138,47 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_different_bot_has_to_be_paired_again_and_the_same_one_keeps_its_pairing()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        await PutTokenAsync(StubTelegram.Token);
+        var same = await StatusAsync();
+        _telegram.AcceptedToken = "654321:TEST-token-of-the-other-stub_0123456789";
+        await PutTokenAsync(_telegram.AcceptedToken);
+        var other = await StatusAsync();
+        _telegram.Say(Me, "hello");
+        await Task.Delay(1200, Cancellation);
+
+        Assert.True(same.Paired);
+        Assert.False(other.Paired);
+        Assert.Single(_telegram.Sent(Me));
+    }
+
+    [Fact]
+    public async Task A_button_pressed_in_a_chat_that_is_not_paired_changes_nothing()
+    {
+        await StartAsync();
+        await PairAsync();
+        _telegram.Say(Me, "first");
+        await AnswerAsync("first", "One.");
+        var chat = Assert.Single((await ConversationsAsync()).Items);
+        _telegram.Say(Me, "/new");
+        await WaitForSentAsync(3);
+
+        _telegram.Tap(-77, 1, $"c:{chat.Id}");
+        await Task.Delay(1200, Cancellation);
+        _telegram.Say(Me, "second");
+        await AnswerAsync("second", "Two.");
+
+        Assert.Empty(_telegram.Sent(-77));
+        Assert.Equal(2, (await ConversationsAsync()).Items.Count);
+        var detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat.Id), Cancellation))!;
+        Assert.Equal(["first", "One."], detail.Messages.Select(message => message.Content));
+    }
+
+    [Fact]
     public async Task Removing_the_bot_forgets_the_token_the_pairing_and_the_chat()
     {
         await StartAsync();

@@ -22,7 +22,9 @@ public static class CliApp
     {
         try
         {
-            return await Commands(installation, serve).Parse(args).InvokeAsync(new InvocationConfiguration
+            var (remote, program) = (RemoteOption(), RemoteProgramOption());
+            installation = WithRemote(installation, remote, program, args);
+            return await Commands(installation, serve, remote, program).Parse(args).InvokeAsync(new InvocationConfiguration
             {
                 // Failures are reported below.
                 EnableDefaultExceptionHandler = false,
@@ -45,7 +47,48 @@ public static class CliApp
         }
     }
 
-    private static RootCommand Commands(Installation installation, Func<Task<int>> serve)
+    // The options are read before the commands are built, since what they name is what every command speaks to.
+    private static Installation WithRemote(Installation installation, Option<string?> remote, Option<string?> program, string[] args)
+    {
+        var chosen = new RootCommand { remote, program };
+        chosen.TreatUnmatchedTokensAsErrors = false;
+        var found = chosen.Parse(args);
+        // Left to the parse of the whole command line, which says what is wrong with them.
+        if (found.Errors.Count > 0)
+        {
+            return installation;
+        }
+
+        return found.GetValue(remote)?.Trim() is { Length: > 0 } destination
+            ? installation with { Remote = new RemoteTarget(destination, found.GetValue(program)?.Trim() is { Length: > 0 } name ? name : "enkidu") }
+            : installation;
+    }
+
+    private static Option<string?> RemoteOption() => new("--remote")
+    {
+        Description = "Use the service on another computer, reached over ssh: a host, user@host, or a name from your ssh config. "
+            + "Else the ENKIDU_REMOTE variable names it, and --remote \"\" brings it back to this computer.",
+        DefaultValueFactory = _ => Environment.GetEnvironmentVariable("ENKIDU_REMOTE"),
+        Recursive = true,
+    };
+
+    private static Option<string?> RemoteProgramOption() => new("--remote-program")
+    {
+        Description = "How to run enkidu on that computer when it is not on the path there: its full path. Else ENKIDU_REMOTE_PROGRAM names it.",
+        DefaultValueFactory = _ => Environment.GetEnvironmentVariable("ENKIDU_REMOTE_PROGRAM"),
+        Recursive = true,
+    };
+
+    // For the commands that set up or run on this computer, which have no meaning for another one.
+    private static void RefuseRemote(Installation installation, string command)
+    {
+        if (installation.Remote is { } remote)
+        {
+            throw new ServiceException($"`enkidu {command}` works on this computer only. Run it on {remote.Destination}, or leave out --remote.");
+        }
+    }
+
+    private static RootCommand Commands(Installation installation, Func<Task<int>> serve, Option<string?> remote, Option<string?> remoteProgram)
     {
         var chatResume = ResumeOption();
         var rootResume = ResumeOption();
@@ -71,7 +114,11 @@ public static class CliApp
         };
         chat.SetAction((result, _) => Chat(result, chatResume, chatModel, chatReasoning, chatAgent, chatSpace));
         var background = new Command("serve", "Run the service in the foreground.");
-        background.SetAction((_, _) => serve());
+        background.SetAction((_, _) =>
+        {
+            RefuseRemote(installation, "serve");
+            return serve();
+        });
         var stop = new Command("stop", "Stop the running service.");
         stop.SetAction((_, _) => StopAsync(installation));
         var status = new Command("status", "Show the running service, starting it if needed, and whether it confines what it runs.");
@@ -91,6 +138,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
+            remote, remoteProgram, RemoteCommand.Create(installation),
             chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
@@ -282,6 +330,7 @@ public static class CliApp
             "startup", "Start the service when you log in: through the Run key on Windows, or a systemd user unit on Linux. Off unless you turn it on.") { action };
         startup.SetAction((result, _) =>
         {
+            RefuseRemote(installation, "startup");
             var (exitCode, message) = (0, "");
             if (OperatingSystem.IsWindows())
             {
@@ -618,7 +667,8 @@ public static class CliApp
         return 0;
 
         Task ChatSessionAsync(ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
-            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent, space).RunAsync(CancellationToken.None);
+            new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent, space, installation.Remote is not null)
+                .RunAsync(CancellationToken.None);
     }
 
     // No id means the chat that was last active.
@@ -660,6 +710,11 @@ public static class CliApp
 
     private static async Task<int> StopAsync(Installation installation)
     {
+        if (installation.Remote is { } remote)
+        {
+            return await StopRemoteAsync(remote);
+        }
+
         using var service = new ServiceClient(installation.ReadEndpoint());
         if (await service.FindStatusAsync(CancellationToken.None) is not { } status)
         {
@@ -677,6 +732,42 @@ public static class CliApp
         }
 
         Console.WriteLine("The enkidu service has stopped.");
+        return 0;
+    }
+
+    // Its process is not here to wait for, so the wait is for it to stop answering.
+    private static async Task<int> StopRemoteAsync(RemoteTarget remote)
+    {
+        using var service = await RemoteConnection.ConnectAsync(remote, Console.Error, start: false, CancellationToken.None);
+        if (service is null)
+        {
+            Console.WriteLine($"The enkidu service on {remote.Destination} is not running.");
+            return 0;
+        }
+
+        try
+        {
+            await service.StopServiceAsync(CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is HttpRequestException
+            or OperationCanceledException { InnerException: TimeoutException })
+        {
+        }
+
+        using var deadline = new CancellationTokenSource(StopTimeout);
+        try
+        {
+            while (await service.FindStatusAsync(deadline.Token) is not null)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), deadline.Token);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw new ServiceException($"The service on {remote.Destination} did not stop.");
+        }
+
+        Console.WriteLine($"The enkidu service on {remote.Destination} has stopped.");
         return 0;
     }
 

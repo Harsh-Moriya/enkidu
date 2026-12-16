@@ -24,11 +24,14 @@ internal sealed class ServiceClient : IDisposable
     private readonly HttpClient _http;
     private readonly TimeSpan _reconnectFor;
     private readonly int? _processId;
+    private readonly IDisposable? _carrier;
 
     /// <param name="endpoint">The service to speak to.</param>
     /// <param name="reconnectFor">How long to keep trying to reopen a lost event stream.</param>
-    public ServiceClient(ServiceEndpoint endpoint, TimeSpan? reconnectFor = null)
+    /// <param name="carrier">What carries the connection, such as a tunnel, which lives as long as this client does.</param>
+    public ServiceClient(ServiceEndpoint endpoint, TimeSpan? reconnectFor = null, IDisposable? carrier = null)
     {
+        _carrier = carrier;
         // No proxy: the service is on this machine, and the token must not travel anywhere else.
         _http = new HttpClient(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = ConnectTimeout })
         {
@@ -257,6 +260,16 @@ internal sealed class ServiceClient : IDisposable
         using var response = await _http.GetAsync(ApiV1.Files + query, cancellationToken);
         await RequireFileAsync(response, cancellationToken);
         return (await response.Content.ReadFromJsonAsync(Json.AgentFileList, cancellationToken))!;
+    }
+
+    /// <summary>Saves what a file holds into <paramref name="destination"/>, which is replaced.</summary>
+    /// <exception cref="ServiceException">There is no such file, or it cannot be read.</exception>
+    public async Task DownloadFileAsync(Guid id, string destination, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.FileContentOf(id), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        await RequireFileAsync(response, cancellationToken);
+        await using var saved = File.Create(destination);
+        await response.Content.CopyToAsync(saved, cancellationToken);
     }
 
     /// <summary>Renames, moves or describes a file.</summary>
@@ -502,7 +515,11 @@ internal sealed class ServiceClient : IDisposable
         }
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        _carrier?.Dispose();
+    }
 
     private async Task<HttpResponseMessage?> TryOpenEventsAsync(Guid conversationId, long after, CancellationToken cancellationToken)
     {

@@ -12,5 +12,6 @@
     <Project Path="tests/Enkidu.EndToEnd.Tests/Enkidu.EndToEnd.Tests.csproj" />
     <Project Path="tests/Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
     <Project Path="tests/Enkidu.StubMcp/Enkidu.StubMcp.csproj" />
+    <Project Path="tests/Enkidu.StubSsh/Enkidu.StubSsh.csproj" />
   </Folder>
 </Solution>

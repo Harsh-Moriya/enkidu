@@ -168,6 +168,42 @@ public sealed class FileCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_file_on_another_computer_is_opened_from_a_copy_made_here()
+    {
+        var original = Put("files/notes.txt", "kept over there");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var found = (await service.ListFilesAsync(Cancellation)).Items.Single();
+
+        var said = await FileCommands.OpenAsync(service, found, remote: true, _opened.Add);
+
+        var copy = Assert.Single(_opened);
+        try
+        {
+            Assert.NotEqual(original, copy);
+            Assert.Equal("notes.txt", Path.GetFileName(copy));
+            Assert.Equal("kept over there", System.IO.File.ReadAllText(copy));
+            Assert.Equal($"Opened a copy of files/notes.txt at {copy}. Changes to it do not go back.", said);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(copy)!, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task A_program_on_another_computer_is_not_copied_here_to_be_opened()
+    {
+        Put("files/run.bat", "echo hi");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var found = (await service.ListFilesAsync(Cancellation)).Items.Single();
+
+        var refused = await Assert.ThrowsAsync<ServiceException>(() => FileCommands.OpenAsync(service, found, remote: true, _opened.Add));
+
+        Assert.Contains("opening it would run it", refused.Message);
+        Assert.Empty(_opened);
+    }
+
+    [Fact]
     public async Task A_program_a_missing_file_and_a_removed_file_are_not_opened()
     {
         Put("files/run.bat", "echo hi");

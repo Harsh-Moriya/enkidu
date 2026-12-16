@@ -437,6 +437,25 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_with_a_service_on_another_computer_says_nothing_of_this_computers_folders()
+    {
+        _model.Answer("hello", "Hi.");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var elsewhere = Path.Combine(Path.GetDirectoryName(_host.Paths.Home)!, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var earlier = await service.CreateConversationAsync(elsewhere, _deadline.Token);
+
+        await ChatAsync(_host.Service.Address, "hello\n", remote: true);
+        await ChatAsync(_host.Service.Address, "", resume: earlier.Id, remote: true);
+
+        // The service picks the folder, which is not the one this computer was in.
+        var started = await SummaryOfAsync(ConversationWith("hello"));
+        Assert.NotEqual(_host.Paths.Home, started.WorkingDirectory);
+        Assert.Contains("Resuming: an empty chat\n", _screen.Text);
+        Assert.DoesNotContain("not here", _screen.Text);
+    }
+
+    [Fact]
     public async Task Resume_lists_recent_chats_and_switches_to_one_by_the_end_of_its_id_and_reports_one_it_cannot_find()
     {
         _model.Answer("soup", "Pumpkin.");
@@ -820,11 +839,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         ChatChoice? choice = null,
         ChooseEntry? choose = null,
         AgentInfo? agent = null,
-        SpaceInfo? space = null)
+        SpaceInfo? space = null,
+        bool remote = false)
     {
         var screen = new ChatScreen(_screen, colors);
         var input = new StringReader(typed);
-        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose, agent, space);
+        await ChatAsync(address, ChatInput.Lines(input, screen), screen, ChatInput.Answers(input, screen), resume, choice, choose, agent, space, remote);
     }
 
     private async Task ChatAsync(
@@ -836,11 +856,12 @@ public sealed class ChatSessionTests : IAsyncLifetime
         ChatChoice? choice = null,
         ChooseEntry? choose = null,
         AgentInfo? agent = null,
-        SpaceInfo? space = null)
+        SpaceInfo? space = null,
+        bool remote = false)
     {
         using var service = new ServiceClient(new ServiceEndpoint(address, _host.Token));
         Directory.CreateDirectory(_host.Paths.Home);
-        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose, agent, space).RunAsync(_deadline.Token);
+        await new ChatSession(service, _host.Paths.Home, read, answer ?? NoQuestions, screen, resume, choice, choose, agent, space, remote).RunAsync(_deadline.Token);
     }
 
     [Fact]

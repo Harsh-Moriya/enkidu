@@ -14,6 +14,12 @@ internal static class BackgroundService
     public static async Task<ServiceClient> ConnectAsync(
         Installation installation, TextWriter notices, CancellationToken cancellationToken)
     {
+        if (installation.Remote is { } remote)
+        {
+            return await RemoteConnection.ConnectAsync(remote, notices, start: true, cancellationToken)
+                ?? throw new ServiceException($"The service on {remote.Destination} did not answer.");
+        }
+
         var configured = installation.ReadEndpoint();
         if (await TryConnectAsync(configured, notices, cancellationToken) is { } running)
         {
@@ -87,22 +93,39 @@ internal static class BackgroundService
             return null;
         }
 
+        try
+        {
+            await CheckVersionAsync(status, notices, destination: null);
+        }
+        catch (ServiceException)
+        {
+            client.Dispose();
+            throw;
+        }
+
+        return client;
+    }
+
+    /// <summary>Refuses a service this program cannot speak to, and says when it is another build.</summary>
+    /// <param name="destination">The computer the service is on; null for this one.</param>
+    public static async Task CheckVersionAsync(ServiceStatus status, TextWriter notices, string? destination)
+    {
         // A service outlives the program that started it, so it may be older or newer than this one.
         if (status.ApiVersion != ApiV1.Version)
         {
-            client.Dispose();
+            var remedy = destination is null
+                ? "Run `enkidu stop`, then try again."
+                : $"Install the same enkidu on {destination}, then run `enkidu --remote {destination} stop` and try again.";
             throw new ServiceException(
-                $"The running service speaks version {status.ApiVersion} of the API and this enkidu version {ApiV1.Version}. "
-                + "Run `enkidu stop`, then try again.");
+                $"The running service speaks version {status.ApiVersion} of the API and this enkidu version {ApiV1.Version}. {remedy}");
         }
 
         if (status.Version != ProductVersion.Current)
         {
+            var stop = destination is null ? "enkidu stop" : $"enkidu --remote {destination} stop";
             await notices.WriteLineAsync(
-                $"The running service is enkidu {status.Version} and this is {ProductVersion.Current}. Run `enkidu stop` to switch.");
+                $"The running service is enkidu {status.Version} and this is {ProductVersion.Current}. Run `{stop}` to switch.");
         }
-
-        return client;
     }
 
     private static Process Start(IReadOnlyDictionary<string, string> environment)
@@ -140,7 +163,7 @@ internal static class BackgroundService
 
     // Windows hands a child every inheritable handle, redirected or not. If this command's output is a pipe,
     // a service holding on to it would keep whoever reads the pipe waiting until the service exits.
-    private static void KeepStandardHandlesFromChildren()
+    internal static void KeepStandardHandlesFromChildren()
     {
         const uint Inherit = 1;
         foreach (var standardHandle in (int[])[-10, -11, -12])

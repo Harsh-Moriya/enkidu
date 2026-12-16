@@ -139,7 +139,7 @@ public static class CliApp
         var root = new RootCommand("A personal agent you run yourself.")
         {
             remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput),
-            chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
+            chat, Chats(installation), Models(installation), Providers(installation), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -258,16 +258,14 @@ public static class CliApp
 
             return 0;
         });
-        ProviderCommands.Add(
-            providers,
-            installation,
-            OpenOutput,
-            new ProviderTerminal(
-                ProviderCommands.ReadPiped(Console.OpenStandardInput()),
-                Console.IsInputRedirected ? null : () => Console.ReadKey(intercept: true),
-                Console.ReadLine));
+        ProviderCommands.Add(providers, installation, OpenOutput, Terminal());
         return providers;
     }
+
+    private static ProviderTerminal Terminal() => new(
+        ProviderCommands.ReadPiped(Console.OpenStandardInput()),
+        Console.IsInputRedirected ? null : () => Console.ReadKey(intercept: true),
+        Console.ReadLine);
 
     private static Command Mcp(Installation installation)
     {

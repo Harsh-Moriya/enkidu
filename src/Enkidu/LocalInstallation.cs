@@ -1,6 +1,7 @@
 using Enkidu.Cli;
 using Enkidu.Client;
 using Enkidu.Core;
+using Enkidu.Core.Backup;
 
 namespace Enkidu;
 
@@ -18,7 +19,13 @@ internal static class LocalInstallation
                 [EnkiduPaths.HomeVariable] = paths.Home,
                 [EnkiduPaths.ConfigDirectoryVariable] = paths.ConfigDirectory,
             },
-            paths.LogDirectory);
+            paths.LogDirectory,
+            Restore: (archive, replace) =>
+            {
+                var restored = HomeBackup.Restore(paths, archive, replace, TimeProvider.System);
+                return new RestoreOutcome(
+                    paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside);
+            });
     }
 
     private static ServiceEndpoint ReadEndpoint(EnkiduPaths paths, Func<string, string?> environment)

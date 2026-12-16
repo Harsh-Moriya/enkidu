@@ -80,7 +80,7 @@ public static class CliApp
     };
 
     // For the commands that set up or run on this computer, which have no meaning for another one.
-    private static void RefuseRemote(Installation installation, string command)
+    internal static void RefuseRemote(Installation installation, string command)
     {
         if (installation.Remote is { } remote)
         {
@@ -138,7 +138,7 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            remote, remoteProgram, RemoteCommand.Create(installation),
+            remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput),
             chat, Chats(installation), Models(installation), Providers(installation), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };

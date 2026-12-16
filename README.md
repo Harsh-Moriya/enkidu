@@ -1224,6 +1224,42 @@ A few things differ, because the service is not on your computer:
 
 If the ssh connection drops while a chat is open, the chat says that it lost the connection. The service goes on with what it was doing, and `--resume` brings the chat back.
 
+## Backup and restore
+
+```
+enkidu backup                       Save enkidu-backup-<date>-<time>.zip in the folder you are in
+enkidu backup --output ~/backups    Or in that folder, or under that file name
+enkidu restore <file.zip>           Put a backup in place of this computer's home folder
+enkidu restore <file.zip> --replace Set the home folder that is there aside first
+```
+
+A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settings, `ENKIDU.md` and `USER.md`, agents, spaces, skills, tools, knowledge, tasks, the files agents made and the images sent in chats, and the database with every chat and the usage, as one consistent copy made while the service goes on. It holds `backup.json` too, which says which enkidu made it and with which version of the database.
+
+What it leaves out:
+
+- **Keys.** The API keys and the service's token live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup. After a restore on another computer, store the keys again with `enkidu providers add`; a new token is made when the service first starts.
+- What only a running service needs: its logs, its lock and record, and the state of the `claude` program.
+- Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it.
+
+A zip is not encrypted, and holds your chats and files, so keep it as private as they are.
+
+`enkidu backup` saves the file where you run it, so with `--remote` the server's home folder is saved on your computer:
+
+```
+enkidu --remote enkidu@server backup --output ~/backups
+```
+
+`restore` works on this computer only, and only while no service is using the home folder, so run `enkidu stop` first. It checks the whole of the file before it changes anything: a file that is not a backup, one made by a newer enkidu than this, and one with names that would reach outside the home folder are refused. If the home folder already holds data, it stops and says so; with `--replace` that folder is moved beside it to `<home>-before-restore-<date>-<time>`, and is never deleted by enkidu. The next enkidu command starts the service on the restored home.
+
+To move to a new server: back up, copy the file there, and restore on the server as its enkidu user.
+
+```
+enkidu backup --output ~/backups
+scp ~/backups/enkidu-backup-20261216-093005.zip enkidu@server:
+ssh enkidu@server '~/enkidu/enkidu stop; ~/enkidu/enkidu restore ~/enkidu-backup-20261216-093005.zip --replace'
+ssh enkidu@server '~/enkidu/enkidu providers add openrouter'
+```
+
 ## Run the service in the foreground
 
 ```
@@ -1298,6 +1334,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 |---|---|
 | `GET /v1/status` | `200` with the version, API version, process id and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
+| `GET /v1/backup` | `200` with a zip of the home folder, streamed as `application/zip` under a name such as `enkidu-backup-20261216-093005.zip`. See [Backup and restore](#backup-and-restore) |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's `working_folder`, else its files folder (made when needed), and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
 | `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason. Query: `spaceId` |

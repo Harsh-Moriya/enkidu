@@ -89,24 +89,7 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
                 writer.WriteString("text", text);
                 if (buttons is not null)
                 {
-                    writer.WriteStartObject("reply_markup");
-                    writer.WriteStartArray("inline_keyboard");
-                    foreach (var row in buttons)
-                    {
-                        writer.WriteStartArray();
-                        foreach (var button in row)
-                        {
-                            writer.WriteStartObject();
-                            writer.WriteString("text", button.Text);
-                            writer.WriteString("callback_data", button.Data);
-                            writer.WriteEndObject();
-                        }
-
-                        writer.WriteEndArray();
-                    }
-
-                    writer.WriteEndArray();
-                    writer.WriteEndObject();
+                    WriteKeyboard(writer, buttons);
                 }
             },
             CallLimit,
@@ -126,8 +109,32 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
         cancellationToken);
 
     /// <summary>Tells Telegram a button was seen, which stops the spinner on it.</summary>
-    public async Task AnswerCallbackAsync(string callbackId, CancellationToken cancellationToken) => await CallAsync(
-        "answerCallbackQuery", writer => writer.WriteString("callback_query_id", callbackId), CallLimit, cancellationToken);
+    /// <param name="text">A few words shown briefly to the person who pressed it.</param>
+    public async Task AnswerCallbackAsync(string callbackId, CancellationToken cancellationToken, string? text = null) => await CallAsync(
+        "answerCallbackQuery",
+        writer =>
+        {
+            writer.WriteString("callback_query_id", callbackId);
+            if (text is not null)
+            {
+                writer.WriteString("text", text);
+            }
+        },
+        CallLimit,
+        cancellationToken);
+
+    /// <summary>Puts other buttons under a message, or none, and leaves its text as it is.</summary>
+    public async Task EditButtonsAsync(
+        long chatId, long messageId, IReadOnlyList<IReadOnlyList<TelegramButton>> buttons, CancellationToken cancellationToken) => await CallAsync(
+        "editMessageReplyMarkup",
+        writer =>
+        {
+            writer.WriteNumber("chat_id", chatId);
+            writer.WriteNumber("message_id", messageId);
+            WriteKeyboard(writer, buttons);
+        },
+        CallLimit,
+        cancellationToken);
 
     /// <summary>Downloads a file a person sent, or null when it is more than <see cref="FileLimit"/> bytes.</summary>
     public async Task<byte[]?> DownloadAsync(string fileId, CancellationToken cancellationToken)
@@ -148,6 +155,28 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
         }
 
         return await response.Content.ReadAsByteArrayAsync(deadline.Token);
+    }
+
+    private static void WriteKeyboard(Utf8JsonWriter writer, IReadOnlyList<IReadOnlyList<TelegramButton>> buttons)
+    {
+        writer.WriteStartObject("reply_markup");
+        writer.WriteStartArray("inline_keyboard");
+        foreach (var row in buttons)
+        {
+            writer.WriteStartArray();
+            foreach (var button in row)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("text", button.Text);
+                writer.WriteString("callback_data", button.Data);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
     }
 
     // Written out, as a relative address that starts with "bot123:" would be read as one with a scheme.

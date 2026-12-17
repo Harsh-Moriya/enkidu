@@ -76,6 +76,7 @@ public sealed class TelegramTests : IDisposable
 
         Assert.Equal([(43L, 7L), (43L, 9L)], telegram.MessagesOfApproval(question).Order());
         Assert.Empty(telegram.MessagesOfApproval(Guid.NewGuid()));
+        Assert.Equal((question, null, null), (telegram.ApprovalOf(43, 7), telegram.ApprovalOf(43, 8), telegram.ApprovalOf(43, 99)));
         Assert.False(telegram.IsDriven(chat));
         Assert.False(telegram.IsDriven(other));
         telegram.Remember(43, 10, chat, "sent");

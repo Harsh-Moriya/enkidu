@@ -519,6 +519,76 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_question_from_a_task_run_is_put_in_words_and_a_reply_to_it_is_the_answer_and_not_a_message_to_a_chat()
+    {
+        var model = Asking();
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        _telegram.Say(Me, "  Friday  ", replyTo: question.Id);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task plan is done.", StringComparison.Ordinal))));
+        var run = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("plan"), Cancellation))!.Items.Single();
+        var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(run.ConversationId!.Value), Cancellation))!;
+
+        Assert.StartsWith("Task plan asks you:\n\nWhich day do we deploy?\n\nReply to this message to answer.\n\nIt goes unanswered if nobody answers by ", question.Text);
+        Assert.Equal(["Leave unanswered"], ButtonsOf(question).Select(button => button.Text));
+        Assert.Equal(["Answered"], await EditedToAsync(question.Id));
+        Assert.Contains("The user answered: Friday", model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+        Assert.DoesNotContain(chat.Messages, message => message is { Role: MessageRoles.User, Content: "Friday" });
+    }
+
+    [Fact]
+    public async Task A_question_can_be_left_unanswered_with_its_button_and_one_nobody_answers_is_marked_as_over()
+    {
+        var model = Asking();
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+        WriteTask("late", "title: Late\nhold_hours: 0.0006");
+
+        _telegram.Say(Me, "/run plan");
+        var skipped = await AskedAsync();
+        _telegram.Tap(Me, skipped.Id, ButtonsOf(skipped)[0].Data);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task plan is done.", StringComparison.Ordinal))));
+        _telegram.Say(Me, "/run late");
+        var late = await AskedAsync(index: 1);
+
+        Assert.Equal(["Left unanswered"], await EditedToAsync(skipped.Id));
+        Assert.Contains("The user chose not to answer.", model.Requests.First(request => request.Messages.Any(message => message.Role == MessageRoles.Tool)).Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+        Assert.Equal(["Nobody answered in time"], await EditedToAsync(late.Id));
+    }
+
+    [Fact]
+    public async Task A_reply_that_is_too_long_is_refused_and_one_to_a_question_that_is_over_goes_to_its_chat()
+    {
+        var model = Asking();
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        _telegram.Say(Me, new string('x', ApprovalAnswers.LongestReply + 1), replyTo: question.Id);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Any(text => text.StartsWith("That is too long to send as an answer", StringComparison.Ordinal))));
+        var still = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single();
+        using var answered = await _host.Client.PostAsJsonAsync(
+            ApiV1.Approval(still.ConversationId, still.ApprovalId), new AnswerApprovalRequest(ApprovalAnswers.Reply, "Friday"), Cancellation);
+        Assert.Equal(["Answered"], await EditedToAsync(question.Id));
+        _telegram.Say(Me, "and one more thing", replyTo: question.Id);
+        var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(still.ConversationId), Cancellation))!;
+        while (!chat.Messages.Any(message => message is { Role: MessageRoles.User, Content: "and one more thing" }))
+        {
+            await Task.Delay(50, Cancellation);
+            chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(still.ConversationId), Cancellation))!;
+        }
+
+        Assert.Contains(chat.Messages, message => message is { Role: MessageRoles.User, Content: "and one more thing" });
+    }
+
+    [Fact]
     public async Task A_run_that_ended_while_the_bot_was_not_listening_is_reported_once_when_it_listens_again()
     {
         await StartAsync(model: new ListedModel(ListedModel.Says("All done.")));
@@ -616,6 +686,29 @@ public sealed class TelegramBotTests : IAsyncLifetime
             .. extra is null ? [] : new[] { extra },
         ];
         return new ListedModel(replies);
+    }
+
+    // A model that asks which day the deploy is, and then says it has understood.
+    private ListedModel Asking() => new(
+        [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+        ListedModel.Says("Understood."),
+        [ListedModel.Calls("2", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+        ListedModel.Says("Understood."));
+
+    private void WriteTask(string name, string front)
+    {
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), $"{name}.md"), $"---\nname: {name}\n{front}\n---\nPlan the deploy.");
+    }
+
+    // The question in words that the bot put, counting from the first.
+    private async Task<StubTelegram.Outgoing> AskedAsync(int index = 0)
+    {
+        List<StubTelegram.Outgoing> Asked() =>
+            [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.Contains(" asks you:", StringComparison.Ordinal))];
+
+        Assert.True(await _telegram.UntilAsync(() => Asked().Count > index));
+        return Asked()[index];
     }
 
     // The question the bot put, counting from the first.

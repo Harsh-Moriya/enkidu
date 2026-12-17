@@ -45,6 +45,52 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         Assert.Contains("use the ask_user tool: the run waits up to 2 hours", model.Requests.First().Messages.First(message => message.Role == MessageRoles.User).Content);
     }
 
+    [Theory]
+    [InlineData("hold_hours: 1", "up to 1 hour for")]
+    [InlineData("hold_hours: 0.5", "up to 0.5 hours for")]
+    [InlineData("hold_hours: 36", "up to 36 hours for")]
+    [InlineData("cap_usd: 5", "up to 12 hours for")]
+    public async Task The_run_is_told_how_long_it_waits_for_an_answer(string front, string said)
+    {
+        var model = Asks();
+        await _host.StartAsync(model);
+        Write("plan", $"title: Plan\n{front}");
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        await WaitingAsync();
+
+        Assert.Contains(said, model.Requests.First().Messages.First(message => message.Role == MessageRoles.User).Content);
+    }
+
+    [Fact]
+    public async Task Questions_that_are_not_answered_are_counted_in_the_reason_with_the_calls_that_were_not()
+    {
+        await _host.StartAsync(Asks(times: 2));
+        Write("plan", "title: Plan\nhold_hours: 0.0006");
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        var run = await EndedRunAsync("plan");
+
+        Assert.Equal("2 questions went unanswered, as nobody answered in time.", run.Reason);
+    }
+
+    [Fact]
+    public async Task A_question_that_runs_out_of_time_is_settled_in_the_notices_as_a_question_that_expired()
+    {
+        await _host.StartAsync(Asks());
+        Write("plan", "title: Plan\nhold_hours: 0.0006");
+        using var notices = await NoticeStream.OpenAsync(_host);
+        await notices.NextAsync();
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        var asked = await notices.NextAsync();
+        var settled = await notices.NextAsync();
+
+        Assert.Equal(
+            (NoticeTypes.ApprovalResolved, asked.Question!.ApprovalId, ApprovalStatuses.Expired, PendingKinds.Question),
+            (settled.Type, settled.ApprovalId, settled.Outcome, settled.Kind));
+    }
+
     [Fact]
     public async Task A_question_can_be_left_without_an_answer_and_the_agent_is_told_so()
     {
@@ -212,9 +258,12 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         Assert.Contains(model.Requests.First().Tools, tool => tool.Name == ApprovalTools.AskUser);
     }
 
-    private static ListedModel Asks() => new(
-        [ListedModel.Calls("1", ApprovalTools.AskUser, JsonSerializer.Serialize(new { question = Question })), new ReplyEnd("tool_calls", null)],
-        ListedModel.Says("Understood."));
+    private static ListedModel Asks(int times = 1) => new(
+        [
+            .. Enumerable.Range(1, times).Select(index => (ModelOutput[])
+                [ListedModel.Calls(index.ToString(), ApprovalTools.AskUser, JsonSerializer.Serialize(new { question = Question })), new ReplyEnd("tool_calls", null)]),
+            ListedModel.Says("Understood."),
+        ]);
 
     private static string ToldToModel(ListedModel model) =>
         model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content;

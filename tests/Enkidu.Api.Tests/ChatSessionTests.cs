@@ -535,6 +535,29 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.DoesNotContain("could not be sent", _screen.Text);
     }
 
+    [Fact]
+    public async Task An_answer_too_long_to_send_is_not_sent_and_the_next_line_is()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Understood."));
+        await _host.StartAsync(model);
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        System.IO.File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "plan.md"), "---\nname: plan\ntitle: Plan\n---\nPlan the deploy.");
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, _deadline.Token);
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        PendingApproval waiting;
+        while ((waiting = (await service.ListPendingApprovalsAsync(_deadline.Token)).Items.FirstOrDefault()!) is null)
+        {
+            await Task.Delay(20, _deadline.Token);
+        }
+
+        await ChatAsync(_host.Service.Address, $"{new string('x', ApprovalAnswers.LongestReply + 1)}\nok\n", resume: waiting.ConversationId);
+
+        Assert.Contains("The user answered: ok", model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+        Assert.DoesNotContain("could not be sent", _screen.Text);
+    }
+
     [Theory]
     [InlineData(false, "(Answered from elsewhere.)")]
     [InlineData(true, "(Left unanswered from elsewhere.)")]

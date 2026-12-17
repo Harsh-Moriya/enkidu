@@ -562,6 +562,26 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_reply_to_the_message_of_a_call_that_waits_for_approval_is_not_an_answer_and_goes_to_its_chat()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        _telegram.Say(Me, "read my notes");
+        var question = await QuestionAsync();
+        var chat = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single().ConversationId;
+
+        _telegram.Say(Me, "yes please", replyTo: question.Id);
+        ConversationDetail detail;
+        while (!(detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation))!).Messages.Any(message => message is { Role: MessageRoles.User, Content: "yes please" }))
+        {
+            await Task.Delay(50, Cancellation);
+        }
+
+        Assert.DoesNotContain(_telegram.Sent(Me), text => text.StartsWith("That question was answered already", StringComparison.Ordinal));
+        Assert.Single((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items);
+    }
+
+    [Fact]
     public async Task A_reply_that_is_too_long_is_refused_and_one_to_a_question_that_is_over_goes_to_its_chat()
     {
         var model = Asking();

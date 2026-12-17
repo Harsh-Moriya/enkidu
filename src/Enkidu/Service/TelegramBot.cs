@@ -707,8 +707,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     // Takes the words as the answer to the question, if it is still waiting for one. Says whether they were taken for it.
     private async Task<bool> AnswerQuestionAsync(long chat, Guid approvalId, string text, CancellationToken stopping)
     {
-        if (text.Length == 0
-            || (await Client().ListPendingApprovalsAsync(stopping)).Items.FirstOrDefault(waiting => waiting.ApprovalId == approvalId && waiting.Kind == PendingKinds.Question) is not { } question)
+        if ((await Client().ListPendingApprovalsAsync(stopping)).Items.FirstOrDefault(waiting => waiting.ApprovalId == approvalId && waiting.Kind == PendingKinds.Question) is not { } question)
         {
             return false;
         }

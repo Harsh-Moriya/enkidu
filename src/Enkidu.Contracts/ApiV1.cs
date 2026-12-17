@@ -118,6 +118,12 @@ public static class ApiV1
     /// <summary>GET with <c>?pending</c>: the questions about calls that are waiting for an answer, in every chat.</summary>
     public const string Approvals = "/v1/approvals";
 
+    /// <summary>GET with <c>?endedAfter=</c> a time: the runs of every task that ended after it, oldest first.</summary>
+    public const string Runs = "/v1/runs";
+
+    /// <summary>GET: a stream of server-sent notices about what happens anywhere in the service, which are not stored.</summary>
+    public const string Notices = "/v1/notices";
+
     /// <summary>POST: releases a task. It starts at once if it has no time.</summary>
     public static string ReleaseTask(string name) => $"{Task(name)}/release";
 

@@ -14,6 +14,21 @@ public sealed class EventLog(Database database, TimeProvider time)
     private readonly Dictionary<Guid, List<Channel<ConversationEvent>>> _followers = [];
     private bool _closed;
 
+    /// <summary>Told of each event as it is stored, in order of its number. It must return quickly: the log is locked while it runs.</summary>
+    public event Action<ConversationEvent>? Appended;
+
+    /// <summary>Told that the last follower of a conversation left. It must return quickly: the log is locked while it runs.</summary>
+    public event Action<Guid>? Unwatched;
+
+    /// <summary>How many followers a conversation has now.</summary>
+    public int Followers(Guid conversationId)
+    {
+        lock (_gate)
+        {
+            return _followers.TryGetValue(conversationId, out var followers) ? followers.Count : 0;
+        }
+    }
+
     /// <summary>The stored events numbered above <paramref name="after"/>, in order.</summary>
     public IReadOnlyList<ConversationEvent> Read(Guid conversationId, long after)
     {
@@ -91,6 +106,8 @@ public sealed class EventLog(Database database, TimeProvider time)
                 {
                     follower.Writer.TryWrite(appended);
                 }
+
+                Appended?.Invoke(appended);
             }
 
             return result;
@@ -132,6 +149,10 @@ public sealed class EventLog(Database database, TimeProvider time)
             if (_followers.TryGetValue(conversationId, out var followers) && followers.Remove(channel) && followers.Count == 0)
             {
                 _followers.Remove(conversationId);
+                if (!_closed)
+                {
+                    Unwatched?.Invoke(conversationId);
+                }
             }
         }
     }

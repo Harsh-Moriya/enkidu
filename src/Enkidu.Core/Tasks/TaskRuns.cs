@@ -22,6 +22,7 @@ namespace Enkidu.Core.Tasks;
 /// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
 /// <param name="job">Does the tasks that the claude program is to do; null where it cannot be had.</param>
+/// <param name="ended">Told of each run when it ends, with the run's id, for whoever reports how the run went.</param>
 /// <param name="knowsPrice">Says by model id whether what a call of it costs is known, as no limit can be kept otherwise; every price is known when null.</param>
 public sealed class TaskRuns(
     EnkiduPaths paths,
@@ -34,7 +35,8 @@ public sealed class TaskRuns(
     Action<Guid, Exception> failed,
     ClaudeCodeJob? job = null,
     Func<string, bool>? knowsPrice = null,
-    FileCatalog? files = null)
+    FileCatalog? files = null,
+    Action<Guid>? ended = null)
 {
     /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
     internal const int MostAtOnce = 2;
@@ -49,6 +51,32 @@ public sealed class TaskRuns(
 
     // Runs that a limit stopped, with the reason, until their turn is seen to have ended.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> _limited = new();
+
+    /// <summary>The run, with its task's name and the files it made; null when there is no such run or its task is gone.</summary>
+    public TaskRunReport? Report(Guid runId) => store.Run(runId) is { } found ? Name(found) : null;
+
+    /// <summary>The runs that ended after a time, oldest first, whose tasks still exist.</summary>
+    public IReadOnlyList<TaskRunReport> ReportsEndedAfter(DateTimeOffset after)
+    {
+        var names = Names();
+        return [.. store.RunsEndedAfter(after).Select(found => Name(found, names)).OfType<TaskRunReport>()];
+    }
+
+    private TaskRunReport? Name((Guid TaskId, TaskRunInfo Run) found, Dictionary<Guid, string>? names = null) =>
+        (names ?? Names()).TryGetValue(found.TaskId, out var task)
+            ? new TaskRunReport(task, found.Run with { Files = files?.PathsOfRun(found.Run.Id) })
+            : null;
+
+    private Dictionary<Guid, string> Names() => TaskLibrary.ScanAll(paths).Tasks.ToDictionary(task => task.Id, task => task.QualifiedName);
+
+    // Records how a run ended, and tells whoever listens, once, as a run that ended already stays as it was.
+    private void End(Guid runId, Guid taskId, string status, string? reason, string? taskStatus)
+    {
+        if (store.EndRun(runId, taskId, status, reason, taskStatus))
+        {
+            ended?.Invoke(runId);
+        }
+    }
 
     /// <summary>Finds a task by its name, <c>space:name</c> for a task of a space.</summary>
     /// <exception cref="TeamException">There is no such task.</exception>
@@ -296,7 +324,7 @@ public sealed class TaskRuns(
         }
         catch (OperationCanceledException)
         {
-            store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", AfterFailure(task));
+            End(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", AfterFailure(task));
             return;
         }
 
@@ -307,7 +335,7 @@ public sealed class TaskRuns(
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             failed(runId, exception);
-            store.EndRun(runId, task.Id, TaskRunStatuses.Failed, "The run could not be carried out.", AfterFailure(task));
+            End(runId, task.Id, TaskRunStatuses.Failed, "The run could not be carried out.", AfterFailure(task));
         }
         finally
         {
@@ -320,14 +348,14 @@ public sealed class TaskRuns(
         // A limit reached today leaves the run unmade, and a one-off task goes back to held to be released when the day is new.
         if (DayLimit("so this run was not started") is { } reached)
         {
-            store.EndRun(runId, task.Id, TaskRunStatuses.Skipped, reached, AfterFailure(task));
+            End(runId, task.Id, TaskRunStatuses.Skipped, reached, AfterFailure(task));
             return;
         }
 
         var begun = Begin(task, out var conversationId, out var turnId);
         if (begun is not null)
         {
-            store.EndRun(runId, task.Id, TaskRunStatuses.Failed, begun, AfterFailure(task));
+            End(runId, task.Id, TaskRunStatuses.Failed, begun, AfterFailure(task));
             return;
         }
 
@@ -349,7 +377,7 @@ public sealed class TaskRuns(
             case TurnStatuses.Completed:
                 // The agent finished, but may have gone without a call that nobody answered a question about.
                 var unanswered = conversations.ExpiredApprovalsUnder(conversationId);
-                store.EndRun(
+                End(
                     runId,
                     task.Id,
                     TaskRunStatuses.Completed,
@@ -359,10 +387,10 @@ public sealed class TaskRuns(
                     task.IsRecurring ? null : TaskStatuses.Done);
                 break;
             case TurnStatuses.Failed when _limited.TryRemove(runId, out var limit):
-                store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, limit, AfterFailure(task));
+                End(runId, task.Id, TaskRunStatuses.Stopped, limit, AfterFailure(task));
                 break;
             case TurnStatuses.Failed:
-                store.EndRun(runId, task.Id, TaskRunStatuses.Failed, error ?? "The agent could not finish.", AfterFailure(task));
+                End(runId, task.Id, TaskRunStatuses.Failed, error ?? "The agent could not finish.", AfterFailure(task));
                 break;
             default:
                 // Still waiting means the service is stopping, and it must not be answered once it is running again.
@@ -371,7 +399,7 @@ public sealed class TaskRuns(
                     await turns.CancelAsync(conversationId, turnId);
                 }
 
-                store.EndRun(runId, task.Id, TaskRunStatuses.Stopped, error ?? "It was stopped before it finished.", AfterFailure(task));
+                End(runId, task.Id, TaskRunStatuses.Stopped, error ?? "It was stopped before it finished.", AfterFailure(task));
                 break;
         }
 

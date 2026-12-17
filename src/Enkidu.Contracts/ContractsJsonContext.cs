@@ -47,6 +47,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(TaskActionResult))]
 [JsonSerializable(typeof(TaskRunList))]
 [JsonSerializable(typeof(PendingApprovalList))]
+[JsonSerializable(typeof(Notice))]
+[JsonSerializable(typeof(TaskRunReportList))]
 [JsonSerializable(typeof(DefinitionResult))]
 [JsonSerializable(typeof(UsageReport))]
 [JsonSerializable(typeof(ContextCompactedData))]

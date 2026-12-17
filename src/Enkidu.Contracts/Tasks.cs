@@ -159,6 +159,8 @@ public sealed record TaskRunList(IReadOnlyList<TaskRunInfo> Items);
 /// <param name="ExpiresAt">When the call is declined if nobody has answered; null when it waits as long as it takes.</param>
 /// <param name="Task">The task whose run asked, <c>space:name</c> for a space's; null for a chat that is not a task's run.</param>
 /// <param name="Kind">One of <see cref="PendingKinds"/>: what sort of question is waiting.</param>
+/// <param name="CanGrant">Whether answering that the tool is allowed for the rest of the chat applies to this question.</param>
+/// <param name="Watched">Whether a client is following the chat now, so that the user can see the question there.</param>
 public sealed record PendingApproval(
     Guid ApprovalId,
     Guid ConversationId,
@@ -167,7 +169,9 @@ public sealed record PendingApproval(
     DateTimeOffset AskedAt,
     DateTimeOffset? ExpiresAt,
     string? Task,
-    string Kind = PendingKinds.Approval);
+    string Kind = PendingKinds.Approval,
+    bool CanGrant = true,
+    bool Watched = false);
 
 /// <summary>The sorts of question that can be waiting for the user.</summary>
 public static class PendingKinds

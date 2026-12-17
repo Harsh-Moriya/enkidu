@@ -45,11 +45,13 @@ public sealed class EnkiduService : IAsyncDisposable
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
     private readonly TelegramBot _telegram;
+    private readonly NoticeFeed _notices;
 
     private EnkiduService(
-        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock, TelegramBot telegram)
+        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock, TelegramBot telegram, NoticeFeed notices)
     {
         _telegram = telegram;
+        _notices = notices;
         _paths = paths;
         _app = app;
         _database = database;
@@ -82,6 +84,7 @@ public sealed class EnkiduService : IAsyncDisposable
         var database = new Database(paths.DatabaseFile);
         WebApplication? app = null;
         TelegramBot? telegram = null;
+        NoticeFeed? notices = null;
         try
         {
             // What a service that died left behind must not be taken for this one.
@@ -262,13 +265,17 @@ public sealed class EnkiduService : IAsyncDisposable
                 (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
                 claudeJob,
                 ProviderTable.KnowsPrice,
-                files);
+                files,
+                ended: runId => notices?.RunEnded(runId));
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.
             taskRuns.InterruptLeftRuns();
             claudeJob.RemoveLeftFiles();
             taskEditor.Released = taskRuns.StartIfUntimed;
+            var waiting = new WaitingApprovals(conversations, approvals, taskRuns, events);
+            notices = new NoticeFeed(
+                conversations, events, waiting, taskRuns, TimeProvider.System, error => logger.Warning(error, "A notice could not be made"));
             var telegramAddress = TelegramAddressOf(environment);
             telegram = new TelegramBot(
                 new TelegramApi(ProviderHttp, telegramAddress, () => secrets.Find(Secrets.TelegramTokenName)),
@@ -308,7 +315,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 taskEditor,
                 taskRuns,
                 taskSchedule,
-                new WaitingApprovals(conversations, approvals, taskRuns),
+                waiting,
+                notices,
                 database,
                 telegram,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token));
@@ -322,7 +330,7 @@ public sealed class EnkiduService : IAsyncDisposable
 
             taskSchedule.Start();
             telegram.Start();
-            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram);
+            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram, notices);
             new ServiceRecord(service.Address, Environment.ProcessId).Save(paths);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
@@ -339,6 +347,11 @@ public sealed class EnkiduService : IAsyncDisposable
                 await telegram.DisposeAsync();
             }
 
+            if (notices is not null)
+            {
+                await notices.DisposeAsync();
+            }
+
             await ReleaseAsync(paths, app, database, logger, instanceLock);
             throw;
         }
@@ -353,6 +366,7 @@ public sealed class EnkiduService : IAsyncDisposable
         await _telegram.DisposeAsync();
         // Stopping ends the running turns, which write to the database, before anything is released.
         await _app.StopAsync();
+        await _notices.DisposeAsync();
         _logger.Information("Service stopped");
         await ReleaseAsync(_paths, _app, _database, _logger, _instanceLock);
     }
@@ -523,6 +537,7 @@ public sealed class EnkiduService : IAsyncDisposable
         TaskRuns taskRuns,
         TaskSchedule taskSchedule,
         WaitingApprovals waiting,
+        NoticeFeed notices,
         Database database,
         TelegramBot telegram,
         Func<string, TelegramApi> telegramProbe)
@@ -575,7 +590,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, notices, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
         return app;

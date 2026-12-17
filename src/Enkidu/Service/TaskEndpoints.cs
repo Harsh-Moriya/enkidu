@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.ServerSentEvents;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Agents;
@@ -21,8 +22,15 @@ internal static class TaskEndpoints
         TaskRuns runs,
         WaitingApprovals waiting,
         FileCatalog files,
+        NoticeFeed notices,
         TimeProvider time)
     {
+        app.MapGet(ApiV1.Runs, IResult (string? endedAfter) =>
+            !DateTimeOffset.TryParse(endedAfter, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var after)
+                ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "endedAfter must be a date and time, such as 2026-12-17T08:30:00Z.")
+                : TypedResults.Json(new TaskRunReportList(runs.ReportsEndedAfter(after)), ContractsJsonContext.Default.TaskRunReportList));
+        app.MapGet(ApiV1.Notices, (HttpResponse response, CancellationToken cancellationToken) =>
+            TypedResults.ServerSentEvents(Frames(response, notices.FollowAsync(cancellationToken))));
         app.MapGet(ApiV1.Approvals, IResult (HttpRequest request) => !request.Query.ContainsKey("pending")
             ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "Only the questions that are waiting can be listed: add ?pending.")
             : TypedResults.Json(new PendingApprovalList(waiting.List()), ContractsJsonContext.Default.PendingApprovalList));
@@ -115,6 +123,16 @@ internal static class TaskEndpoints
         catch (TeamException refused)
         {
             return Refused(refused);
+        }
+    }
+
+    private static async IAsyncEnumerable<SseItem<Notice>> Frames(HttpResponse response, IAsyncEnumerable<Notice> followed)
+    {
+        // Headers go out at once, so that a client knows it is connected before anything has happened.
+        await response.Body.FlushAsync(response.HttpContext.RequestAborted);
+        await foreach (var notice in followed)
+        {
+            yield return new SseItem<Notice>(notice, notice.Type);
         }
     }
 

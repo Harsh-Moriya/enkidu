@@ -182,6 +182,59 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.PendingApprovalList, cancellationToken))!;
     }
 
+    /// <summary>The runs of every task that ended after a time, oldest first.</summary>
+    public async Task<TaskRunReportList> ListRunsEndedAfterAsync(DateTimeOffset after, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(
+            $"{ApiV1.Runs}?endedAfter={Uri.EscapeDataString(after.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture))}",
+            cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.TaskRunReportList, cancellationToken))!;
+    }
+
+    /// <summary>
+    /// Yields what happens anywhere in the service, from a first <see cref="NoticeTypes.Ready"/> notice, until the stream drops.
+    /// Nothing is reopened: whoever follows lists what it missed and follows again.
+    /// </summary>
+    /// <exception cref="ServiceException">The stream could not be opened, or it broke.</exception>
+    public async IAsyncEnumerable<Notice> FollowNoticesAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.GetAsync(ApiV1.Notices, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        }
+        catch (HttpRequestException problem)
+        {
+            throw new ServiceException($"Could not reach the service: {problem.Message}");
+        }
+
+        using (response)
+        {
+            Require(response);
+            await using var frames = SseParser
+                .Create(await response.Content.ReadAsStreamAsync(cancellationToken), (_, data) => JsonSerializer.Deserialize(data, Json.Notice)!)
+                .EnumerateAsync(cancellationToken)
+                .GetAsyncEnumerator(cancellationToken);
+            while (true)
+            {
+                try
+                {
+                    if (!await frames.MoveNextAsync())
+                    {
+                        yield break;
+                    }
+                }
+                catch (Exception exception) when (exception is HttpRequestException or IOException)
+                {
+                    throw new ServiceException("The stream of notices broke.");
+                }
+
+                yield return frames.Current.Data;
+            }
+        }
+    }
+
     /// <summary>A task's runs, newest first.</summary>
     /// <exception cref="ServiceException">There is no such task.</exception>
     public async Task<TaskRunList> ListTaskRunsAsync(string name, CancellationToken cancellationToken)

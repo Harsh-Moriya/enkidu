@@ -22,6 +22,14 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
     private const string SwitchPrefix = "c:";
 
+    private const string ApprovalPrefix = "a:";
+
+    // The button that stands where the answers were, once a question is settled; pressing it does nothing.
+    private const string SettledData = "x";
+
+    // The most of a question's summary or a run's reply that one message carries.
+    private const int ShownLength = 1500;
+
     private static readonly TimeSpan PairingLife = TimeSpan.FromMinutes(10);
 
     private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(1);
@@ -38,6 +46,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     private (string Code, DateTimeOffset Expires, int Failures)? _pairing;
     private CancellationTokenSource? _running;
     private Task? _polling;
+    private Task? _noticing;
     private string? _problem;
     private string? _userName;
     private ServiceClient? _client;
@@ -151,17 +160,20 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             _running = new CancellationTokenSource();
             var stopping = _running.Token;
             _polling = Task.Run(() => PollAsync(stopping));
+            _noticing = Task.Run(() => NoticesAsync(stopping));
         }
     }
 
     public async Task StopAsync()
     {
         Task? polling;
+        Task? noticing;
         Task[] followers;
         lock (_gate)
         {
             _running?.Cancel();
             polling = _polling;
+            noticing = _noticing;
             followers = [.. _followers];
         }
 
@@ -170,12 +182,18 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             await polling;
         }
 
+        if (noticing is not null)
+        {
+            await noticing;
+        }
+
         await Task.WhenAll(followers);
         lock (_gate)
         {
             _running?.Dispose();
             _running = null;
             _polling = null;
+            _noticing = null;
         }
     }
 
@@ -317,6 +335,9 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             case "run":
                 await RunTaskAsync(message.ChatId, argument, stopping);
                 break;
+            case "pending":
+                await ListPendingAsync(message.ChatId, stopping);
+                break;
             default:
                 await SendAsync(message.ChatId, "I do not know that command. /help lists them.", stopping);
                 break;
@@ -326,7 +347,8 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     private const string Help =
         "Send a message to talk to Enkidu in the current chat, or reply to one of my messages to carry on with its chat. A photo goes with its caption.\n\n"
         + "/new starts a new chat\n/chats lists recent chats to switch to\n/stop stops the reply being written\n"
-        + "/tasks lists the tasks\n/run <task> runs a task now";
+        + "/tasks lists the tasks\n/run <task> runs a task now\n/pending asks again what is waiting for your answer\n\n"
+        + "A call that needs your approval, and how each task run went, arrive here as their own messages.";
 
     // A command is text that starts with a slash: its name, without the bot's own name that a group adds, and what follows.
     private static (string? Command, string Argument) ParseCommand(string? text)
@@ -361,6 +383,8 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         _store.Set(TelegramStore.ChatKey, chatId.ToString());
+        // Runs that ended before this are not news to the chat that was just paired.
+        _store.Set(TelegramStore.RunsKey, _time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
         _logger.Information("A Telegram chat was paired");
         return true;
     }
@@ -451,12 +475,20 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
     private async Task HandleCallbackAsync(TelegramCallback callback, CancellationToken stopping)
     {
-        await _api.AnswerCallbackAsync(callback.Id, stopping);
         if (!IsPaired(callback.ChatId))
         {
+            await _api.AnswerCallbackAsync(callback.Id, stopping);
             _logger.Information("Dropped a Telegram button press from a chat that is not paired");
             return;
         }
+
+        if (callback.Data.StartsWith(ApprovalPrefix, StringComparison.Ordinal))
+        {
+            await AnswerApprovalAsync(callback, stopping);
+            return;
+        }
+
+        await _api.AnswerCallbackAsync(callback.Id, stopping);
 
         if (callback.Data.StartsWith(SwitchPrefix, StringComparison.Ordinal) && Guid.TryParse(callback.Data[SwitchPrefix.Length..], out var id))
         {
@@ -509,6 +541,278 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         await SendAsync(chatId, (await Client().ActOnTasksAsync(ApiV1.RunTask(name), stopping)).Message, stopping);
     }
 
+    // ##### Questions and reports #####
+
+    // Follows what happens in the service, and reconnects when the stream drops, listing what was missed each time.
+    private async Task NoticesAsync(CancellationToken stopping)
+    {
+        var failures = 0;
+        while (!stopping.IsCancellationRequested)
+        {
+            try
+            {
+                await foreach (var notice in Client().FollowNoticesAsync(stopping))
+                {
+                    await TellAsync(notice, stopping);
+                    failures = 0;
+                }
+            }
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                _logger.Warning("The notices of the service could not be followed or told: {Reason}", Describe(exception));
+            }
+
+            try
+            {
+                await Task.Delay(TimeSpan.FromTicks(Math.Min(LongestRetry.Ticks, _retry.Ticks << Math.Min(failures++, 10))), _time, stopping);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task TellAsync(Notice notice, CancellationToken stopping)
+    {
+        if (!long.TryParse(_store.Get(TelegramStore.ChatKey), out var chat))
+        {
+            return;
+        }
+
+        switch (notice.Type)
+        {
+            case NoticeTypes.Ready:
+                await CatchUpAsync(chat, stopping);
+                break;
+            case NoticeTypes.ApprovalRequested when notice.Question is { } question:
+                if (ReachesPhone(question))
+                {
+                    await AskAsync(chat, question, stopping);
+                }
+
+                break;
+            case NoticeTypes.ChatUnwatched when notice.ConversationId is { } unwatched:
+                // The user left the chat with a question open, so it is put to them here.
+                foreach (var waiting in (await Client().ListPendingApprovalsAsync(stopping)).Items.Where(waiting => waiting.ConversationId == unwatched))
+                {
+                    await AskAsync(chat, waiting, stopping);
+                }
+
+                break;
+            case NoticeTypes.ApprovalResolved when notice.ApprovalId is { } settled:
+                await SettleAsync(settled, notice.Outcome ?? ApprovalStatuses.Expired, stopping);
+                break;
+            case NoticeTypes.RunEnded when notice.Run is { } run:
+                await ReportAsync(chat, run, stopping);
+                break;
+        }
+    }
+
+    // A question about a task's run, or about a chat that is driven from here, always comes; any other only when nobody is looking at its chat.
+    internal static bool ReachesPhone(PendingApproval question, bool driven) => question.Task is not null || driven || !question.Watched;
+
+    private bool ReachesPhone(PendingApproval question) => ReachesPhone(question, _store.IsDriven(question.ConversationId));
+
+    // What the bot missed while it could not hear the service: questions still waiting, and runs that ended.
+    private async Task CatchUpAsync(long chat, CancellationToken stopping)
+    {
+        var client = Client();
+        foreach (var question in (await client.ListPendingApprovalsAsync(stopping)).Items.Where(ReachesPhone))
+        {
+            await AskAsync(chat, question, stopping);
+        }
+
+        if (!DateTimeOffset.TryParse(_store.Get(TelegramStore.RunsKey), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var after))
+        {
+            // A chat paired before runs were reported has no past to catch up on.
+            _store.Set(TelegramStore.RunsKey, _time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            return;
+        }
+
+        foreach (var run in (await client.ListRunsEndedAfterAsync(after, stopping)).Items)
+        {
+            await ReportAsync(chat, run, stopping);
+        }
+    }
+
+    // Puts a question to the user with the answers as buttons, unless it was put already.
+    private async Task AskAsync(long chat, PendingApproval question, CancellationToken stopping, bool again = false)
+    {
+        if (!again && _store.MessagesOfApproval(question.ApprovalId).Count > 0)
+        {
+            return;
+        }
+
+        string where;
+        if (question.Task is { } task)
+        {
+            where = $"Task {task}";
+        }
+        else
+        {
+            try
+            {
+                var summary = (await Client().GetConversationAsync(question.ConversationId, stopping)).Summary;
+                where = $"Chat: {Shorten((summary.Title ?? summary.Preview ?? "Untitled").ReplaceLineEndings(" "), 60)}";
+            }
+            catch (ServiceException)
+            {
+                where = "A chat";
+            }
+        }
+
+        var text = $"{question.Tool} waits for your approval.\n{where}\n\n{Shorten(question.Summary, ShownLength)}";
+        if (question.ExpiresAt is { } expires)
+        {
+            text += $"\n\nIt is declined if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.";
+        }
+
+        var sent = await _api.SendMessageAsync(chat, text, stopping, [Answers(question)]);
+        _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
+    }
+
+    // The buttons that answer a question; the one for the rest of the chat only where that applies.
+    internal static List<TelegramButton> Answers(PendingApproval question)
+    {
+        List<TelegramButton> row = [new("Yes", $"{ApprovalPrefix}{question.ApprovalId}:y")];
+        if (question.CanGrant)
+        {
+            row.Add(new("Yes, for this chat", $"{ApprovalPrefix}{question.ApprovalId}:a"));
+        }
+
+        row.Add(new("No", $"{ApprovalPrefix}{question.ApprovalId}:n"));
+        return row;
+    }
+
+    private async Task AnswerApprovalAsync(TelegramCallback callback, CancellationToken stopping)
+    {
+        // a:<question>:<y, a or n>
+        var parts = callback.Data.Split(':');
+        var answer = parts is [_, _, "y"] ? ApprovalAnswers.Yes : parts is [_, _, "a"] ? ApprovalAnswers.YesForChat : parts is [_, _, "n"] ? ApprovalAnswers.No : null;
+        if (answer is null || !Guid.TryParse(parts[1], out var approvalId) || _store.ConversationOf(callback.ChatId, callback.MessageId) is not { } conversationId)
+        {
+            await _api.AnswerCallbackAsync(callback.Id, stopping, "I do not know that question any more.");
+            return;
+        }
+
+        bool taken;
+        try
+        {
+            taken = await Client().AnswerApprovalAsync(conversationId, approvalId, answer, stopping);
+        }
+        catch (ServiceException)
+        {
+            taken = false;
+        }
+
+        await _api.AnswerCallbackAsync(callback.Id, stopping, taken ? "Sent." : "It was answered already, or is over.");
+    }
+
+    // Takes the answers off a question that was settled, and says how it was.
+    private async Task SettleAsync(Guid approvalId, string outcome, CancellationToken stopping)
+    {
+        var label = outcome switch
+        {
+            ApprovalStatuses.Approved => "Approved",
+            ApprovalStatuses.Denied => "Declined",
+            _ => "Nobody answered in time",
+        };
+        foreach (var (chat, message) in _store.MessagesOfApproval(approvalId))
+        {
+            try
+            {
+                await _api.EditButtonsAsync(chat, message, [[new TelegramButton(label, SettledData)]], stopping);
+            }
+            catch (TelegramException exception) when (!exception.IsRejectedToken)
+            {
+                // A message that was deleted or that already shows this has nothing to take off.
+                _logger.Information("A Telegram question could not be marked as settled: {Reason}", Describe(exception));
+            }
+        }
+    }
+
+    private async Task ListPendingAsync(long chat, CancellationToken stopping)
+    {
+        var waiting = (await Client().ListPendingApprovalsAsync(stopping)).Items;
+        if (waiting.Count == 0)
+        {
+            await SendAsync(chat, "Nothing is waiting for your answer.", stopping);
+            return;
+        }
+
+        foreach (var question in waiting)
+        {
+            await AskAsync(chat, question, stopping, again: true);
+        }
+    }
+
+    // Says how a run went, with what the agent last said, and carries on in the run's chat when it is replied to.
+    internal async Task ReportAsync(long chat, TaskRunReport report, CancellationToken stopping)
+    {
+        var run = report.Run;
+        if (run.EndedAt is not { } ended
+            || (DateTimeOffset.TryParse(_store.Get(TelegramStore.RunsKey), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var after) && ended <= after))
+        {
+            return;
+        }
+
+        var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
+        await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report");
+        _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    internal static string ReportText(TaskRunReport report, string? reply)
+    {
+        var run = report.Run;
+        var text = new StringBuilder($"Task {report.Task} {Said(run.Status)}.");
+        if (run.Reason is { Length: > 0 } reason)
+        {
+            text.Append('\n').Append(reason);
+        }
+
+        if (reply is not null)
+        {
+            text.Append("\n\n").Append(Shorten(reply, ShownLength));
+        }
+
+        if (run.Files is { Count: > 0 } files)
+        {
+            text.Append("\n\nFiles: ").Append(string.Join(", ", files));
+        }
+
+        return text.ToString();
+    }
+
+    internal static string Said(string status) => status switch
+    {
+        TaskRunStatuses.Completed => "is done",
+        TaskRunStatuses.Failed => "failed",
+        TaskRunStatuses.Skipped => "was skipped",
+        _ => "was stopped",
+    };
+
+    private async Task<string?> LastReplyAsync(Guid conversationId, CancellationToken stopping)
+    {
+        try
+        {
+            return (await Client().GetConversationAsync(conversationId, stopping)).Messages
+                .LastOrDefault(message => message is { Role: MessageRoles.Assistant } && !string.IsNullOrWhiteSpace(message.Content))?.Content;
+        }
+        catch (ServiceException)
+        {
+            // The run's chat was deleted, so the report goes without it.
+            return null;
+        }
+    }
+
+    internal static string Shorten(string text, int length) =>
+        text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)] + "…";
+
     // ##### Answers #####
 
     // Follows the turn the message started, and sends what the agent said at its end, with "typing" shown in the meantime.
@@ -526,15 +830,6 @@ internal sealed partial class TelegramBot : IAsyncDisposable
                     { Role: MessageRoles.Assistant } said && said.TurnId == turnId && !string.IsNullOrWhiteSpace(said.Content))
                 {
                     reply = said.Content;
-                }
-                else if (entry.Type == EventTypes.ApprovalRequested
-                    && entry.Data.Deserialize(ContractsJsonContext.Default.ApprovalRequestedData) is { } asked && asked.TurnId == turnId)
-                {
-                    await SendAsync(
-                        chatId,
-                        $"{asked.Tool} waits for your approval: {asked.Summary}\nAnswer it in a terminal with `enkidu chat --resume {conversationId}`.",
-                        stopping,
-                        conversationId);
                 }
                 else if (entry.Type == EventTypes.TurnCompleted
                     && entry.Data.Deserialize(ContractsJsonContext.Default.TurnCompletedData) is { } completed && completed.TurnId == turnId)
@@ -588,14 +883,14 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
     }
 
-    private async Task SendAsync(long chatId, string text, CancellationToken stopping, Guid? conversationId = null)
+    private async Task SendAsync(long chatId, string text, CancellationToken stopping, Guid? conversationId = null, string kind = "reply")
     {
         foreach (var piece in TelegramText.Split(text))
         {
             var sent = await _api.SendMessageAsync(chatId, piece, stopping);
             if (conversationId is { } conversation)
             {
-                _store.Remember(chatId, sent, conversation, "reply");
+                _store.Remember(chatId, sent, conversation, kind);
             }
         }
     }

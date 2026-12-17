@@ -35,6 +35,9 @@ public sealed class ApprovalBroker(
     /// <summary>Whether the question is still waiting in this service for an answer.</summary>
     public bool IsWaiting(Guid approvalId) => _waiting.ContainsKey(approvalId);
 
+    /// <summary>Whether allowing the tool for the rest of the chat applies to a question; true for one that is not waiting here.</summary>
+    public bool CanGrant(Guid approvalId) => !_waiting.TryGetValue(approvalId, out var waiting) || waiting.CanGrant;
+
     /// <summary>Waits for an answer, if one is needed, for as long as the question's limit allows, which may be as long as it takes.</summary>
     /// <returns>Null when the call may go ahead, otherwise why not, written for the model.</returns>
     /// <exception cref="ModelException">The policy cannot be read, so the turn cannot go on.</exception>

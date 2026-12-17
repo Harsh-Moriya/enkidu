@@ -38,12 +38,38 @@ public sealed class TelegramStore(Database database, TimeProvider time)
         transaction.Commit();
     }
 
-    public void Remember(long chatId, long messageId, Guid conversationId, string kind)
+    /// <summary>When the last run that was reported ended, so that a run is reported once.</summary>
+    public const string RunsKey = "runs_after";
+
+    /// <param name="approvalId">The question, for a message that asks it.</param>
+    public void Remember(long chatId, long messageId, Guid conversationId, string kind, Guid? approvalId = null)
     {
         using var connection = database.Open();
         connection.Execute(
-            "INSERT OR REPLACE INTO telegram_messages (chat_id, message_id, conversation_id, kind, sent_at) VALUES (@chatId, @messageId, @conversationId, @kind, @sentAt)",
-            new { chatId, messageId, conversationId, kind, sentAt = time.GetUtcNow() });
+            """
+            INSERT OR REPLACE INTO telegram_messages (chat_id, message_id, conversation_id, approval_id, kind, sent_at)
+            VALUES (@chatId, @messageId, @conversationId, @approvalId, @kind, @sentAt)
+            """,
+            new { chatId, messageId, conversationId, approvalId, kind, sentAt = time.GetUtcNow() });
+    }
+
+    /// <summary>The messages that ask a question, which are edited when it is settled.</summary>
+    public IReadOnlyList<(long ChatId, long MessageId)> MessagesOfApproval(Guid approvalId)
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection.Query<(long ChatId, long MessageId)>(
+                "SELECT chat_id AS ChatId, message_id AS MessageId FROM telegram_messages WHERE approval_id = @approvalId", new { approvalId }),
+        ];
+    }
+
+    /// <summary>Whether a message of the user's was sent to the conversation, which makes it one that is driven from Telegram.</summary>
+    public bool IsDriven(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM telegram_messages WHERE conversation_id = @conversationId AND kind = 'sent')", new { conversationId });
     }
 
     /// <summary>The conversation a message belongs to; null for one that was not remembered, or whose chat is gone.</summary>

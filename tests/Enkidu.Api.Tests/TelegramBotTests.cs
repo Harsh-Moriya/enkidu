@@ -371,30 +371,189 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Contains("/new starts a new chat", sent[5]);
     }
 
+    // ##### Questions and reports #####
+
     [Fact]
-    public async Task A_call_that_waits_for_approval_is_told_and_the_answer_comes_once_it_is_given_elsewhere()
+    public async Task A_call_that_waits_for_approval_is_asked_with_buttons_and_Yes_lets_it_run_and_takes_the_buttons_off()
     {
-        // Enkidu's own files are read only with an answer.
-        var notes = Path.Combine(_host.Paths.Home, "notes.txt");
-        var model = new ListedModel(
-            [ListedModel.Calls("1", "read_file", JsonSerializer.Serialize(new { path = notes })), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
-            ListedModel.Says("Written."));
-        await StartAsync(model: model);
-        File.WriteAllText(notes, "codename: heron");
+        await StartReadingAsync();
         await PairAsync();
 
         _telegram.Say(Me, "read my notes");
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 2));
-        var pending = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items;
-        Assert.True(pending.Count == 1, string.Join(" | ", _telegram.Sent(Me)));
-        var waiting = pending.Single();
+        var question = await QuestionAsync();
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
+        await WaitForSentAsync(3);
+
+        Assert.StartsWith("read_file waits for your approval.\nChat: ", question.Text);
+        Assert.Contains($"Read {_notes}", question.Text);
+        Assert.Equal(["Yes", "Yes, for this chat", "No"], ButtonsOf(question).Select(button => button.Text));
+        Assert.Equal("Written.", _telegram.Sent(Me)[2]);
+        Assert.Equal(["Approved"], await EditedToAsync(question.Id));
+    }
+
+    [Fact]
+    public async Task Yes_for_this_chat_allows_the_tool_for_the_rest_of_the_chat_so_that_it_is_not_asked_about_again()
+    {
+        _notes = Path.Combine(_host.Paths.Home, "notes.txt");
+        var call = new Enkidu.Core.Models.ModelOutput[] { ListedModel.Calls("1", "read_file", JsonSerializer.Serialize(new { path = _notes })), new Enkidu.Core.Models.ReplyEnd("tool_calls", null) };
+        await StartAsync(model: new ListedModel(call, call, ListedModel.Says("Read twice.")));
+        await PairAsync();
+
+        _telegram.Say(Me, "read my notes twice");
+        var question = await QuestionAsync();
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[1].Data);
+        await WaitForSentAsync(3);
+
+        Assert.Equal("Read twice.", _telegram.Sent(Me)[2]);
+        Assert.Single(Questions());
+    }
+
+    [Fact]
+    public async Task No_declines_the_call_and_a_question_answered_somewhere_else_is_marked_as_settled()
+    {
+        await StartReadingAsync(questions: 2);
+        await PairAsync();
+        _telegram.Say(Me, "read my notes");
+        var declined = await QuestionAsync();
+
+        _telegram.Tap(Me, declined.Id, ButtonsOf(declined)[2].Data);
+        await WaitForSentAsync(3);
+        _telegram.Say(Me, "again");
+        var elsewhere = await QuestionAsync(index: 1);
+        var waiting = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single();
         using var answered = await _host.Client.PostAsJsonAsync(
             ApiV1.Approval(waiting.ConversationId, waiting.ApprovalId), new AnswerApprovalRequest(ApprovalAnswers.Yes), Cancellation);
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 3));
 
-        Assert.StartsWith("read_file waits for your approval:", _telegram.Sent(Me)[1]);
-        Assert.EndsWith($"`enkidu chat --resume {waiting.ConversationId}`.", _telegram.Sent(Me)[1]);
+        Assert.Equal(["Declined"], await EditedToAsync(declined.Id));
+        Assert.Equal(["Approved"], await EditedToAsync(elsewhere.Id));
+    }
+
+    [Fact]
+    public async Task A_button_pressed_from_a_chat_that_is_not_paired_or_twice_changes_nothing_more()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        _telegram.Say(Me, "read my notes");
+        var question = await QuestionAsync();
+
+        _telegram.Tap(-77, question.Id, ButtonsOf(question)[0].Data);
+        await Task.Delay(1200, Cancellation);
+        var stillWaiting = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items;
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
+        await WaitForSentAsync(3);
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[2].Data);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Of("answerCallbackQuery").Count(call => call.Body.TryGetProperty("text", out var text) && text.GetString()!.StartsWith("It was answered already", StringComparison.Ordinal)) == 1));
+
+        Assert.Single(stillWaiting);
         Assert.Equal("Written.", _telegram.Sent(Me)[2]);
+    }
+
+    [Fact]
+    public async Task A_question_in_a_chat_that_someone_is_following_waits_until_they_leave_and_one_in_a_chat_nobody_follows_comes_at_once()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        var watched = await _host.CreateConversationAsync();
+        var following = await _host.FollowAsync(watched);
+
+        await _host.PostAsync(watched, "read my notes");
+        Assert.True(await UntilPendingAsync(1));
+        await Task.Delay(1200, Cancellation);
+        var whileWatched = _telegram.Sent(Me).Count;
+        following.Dispose();
+        await WaitForSentAsync(2);
+
+        Assert.Equal(1, whileWatched);
+        Assert.StartsWith("read_file waits for your approval.", _telegram.Sent(Me)[1]);
+        Assert.Equal(2, _telegram.Sent(Me).Count);
+    }
+
+    [Fact]
+    public async Task A_question_in_a_chat_nobody_follows_comes_at_once_and_pending_asks_again_for_what_waits()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        var chat = await _host.CreateConversationAsync();
+        _telegram.Say(Me, "/pending");
+        await WaitForSentAsync(2);
+
+        await _host.PostAsync(chat, "read my notes");
+        await WaitForSentAsync(3);
+        _telegram.Say(Me, "/pending");
+        await WaitForSentAsync(4);
+
+        Assert.Equal("Nothing is waiting for your answer.", _telegram.Sent(Me)[1]);
+        Assert.Equal(_telegram.Sent(Me)[2], _telegram.Sent(Me)[3]);
+        Assert.StartsWith("read_file waits for your approval.", _telegram.Sent(Me)[3]);
+        // One question has one answer, whichever of its messages is pressed.
+        var first = _telegram.Outbox.Where(message => message.ChatId == Me && message.Markup is not null).ToList();
+        _telegram.Tap(Me, first[1].Id, ButtonsOf(first[1])[0].Data);
+        Assert.Equal(["Approved", "Approved"], (await EditedToAsync(first[0].Id)).Concat(await EditedToAsync(first[1].Id)));
+        // The chat was not started from here, so what the agent says in it is not sent.
+        Assert.Empty((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items);
+        Assert.Equal(4, _telegram.Sent(Me).Count);
+    }
+
+    [Fact]
+    public async Task A_task_run_asks_even_when_followed_and_reports_how_it_went_and_a_reply_to_the_report_carries_on_in_its_chat()
+    {
+        var model = Reading(extra: ListedModel.Says("You are welcome."));
+        await StartAsync(model: model);
+        await PairAsync();
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "report.md"), "---\nname: report\ntitle: Report\n---\nRead the notes.");
+
+        _telegram.Say(Me, "/run report");
+        var question = await QuestionAsync();
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task report is done.", StringComparison.Ordinal))));
+        var report = _telegram.Outbox.Single(message => message.Text.StartsWith("Task report is done.", StringComparison.Ordinal));
+        var run = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("report"), Cancellation))!.Items.Single();
+        _telegram.Say(Me, "thanks", replyTo: report.Id);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Contains("You are welcome.")));
+        var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(run.ConversationId!.Value), Cancellation))!;
+
+        Assert.StartsWith("Task report waits for your approval.", question.Text.Replace("read_file waits for your approval.\nTask report", "Task report waits for your approval."));
+        Assert.Equal("Task report is done.\n\nWritten.", report.Text);
+        Assert.Contains(chat.Messages, message => message is { Role: MessageRoles.User, Content: "thanks" });
+    }
+
+    [Fact]
+    public async Task A_run_that_ended_while_the_bot_was_not_listening_is_reported_once_when_it_listens_again()
+    {
+        await StartAsync(model: new ListedModel(ListedModel.Says("All done.")));
+        await PairAsync();
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "tidy.md"), "---\nname: tidy\ntitle: Tidy\n---\nTidy up.");
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("tidy"), content: null, Cancellation);
+        await WaitForSentAsync(2);
+        Assert.Equal("Task tidy is done.\n\nAll done.", _telegram.Sent(Me)[1]);
+
+        // Back to before the run, as if the bot had not been told, and listening begins again.
+        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        store.Set(Enkidu.Core.Telegram.TelegramStore.RunsKey, DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O"));
+        (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
+        await WaitForSentAsync(3);
+        await Task.Delay(1500, Cancellation);
+        (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
+        await Task.Delay(1500, Cancellation);
+
+        Assert.Equal(3, _telegram.Sent(Me).Count);
+        Assert.Equal(_telegram.Sent(Me)[1], _telegram.Sent(Me)[2]);
+    }
+
+    [Fact]
+    public async Task A_question_that_was_put_already_is_not_put_again_when_the_bot_listens_again()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        _telegram.Say(Me, "read my notes");
+        await QuestionAsync();
+
+        (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
+        await Task.Delay(1500, Cancellation);
+
+        Assert.Equal(2, _telegram.Sent(Me).Count);
     }
 
     // ##### Keeping going #####
@@ -438,10 +597,66 @@ public sealed class TelegramBotTests : IAsyncLifetime
 
     // ##### Helpers #####
 
-    private async Task StartAsync(bool vision = false, Enkidu.Core.Models.IChatModel? model = null) => await _host.StartAsync(
-        model ?? _model,
-        catalog: vision ? CatalogModels.WithVision() : null,
-        environment: name => name == EnkiduService.TelegramAddressVariable ? _telegram.Address.ToString() : null);
+    private string _notes = "";
+
+    private async Task StartReadingAsync(int questions = 1) => await StartAsync(model: Reading(questions));
+
+
+    // A model that reads the notes, which Enkidu's own folder asks about, and then says it is written.
+    private ListedModel Reading(int questions = 1, Enkidu.Core.Models.ModelOutput[]? extra = null)
+    {
+        _notes = Path.Combine(_host.Paths.Home, "notes.txt");
+        Enkidu.Core.Models.ModelOutput[][] replies =
+        [
+            .. Enumerable.Range(0, questions).SelectMany(_ => new[]
+            {
+                [ListedModel.Calls("1", "read_file", JsonSerializer.Serialize(new { path = _notes })), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+                ListedModel.Says("Written."),
+            }),
+            .. extra is null ? [] : new[] { extra },
+        ];
+        return new ListedModel(replies);
+    }
+
+    // The question the bot put, counting from the first.
+    private async Task<StubTelegram.Outgoing> QuestionAsync(int index = 0)
+    {
+        Assert.True(await _telegram.UntilAsync(() => Questions().Count > index));
+        return Questions()[index];
+    }
+
+    private List<StubTelegram.Outgoing> Questions() =>
+        [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.Contains("waits for your approval", StringComparison.Ordinal))];
+
+    private static List<(string Text, string Data)> ButtonsOf(StubTelegram.Outgoing message) =>
+        [.. message.Markup!.Value.GetProperty("inline_keyboard").EnumerateArray().SelectMany(row => row.EnumerateArray())
+            .Select(button => (button.GetProperty("text").GetString()!, button.GetProperty("callback_data").GetString()!))];
+
+    // What the buttons of a message were changed to, once the question was settled.
+    private async Task<List<string>> EditedToAsync(long messageId)
+    {
+        Assert.True(await _telegram.UntilAsync(() => Edits(messageId).Count > 0));
+        return Edits(messageId);
+    }
+
+    private List<string> Edits(long messageId) =>
+        [.. _telegram.Of("editMessageReplyMarkup").Where(call => call.Body.GetProperty("message_id").GetInt64() == messageId)
+            .Select(call => call.Body.GetProperty("reply_markup").GetProperty("inline_keyboard")[0][0].GetProperty("text").GetString()!)];
+
+    private async Task<bool> UntilPendingAsync(int count) => await _telegram.UntilAsync(
+        () => _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation).GetAwaiter().GetResult()!.Items.Count >= count);
+
+    private async Task StartAsync(bool vision = false, Enkidu.Core.Models.IChatModel? model = null)
+    {
+        await _host.StartAsync(
+            model ?? _model,
+            catalog: vision ? CatalogModels.WithVision() : null,
+            environment: name => name == EnkiduService.TelegramAddressVariable ? _telegram.Address.ToString() : null);
+        if (_notes.Length > 0)
+        {
+            File.WriteAllText(_notes, "codename: heron");
+        }
+    }
 
     private Task<HttpResponseMessage> PutTokenAsync(string token) =>
         _host.Client.PutAsJsonAsync(ApiV1.TelegramToken, new SetTelegramTokenRequest(token), Cancellation);

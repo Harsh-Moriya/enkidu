@@ -24,6 +24,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     private readonly WaitingApprovals _waiting;
     private readonly List<Exception> _broken = [];
     private readonly List<string> _acted = [];
+    private readonly List<Guid> _ended = [];
 
     public TaskRunsTests()
     {
@@ -52,10 +53,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
             knowsPrice: Priced,
-            files: _files);
+            files: _files,
+            ended: _ended.Add);
         _store.SpendStop = (conversationId, modelId) => _runs.SpendStop(conversationId, modelId);
         _store.ApprovalLimit = root => _runs.WaitLimit(root);
-        _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs);
+        _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs, _store.Events);
     }
 
     private const double DailyCap = 2;
@@ -93,6 +95,27 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Contains("nobody is watching", message);
         Assert.Contains("Hand this to the agent in your team", message);
         Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
+    }
+
+    [Fact]
+    public async Task A_run_is_told_of_once_when_it_ends_and_reported_with_its_tasks_name_and_listed_by_when_it_ended()
+    {
+        var task = Write("tidy", "Tidy up", "Sort the downloads folder.");
+        var before = _time.GetUtcNow().AddMinutes(-1);
+
+        _runs.Release(_runs.Find("tidy"));
+        var run = await EndedAsync(task);
+        var report = _runs.Report(run.Id)!;
+        var listed = _runs.ReportsEndedAfter(before);
+        var later = _runs.ReportsEndedAfter(run.EndedAt!.Value);
+        File.Delete(Path.Combine(_store.Paths.TasksDirectory, "tidy.md"));
+
+        Assert.Equal([run.Id], _ended);
+        Assert.Equal(("tidy", run.Id, TaskRunStatuses.Completed), (report.Task, report.Run.Id, report.Run.Status));
+        Assert.Equal([run.Id], listed.Select(found => found.Run.Id));
+        Assert.Empty(later);
+        Assert.Empty(_runs.ReportsEndedAfter(before));
+        Assert.Null(_runs.Report(Guid.NewGuid()));
     }
 
     [Fact]
@@ -516,10 +539,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
     {
         var task = Guid.NewGuid();
         var (run, _) = _states.QueueRun(task, dueAt: null);
-        _states.EndRun(run, task, TaskRunStatuses.Completed, null, TaskStatuses.Done);
+        var first = _states.EndRun(run, task, TaskRunStatuses.Completed, null, TaskStatuses.Done);
 
-        _states.EndRun(run, task, TaskRunStatuses.Failed, "Too late.", TaskStatuses.Held);
+        var second = _states.EndRun(run, task, TaskRunStatuses.Failed, "Too late.", TaskStatuses.Held);
 
+        Assert.Equal((true, false), (first, second));
         Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (_states.Runs(task, 1).Single().Status, Status(task)));
     }
 

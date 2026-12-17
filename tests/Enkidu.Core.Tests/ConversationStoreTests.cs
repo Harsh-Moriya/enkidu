@@ -33,6 +33,33 @@ public sealed class ConversationStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Whoever_listens_to_the_log_hears_each_event_and_the_last_follower_leaving_a_chat_and_followers_are_counted()
+    {
+        var chat = Conversations.Create(spaceId: null).Id;
+        var heard = new List<string>();
+        var left = new List<Guid>();
+        _store.Events.Appended += appended => heard.Add($"{appended.ConversationId == chat}:{appended.Type}");
+        _store.Events.Unwatched += left.Add;
+
+        Conversations.PostMessage(chat, "hello");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        await using var first = _store.Events.FollowAsync(chat, after: 0, deadline.Token).GetAsyncEnumerator(Cancellation);
+        await using var second = _store.Events.FollowAsync(chat, after: 0, deadline.Token).GetAsyncEnumerator(Cancellation);
+        await first.MoveNextAsync();
+        await second.MoveNextAsync();
+        var counted = _store.Events.Followers(chat);
+        await first.DisposeAsync();
+        var afterFirst = (_store.Events.Followers(chat), left.Count);
+        await second.DisposeAsync();
+
+        Assert.Equal([$"True:{EventTypes.MessageCreated}", $"True:{EventTypes.TurnQueued}"], heard);
+        Assert.Equal(2, counted);
+        Assert.Equal((1, 0), afterFirst);
+        Assert.Equal([chat], left);
+        Assert.Equal(0, _store.Events.Followers(chat));
+    }
+
+    [Fact]
     public void A_message_added_while_a_turn_is_running_waits_for_it()
     {
         var chat = Conversations.Create(spaceId: null).Id;

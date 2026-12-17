@@ -75,7 +75,8 @@ public sealed class TaskStore(Database database, TimeProvider time)
     /// <param name="status">One of <see cref="TaskRunStatuses"/>, other than queued and running.</param>
     /// <param name="reason">Why it failed or was stopped.</param>
     /// <param name="taskStatus">The task's new status; null leaves it as it is.</param>
-    public void EndRun(Guid runId, Guid taskId, string status, string? reason, string? taskStatus)
+    /// <returns>Whether this call ended the run, which is not so when it had ended already.</returns>
+    public bool EndRun(Guid runId, Guid taskId, string status, string? reason, string? taskStatus)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -96,7 +97,39 @@ public sealed class TaskStore(Database database, TimeProvider time)
         }
 
         transaction.Commit();
+        return ended > 0;
     }
+
+    /// <summary>The runs that ended after a time, oldest first, each with the task it was of.</summary>
+    public IReadOnlyList<(Guid TaskId, TaskRunInfo Run)> RunsEndedAfter(DateTimeOffset after)
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection
+                .Query<RunRow>(
+                    $"{RunSql} WHERE r.ended_at > @after ORDER BY r.ended_at, r.id",
+                    new { after })
+                .Select(row => (row.TaskId, Info(row))),
+        ];
+    }
+
+    /// <summary>One run with the task it was of; null when there is no such run.</summary>
+    public (Guid TaskId, TaskRunInfo Run)? Run(Guid runId)
+    {
+        using var connection = database.Open();
+        return connection.Query<RunRow>($"{RunSql} WHERE r.id = @runId", new { runId }).SingleOrDefault() is { } row ? (row.TaskId, Info(row)) : null;
+    }
+
+    private const string RunSql =
+        """
+        SELECT r.id, r.task_id, r.conversation_id, r.due_at, r.status, r.reason, r.created_at, r.started_at, r.ended_at,
+               (SELECT SUM(COALESCE(u.cost_usd, u.list_cost_usd)) FROM usage u WHERE u.run_id = r.id) AS CostUsd
+        FROM task_runs r
+        """;
+
+    private static TaskRunInfo Info(RunRow row) =>
+        new(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt, row.CostUsd);
 
     /// <summary>Ends the runs a service that died left going or waiting, as stopped.</summary>
     /// <returns>The tasks those runs were of.</returns>

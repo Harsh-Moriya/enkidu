@@ -63,6 +63,27 @@ public sealed class TelegramTests : IDisposable
     }
 
     [Fact]
+    public void A_question_is_found_by_the_messages_that_ask_it_and_a_chat_is_driven_once_the_user_wrote_to_it()
+    {
+        var telegram = new TelegramStore(_store.Database, TimeProvider.System);
+        var chat = _store.Conversations.Create(null, null).Id;
+        var other = _store.Conversations.Create(null, null).Id;
+        var question = Guid.NewGuid();
+
+        telegram.Remember(43, 7, chat, "approval", question);
+        telegram.Remember(43, 9, chat, "approval", question);
+        telegram.Remember(43, 8, other, "report");
+
+        Assert.Equal([(43L, 7L), (43L, 9L)], telegram.MessagesOfApproval(question).Order());
+        Assert.Empty(telegram.MessagesOfApproval(Guid.NewGuid()));
+        Assert.False(telegram.IsDriven(chat));
+        Assert.False(telegram.IsDriven(other));
+        telegram.Remember(43, 10, chat, "sent");
+        Assert.True(telegram.IsDriven(chat));
+        Assert.False(telegram.IsDriven(other));
+    }
+
+    [Fact]
     public void The_bot_token_is_kept_from_the_shell_and_taken_out_of_output_wherever_it_is_set()
     {
         const string Token = "123456:from-the-environment-0123456789";
@@ -156,6 +177,23 @@ public sealed class TelegramTests : IDisposable
         Assert.Equal("Pick one", sent.RootElement.GetProperty("text").GetString());
         var row = sent.RootElement.GetProperty("reply_markup").GetProperty("inline_keyboard")[0];
         Assert.Equal(["c:1", "c:2"], row.EnumerateArray().Select(button => button.GetProperty("callback_data").GetString()));
+    }
+
+    [Fact]
+    public async Task Buttons_are_replaced_in_a_message_and_a_tap_is_answered_with_words_for_the_person()
+    {
+        _handler.Reply("""{"ok":true,"result":true}""");
+        _handler.Reply("""{"ok":true,"result":true}""");
+
+        await _api.EditButtonsAsync(77, 31, [[new TelegramButton("Approved", "x")]], Cancellation);
+        await _api.AnswerCallbackAsync("tap-1", Cancellation, "Sent.");
+
+        Assert.EndsWith("/editMessageReplyMarkup", _handler.Requests[0].Url);
+        using var edited = JsonDocument.Parse(_handler.Requests[0].Body);
+        Assert.Equal((77, 31), (edited.RootElement.GetProperty("chat_id").GetInt64(), edited.RootElement.GetProperty("message_id").GetInt64()));
+        Assert.Equal("Approved", edited.RootElement.GetProperty("reply_markup").GetProperty("inline_keyboard")[0][0].GetProperty("text").GetString());
+        using var answered = JsonDocument.Parse(_handler.Requests[1].Body);
+        Assert.Equal(("tap-1", "Sent."), (answered.RootElement.GetProperty("callback_query_id").GetString(), answered.RootElement.GetProperty("text").GetString()));
     }
 
     [Fact]

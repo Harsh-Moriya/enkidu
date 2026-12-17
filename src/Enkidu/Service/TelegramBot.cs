@@ -774,7 +774,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
     }
 
-    private static string Said(string status) => status switch
+    internal static string Said(string status) => status switch
     {
         TaskRunStatuses.Completed => "is done",
         TaskRunStatuses.Failed => "failed",
@@ -796,7 +796,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
     }
 
-    private static string Shorten(string text, int length) =>
+    internal static string Shorten(string text, int length) =>
         text.Length <= length ? text : text[..(char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)] + "…";
 
     // ##### Answers #####

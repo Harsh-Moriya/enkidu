@@ -1,3 +1,4 @@
+using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Telegram;
@@ -71,6 +72,21 @@ public sealed class TelegramPairingTests : IAsyncLifetime
 
         Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 1));
         Assert.True(_bot.Status().Paired);
+    }
+
+    [Theory]
+    [InlineData(TaskRunStatuses.Completed, "is done")]
+    [InlineData(TaskRunStatuses.Failed, "failed")]
+    [InlineData(TaskRunStatuses.Skipped, "was skipped")]
+    [InlineData(TaskRunStatuses.Stopped, "was stopped")]
+    public void A_report_says_how_each_kind_of_run_ended(string status, string said) => Assert.Equal(said, TelegramBot.Said(status));
+
+    [Fact]
+    public void A_text_is_cut_to_a_length_with_a_mark_and_not_between_the_halves_of_a_pair()
+    {
+        Assert.Equal("abc", TelegramBot.Shorten("abc", 3));
+        Assert.Equal("ab…", TelegramBot.Shorten("abcd", 2));
+        Assert.Equal("a…", TelegramBot.Shorten("a\U0001F600b", 2));
     }
 
     // A clock that moves when the test says.

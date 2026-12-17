@@ -48,6 +48,29 @@ public sealed class HandOffApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_question_from_handed_work_is_told_of_once_in_the_chat_a_person_started()
+    {
+        await _host.StartAsync(new ListedModel(
+            [ListedModel.Calls("1", "delegate", """{"agent":"writer","task":"Note that we deploy on Fridays."}"""), new ReplyEnd("tool_calls", null)],
+            [ListedModel.Calls("2", "memory", """{"target":"user","action":"add","text":"Deploys on Fridays"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Noted."),
+            ListedModel.Says("The writer noted it.")));
+        Write(Path.Combine(_host.Paths.AgentsDirectory, "writer", "AGENT.md"), "---\nname: writer\ndescription: Takes notes.\n---\n");
+        var chat = await _host.CreateConversationAsync();
+        using var notices = await NoticeStream.OpenAsync(_host);
+        await notices.NextAsync();
+
+        await _host.PostAsync(chat, "remember our deploy day");
+        var asked = await notices.NextAsync();
+        using var answered = await _host.Client.PostAsJsonAsync(
+            ApiV1.Approval(chat, asked.Question!.ApprovalId), new AnswerApprovalRequest(ApprovalAnswers.Yes), Cancellation);
+        var settled = await notices.NextAsync();
+
+        Assert.Equal((NoticeTypes.ApprovalRequested, chat, "memory"), (asked.Type, asked.ConversationId, asked.Question.Tool));
+        Assert.Equal((NoticeTypes.ApprovalResolved, chat, asked.Question.ApprovalId), (settled.Type, settled.ConversationId, settled.ApprovalId));
+    }
+
+    [Fact]
     public async Task A_delegates_to_name_that_is_nobody_is_reported_with_the_agents()
     {
         await _host.StartAsync(new ListedModel(ListedModel.Says("done")));

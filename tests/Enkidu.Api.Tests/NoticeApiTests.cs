@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.ServerSentEvents;
 using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core.Tests;
@@ -28,7 +27,7 @@ public sealed class NoticeApiTests : IAsyncLifetime
     [Fact]
     public async Task The_stream_opens_with_ready_and_tells_of_a_question_and_how_it_was_settled_once_each()
     {
-        using var notices = await OpenAsync();
+        using var notices = await NoticeStream.OpenAsync(_host);
         Assert.Equal(NoticeTypes.Ready, (await notices.NextAsync()).Type);
         var chat = await _host.CreateConversationAsync();
         await _host.PostAsync(chat, "read it");
@@ -48,7 +47,7 @@ public sealed class NoticeApiTests : IAsyncLifetime
     [Fact]
     public async Task A_question_in_a_chat_that_is_followed_is_marked_watched_and_the_last_follower_leaving_is_told()
     {
-        using var notices = await OpenAsync();
+        using var notices = await NoticeStream.OpenAsync(_host);
         await notices.NextAsync();
         var chat = await _host.CreateConversationAsync();
         var following = await _host.FollowAsync(chat);
@@ -66,7 +65,7 @@ public sealed class NoticeApiTests : IAsyncLifetime
     [Fact]
     public async Task A_chat_left_with_nothing_waiting_is_not_told_of_and_a_run_that_ends_is_told_and_listed()
     {
-        using var notices = await OpenAsync();
+        using var notices = await NoticeStream.OpenAsync(_host);
         await notices.NextAsync();
         var quiet = await _host.CreateConversationAsync();
         (await _host.FollowAsync(quiet)).Dispose();
@@ -119,46 +118,5 @@ public sealed class NoticeApiTests : IAsyncLifetime
         }
 
         throw new TimeoutException("No question was waiting.");
-    }
-
-    private async Task<NoticeStream> OpenAsync()
-    {
-        var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        var response = await _host.Client.GetAsync(ApiV1.Notices, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
-        response.EnsureSuccessStatusCode();
-        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
-        return new NoticeStream(response, await response.Content.ReadAsStreamAsync(deadline.Token), deadline);
-    }
-
-    private sealed class NoticeStream : IDisposable
-    {
-        private readonly HttpResponseMessage _response;
-        private readonly CancellationTokenSource _deadline;
-        private readonly IAsyncEnumerator<SseItem<Notice>> _frames;
-
-        public NoticeStream(HttpResponseMessage response, Stream body, CancellationTokenSource deadline)
-        {
-            _response = response;
-            _deadline = deadline;
-            _frames = SseParser
-                .Create(body, (_, data) => JsonSerializer.Deserialize(data, ContractsJsonContext.Default.Notice)!)
-                .EnumerateAsync(deadline.Token)
-                .GetAsyncEnumerator(deadline.Token);
-        }
-
-        public async Task<Notice> NextAsync()
-        {
-            Assert.True(await _frames.MoveNextAsync(), "The stream ended.");
-            Assert.Equal(_frames.Current.Data.Type, _frames.Current.EventType);
-            return _frames.Current.Data;
-        }
-
-        public void Dispose()
-        {
-            _deadline.Cancel();
-            _response.Dispose();
-            _deadline.Dispose();
-        }
     }
 }

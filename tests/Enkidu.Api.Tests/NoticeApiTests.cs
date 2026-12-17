@@ -69,6 +69,8 @@ public sealed class NoticeApiTests : IAsyncLifetime
         await notices.NextAsync();
         var quiet = await _host.CreateConversationAsync();
         (await _host.FollowAsync(quiet)).Dispose();
+        // The service sees the follower go a moment after the client does.
+        await Task.Delay(500, Cancellation);
         var directory = _host.Paths.TasksDirectoryOf(null);
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "report.md"), "---\nname: report\ntitle: Report\n---\nRead the notes.");

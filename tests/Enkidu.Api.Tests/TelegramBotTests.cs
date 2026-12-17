@@ -392,6 +392,23 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Yes_for_this_chat_allows_the_tool_for_the_rest_of_the_chat_so_that_it_is_not_asked_about_again()
+    {
+        _notes = Path.Combine(_host.Paths.Home, "notes.txt");
+        var call = new Enkidu.Core.Models.ModelOutput[] { ListedModel.Calls("1", "read_file", JsonSerializer.Serialize(new { path = _notes })), new Enkidu.Core.Models.ReplyEnd("tool_calls", null) };
+        await StartAsync(model: new ListedModel(call, call, ListedModel.Says("Read twice.")));
+        await PairAsync();
+
+        _telegram.Say(Me, "read my notes twice");
+        var question = await QuestionAsync();
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[1].Data);
+        await WaitForSentAsync(3);
+
+        Assert.Equal("Read twice.", _telegram.Sent(Me)[2]);
+        Assert.Single(Questions());
+    }
+
+    [Fact]
     public async Task No_declines_the_call_and_a_question_answered_somewhere_else_is_marked_as_settled()
     {
         await StartReadingAsync(questions: 2);

@@ -17,6 +17,7 @@ public sealed class TelegramPairingTests : IAsyncLifetime
     private StubTelegram _telegram = null!;
     private Database _database = null!;
     private TelegramBot _bot = null!;
+    private TelegramStore _store = null!;
 
     public async ValueTask InitializeAsync()
     {
@@ -27,7 +28,7 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         var secrets = new Secrets(_home.Paths, _ => null);
         _bot = new TelegramBot(
             new TelegramApi(new HttpClient(), _telegram.Address, () => secrets.Find(Secrets.TelegramTokenName)),
-            new TelegramStore(_database, _time),
+            _store = new TelegramStore(_database, _time),
             secrets,
             () => _telegram.Address,
             _time,
@@ -72,6 +73,63 @@ public sealed class TelegramPairingTests : IAsyncLifetime
 
         Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 1));
         Assert.True(_bot.Status().Paired);
+        // Runs that ended before this are not news to the chat.
+        Assert.True(DateTimeOffset.TryParse(_store.Get(TelegramStore.RunsKey), out var cutoff));
+        Assert.True(cutoff >= _time.GetUtcNow() - TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task A_run_is_reported_once_and_only_when_it_ended_after_the_last_one_reported()
+    {
+        var cutoff = _time.GetUtcNow();
+        _store.Set(TelegramStore.RunsKey, cutoff.ToString("O"));
+
+        await _bot.ReportAsync(Me, Ended(cutoff), CancellationToken.None);
+        await _bot.ReportAsync(Me, Ended(cutoff.AddSeconds(-5)), CancellationToken.None);
+        Assert.Empty(_telegram.Sent(Me));
+        await _bot.ReportAsync(Me, Ended(cutoff.AddSeconds(5)), CancellationToken.None);
+        await _bot.ReportAsync(Me, Ended(cutoff.AddSeconds(5)), CancellationToken.None);
+
+        Assert.Equal(["Task tidy is done."], _telegram.Sent(Me));
+        Assert.Equal(cutoff.AddSeconds(5), DateTimeOffset.Parse(_store.Get(TelegramStore.RunsKey)!));
+    }
+
+    [Theory]
+    [InlineData("tidy", true, false, true)]
+    [InlineData(null, true, true, true)]
+    [InlineData(null, false, false, true)]
+    [InlineData(null, true, false, false)]
+    public void A_question_reaches_the_phone_for_a_task_a_driven_chat_or_one_nobody_is_looking_at(
+        string? task, bool watched, bool driven, bool reaches)
+    {
+        var question = new PendingApproval(Guid.NewGuid(), Guid.NewGuid(), "read_file", "Read x", DateTimeOffset.UtcNow, null, task, Watched: watched);
+
+        Assert.Equal(reaches, TelegramBot.ReachesPhone(question, driven));
+    }
+
+    [Fact]
+    public void A_question_that_cannot_be_granted_for_the_chat_has_no_button_for_it()
+    {
+        var id = Guid.NewGuid();
+        var question = new PendingApproval(id, Guid.NewGuid(), "manage", "Edit", DateTimeOffset.UtcNow, null, null);
+
+        Assert.Equal([$"a:{id}:y", $"a:{id}:a", $"a:{id}:n"], TelegramBot.Answers(question).Select(button => button.Data));
+        Assert.Equal(["Yes", "Yes, for this chat", "No"], TelegramBot.Answers(question).Select(button => button.Text));
+        Assert.Equal([$"a:{id}:y", $"a:{id}:n"], TelegramBot.Answers(question with { CanGrant = false }).Select(button => button.Data));
+    }
+
+    [Fact]
+    public void A_report_names_the_task_and_how_it_ended_with_the_reason_the_last_reply_and_the_files()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var run = new TaskRunInfo(Guid.NewGuid(), TaskRunStatuses.Stopped, "It spent its limit.", Guid.NewGuid(), null, now, now, now, Files: ["files/a.md", "files/b.md"]);
+
+        Assert.Equal(
+            "Task weekly was stopped.\nIt spent its limit.\n\nHalf done.\n\nFiles: files/a.md, files/b.md",
+            TelegramBot.ReportText(new TaskRunReport("weekly", run), "Half done."));
+        Assert.Equal(
+            "Task weekly is done.",
+            TelegramBot.ReportText(new TaskRunReport("weekly", run with { Status = TaskRunStatuses.Completed, Reason = null, Files = [] }), null));
     }
 
     [Theory]
@@ -88,6 +146,9 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         Assert.Equal("ab…", TelegramBot.Shorten("abcd", 2));
         Assert.Equal("a…", TelegramBot.Shorten("a\U0001F600b", 2));
     }
+
+    private static TaskRunReport Ended(DateTimeOffset at) =>
+        new("tidy", new TaskRunInfo(Guid.NewGuid(), TaskRunStatuses.Completed, null, null, null, at, at, at));
 
     // A clock that moves when the test says.
     private sealed class MovableTime : TimeProvider

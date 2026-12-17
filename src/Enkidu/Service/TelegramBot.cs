@@ -614,8 +614,9 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // A question about a task's run, or about a chat that is driven from here, always comes; any other only when nobody is looking at its chat.
-    private bool ReachesPhone(PendingApproval question) =>
-        question.Task is not null || _store.IsDriven(question.ConversationId) || !question.Watched;
+    internal static bool ReachesPhone(PendingApproval question, bool driven) => question.Task is not null || driven || !question.Watched;
+
+    private bool ReachesPhone(PendingApproval question) => ReachesPhone(question, _store.IsDriven(question.ConversationId));
 
     // What the bot missed while it could not hear the service: questions still waiting, and runs that ended.
     private async Task CatchUpAsync(long chat, CancellationToken stopping)
@@ -671,6 +672,13 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             text += $"\n\nIt is declined if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.";
         }
 
+        var sent = await _api.SendMessageAsync(chat, text, stopping, [Answers(question)]);
+        _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
+    }
+
+    // The buttons that answer a question; the one for the rest of the chat only where that applies.
+    internal static List<TelegramButton> Answers(PendingApproval question)
+    {
         List<TelegramButton> row = [new("Yes", $"{ApprovalPrefix}{question.ApprovalId}:y")];
         if (question.CanGrant)
         {
@@ -678,8 +686,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         row.Add(new("No", $"{ApprovalPrefix}{question.ApprovalId}:n"));
-        var sent = await _api.SendMessageAsync(chat, text, stopping, [row]);
-        _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
+        return row;
     }
 
     private async Task AnswerApprovalAsync(TelegramCallback callback, CancellationToken stopping)
@@ -745,7 +752,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // Says how a run went, with what the agent last said, and carries on in the run's chat when it is replied to.
-    private async Task ReportAsync(long chat, TaskRunReport report, CancellationToken stopping)
+    internal async Task ReportAsync(long chat, TaskRunReport report, CancellationToken stopping)
     {
         var run = report.Run;
         if (run.EndedAt is not { } ended
@@ -754,13 +761,21 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             return;
         }
 
+        var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
+        await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report");
+        _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    internal static string ReportText(TaskRunReport report, string? reply)
+    {
+        var run = report.Run;
         var text = new StringBuilder($"Task {report.Task} {Said(run.Status)}.");
         if (run.Reason is { Length: > 0 } reason)
         {
             text.Append('\n').Append(reason);
         }
 
-        if (run.ConversationId is { } conversationId && await LastReplyAsync(conversationId, stopping) is { } reply)
+        if (reply is not null)
         {
             text.Append("\n\n").Append(Shorten(reply, ShownLength));
         }
@@ -770,8 +785,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             text.Append("\n\nFiles: ").Append(string.Join(", ", files));
         }
 
-        await SendAsync(chat, text.ToString(), stopping, run.ConversationId, "report");
-        _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        return text.ToString();
     }
 
     internal static string Said(string status) => status switch

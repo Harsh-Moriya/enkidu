@@ -63,14 +63,25 @@ public sealed class NoticeApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_chat_left_with_nothing_waiting_is_not_told_of_and_a_run_that_ends_is_told_and_listed()
+    public async Task A_chat_left_with_no_question_waiting_is_not_told_of()
     {
         using var notices = await NoticeStream.OpenAsync(_host);
         await notices.NextAsync();
         var quiet = await _host.CreateConversationAsync();
+
         (await _host.FollowAsync(quiet)).Dispose();
         // The service sees the follower go a moment after the client does.
-        await Task.Delay(500, Cancellation);
+        var next = notices.NextAsync();
+        var first = await Task.WhenAny(next, Task.Delay(TimeSpan.FromSeconds(3), Cancellation));
+
+        Assert.NotSame(next, first);
+    }
+
+    [Fact]
+    public async Task A_run_that_ends_is_told_and_listed_after_a_time_and_a_bad_time_is_refused()
+    {
+        using var notices = await NoticeStream.OpenAsync(_host);
+        await notices.NextAsync();
         var directory = _host.Paths.TasksDirectoryOf(null);
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "report.md"), "---\nname: report\ntitle: Report\n---\nRead the notes.");
@@ -87,7 +98,7 @@ public sealed class NoticeApiTests : IAsyncLifetime
         using var missing = await _host.Client.GetAsync(ApiV1.Runs, Cancellation);
         using var garbled = await _host.Client.GetAsync($"{ApiV1.Runs}?endedAfter=tomorrow-ish", Cancellation);
 
-        Assert.Equal("report", asked.Question.Task);
+        Assert.Equal((NoticeTypes.ApprovalRequested, "report"), (asked.Type, asked.Question.Task));
         Assert.Equal(NoticeTypes.ApprovalResolved, settled.Type);
         Assert.Equal((NoticeTypes.RunEnded, "report", TaskRunStatuses.Completed), (ended.Type, ended.Run!.Task, ended.Run.Run.Status));
         var report = Assert.Single(listed.Items);

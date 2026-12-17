@@ -15,6 +15,9 @@ public enum ApprovalOutcome
 
     /// <summary>The conversation has no such approval.</summary>
     Unknown,
+
+    /// <summary>The answer does not fit what was asked: words for a call, or a yes for a question.</summary>
+    WrongAnswer,
 }
 
 /// <summary>Decides whether a tool call may go ahead, asking the user and waiting when their policy says to.</summary>
@@ -25,12 +28,17 @@ public enum ApprovalOutcome
 public sealed class ApprovalBroker(
     ConversationStore conversations, Func<string, TurnScope, Ruling> policy, TimeProvider time, Func<Guid, TimeSpan?> limit)
 {
-    /// <summary>What the model is told when a question was not answered in time.</summary>
+    /// <summary>What the model is told when a call was not answered in time.</summary>
     internal const string NobodyAnswered = "Nobody answered in time, so this call was declined.";
+
+    /// <summary>What the model is told when its question was not answered in time.</summary>
+    internal const string NoAnswer = "Nobody answered in time. Go on without an answer, or say in your last message what you could not do.";
+
+    private const string NotAnswering = "The user chose not to answer.";
 
     private const string Declined = "The user declined this call.";
 
-    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<bool> Answer, bool CanGrant)> _waiting = new();
+    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<Reply> Answer, bool CanGrant, bool IsQuestion)> _waiting = new();
 
     /// <summary>Whether the question is still waiting in this service for an answer.</summary>
     public bool IsWaiting(Guid approvalId) => _waiting.ContainsKey(approvalId);
@@ -56,34 +64,56 @@ public sealed class ApprovalBroker(
             return null;
         }
 
+        var reply = await WaitAsync(conversationId, turnId, scope, call.Id, call.Name, intent.Summary, !intent.AskEvenIfGranted, cancellationToken);
+        return reply.Expired ? NobodyAnswered : reply.Allowed ? null : Declined;
+    }
+
+    /// <summary>Puts a question to the user in words, and waits for the answer for as long as the question's limit allows.</summary>
+    /// <returns>What the model is told: the answer, or that there was none.</returns>
+    public async Task<string> AskAsync(
+        Guid conversationId, Guid turnId, TurnScope scope, string callId, string question, CancellationToken cancellationToken)
+    {
+        var reply = await WaitAsync(conversationId, turnId, scope, callId, ApprovalTools.AskUser, question, canGrant: false, cancellationToken);
+        return reply.Expired ? NoAnswer : reply.Allowed ? $"The user answered: {reply.Text}" : NotAnswering;
+    }
+
+    private async Task<Reply> WaitAsync(
+        Guid conversationId,
+        Guid turnId,
+        TurnScope scope,
+        string callId,
+        string tool,
+        string summary,
+        bool canGrant,
+        CancellationToken cancellationToken)
+    {
         var wait = limit(conversations.RootOf(conversationId, turnId));
         var approvalId = Guid.CreateVersion7();
-        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Listed before anyone can hear of it, so that even the quickest answer finds it.
-        _waiting[approvalId] = (answer, !intent.AskEvenIfGranted);
+        _waiting[approvalId] = (answer, canGrant, tool == ApprovalTools.AskUser);
         try
         {
             // Work handed over says who is asking, as the question is read in another agent's chat.
             conversations.RequestApproval(
                 conversationId,
-                new ApprovalRequestedData(
-                    approvalId, turnId, call.Id, call.Name, intent.Summary, scope.Caller is null ? null : scope.Agent.QualifiedName)
+                new ApprovalRequestedData(approvalId, turnId, callId, tool, summary, scope.Caller is null ? null : scope.Agent.QualifiedName)
                 {
-                    CanGrant = !intent.AskEvenIfGranted,
+                    CanGrant = canGrant,
                 });
             if (wait is null)
             {
-                return await answer.Task.WaitAsync(cancellationToken) ? null : Declined;
+                return await answer.Task.WaitAsync(cancellationToken);
             }
 
             try
             {
-                return await answer.Task.WaitAsync(wait.Value, time, cancellationToken) ? null : Declined;
+                return await answer.Task.WaitAsync(wait.Value, time, cancellationToken);
             }
             catch (TimeoutException)
             {
                 // An answer that came as the time ran out has been recorded, and its result is about to be set.
-                return conversations.ExpireApproval(approvalId) ? NobodyAnswered : await answer.Task ? null : Declined;
+                return conversations.ExpireApproval(approvalId) ? new Reply(Allowed: false, Expired: true) : await answer.Task;
             }
         }
         finally
@@ -96,10 +126,16 @@ public sealed class ApprovalBroker(
     /// <param name="conversationId">The conversation that asked.</param>
     /// <param name="approvalId">What was asked.</param>
     /// <param name="answer">One of <see cref="ApprovalAnswers"/>.</param>
-    public ApprovalOutcome Answer(Guid conversationId, Guid approvalId, string answer)
+    /// <param name="text">The words of an answer to a question.</param>
+    public ApprovalOutcome Answer(Guid conversationId, Guid approvalId, string answer, string? text = null)
     {
-        // A grant would allow the tool's other calls for the rest of the chat, which a question asked every time never offers.
         var known = _waiting.TryGetValue(approvalId, out var waiting);
+        if (known && !(waiting.IsQuestion ? answer is ApprovalAnswers.Reply or ApprovalAnswers.No : answer is ApprovalAnswers.Yes or ApprovalAnswers.YesForChat or ApprovalAnswers.No))
+        {
+            return ApprovalOutcome.WrongAnswer;
+        }
+
+        // A grant would allow the tool's other calls for the rest of the chat, which a question asked every time never offers.
         if (known && !waiting.CanGrant && answer == ApprovalAnswers.YesForChat)
         {
             answer = ApprovalAnswers.Yes;
@@ -108,11 +144,14 @@ public sealed class ApprovalBroker(
         var outcome = conversations.AnswerApproval(conversationId, approvalId, answer);
         if (outcome == ApprovalOutcome.Recorded && known)
         {
-            waiting.Answer.TrySetResult(answer != ApprovalAnswers.No);
+            waiting.Answer.TrySetResult(new Reply(answer != ApprovalAnswers.No, text));
         }
 
         return outcome;
     }
+
+    /// <summary>What was asked: whether a call may go ahead, or a question the agent needs answered in words.</summary>
+    private readonly record struct Reply(bool Allowed, string? Text = null, bool Expired = false);
 
     private Ruling Rule(string tool, TurnScope scope)
     {

@@ -537,7 +537,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         }
 
         var status = answer == ApprovalAnswers.No ? ApprovalStatuses.Denied : ApprovalStatuses.Approved;
-        Resolve(write, asker, new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), status, forChat));
+        Resolve(write, asker, new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), status, forChat, PendingKinds.Of(approval.Tool)));
         return ApprovalOutcome.Recorded;
     });
 
@@ -548,8 +548,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     /// <returns>True if this recorded it as expired.</returns>
     public bool ExpireApproval(Guid approvalId) => events.Write(write =>
     {
-        var found = write.Query<(string ConversationId, string TurnId, string Status)>(
-            "SELECT conversation_id, turn_id, status FROM approvals WHERE id = @approvalId", new { approvalId }).ToArray();
+        var found = write.Query<(string ConversationId, string TurnId, string Tool, string Status)>(
+            "SELECT conversation_id, turn_id, tool, status FROM approvals WHERE id = @approvalId", new { approvalId }).ToArray();
         if (found is not [var approval] || approval.Status != ApprovalStatuses.Pending)
         {
             return false;
@@ -558,24 +558,25 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         Resolve(
             write,
             Guid.Parse(approval.ConversationId),
-            new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), ApprovalStatuses.Expired, ForChat: false));
+            new ApprovalResolvedData(approvalId, Guid.Parse(approval.TurnId), ApprovalStatuses.Expired, ForChat: false, PendingKinds.Of(approval.Tool)));
         return true;
     });
 
-    /// <summary>How many questions went unanswered in a chat, or in work handed on from it, and were declined for it.</summary>
-    public int ExpiredApprovalsUnder(Guid conversationId)
+    /// <summary>How many calls were declined, and how many questions were left without an answer, because nobody answered in time in a chat or in work handed on from it.</summary>
+    public (int Calls, int Questions) ExpiredApprovalsUnder(Guid conversationId)
     {
         using var connection = database.Open();
-        return connection.ExecuteScalar<int>(
+        return connection.QuerySingle<(int Calls, int Questions)>(
             """
             WITH RECURSIVE tree(id) AS (
               SELECT @conversationId
               UNION ALL
               SELECT c.id FROM conversations c JOIN tree ON c.parent_id = tree.id
             )
-            SELECT COUNT(*) FROM approvals WHERE status = @expired AND conversation_id IN (SELECT id FROM tree)
+            SELECT COUNT(*) FILTER (WHERE tool <> @question), COUNT(*) FILTER (WHERE tool = @question)
+            FROM approvals WHERE status = @expired AND conversation_id IN (SELECT id FROM tree)
             """,
-            new { conversationId, expired = ApprovalStatuses.Expired });
+            new { conversationId, expired = ApprovalStatuses.Expired, question = ApprovalTools.AskUser });
     }
 
     /// <summary>The questions still waiting for an answer, oldest first.</summary>
@@ -712,13 +713,15 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     private static void End(EventWrite write, Guid conversationId, Guid turnId, string status, TurnError? error = null)
     {
         // Nobody can answer for a turn that is over.
-        var waiting = write.Query<string>(
-            "SELECT id FROM approvals WHERE conversation_id = @conversationId AND turn_id = @turnId AND status = @pending",
+        var waiting = write.Query<(string Id, string Tool)>(
+            "SELECT id, tool FROM approvals WHERE conversation_id = @conversationId AND turn_id = @turnId AND status = @pending",
             new { conversationId, turnId, pending = ApprovalStatuses.Pending });
-        foreach (var approvalId in waiting.ToArray())
+        foreach (var (approvalId, tool) in waiting.ToArray())
         {
             Resolve(
-                write, conversationId, new ApprovalResolvedData(Guid.Parse(approvalId), turnId, ApprovalStatuses.Expired, ForChat: false));
+                write,
+                conversationId,
+                new ApprovalResolvedData(Guid.Parse(approvalId), turnId, ApprovalStatuses.Expired, ForChat: false, PendingKinds.Of(tool)));
         }
 
         write.Execute("UPDATE turns SET status = @status, ended_at = @now WHERE id = @turnId", new { status, now = write.Now, turnId });

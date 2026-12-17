@@ -275,13 +275,22 @@ internal static class ConversationEndpoints
 
         app.MapPost(ApiV1.ApprovalRoute, IResult (Guid conversationId, Guid approvalId, AnswerApprovalRequest request) =>
         {
-            if (request.Answer is not (ApprovalAnswers.Yes or ApprovalAnswers.No or ApprovalAnswers.YesForChat))
+            if (request.Answer is not (ApprovalAnswers.Yes or ApprovalAnswers.No or ApprovalAnswers.YesForChat or ApprovalAnswers.Reply))
             {
-                return Invalid("answer must be yes, no or yes_for_chat.");
+                return Invalid("answer must be yes, no, yes_for_chat or reply.");
             }
 
-            switch (approvals.Answer(conversationId, approvalId, request.Answer))
+            var text = request.Text?.Trim();
+            if (request.Answer == ApprovalAnswers.Reply && (string.IsNullOrEmpty(text) || text.Length > ApprovalAnswers.LongestReply))
             {
+                return Invalid($"text is required with a reply, up to {ApprovalAnswers.LongestReply} characters.");
+            }
+
+            switch (approvals.Answer(conversationId, approvalId, request.Answer, text))
+            {
+                case ApprovalOutcome.WrongAnswer:
+                    return Invalid("A call is answered with yes, no or yes_for_chat, and a question with reply, or no to answer nothing.");
+
                 case ApprovalOutcome.Unknown:
                     return ApiProblems.Result(
                         StatusCodes.Status404NotFound,

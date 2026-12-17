@@ -139,7 +139,7 @@ public static class CliApp
         var root = new RootCommand("A personal agent you run yourself.")
         {
             remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput),
-            chat, Chats(installation), Models(installation), Providers(installation), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
+            chat, Chats(installation), Models(installation), Providers(installation), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), AnswerCommand.Create(installation), Tools(installation), Knowledge(installation), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
@@ -361,7 +361,7 @@ public static class CliApp
 
     private static Command Approvals(Installation installation)
     {
-        var approvals = new Command("approvals", "List the questions about calls that are waiting for an answer. Answer one by resuming its chat.");
+        var approvals = new Command("approvals", "List what is waiting for an answer: calls that need approval, which you answer by carrying on with their chat, and questions from task runs, which \"enkidu answer\" answers.");
         approvals.SetAction(async (_, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);

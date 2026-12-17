@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Enkidu.Cli;
+using Enkidu.Client;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tests;
@@ -92,6 +94,54 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         Assert.Equal(
             (NoticeTypes.ApprovalResolved, asked.Question.ApprovalId, ApprovalStatuses.Approved, PendingKinds.Question),
             (settled.Type, settled.ApprovalId, settled.Outcome, settled.Kind));
+    }
+
+    [Fact]
+    public async Task The_command_lists_a_question_with_its_id_and_answers_it_by_the_end_of_the_id()
+    {
+        var model = Asks();
+        await _host.StartAsync(model);
+        Write("plan", "title: Plan");
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        var waiting = await WaitingAsync();
+        var lines = TaskListing.ApprovalLines(await service.ListPendingApprovalsAsync(Cancellation), TimeZoneInfo.Utc).ToList();
+        var found = AnswerCommand.Find(await service.ListPendingApprovalsAsync(Cancellation), ChatListing.ShortId(waiting.ApprovalId).ToUpperInvariant());
+        var taken = await service.AnswerApprovalAsync(found.ConversationId, found.ApprovalId, ApprovalAnswers.Reply, Cancellation, "Friday");
+        var again = await service.AnswerApprovalAsync(found.ConversationId, found.ApprovalId, ApprovalAnswers.Reply, Cancellation, "Monday");
+        await EndedRunAsync("plan");
+
+        Assert.Equal(
+            $"{ChatListing.ShortId(waiting.ApprovalId)}  question  {Question}  [task plan]  asked {waiting.AskedAt.UtcDateTime:yyyy-MM-dd HH:mm}, declined at {waiting.ExpiresAt!.Value.UtcDateTime:yyyy-MM-dd HH:mm}  chat {waiting.ConversationId}",
+            Assert.Single(lines));
+        Assert.Equal((true, false), (taken, again));
+        Assert.Contains("The user answered: Friday", ToldToModel(model));
+    }
+
+    [Theory]
+    [InlineData("12")]
+    [InlineData("zzzzzzzz")]
+    public void A_question_is_found_only_by_a_whole_id_or_enough_of_its_end(string text)
+    {
+        var question = new PendingApproval(Guid.NewGuid(), Guid.NewGuid(), ApprovalTools.AskUser, "Which?", DateTimeOffset.UtcNow, null, "plan", PendingKinds.Question);
+
+        Assert.Throws<ServiceException>(() => AnswerCommand.Find(new PendingApprovalList([question]), text));
+    }
+
+    [Fact]
+    public void A_whole_id_or_the_end_of_it_finds_the_question_and_a_call_or_a_clash_is_refused_with_the_reason()
+    {
+        var question = new PendingApproval(Guid.Parse("00000000-0000-0000-0000-00000000abcd"), Guid.NewGuid(), ApprovalTools.AskUser, "Which?", DateTimeOffset.UtcNow, null, "plan", PendingKinds.Question);
+        var near = question with { ApprovalId = Guid.Parse("00000000-0000-0000-0000-0000000fabcd") };
+        var call = new PendingApproval(Guid.Parse("00000000-0000-0000-0000-00000000cafe"), Guid.NewGuid(), "shell", "Run it", DateTimeOffset.UtcNow, null, null);
+        var waiting = new PendingApprovalList([question, call]);
+
+        Assert.Equal(question, AnswerCommand.Find(waiting, "abcd"));
+        Assert.Equal(question, AnswerCommand.Find(waiting, question.ApprovalId.ToString()));
+        Assert.Contains("not a question", Assert.Throws<ServiceException>(() => AnswerCommand.Find(waiting, "cafe")).Message);
+        Assert.Contains("No question waiting", Assert.Throws<ServiceException>(() => AnswerCommand.Find(waiting, "beef")).Message);
+        Assert.Contains("2 questions", Assert.Throws<ServiceException>(() => AnswerCommand.Find(new PendingApprovalList([question, near]), "abcd")).Message);
     }
 
     [Theory]

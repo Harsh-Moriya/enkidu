@@ -505,6 +505,69 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(2, model.Requests.Last().Messages.Count(message => message.Content.Contains("heron")));
     }
 
+    [Theory]
+    [InlineData("\n  \nFriday, after lunch  \n", "The user answered: Friday, after lunch")]
+    [InlineData("/skip\n", "The user chose not to answer.")]
+    [InlineData("", "The user chose not to answer.")]
+    public async Task A_chat_resumed_in_a_task_run_that_asks_reads_the_question_and_sends_what_is_typed(string typed, string told)
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Understood."));
+        await _host.StartAsync(model);
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        System.IO.File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "plan.md"), "---\nname: plan\ntitle: Plan\n---\nPlan the deploy.");
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, _deadline.Token);
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        PendingApproval waiting;
+        while ((waiting = (await service.ListPendingApprovalsAsync(_deadline.Token)).Items.FirstOrDefault()!) is null)
+        {
+            await Task.Delay(20, _deadline.Token);
+        }
+
+        await ChatAsync(_host.Service.Address, typed, resume: waiting.ConversationId);
+
+        Assert.Equal(1, Regex.Count(_screen.Text, Regex.Escape("(The agent asks you: Which day do we deploy?)")));
+        Assert.Contains("type your answer, or /skip to leave it unanswered", _screen.Text);
+        Assert.Contains(told, model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+        Assert.Contains("Understood.", _screen.Text);
+        Assert.Equal(typed.Length == 0, _screen.Text.Contains("(There is no more input, so the question is left unanswered.)"));
+        Assert.DoesNotContain("could not be sent", _screen.Text);
+    }
+
+    [Theory]
+    [InlineData(false, "(Answered from elsewhere.)")]
+    [InlineData(true, "(Left unanswered from elsewhere.)")]
+    public async Task A_question_that_is_answered_somewhere_else_is_withdrawn_and_says_how(bool declined, string said)
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Understood."));
+        await _host.StartAsync(model);
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        System.IO.File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "plan.md"), "---\nname: plan\ntitle: Plan\n---\nPlan the deploy.");
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, _deadline.Token);
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        PendingApproval waiting;
+        while ((waiting = (await service.ListPendingApprovalsAsync(_deadline.Token)).Items.FirstOrDefault()!) is null)
+        {
+            await Task.Delay(20, _deadline.Token);
+        }
+
+        async Task<string?> Answer(CancellationToken withdrawn)
+        {
+            await service.AnswerApprovalAsync(
+                waiting.ConversationId, waiting.ApprovalId, declined ? ApprovalAnswers.No : ApprovalAnswers.Reply, _deadline.Token, declined ? null : "Friday");
+            await Task.Delay(Timeout.Infinite, withdrawn);
+            return null;
+        }
+
+        await ChatAsync(_host.Service.Address, _ => Task.FromResult<ChatEntry?>(null), new ChatScreen(_screen), Answer, waiting.ConversationId);
+
+        Assert.Contains($"\n{said}\n", _screen.Text);
+        Assert.Contains("Understood.", _screen.Text);
+    }
+
     [Fact]
     public async Task A_model_and_level_typed_after_model_are_used_from_the_next_message()
     {

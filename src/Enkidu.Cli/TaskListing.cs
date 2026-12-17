@@ -23,13 +23,16 @@ internal static class TaskListing
                 + (run.Files is { Count: > 0 } files ? $"  made {string.Join(", ", files)}" : "")))
         .Select(TerminalText.Clean);
 
-    /// <summary>A line for each question that is waiting, cleared of what would steer the terminal, as a summary may quote anyone.</summary>
+    /// <summary>
+    /// A line for each question that is waiting, led by the end of its id, cleared of what would steer the terminal, as a summary
+    /// may quote anyone.
+    /// </summary>
     /// <param name="local">The time zone the times are shown in.</param>
     public static IEnumerable<string> ApprovalLines(PendingApprovalList questions, TimeZoneInfo local) =>
         (questions.Items.Count == 0
             ? ["No question is waiting."]
             : questions.Items.Select(question =>
-                $"{question.Tool}  {question.Summary.ReplaceLineEndings(" ").Trim()}"
+                $"{ChatListing.ShortId(question.ApprovalId)}  {(question.Kind == PendingKinds.Question ? "question" : question.Tool)}  {question.Summary.ReplaceLineEndings(" ").Trim()}"
                 + (question.Task is null ? "" : $"  [task {question.Task}]")
                 + $"  asked {Shown(question.AskedAt, local)}"
                 + (question.ExpiresAt is { } expires ? $", declined at {Shown(expires, local)}" : "")

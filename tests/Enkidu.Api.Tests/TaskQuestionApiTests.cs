@@ -236,13 +236,28 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         var chat = await _host.CreateConversationAsync();
 
         await _host.PostAsync(chat, "plan the deploy");
-        while (model.Requests.Count < 2)
-        {
-            await Task.Delay(50, Cancellation);
-        }
-
+        // Bounded, so that a chat that is wrongly given the tool and waits for an answer fails and does not hang.
+        await UntilAsync(() => model.Requests.Count >= 1);
         Assert.DoesNotContain(model.Requests.First().Tools, tool => tool.Name == ApprovalTools.AskUser);
+        await UntilAsync(() => model.Requests.Count >= 2);
+
         Assert.Contains("There is no tool named ask_user.", ToldToModel(model));
+    }
+
+    [Fact]
+    public async Task A_sub_agent_of_a_task_run_is_not_given_the_tool()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "spawn", """{"task":"Find the deploy day."}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Friday."),
+            ListedModel.Says("Understood."));
+        await _host.StartAsync(model);
+        Write("plan", "title: Plan");
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        await EndedRunAsync("plan");
+
+        Assert.Equal([true, false, true], model.Requests.Select(request => request.Tools.Any(tool => tool.Name == ApprovalTools.AskUser)));
     }
 
     [Fact]
@@ -285,6 +300,16 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         }
 
         throw new TimeoutException("No question was asked.");
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(50, limit.Token);
+        }
     }
 
     private async Task<TaskRunInfo> EndedRunAsync(string task)

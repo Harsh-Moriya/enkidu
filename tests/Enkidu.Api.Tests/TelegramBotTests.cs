@@ -508,6 +508,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
         Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task report is done.", StringComparison.Ordinal))));
         var report = _telegram.Outbox.Single(message => message.Text.StartsWith("Task report is done.", StringComparison.Ordinal));
+        await RememberedAsync(report);
         var run = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("report"), Cancellation))!.Items.Single();
         _telegram.Say(Me, "thanks", replyTo: report.Id);
         Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Contains("You are welcome.")));
@@ -622,14 +623,16 @@ public sealed class TelegramBotTests : IAsyncLifetime
     {
         await StartAsync(model: new ListedModel(ListedModel.Says("All done.")));
         await PairAsync();
+        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        var pairedAt = store.Get(Enkidu.Core.Telegram.TelegramStore.RunsKey);
         Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
         File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "tidy.md"), "---\nname: tidy\ntitle: Tidy\n---\nTidy up.");
         using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("tidy"), content: null, Cancellation);
         await WaitForSentAsync(2);
         Assert.Equal("Task tidy is done.\n\nAll done.", _telegram.Sent(Me)[1]);
 
-        // Back to before the run, as if the bot had not been told, and listening begins again.
-        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        // Back to before the run, as if the bot had not been told, and listening begins again. The bot notes the run a moment after it sent the report.
+        Assert.True(await _telegram.UntilAsync(() => store.Get(Enkidu.Core.Telegram.TelegramStore.RunsKey) != pairedAt));
         store.Set(Enkidu.Core.Telegram.TelegramStore.RunsKey, DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O"));
         (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
         await WaitForSentAsync(3);
@@ -737,14 +740,25 @@ public sealed class TelegramBotTests : IAsyncLifetime
             [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.Contains(" asks you:", StringComparison.Ordinal))];
 
         Assert.True(await _telegram.UntilAsync(() => Asked().Count > index));
-        return Asked()[index];
+        var asked = Asked()[index];
+        await RememberedAsync(asked);
+        return asked;
     }
 
     // The question the bot put, counting from the first.
     private async Task<StubTelegram.Outgoing> QuestionAsync(int index = 0)
     {
         Assert.True(await _telegram.UntilAsync(() => Questions().Count > index));
-        return Questions()[index];
+        var asked = Questions()[index];
+        await RememberedAsync(asked);
+        return asked;
+    }
+
+    // The bot notes the number of a message a moment after Telegram has it, and a button or a reply is no use to it before that.
+    private async Task RememberedAsync(StubTelegram.Outgoing message)
+    {
+        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        Assert.True(await _telegram.UntilAsync(() => store.ConversationOf(Me, message.Id) is not null));
     }
 
     private List<StubTelegram.Outgoing> Questions() =>

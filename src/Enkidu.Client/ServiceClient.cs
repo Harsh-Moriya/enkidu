@@ -333,7 +333,16 @@ internal sealed class ServiceClient : IDisposable
         using var response = await _http.GetAsync(ApiV1.Backup, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         Require(response);
         await using var saved = File.Create(destination);
-        await response.Content.CopyToAsync(saved, cancellationToken);
+        try
+        {
+            await response.Content.CopyToAsync(saved, cancellationToken);
+        }
+        catch (HttpRequestException)
+        {
+            // The service ends the response early when it cannot read a file, and logs which; the connection says nothing more.
+            throw new ServiceException("The service stopped sending the backup before it was whole, so nothing was saved. The service's log, in state/logs, says why.");
+        }
+
         return saved.Length;
     }
 

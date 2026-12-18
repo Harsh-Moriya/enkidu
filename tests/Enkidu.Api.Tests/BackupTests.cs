@@ -120,9 +120,26 @@ public sealed class BackupTests : IAsyncLifetime
         }, Cancellation);
         var target = Path.Combine(_folder, "cut.zip");
 
-        await Assert.ThrowsAsync<HttpRequestException>(() => RunAsync(["backup", "--output", target], address: address));
+        var stopped = await Assert.ThrowsAsync<ServiceException>(() => RunAsync(["backup", "--output", target], address: address));
 
         await serving;
+        Assert.Contains("nothing was saved", stopped.Message);
+        Assert.Empty(Directory.GetFiles(_folder));
+    }
+
+    [Fact]
+    public async Task A_file_the_service_cannot_read_ends_the_backup_with_no_file_and_a_reason()
+    {
+        await _host.StartAsync();
+        var locked = Path.Combine(_host.Paths.Home, "locked.txt");
+        File.WriteAllText(locked, "held");
+        // Refused to a second reader on every system, which is what a file without permission is to the backup.
+        using var held = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None);
+        var target = Path.Combine(_folder, "never.zip");
+
+        var stopped = await Assert.ThrowsAsync<ServiceException>(() => RunAsync(["backup", "--output", target]));
+
+        Assert.Contains("nothing was saved", stopped.Message);
         Assert.Empty(Directory.GetFiles(_folder));
     }
 

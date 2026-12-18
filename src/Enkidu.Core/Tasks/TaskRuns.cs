@@ -375,16 +375,9 @@ public sealed class TaskRuns(
         switch (status)
         {
             case TurnStatuses.Completed:
-                // The agent finished, but may have gone without a call that nobody answered a question about.
-                var unanswered = conversations.ExpiredApprovalsUnder(conversationId);
-                End(
-                    runId,
-                    task.Id,
-                    TaskRunStatuses.Completed,
-                    unanswered == 0
-                        ? null
-                        : $"{unanswered} {(unanswered == 1 ? "call was" : "calls were")} declined because nobody answered in time.",
-                    task.IsRecurring ? null : TaskStatuses.Done);
+                // The agent finished, but may have gone without a call, or an answer, that nobody was there to give.
+                var (calls, questions) = conversations.ExpiredApprovalsUnder(conversationId);
+                End(runId, task.Id, TaskRunStatuses.Completed, Unanswered(calls, questions), task.IsRecurring ? null : TaskStatuses.Done);
                 break;
             case TurnStatuses.Failed when _limited.TryRemove(runId, out var limit):
                 End(runId, task.Id, TaskRunStatuses.Stopped, limit, AfterFailure(task));
@@ -514,10 +507,29 @@ public sealed class TaskRuns(
         return folder;
     }
 
-    // The agent is told that nobody is watching, as a task is not started by a message from the user.
+    private static string? Unanswered(int calls, int questions)
+    {
+        List<string> said = [];
+        if (calls > 0)
+        {
+            said.Add($"{calls} {(calls == 1 ? "call was" : "calls were")} declined because nobody answered in time.");
+        }
+
+        if (questions > 0)
+        {
+            said.Add($"{questions} {(questions == 1 ? "question" : "questions")} went unanswered, as nobody answered in time.");
+        }
+
+        return said.Count == 0 ? null : string.Join(' ', said);
+    }
+
+    private static string Hours(double hours) =>
+        hours == 1 ? "1 hour" : $"{hours.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} hours";
+
+    // The agent is told that nobody is watching, as a task is not started by a message from the user, and how to ask for what only the user knows.
     private static string Framed(TaskDefinition task, bool handOn) =>
         $"""
-        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching, so do not ask questions: use your best judgement, and say plainly in your last message anything you could not do.
+        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
 
         Task: {task.Title}
 

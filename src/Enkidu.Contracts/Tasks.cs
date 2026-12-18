@@ -178,6 +178,12 @@ public static class PendingKinds
 {
     /// <summary>Whether a call may go ahead.</summary>
     public const string Approval = "approval";
+
+    /// <summary>Something the agent of a task run needs to know from the user, answered in words.</summary>
+    public const string Question = "question";
+
+    /// <summary>The sort of question that asking about a tool is.</summary>
+    public static string Of(string tool) => tool == ApprovalTools.AskUser ? Question : Approval;
 }
 
 /// <param name="Items">The questions waiting, oldest first.</param>

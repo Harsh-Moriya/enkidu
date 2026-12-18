@@ -79,7 +79,7 @@ public sealed class ApprovalListApiTests : IAsyncLifetime
 
         Assert.Equal(["No question is waiting."], none);
         Assert.Equal(
-            $"read_file  Read {file}  asked {waiting.AskedAt.UtcDateTime:yyyy-MM-dd HH:mm}  chat {chat}",
+            $"{ChatListing.ShortId(waiting.ApprovalId)}  read_file  Read {file}  asked {waiting.AskedAt.UtcDateTime:yyyy-MM-dd HH:mm}  chat {chat}",
             Assert.Single(lines));
     }
 

@@ -135,6 +135,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
+            tools.Add(AskUserTool.Create(approvals));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             if (config.CheapModel.StartsWith($"{ProviderTable.OpenRouterName}:", StringComparison.Ordinal))
             {

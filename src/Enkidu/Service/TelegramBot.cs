@@ -400,6 +400,13 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             return;
         }
 
+        // A reply to a question that is waiting for words is its answer, and goes no further.
+        if (message.Photos.Count == 0 && message.ReplyTo is { } asked && _store.ApprovalOf(message.ChatId, asked) is { } approvalId
+            && await AnswerQuestionAsync(message.ChatId, approvalId, text, stopping))
+        {
+            return;
+        }
+
         var images = new List<ImageInput>();
         if (message.Photos.Count > 0)
         {
@@ -605,7 +612,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
                 break;
             case NoticeTypes.ApprovalResolved when notice.ApprovalId is { } settled:
-                await SettleAsync(settled, notice.Outcome ?? ApprovalStatuses.Expired, stopping);
+                await SettleAsync(settled, notice.Outcome ?? ApprovalStatuses.Expired, notice.Kind == PendingKinds.Question, stopping);
                 break;
             case NoticeTypes.RunEnded when notice.Run is { } run:
                 await ReportAsync(chat, run, stopping);
@@ -666,19 +673,27 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             }
         }
 
-        var text = $"{question.Tool} waits for your approval.\n{where}\n\n{Shorten(question.Summary, ShownLength)}";
+        var asking = question.Kind == PendingKinds.Question;
+        var text = asking
+            ? $"{where} asks you:\n\n{Shorten(question.Summary, ShownLength)}\n\nReply to this message to answer."
+            : $"{question.Tool} waits for your approval.\n{where}\n\n{Shorten(question.Summary, ShownLength)}";
         if (question.ExpiresAt is { } expires)
         {
-            text += $"\n\nIt is declined if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.";
+            text += $"\n\n{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.";
         }
 
         var sent = await _api.SendMessageAsync(chat, text, stopping, [Answers(question)]);
         _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
     }
 
-    // The buttons that answer a question; the one for the rest of the chat only where that applies.
+    // The buttons that answer a question; the one for the rest of the chat only where that applies. A question that is answered in words has one to leave it.
     internal static List<TelegramButton> Answers(PendingApproval question)
     {
+        if (question.Kind == PendingKinds.Question)
+        {
+            return [new("Leave unanswered", $"{ApprovalPrefix}{question.ApprovalId}:n")];
+        }
+
         List<TelegramButton> row = [new("Yes", $"{ApprovalPrefix}{question.ApprovalId}:y")];
         if (question.CanGrant)
         {
@@ -687,6 +702,38 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
         row.Add(new("No", $"{ApprovalPrefix}{question.ApprovalId}:n"));
         return row;
+    }
+
+    // Takes the words as the answer to the question, if it is still waiting for one. Says whether they were taken for it.
+    private async Task<bool> AnswerQuestionAsync(long chat, Guid approvalId, string text, CancellationToken stopping)
+    {
+        if ((await Client().ListPendingApprovalsAsync(stopping)).Items.FirstOrDefault(waiting => waiting.ApprovalId == approvalId && waiting.Kind == PendingKinds.Question) is not { } question)
+        {
+            return false;
+        }
+
+        if (text.Length > ApprovalAnswers.LongestReply)
+        {
+            await SendAsync(chat, $"That is too long to send as an answer: the most is {ApprovalAnswers.LongestReply} characters.", stopping);
+            return true;
+        }
+
+        bool taken;
+        try
+        {
+            taken = await Client().AnswerApprovalAsync(question.ConversationId, approvalId, ApprovalAnswers.Reply, stopping, text);
+        }
+        catch (ServiceException)
+        {
+            taken = false;
+        }
+
+        if (!taken)
+        {
+            await SendAsync(chat, "That question was answered already, or is over.", stopping);
+        }
+
+        return true;
     }
 
     private async Task AnswerApprovalAsync(TelegramCallback callback, CancellationToken stopping)
@@ -714,12 +761,12 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // Takes the answers off a question that was settled, and says how it was.
-    private async Task SettleAsync(Guid approvalId, string outcome, CancellationToken stopping)
+    private async Task SettleAsync(Guid approvalId, string outcome, bool question, CancellationToken stopping)
     {
         var label = outcome switch
         {
-            ApprovalStatuses.Approved => "Approved",
-            ApprovalStatuses.Denied => "Declined",
+            ApprovalStatuses.Approved => question ? "Answered" : "Approved",
+            ApprovalStatuses.Denied => question ? "Left unanswered" : "Declined",
             _ => "Nobody answered in time",
         };
         foreach (var (chat, message) in _store.MessagesOfApproval(approvalId))

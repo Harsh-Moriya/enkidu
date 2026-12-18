@@ -78,6 +78,16 @@ public sealed class AgentLoop(
             offered.Remove(KnowledgeTool.Name);
         }
 
+        // Only a task run can put a question and wait: nobody is reading a chat that a person is not part of, and a sub-agent does one job.
+        if (scope.InRun && !scope.SubAgent)
+        {
+            offered.Add(AskUserTool.Name);
+        }
+        else
+        {
+            offered.Remove(AskUserTool.Name);
+        }
+
         // Whether the agent can hand work over is said by delegates_to, not by its list of tools.
         if (canHandOver?.Invoke(scope) == true)
         {

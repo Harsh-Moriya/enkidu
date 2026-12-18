@@ -30,6 +30,7 @@ public static class NoticeTypes
 /// <param name="ApprovalId">The question that was settled.</param>
 /// <param name="Outcome">One of <see cref="ApprovalStatuses"/>: how it was settled.</param>
 /// <param name="Run">The run that ended.</param>
+/// <param name="Kind">One of <see cref="PendingKinds"/>: what sort of question was settled.</param>
 public sealed record Notice(
     string Type,
     DateTimeOffset At,
@@ -37,7 +38,8 @@ public sealed record Notice(
     PendingApproval? Question = null,
     Guid? ApprovalId = null,
     string? Outcome = null,
-    TaskRunReport? Run = null);
+    TaskRunReport? Run = null,
+    string? Kind = null);
 
 /// <summary>A run of a task, with the task's name.</summary>
 /// <param name="Task">The task, <c>space:name</c> for a space's.</param>

@@ -72,6 +72,14 @@ public sealed class TelegramStore(Database database, TimeProvider time)
             "SELECT EXISTS (SELECT 1 FROM telegram_messages WHERE conversation_id = @conversationId AND kind = 'sent')", new { conversationId });
     }
 
+    /// <summary>The question a message asked; null for one that asked none, or that was not remembered.</summary>
+    public Guid? ApprovalOf(long chatId, long messageId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<Guid?>(
+            "SELECT approval_id FROM telegram_messages WHERE chat_id = @chatId AND message_id = @messageId", new { chatId, messageId });
+    }
+
     /// <summary>The conversation a message belongs to; null for one that was not remembered, or whose chat is gone.</summary>
     public Guid? ConversationOf(long chatId, long messageId)
     {

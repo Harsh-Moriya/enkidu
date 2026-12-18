@@ -26,7 +26,7 @@ public sealed class WaitingApprovals(ConversationStore conversations, ApprovalBr
             askedAt,
             limit is null ? null : askedAt + limit,
             task?.QualifiedName,
-            PendingKinds.Approval,
+            PendingKinds.Of(tool),
             canGrant,
             Watched: events.Followers(root) > 0);
     }

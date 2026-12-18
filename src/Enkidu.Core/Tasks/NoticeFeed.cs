@@ -134,7 +134,7 @@ public sealed class NoticeFeed : IAsyncDisposable
         var settled = appended.Data.Deserialize(ContractsJsonContext.Default.ApprovalResolvedData)!;
         return _conversations.RootOf(appended.ConversationId, settled.TurnId) != appended.ConversationId
             ? null
-            : new Notice(NoticeTypes.ApprovalResolved, appended.CreatedAt, appended.ConversationId, ApprovalId: settled.ApprovalId, Outcome: settled.Status);
+            : new Notice(NoticeTypes.ApprovalResolved, appended.CreatedAt, appended.ConversationId, ApprovalId: settled.ApprovalId, Outcome: settled.Status, Kind: settled.Kind);
     }
 
     private async Task PumpAsync()

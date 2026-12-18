@@ -723,7 +723,13 @@ internal sealed class ChatSession(
                             await screen.LineAsync();
                             if (resolved.Status != ApprovalStatuses.Expired)
                             {
-                                var how = resolved.Status == ApprovalStatuses.Approved ? "Allowed" : "Declined";
+                                var how = (resolved.Kind == PendingKinds.Question, resolved.Status == ApprovalStatuses.Approved) switch
+                                {
+                                    (true, true) => "Answered",
+                                    (true, false) => "Left unanswered",
+                                    (false, true) => "Allowed",
+                                    (false, false) => "Declined",
+                                };
                                 await screen.NoticeAsync($"({how} from elsewhere.)");
                             }
                         }
@@ -786,14 +792,17 @@ internal sealed class ChatSession(
     {
         // Named when it is not the agent the user is talking to that asks.
         var asker = request.Agent is null ? "" : FromSubAgent(request) ? ", for a sub-agent" : $", for {TerminalText.Clean(request.Agent)}";
+        var head = request.Tool == ApprovalTools.AskUser
+            ? $"{(request.Agent is null ? "The agent" : FromSubAgent(request) ? "A sub-agent" : TerminalText.Clean(request.Agent))} asks you"
+            : $"{request.Tool} asks for your approval{asker}";
         var lines = request.Summary.Split('\n');
         if (lines.Length == 1)
         {
-            await screen.NoticeAsync($"({request.Tool} asks for your approval{asker}: {TerminalText.Reveal(request.Summary)})");
+            await screen.NoticeAsync($"({head}: {TerminalText.Reveal(request.Summary)})");
             return;
         }
 
-        await screen.NoticeAsync($"({request.Tool} asks for your approval{asker}:)");
+        await screen.NoticeAsync($"({head}:)");
         foreach (var line in lines)
         {
             await screen.LineAsync($"  {TerminalText.Reveal(line.Replace("\t", "    "))}");
@@ -805,26 +814,25 @@ internal sealed class ChatSession(
         Guid conversationId, ApprovalRequestedData request, CancellationToken settled, CancellationToken cancellationToken)
     {
         await ShowRequestAsync(request);
+        var question = request.Tool == ApprovalTools.AskUser;
         var span = request.Agent is null ? "chat" : FromSubAgent(request) ? "sub-agent" : "hand-off";
-        await screen.HintAsync(request.CanGrant
-            ? $"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}"
-            : "y = yes, n = no (this is asked about every time)");
+        await screen.HintAsync(question
+            ? "type your answer, or /skip to leave it unanswered"
+            : request.CanGrant
+                ? $"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}"
+                : "y = yes, n = no (this is asked about every time)");
         while (true)
         {
             var typed = await answer(settled);
             if (typed is null)
             {
                 await screen.LineAsync();
-                await screen.NoticeAsync("(There is no more input, so the call is declined.)");
+                await screen.NoticeAsync(question
+                    ? "(There is no more input, so the question is left unanswered.)"
+                    : "(There is no more input, so the call is declined.)");
             }
 
-            var decision = typed is null ? ApprovalAnswers.No : typed.Trim().ToLowerInvariant() switch
-            {
-                "y" or "yes" => ApprovalAnswers.Yes,
-                "n" or "no" => ApprovalAnswers.No,
-                "a" or "always" when request.CanGrant => ApprovalAnswers.YesForChat,
-                _ => null,
-            };
+            var (decision, words) = question ? Reply(typed) : (Decision(typed, request.CanGrant), null);
             if (decision is null)
             {
                 continue;
@@ -833,7 +841,7 @@ internal sealed class ChatSession(
             try
             {
                 // Once given, an answer is sent even if the question is being settled just then.
-                return await service.AnswerApprovalAsync(conversationId, request.ApprovalId, decision, cancellationToken);
+                return await service.AnswerApprovalAsync(conversationId, request.ApprovalId, decision, cancellationToken, words);
             }
             catch (Exception problem) when (problem is ServiceException or HttpRequestException)
             {
@@ -842,6 +850,22 @@ internal sealed class ChatSession(
             }
         }
     }
+
+    private static string? Decision(string? typed, bool canGrant) => typed is null ? ApprovalAnswers.No : typed.Trim().ToLowerInvariant() switch
+    {
+        "y" or "yes" => ApprovalAnswers.Yes,
+        "n" or "no" => ApprovalAnswers.No,
+        "a" or "always" when canGrant => ApprovalAnswers.YesForChat,
+        _ => null,
+    };
+
+    // Whatever is typed answers a question, but a blank line, which is more likely a slip of the key, and what is too long to be sent.
+    private static (string? Decision, string? Words) Reply(string? typed) => typed?.Trim() switch
+    {
+        null or "/skip" => (ApprovalAnswers.No, null),
+        { Length: 0 } or { Length: > ApprovalAnswers.LongestReply } => (null, null),
+        var words => (ApprovalAnswers.Reply, words),
+    };
 
     private async Task ShowAsync(StringBuilder shown, string text, CancellationToken cancellationToken)
     {

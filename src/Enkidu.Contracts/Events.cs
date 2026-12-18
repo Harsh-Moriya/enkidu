@@ -99,6 +99,19 @@ public static class ApprovalAnswers
 
     /// <summary>Yes, and the tool is not asked about again in this conversation.</summary>
     public const string YesForChat = "yes_for_chat";
+
+    /// <summary>The answer to a question the agent asked, which carries the words; <see cref="No"/> answers nothing.</summary>
+    public const string Reply = "reply";
+
+    /// <summary>The most characters an answer to a question may have.</summary>
+    public const int LongestReply = 8000;
+}
+
+/// <summary>Tools whose "approval" is something else than a yes or a no.</summary>
+public static class ApprovalTools
+{
+    /// <summary>The agent of a task run asks the user something, and waits for the answer.</summary>
+    public const string AskUser = "ask_user";
 }
 
 /// <param name="Images">The images a user message carries, not their bytes; null when it has none.</param>
@@ -160,7 +173,8 @@ public sealed record ApprovalRequestedData(
 /// <param name="TurnId">The turn that waited.</param>
 /// <param name="Status">Approved, denied or expired.</param>
 /// <param name="ForChat">Whether the tool was allowed for the rest of the conversation.</param>
-public sealed record ApprovalResolvedData(Guid ApprovalId, Guid TurnId, string Status, bool ForChat);
+/// <param name="Kind">One of <see cref="PendingKinds"/>: whether it was a call that was asked about, or a question.</param>
+public sealed record ApprovalResolvedData(Guid ApprovalId, Guid TurnId, string Status, bool ForChat, string Kind = PendingKinds.Approval);
 
 /// <param name="TurnId">The turn that ended.</param>
 /// <param name="Status">Completed, failed or interrupted.</param>

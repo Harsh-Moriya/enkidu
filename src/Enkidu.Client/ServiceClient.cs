@@ -531,13 +531,14 @@ internal sealed class ServiceClient : IDisposable
     /// <param name="approvalId">What was asked.</param>
     /// <param name="answer">One of <see cref="ApprovalAnswers"/>.</param>
     /// <param name="cancellationToken">Abandons the request.</param>
+    /// <param name="text">The words that answer a question, with <see cref="ApprovalAnswers.Reply"/>.</param>
     /// <returns>Whether this answer was taken; false when the question had been settled already.</returns>
     public async Task<bool> AnswerApprovalAsync(
-        Guid conversationId, Guid approvalId, string answer, CancellationToken cancellationToken)
+        Guid conversationId, Guid approvalId, string answer, CancellationToken cancellationToken, string? text = null)
     {
         using var response = await _http.PostAsJsonAsync(
             ApiV1.Approval(conversationId, approvalId),
-            new AnswerApprovalRequest(answer),
+            new AnswerApprovalRequest(answer, text),
             Json.AnswerApprovalRequest,
             cancellationToken);
         if (response.StatusCode == HttpStatusCode.Conflict)

@@ -13,7 +13,8 @@ public sealed record Conversation(
 public sealed record PostMessageRequest(string Content, IReadOnlyList<ImageInput>? Images = null);
 
 /// <param name="Answer">One of <see cref="ApprovalAnswers"/>.</param>
-public sealed record AnswerApprovalRequest(string Answer);
+/// <param name="Text">What the user says in answer to a question; required with <see cref="ApprovalAnswers.Reply"/>, and with nothing else.</param>
+public sealed record AnswerApprovalRequest(string Answer, string? Text = null);
 
 /// <summary>The stored message and the turn that will answer it.</summary>
 public sealed record PostMessageResponse(Guid MessageId, Guid TurnId);

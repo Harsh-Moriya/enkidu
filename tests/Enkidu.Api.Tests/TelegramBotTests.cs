@@ -519,6 +519,105 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_question_from_a_task_run_is_put_in_words_and_a_reply_to_it_is_the_answer_and_not_a_message_to_a_chat()
+    {
+        var model = Asking();
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        _telegram.Say(Me, "  Friday  ", replyTo: question.Id);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task plan is done.", StringComparison.Ordinal))));
+        var run = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("plan"), Cancellation))!.Items.Single();
+        var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(run.ConversationId!.Value), Cancellation))!;
+
+        Assert.StartsWith("Task plan asks you:\n\nWhich day do we deploy?\n\nReply to this message to answer.\n\nIt goes unanswered if nobody answers by ", question.Text);
+        Assert.Equal(["Leave unanswered"], ButtonsOf(question).Select(button => button.Text));
+        Assert.Equal(["Answered"], await EditedToAsync(question.Id));
+        Assert.Contains("The user answered: Friday", model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+        Assert.DoesNotContain(chat.Messages, message => message is { Role: MessageRoles.User, Content: "Friday" });
+    }
+
+    [Fact]
+    public async Task A_question_can_be_left_unanswered_with_its_button_and_one_nobody_answers_is_marked_as_over()
+    {
+        var model = Asking();
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+        WriteTask("late", "title: Late\nhold_hours: 0.0006");
+
+        _telegram.Say(Me, "/run plan");
+        var skipped = await AskedAsync();
+        _telegram.Tap(Me, skipped.Id, ButtonsOf(skipped)[0].Data);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task plan is done.", StringComparison.Ordinal))));
+        _telegram.Say(Me, "/run late");
+        var late = await AskedAsync(index: 1);
+
+        Assert.Equal(["Left unanswered"], await EditedToAsync(skipped.Id));
+        Assert.Contains("The user chose not to answer.", model.Requests.First(request => request.Messages.Any(message => message.Role == MessageRoles.Tool)).Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+        Assert.Equal(["Nobody answered in time"], await EditedToAsync(late.Id));
+    }
+
+    [Fact]
+    public async Task A_reply_to_the_message_of_a_call_that_waits_for_approval_is_not_an_answer_and_goes_to_its_chat()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        _telegram.Say(Me, "read my notes");
+        var question = await QuestionAsync();
+        var chat = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single().ConversationId;
+
+        _telegram.Say(Me, "yes please", replyTo: question.Id);
+        Assert.True(await _telegram.UntilAsync(() => Said(chat, "yes please")));
+
+        Assert.DoesNotContain(_telegram.Sent(Me), text => text.StartsWith("That question was answered already", StringComparison.Ordinal));
+        Assert.Single((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items);
+    }
+
+    [Fact]
+    public async Task A_photo_sent_as_a_reply_to_a_question_is_not_its_answer_and_goes_to_its_chat_with_its_caption()
+    {
+        Directory.CreateDirectory(_host.Paths.Home);
+        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nmodel:\n  default: {CatalogModels.Vision}\n");
+        await StartAsync(vision: true, model: Asking());
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        var waiting = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single();
+
+        _telegram.SendPhoto(Me, "Friday", [1, 2, 3], TestImages.Jpeg, replyTo: question.Id);
+
+        Assert.True(await _telegram.UntilAsync(() => Said(waiting.ConversationId, "Friday")));
+        Assert.Equal(waiting.ApprovalId, Assert.Single((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items).ApprovalId);
+        Assert.Empty(Edits(question.Id));
+    }
+
+    [Fact]
+    public async Task A_reply_that_is_too_long_is_refused_and_one_to_a_question_that_is_over_goes_to_its_chat()
+    {
+        var model = Asking();
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        _telegram.Say(Me, new string('x', ApprovalAnswers.LongestReply + 1), replyTo: question.Id);
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Any(text => text.StartsWith("That is too long to send as an answer", StringComparison.Ordinal))));
+        var still = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single();
+        using var answered = await _host.Client.PostAsJsonAsync(
+            ApiV1.Approval(still.ConversationId, still.ApprovalId), new AnswerApprovalRequest(ApprovalAnswers.Reply, "Friday"), Cancellation);
+        Assert.Equal(["Answered"], await EditedToAsync(question.Id));
+        _telegram.Say(Me, "and one more thing", replyTo: question.Id);
+
+        Assert.True(await _telegram.UntilAsync(() => Said(still.ConversationId, "and one more thing")));
+    }
+
+    [Fact]
     public async Task A_run_that_ended_while_the_bot_was_not_listening_is_reported_once_when_it_listens_again()
     {
         await StartAsync(model: new ListedModel(ListedModel.Says("All done.")));
@@ -618,6 +717,29 @@ public sealed class TelegramBotTests : IAsyncLifetime
         return new ListedModel(replies);
     }
 
+    // A model that asks which day the deploy is, and then says it has understood.
+    private ListedModel Asking() => new(
+        [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+        ListedModel.Says("Understood."),
+        [ListedModel.Calls("2", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+        ListedModel.Says("Understood."));
+
+    private void WriteTask(string name, string front)
+    {
+        Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
+        File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), $"{name}.md"), $"---\nname: {name}\n{front}\n---\nPlan the deploy.");
+    }
+
+    // The question in words that the bot put, counting from the first.
+    private async Task<StubTelegram.Outgoing> AskedAsync(int index = 0)
+    {
+        List<StubTelegram.Outgoing> Asked() =>
+            [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.Contains(" asks you:", StringComparison.Ordinal))];
+
+        Assert.True(await _telegram.UntilAsync(() => Asked().Count > index));
+        return Asked()[index];
+    }
+
     // The question the bot put, counting from the first.
     private async Task<StubTelegram.Outgoing> QuestionAsync(int index = 0)
     {
@@ -642,6 +764,10 @@ public sealed class TelegramBotTests : IAsyncLifetime
     private List<string> Edits(long messageId) =>
         [.. _telegram.Of("editMessageReplyMarkup").Where(call => call.Body.GetProperty("message_id").GetInt64() == messageId)
             .Select(call => call.Body.GetProperty("reply_markup").GetProperty("inline_keyboard")[0][0].GetProperty("text").GetString()!)];
+
+    private bool Said(Guid chat, string text) =>
+        _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation).GetAwaiter().GetResult()!
+            .Messages.Any(message => message is { Role: MessageRoles.User } && message.Content == text);
 
     private async Task<bool> UntilPendingAsync(int count) => await _telegram.UntilAsync(
         () => _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation).GetAwaiter().GetResult()!.Items.Count >= count);

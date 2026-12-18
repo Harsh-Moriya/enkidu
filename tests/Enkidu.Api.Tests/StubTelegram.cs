@@ -68,7 +68,7 @@ internal sealed class StubTelegram : IAsyncDisposable
         Incoming(message => Message(message, chatId, "private", new { sticker = new { file_id = "s" } }, replyTo: null));
 
     /// <summary>A person sends a photo, in two sizes.</summary>
-    public long SendPhoto(long chatId, string? caption, byte[] small, byte[] large)
+    public long SendPhoto(long chatId, string? caption, byte[] small, byte[] large, long? replyTo = null)
     {
         _files["photos/small.jpg"] = small;
         _files["photos/large.jpg"] = large;
@@ -85,7 +85,7 @@ internal sealed class StubTelegram : IAsyncDisposable
                     new { file_id = "large", width = 900, height = 600, file_size = large.Length },
                 },
             },
-            replyTo: null));
+            replyTo));
     }
 
     /// <summary>A person taps a button of a message.</summary>

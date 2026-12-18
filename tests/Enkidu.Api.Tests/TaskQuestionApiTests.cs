@@ -92,6 +92,39 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_run_that_is_stopped_while_a_question_waits_settles_it_in_the_notices_as_expired()
+    {
+        await _host.StartAsync(Asks());
+        Write("plan", "title: Plan");
+        using var notices = await NoticeStream.OpenAsync(_host);
+        await notices.NextAsync();
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        var asked = await notices.NextAsync();
+        var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(asked.Question!.ConversationId), Cancellation))!;
+        using var cancelled = await _host.Client.PostAsync(ApiV1.CancelTurn(chat.Summary.Id, chat.Active!.TurnId), content: null, Cancellation);
+        var settled = await notices.NextAsync();
+
+        Assert.Equal(
+            (NoticeTypes.ApprovalResolved, asked.Question.ApprovalId, ApprovalStatuses.Expired, PendingKinds.Question),
+            (settled.Type, settled.ApprovalId, settled.Outcome, settled.Kind));
+    }
+
+    [Fact]
+    public async Task An_answer_longer_than_the_most_is_refused_and_the_question_goes_on_waiting()
+    {
+        await _host.StartAsync(Asks());
+        Write("plan", "title: Plan");
+
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        var waiting = await WaitingAsync();
+        using var refused = await Answer(waiting, ApprovalAnswers.Reply, new string('x', ApprovalAnswers.LongestReply + 1));
+        using var allowed = await Answer(waiting, ApprovalAnswers.Reply, new string('x', ApprovalAnswers.LongestReply));
+
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.NoContent), (refused.StatusCode, allowed.StatusCode));
+    }
+
+    [Fact]
     public async Task A_question_can_be_left_without_an_answer_and_the_agent_is_told_so()
     {
         var model = Asks();

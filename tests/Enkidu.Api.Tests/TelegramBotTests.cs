@@ -571,14 +571,29 @@ public sealed class TelegramBotTests : IAsyncLifetime
         var chat = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single().ConversationId;
 
         _telegram.Say(Me, "yes please", replyTo: question.Id);
-        ConversationDetail detail;
-        while (!(detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation))!).Messages.Any(message => message is { Role: MessageRoles.User, Content: "yes please" }))
-        {
-            await Task.Delay(50, Cancellation);
-        }
+        Assert.True(await _telegram.UntilAsync(() => Said(chat, "yes please")));
 
         Assert.DoesNotContain(_telegram.Sent(Me), text => text.StartsWith("That question was answered already", StringComparison.Ordinal));
         Assert.Single((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items);
+    }
+
+    [Fact]
+    public async Task A_photo_sent_as_a_reply_to_a_question_is_not_its_answer_and_goes_to_its_chat_with_its_caption()
+    {
+        Directory.CreateDirectory(_host.Paths.Home);
+        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nmodel:\n  default: {CatalogModels.Vision}\n");
+        await StartAsync(vision: true, model: Asking());
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        var waiting = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single();
+
+        _telegram.SendPhoto(Me, "Friday", [1, 2, 3], TestImages.Jpeg, replyTo: question.Id);
+
+        Assert.True(await _telegram.UntilAsync(() => Said(waiting.ConversationId, "Friday")));
+        Assert.Equal(waiting.ApprovalId, Assert.Single((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items).ApprovalId);
+        Assert.Empty(Edits(question.Id));
     }
 
     [Fact]
@@ -598,14 +613,8 @@ public sealed class TelegramBotTests : IAsyncLifetime
             ApiV1.Approval(still.ConversationId, still.ApprovalId), new AnswerApprovalRequest(ApprovalAnswers.Reply, "Friday"), Cancellation);
         Assert.Equal(["Answered"], await EditedToAsync(question.Id));
         _telegram.Say(Me, "and one more thing", replyTo: question.Id);
-        var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(still.ConversationId), Cancellation))!;
-        while (!chat.Messages.Any(message => message is { Role: MessageRoles.User, Content: "and one more thing" }))
-        {
-            await Task.Delay(50, Cancellation);
-            chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(still.ConversationId), Cancellation))!;
-        }
 
-        Assert.Contains(chat.Messages, message => message is { Role: MessageRoles.User, Content: "and one more thing" });
+        Assert.True(await _telegram.UntilAsync(() => Said(still.ConversationId, "and one more thing")));
     }
 
     [Fact]
@@ -755,6 +764,10 @@ public sealed class TelegramBotTests : IAsyncLifetime
     private List<string> Edits(long messageId) =>
         [.. _telegram.Of("editMessageReplyMarkup").Where(call => call.Body.GetProperty("message_id").GetInt64() == messageId)
             .Select(call => call.Body.GetProperty("reply_markup").GetProperty("inline_keyboard")[0][0].GetProperty("text").GetString()!)];
+
+    private bool Said(Guid chat, string text) =>
+        _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation).GetAwaiter().GetResult()!
+            .Messages.Any(message => message is { Role: MessageRoles.User } && message.Content == text);
 
     private async Task<bool> UntilPendingAsync(int count) => await _telegram.UntilAsync(
         () => _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation).GetAwaiter().GetResult()!.Items.Count >= count);

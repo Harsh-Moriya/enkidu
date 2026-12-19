@@ -3,6 +3,7 @@ using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
+using Enkidu.Core.Skills;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
@@ -40,7 +41,8 @@ public sealed class ManageToolTests : IDisposable
 
     [Theory]
     [InlineData(null, """{"action":"destroy","kind":"agent","name":"x"}""", "action must be")]
-    [InlineData(null, """{"action":"create","kind":"skill","name":"x"}""", "kind must be")]
+    [InlineData(null, """{"action":"create","kind":"tool","name":"x"}""", "kind must be")]
+    [InlineData("billing", """{"action":"create","kind":"skill","name":"home:x","description":"d","instructions":"i"}""", "only skills it can change")]
     [InlineData(null, """{"action":"create","kind":"agent","name":"x","description":"d","tools":"read_file"}""", "must be a list of names")]
     [InlineData(null, """{"action":"rename","kind":"agent","name":"x"}""", "new_name is required")]
     [InlineData(null, """{"action":"remove","kind":"agent","name":"nobody"}""", "There is no agent named nobody")]
@@ -56,6 +58,44 @@ public sealed class ManageToolTests : IDisposable
         var refused = Assert.Throws<ToolException>(() => _tool.Examine(JsonElement.Parse(arguments), new ToolContext(null, Space: space)));
 
         Assert.Contains(reason, refused.Message);
+    }
+
+    [Fact]
+    public async Task A_skill_is_asked_about_as_the_whole_file_and_only_then_written_and_followed_from_the_next_message()
+    {
+        var arguments = JsonElement.Parse(
+            """{"action":"create","kind":"skill","name":"tidy","description":"Tidy up.","instructions":"Sort the files."}""");
+
+        var intent = _tool.Examine(arguments, new ToolContext(null));
+        var before = Directory.Exists(Path.Combine(_store.Paths.SkillsDirectory, "tidy"));
+        var result = await _tool.RunAsync(arguments, new ToolContext(null), TestContext.Current.CancellationToken);
+
+        Assert.True(intent is { MustAsk: true, AskEvenIfGranted: true });
+        Assert.StartsWith("Create skills/tidy/SKILL.md:\n@@ new file @@\n+ ---\n+ name: tidy\n+ description: Tidy up.\n+ ---\n", intent.Summary);
+        Assert.Contains("+ Sort the files.", intent.Summary);
+        Assert.False(before);
+        Assert.StartsWith("Created the skill tidy", result.Text);
+        Assert.Equal("Sort the files.", Assert.Single(SkillLibrary.Scan(_store.Paths).Skills).Body);
+    }
+
+    [Fact]
+    public async Task In_a_space_chat_a_bare_skill_name_means_the_spaces_own_and_a_global_skill_cannot_be_changed()
+    {
+        Make("billing");
+        Directory.CreateDirectory(Path.Combine(_store.Paths.SkillsDirectory, "global"));
+        File.WriteAllText(Path.Combine(_store.Paths.SkillsDirectory, "global", "SKILL.md"), "---\nname: global\ndescription: g\n---\nDo it.");
+        var context = new ToolContext(null, Space: "billing");
+
+        await _tool.RunAsync(
+            JsonElement.Parse("""{"action":"create","kind":"skill","name":"invoice","description":"Invoices.","instructions":"Bill."}"""),
+            context,
+            TestContext.Current.CancellationToken);
+        var refused = Assert.Throws<ToolException>(() => _tool.Examine(
+            JsonElement.Parse("""{"action":"remove","kind":"skill","name":"global"}"""), context));
+
+        Assert.Equal(["invoice"], SkillLibrary.Scan(_store.Paths, "billing").Skills.Where(skill => skill.Space == "billing").Select(skill => skill.Name));
+        Assert.True(File.Exists(Path.Combine(_store.Paths.SpacesDirectory, "billing", "skills", "invoice", "SKILL.md")));
+        Assert.Contains("There is no skill named billing:global", refused.Message);
     }
 
     [Fact]

@@ -1538,10 +1538,16 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 `GET /v1/changes` lists the [recorded changes](#undoing-a-change), newest first. `kind` (`memory`, `knowledge`, `skill`, `agent` or `space`), `spaceId` and `limit` (1 to 500, default 50) narrow it; anything else for those is a 400. An item holds `id`, `kind`, `summary`, `createdAt`, the space it belongs to (`spaceId`, `space`), the chat that made it (`conversationId`, `conversationTitle`, `agentId`; all null for a change made by a command, and `conversationId` and its title null once the chat is deleted), `undoesId` for a change that took another back, and `undoneAt` while it has been taken back.
 
 ```json
-{"items":[{"id":"01a28d3a-7956-7f09-9cd5-e30e5380ef89","kind":"knowledge","summary":"Added the document career/cv to the knowledge that works everywhere","createdAt":"2026-12-19T10:21:07.1+00:00","spaceId":null,"space":null,"conversationId":"01a28d3a-7f27-7867-bb42-61087947edf1","conversationTitle":"Setting up","agentId":null,"undoesId":null,"undoneAt":null}]}
+{"items":[{"id":"01a28d50-f360-754b-adfb-bf6523dfb78e","kind":"knowledge","summary":"Added the document career/cv to the knowledge that works everywhere","createdAt":"2026-12-19T08:00:22.3685643+00:00","spaceId":null,"space":null,"conversationId":"01a28d50-c355-79a4-88cb-4f925aec020d","conversationTitle":"Save user preference for tea","agentId":null,"undoesId":null,"undoneAt":"2026-12-19T08:01:06.8358985+00:00"}]}
 ```
 
-`GET /v1/changes/{id}` returns `{"change":{...},"diff":"..."}`, where `diff` lists what the change moved and the files it wrote as lines removed and added, and is a 404 when there is no such change. `POST /v1/changes/{id}/undo` takes it back and answers with what was done, as `{"message":"..."}`. It is a 404 when there is no such change and a 409 with the code `undo_refused` when it cannot be taken back, with the reason in `detail`.
+`GET /v1/changes/{id}` returns `{"change":{...},"diff":"..."}`, where `diff` lists what the change moved and the files it wrote as lines removed and added, and is a 404 when there is no such change.
+
+```json
+{"change":{"id":"01a28d50-f360-754b-adfb-bf6523dfb78e","kind":"knowledge","summary":"Added the document career/cv to the knowledge that works everywhere","createdAt":"2026-12-19T08:00:22.3685643+00:00",...},"diff":"knowledge/career/cv.md:\n@@ new file @@\n+ ---\n+ description: Work history.\n+ updated: 2026-12-19\n+ ---\n+ \n+ Ten years of backend work."}
+```
+
+`POST /v1/changes/{id}/undo` takes it back and answers with what was done, as `{"message":"..."}`. It is a 404 when there is no such change and a 409 with the code `undo_refused` when it cannot be taken back, with the reason in `detail`.
 
 ### Files in the API
 

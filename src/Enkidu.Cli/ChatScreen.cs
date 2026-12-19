@@ -33,6 +33,9 @@ internal sealed class ChatScreen
     /// <summary>Whether the chat is on a live screen, which shows what is going on and a status.</summary>
     public bool IsLive => _live is not null;
 
+    /// <summary>The mark that goes before a line saying what was done.</summary>
+    public string DoneMark => _live?.Palette.Done ?? Palette.Plain.Done;
+
     /// <summary>Writes text without ending the line, such as a piece of a reply.</summary>
     public async Task WriteAsync(string text, CancellationToken cancellationToken)
     {

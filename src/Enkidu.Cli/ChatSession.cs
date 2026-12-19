@@ -38,6 +38,15 @@ internal sealed class ChatSession(
 
     private readonly List<(string Name, ImageInput Input)> _images = [];
 
+    // What the calls of the tools that have finished since the last text did, to be said in one line, and what the
+    // calls under way are for.
+    private readonly List<ToolActivity> _finished = [];
+    private readonly Dictionary<string, ToolActivity> _calls = [];
+
+    // Whether the calls themselves are shown, as the model wrote them, and not what they do. A chat read by a program
+    // is a log, so there they are.
+    private bool _details;
+
     // The chats announced as a sub-agent's, so that their questions can be said to be.
     private readonly HashSet<Guid> _subAgents = [];
 
@@ -54,6 +63,7 @@ internal sealed class ChatSession(
     /// <summary>Runs until <c>/exit</c> or the end of the input.</summary>
     public async Task RunAsync(CancellationToken cancellationToken)
     {
+        _details = !screen.IsLive;
         await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
         if (resume is { } earlier)
         {
@@ -166,6 +176,7 @@ internal sealed class ChatSession(
         new("/image", "Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.", ImageAsync),
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
         new("/tools", "List the custom tools you wrote, and whether each is trusted.", (_, token) => ToolsAsync(token)),
+        new("/details", "Show the tool calls as the model made them, or hide them again: /details on, /details off.", (words, _) => DetailsAsync(words)),
         new("/compact", "Summarize the earlier messages now, to make room.", (_, token) => CompactAsync(token)),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
@@ -398,6 +409,18 @@ internal sealed class ChatSession(
     private static string SkillRequest(string skill, string arguments) =>
         $"Use the skill {skill} now: call load_skill with that name first, then follow it."
         + (arguments.Length == 0 ? "" : $" What it is for this time: {arguments}");
+
+    private async Task<bool> DetailsAsync(string words)
+    {
+        _details = words switch
+        {
+            "on" => true,
+            "off" => false,
+            _ => !_details,
+        };
+        await screen.HintAsync(_details ? "(Tool calls are shown as the model made them.)" : "(Tool calls are summed up in a line.)");
+        return true;
+    }
 
     private async Task<bool> CompactAsync(CancellationToken cancellationToken)
     {
@@ -662,9 +685,16 @@ internal sealed class ChatSession(
                     await screen.LineAsync(message.Content.TrimEnd('\n'));
                 }
 
-                foreach (var call in message.ToolCalls ?? [])
+                if (_details)
                 {
-                    await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                    foreach (var call in message.ToolCalls ?? [])
+                    {
+                        await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                    }
+                }
+                else if (message.ToolCalls is { Count: > 0 } calls)
+                {
+                    await screen.HintAsync($"{screen.DoneMark} {ToolActivity.Summary(calls.Select(call => ToolActivity.Of(call.Name, call.Arguments)))}");
                 }
 
                 break;
@@ -672,7 +702,8 @@ internal sealed class ChatSession(
             default:
                 if (message.Failed)
                 {
-                    await screen.NoticeAsync($"({message.Tool} failed: {OnOneLine(message.Content)})");
+                    var what = _details || message.Tool is null ? message.Tool : ToolActivity.Of(message.Tool, "{}").Active;
+                    await screen.NoticeAsync($"({what} failed: {OnOneLine(message.Content)})");
                 }
 
                 break;
@@ -696,6 +727,12 @@ internal sealed class ChatSession(
         {
             await foreach (var entry in service.FollowAsync(conversationId, after, cancellationToken))
             {
+                // What the tools did is said once they are done, before whatever comes next.
+                if (_finished.Count > 0 && entry.Type is not (EventTypes.ToolStarted or EventTypes.ToolCompleted or EventTypes.MessageCompleted))
+                {
+                    await ShowFinishedAsync();
+                }
+
                 switch (entry.Type)
                 {
                     case EventTypes.MessageDelta:
@@ -712,9 +749,11 @@ internal sealed class ChatSession(
 
                     case EventTypes.ToolStarted:
                         var call = entry.Data.Deserialize(Json.ToolStartedData)!;
-                        screen.Working($"Running {call.Name}");
+                        var activity = ToolActivity.Of(call.Name, call.Arguments);
+                        _calls[call.CallId] = activity;
+                        screen.Working(activity.Active);
                         // A suggestion is shown by its own line, once it is in the list.
-                        if (call.Name != "suggest")
+                        if (call.Name != "suggest" && _details)
                         {
                             await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
                         }
@@ -729,9 +768,15 @@ internal sealed class ChatSession(
                     case EventTypes.ToolCompleted:
                         screen.Working("Thinking");
                         var result = entry.Data.Deserialize(Json.ToolCompletedData)!;
+                        _calls.Remove(result.CallId, out var did);
                         if (result.Failed)
                         {
-                            await screen.NoticeAsync($"({result.Name} failed: {OnOneLine(result.Content)})");
+                            await ShowFinishedAsync();
+                            await screen.NoticeAsync($"({(_details || did is null ? result.Name : did.Active)} failed: {OnOneLine(result.Content)})");
+                        }
+                        else if (!_details && did is not null && result.Name != "suggest")
+                        {
+                            _finished.Add(did);
                         }
 
                         break;
@@ -806,6 +851,8 @@ internal sealed class ChatSession(
         finally
         {
             screen.Working(null);
+            _finished.Clear();
+            _calls.Clear();
             await WithdrawAsync();
         }
 
@@ -834,6 +881,17 @@ internal sealed class ChatSession(
                 settled = null;
             }
         }
+    }
+
+    private async Task ShowFinishedAsync()
+    {
+        if (_finished.Count == 0)
+        {
+            return;
+        }
+
+        await screen.HintAsync($"{screen.DoneMark} {ToolActivity.Summary(_finished)}");
+        _finished.Clear();
     }
 
     private bool FromSubAgent(ApprovalRequestedData request) => request.HandedTo is { } from && _subAgents.Contains(from);

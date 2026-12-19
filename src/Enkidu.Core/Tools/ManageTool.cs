@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
@@ -69,14 +70,14 @@ public static class ManageTool
             """));
 
     /// <summary>A change as asked for: what it would do, to show the user, and doing it.</summary>
-    private sealed record Change(Func<TeamPlan> Plan, Func<string> Make);
+    private sealed record Change(Func<string> Summary, Func<string> Make);
 
     public static Tool Create(TeamEditor editor, TaskEditor tasks) => new(
         Definition,
         (arguments, context) =>
         {
             var change = Planned(arguments, context, editor, tasks);
-            return Refusing(() => new ToolIntent(change.Plan().Summary, MustAsk: true, AskEvenIfGranted: true));
+            return Refusing(() => new ToolIntent(change.Summary(), MustAsk: true, AskEvenIfGranted: true));
         },
         (arguments, context, _) =>
         {
@@ -114,7 +115,7 @@ public static class ManageTool
         if (kindName == "task")
         {
             var plan = PlannedTask(arguments, action, name);
-            return new Change(() => plan(tasks), () => tasks.Make(plan));
+            return new Change(() => plan(tasks).Summary, () => tasks.Make(plan));
         }
 
         var kind = kindName == "space" ? TeamKind.Space : TeamKind.Agent;
@@ -134,7 +135,7 @@ public static class ManageTool
             throw new ToolException($"instructions can be at most {LongestInstructions} characters.");
         }
 
-        Func<TeamEditor, TeamPlan> team = action switch
+        Func<TeamEditor, HomePlan> team = action switch
         {
             "create" => editor => editor.Create(kind, name, change),
             "edit" => editor => editor.Edit(kind, name, change),
@@ -142,9 +143,10 @@ public static class ManageTool
             "remove" => editor => editor.Remove(kind, name),
             _ => throw new ToolException("action must be create, edit, rename or remove."),
         };
-        return new Change(() => team(editor), () => editor.Make(team));
+        var origin = new ChangeOrigin(context.ConversationId);
+        return new Change(() => team(editor).Summary, () => editor.Make(team, origin));
 
-        static Func<TeamEditor, TeamPlan> Renaming(TeamKind kind, string name, string newName) =>
+        static Func<TeamEditor, HomePlan> Renaming(TeamKind kind, string name, string newName) =>
             editor => editor.Edit(kind, name, new DefinitionChange(newName));
     }
 

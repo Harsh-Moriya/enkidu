@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -22,6 +23,7 @@ internal sealed class TemporaryStore : IDisposable
         Images = new ImageFiles(_home.Paths.AttachmentsDirectory);
         Conversations = new ConversationStore(Database, Events, TimeProvider.System, Images);
         Library = new ConversationLibrary(Database, _home.Paths.ToolOutputDirectory, TimeProvider.System, Images);
+        Changes = new ChangeLog(_home.Paths, Database, TimeProvider.System);
     }
 
     public Database Database { get; }
@@ -31,6 +33,8 @@ internal sealed class TemporaryStore : IDisposable
     public ConversationStore Conversations { get; }
 
     public ConversationLibrary Library { get; }
+
+    public ChangeLog Changes { get; }
 
     public ImageFiles Images { get; }
 

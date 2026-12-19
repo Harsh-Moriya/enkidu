@@ -98,7 +98,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
         Add("blind", "knowledge: none");
         Add("blind-and-careful", "tools: [alpha]\nknowledge: none");
         var model = new ListedModel(Says("one"), Says("two"), Says("three"));
-        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths), KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System)));
+        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths), KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System, _store.Changes)));
 
         foreach (var name in new[] { "careful", "blind", "blind-and-careful" })
         {

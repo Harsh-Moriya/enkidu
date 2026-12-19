@@ -1,6 +1,7 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Files;
@@ -124,10 +125,11 @@ public sealed class EnkiduService : IAsyncDisposable
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
             var knownTools = new KnownTools(paths, toolNames);
-            var editor = new TeamEditor(paths, knownTools, TimeProvider.System);
+            var changes = new ChangeLog(paths, database, TimeProvider.System);
+            var editor = new TeamEditor(paths, knownTools, TimeProvider.System, changes);
             var taskStates = new TaskStore(database, TimeProvider.System);
             var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
-            var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System);
+            var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System, changes);
             tools.Add(ManageTool.Create(editor, taskEditor));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.

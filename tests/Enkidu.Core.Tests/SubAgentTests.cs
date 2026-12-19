@@ -186,7 +186,7 @@ public sealed class SubAgentTests : IAsyncLifetime
             ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf),
             LoadSkillTool.Create(_store.Paths),
             MemoryTool.Create(_store.Paths),
-            KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System)),
+            KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System, _store.Changes)),
             DelegateTool.Create(_store.Paths, handOffs),
             SpawnTool.Create(handOffs),
         ];

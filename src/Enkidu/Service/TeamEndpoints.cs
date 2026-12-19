@@ -1,4 +1,5 @@
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Team;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,7 +23,7 @@ internal static class TeamEndpoints
         app.MapDelete($"{route}/{{name}}", (string name) => Make(editor, team => team.Remove(kind, name)));
     }
 
-    private static IResult Make(TeamEditor editor, Func<TeamEditor, TeamPlan> plan, int status = StatusCodes.Status200OK) =>
+    private static IResult Make(TeamEditor editor, Func<TeamEditor, HomePlan> plan, int status = StatusCodes.Status200OK) =>
         Result(() => editor.Make(plan), status);
 
     /// <summary>What was done as the response, or why it could not be done.</summary>

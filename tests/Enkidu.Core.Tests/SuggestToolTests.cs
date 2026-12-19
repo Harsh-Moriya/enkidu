@@ -1,0 +1,178 @@
+using System.Text.Json;
+using Enkidu.Contracts;
+using Enkidu.Core.Agents;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Knowledge;
+using Enkidu.Core.Learning;
+using Enkidu.Core.Models;
+using Enkidu.Core.Spaces;
+using Enkidu.Core.Team;
+using Enkidu.Core.Tools;
+using static Enkidu.Core.Tests.ListedModel;
+
+namespace Enkidu.Core.Tests;
+
+public sealed class SuggestToolTests : IDisposable
+{
+    private readonly TemporaryStore _store = new();
+    private readonly TeamEditor _team;
+    private readonly Suggestions _suggestions;
+    private readonly Tool _tool;
+
+    public SuggestToolTests()
+    {
+        _team = new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System, _store.Changes);
+        _suggestions = new Suggestions(
+            _store.Database, _store.Paths, _store.Changes, _team, new KnowledgeEditor(_store.Paths, TimeProvider.System, _store.Changes), TimeProvider.System);
+        _tool = SuggestTool.Create(_suggestions, _store.Paths);
+    }
+
+    public void Dispose() => _store.Dispose();
+
+    private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private Task<ToolOutput> RunAsync(string arguments, ToolContext? context = null) =>
+        _tool.RunAsync(JsonElement.Parse(arguments), context ?? new ToolContext(null), Cancellation);
+
+    private void MakeSpace(string name = "work") => _team.Make(editor => editor.Create(TeamKind.Space, name, new(Description: "Work.")));
+
+    [Fact]
+    public async Task A_call_in_a_chat_waits_in_the_list_with_its_chat_without_asking_and_without_changing_anything()
+    {
+        var before = File.ReadAllText(_store.Paths.UserFile);
+        var model = new ListedModel(
+            [Calls("c1", "suggest", """{"kind":"memory","action":"add","target":"user","text":"Prefers tea.","subject":"Prefers tea","reason":"Said so twice."}"""), new ReplyEnd("tool_calls", null)],
+            Says("Noted."));
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var id = _store.Conversations.Create(spaceId: null, workingDirectory: null, agentId: null, title: "Tea talk").Id;
+
+        var asked = _store.Conversations.PostMessage(id, "I only drink tea")!.TurnId;
+        runner.Wake(id);
+        var seen = await _store.UntilEndOfAsync(id, asked);
+        await runner.StopAsync();
+
+        var created = Assert.Single(seen, entry => entry.Type == EventTypes.SuggestionCreated);
+        var listed = Assert.Single(_suggestions.List("waiting", null));
+        Assert.Equal((listed.Id, "Prefers tea"), (TemporaryStore.Data<SuggestionCreatedData>(created).SuggestionId, TemporaryStore.Data<SuggestionCreatedData>(created).Subject));
+        Assert.Equal((id, "Said so twice."), (listed.ConversationId, listed.Reason));
+        Assert.DoesNotContain(seen, entry => entry.Type == EventTypes.ApprovalRequested);
+        Assert.Equal(before, File.ReadAllText(_store.Paths.UserFile));
+    }
+
+    [Fact]
+    public void A_call_is_not_asked_about_by_the_tool_itself()
+    {
+        var intent = _tool.Examine(JsonElement.Parse("""{"kind":"memory","action":"add","subject":"Prefers tea","reason":"r"}"""), new ToolContext(null));
+
+        Assert.False(intent.MustAsk);
+        Assert.Equal("Suggest: Prefers tea", intent.Summary);
+    }
+
+    [Theory]
+    [InlineData("direct", true)]
+    [InlineData("with tools not listing it", true)]
+    [InlineData("handed work", false)]
+    [InlineData("a sub-agent", false)]
+    public async Task The_tool_is_offered_only_where_a_person_answers_through_the_turn(string turn, bool offered)
+    {
+        var lead = AgentLibrary.Scan(_store.Paths).Agents[0];
+        _store.ScopeFor = _ => turn switch
+        {
+            "with tools not listing it" => new TurnScope(lead with { Tools = ["read_file"] }),
+            "handed work" => new TurnScope(lead, Caller: new TurnScope(lead)),
+            "a sub-agent" => new TurnScope(lead, SubAgent: true),
+            _ => new TurnScope(lead),
+        };
+        var model = new ListedModel(Says("Done."));
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var id = _store.Conversations.Create(spaceId: null).Id;
+
+        var asked = _store.Conversations.PostMessage(id, "go")!.TurnId;
+        runner.Wake(id);
+        await _store.UntilEndOfAsync(id, asked);
+        await runner.StopAsync();
+
+        Assert.Equal(offered, model.Requests.Single().Tools.Any(tool => tool.Name == SuggestTool.Name));
+    }
+
+    [Fact]
+    public async Task A_suggestion_in_a_space_chat_belongs_to_that_space_and_cannot_name_another()
+    {
+        MakeSpace();
+        MakeSpace("home");
+        var context = new ToolContext(null, Space: "work");
+
+        await RunAsync("""{"kind":"skill","action":"create","where":"space","target":"tidy","text":"Sort.","description":"Tidy.","subject":"A skill","reason":"r"}""", context);
+        await RunAsync("""{"kind":"memory","action":"add","target":"space","text":"Fridays are quiet.","subject":"A fact","reason":"r"}""", context);
+        var refused = new[]
+        {
+            await Assert.ThrowsAsync<ToolException>(() => RunAsync("""{"kind":"space","action":"edit","target":"home","description":"x","subject":"s","reason":"r"}""", context)),
+            await Assert.ThrowsAsync<ToolException>(() => RunAsync("""{"kind":"agent","action":"edit","target":"home:clerk","text":"x","subject":"s","reason":"r"}""", context)),
+            await Assert.ThrowsAsync<ToolException>(() => RunAsync("""{"kind":"memory","action":"add","target":"space","text":"x","subject":"s","reason":"r"}""")),
+        };
+
+        Assert.All(_suggestions.List("waiting", null), item => Assert.Equal("work", item.Space));
+        Assert.Equal(2, _suggestions.List("waiting", null).Count);
+        Assert.Contains("only space it can suggest changing", refused[0].Message);
+        Assert.Contains("only agents it can suggest changing", refused[1].Message);
+        Assert.Contains("no space", refused[2].Message);
+    }
+
+    [Theory]
+    [InlineData("none", "career/cv", false)]
+    [InlineData("career", "career/cv", true)]
+    [InlineData("career", "health/diet", false)]
+    public async Task An_agent_suggests_only_the_knowledge_it_could_write(string allowed, string path, bool made)
+    {
+        IReadOnlyList<string> folders = allowed == "none" ? [] : [allowed];
+        var arguments = $$"""{"kind":"knowledge","action":"add","target":"{{path}}","description":"Holds it.","text":"Text.","subject":"A document","reason":"r"}""";
+
+        if (made)
+        {
+            await RunAsync(arguments, new ToolContext(null, Knowledge: folders));
+            Assert.Single(_suggestions.List("waiting", null));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<ToolException>(() => RunAsync(arguments, new ToolContext(null, Knowledge: folders)));
+            Assert.Empty(_suggestions.List("waiting", null));
+        }
+    }
+
+    [Fact]
+    public async Task An_agent_suggests_a_change_to_itself_or_to_another_by_name_and_only_text_can_be_asked_for()
+    {
+        _team.Make(editor => editor.Create(TeamKind.Agent, "writer", new(Description: "Writes.", Instructions: "Be brief.", Tools: ["read_file"])));
+
+        await RunAsync("""{"kind":"agent","action":"edit","text":"Be brief and kind.","subject":"Kinder","reason":"r"}""", new ToolContext(null, Agent: "writer"));
+        await RunAsync("""{"kind":"memory","action":"add","target":"agent","text":"Short first.","subject":"Short","reason":"r"}""", new ToolContext(null, Agent: "writer"));
+        // A model, tools or delegation are not in what a call can carry, and are not read if sent.
+        await RunAsync("""{"kind":"agent","action":"edit","target":"writer","description":"Writes well.","model":"x:y","tools":["shell"],"subject":"Better","reason":"r"}""");
+        foreach (var item in _suggestions.List("waiting", null))
+        {
+            _suggestions.Approve(item.Id, item.Shown!);
+        }
+
+        var file = File.ReadAllText(Path.Combine(_store.Paths.Home, "agents/writer/AGENT.md"));
+        Assert.Contains("Be brief and kind.", file);
+        Assert.Contains("Writes well.", file);
+        Assert.DoesNotContain("shell", file.Replace("read_file", ""));
+        Assert.DoesNotContain("x:y", file);
+        Assert.Contains("- Short first.", File.ReadAllText(Path.Combine(_store.Paths.Home, "agents/writer/MEMORY.md")));
+        Assert.False(File.Exists(Path.Combine(_store.Paths.Home, "agents/enkidu/MEMORY.md")));
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"tools","action":"add","subject":"s","reason":"r"}""", "kind must be")]
+    [InlineData("""{"kind":"memory","action":"add","target":"nobody","text":"x","subject":"s","reason":"r"}""", "target must be")]
+    [InlineData("""{"kind":"knowledge","action":"add","where":"space","target":"a/b","text":"x","description":"d","subject":"s","reason":"r"}""", "no space")]
+    [InlineData("""{"kind":"memory","action":"add","target":"user","text":"x","subject":"","reason":"r"}""", "subject")]
+    [InlineData("""{"kind":"memory","action":"add","target":"user","text":"x","subject":"s"}""", "reason is required")]
+    public async Task What_cannot_be_suggested_says_why_to_the_model(string arguments, string reason)
+    {
+        var refused = await Assert.ThrowsAsync<ToolException>(() => RunAsync(arguments));
+
+        Assert.Contains(reason, refused.Message);
+        Assert.Empty(_suggestions.List("waiting", null));
+    }
+}

@@ -674,7 +674,17 @@ internal sealed class ChatSession(
 
                     case EventTypes.ToolStarted:
                         var call = entry.Data.Deserialize(Json.ToolStartedData)!;
-                        await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                        // A suggestion is shown by its own line, once it is in the list.
+                        if (call.Name != "suggest")
+                        {
+                            await screen.HintAsync($"({call.Name} {OnOneLine(call.Arguments)})");
+                        }
+
+                        break;
+
+                    case EventTypes.SuggestionCreated:
+                        var suggested = entry.Data.Deserialize(Json.SuggestionCreatedData)!;
+                        await screen.NoticeAsync(TerminalText.Clean($"Suggested: {suggested.Subject} (enkidu suggestions, {ChatListing.ShortId(suggested.SuggestionId)})"));
                         break;
 
                     case EventTypes.ToolCompleted:

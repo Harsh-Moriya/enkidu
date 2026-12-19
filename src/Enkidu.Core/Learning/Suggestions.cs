@@ -59,8 +59,10 @@ public sealed class Suggestions(
 
     /// <summary>Puts a change in the list.</summary>
     /// <param name="spaceId">The space it is made in; for a space, and for an agent or skill of a space, what it is about decides.</param>
+    /// <param name="knowledgeAllowed">The top-level knowledge folders the suggesting agent may use; null for all.</param>
     /// <exception cref="TeamException">The change cannot be made now, is there already, or the list is full.</exception>
-    public SuggestionInfo Add(SuggestedChange change, string subject, string reason, Guid? spaceId, ChangeOrigin origin)
+    public SuggestionInfo Add(
+        SuggestedChange change, string subject, string reason, Guid? spaceId, ChangeOrigin origin, IReadOnlyList<string>? knowledgeAllowed = null)
     {
         subject = subject.Trim();
         reason = reason.Trim();
@@ -84,7 +86,7 @@ public sealed class Suggestions(
         }
 
         // The plan says whether the change can be made now, and which space it belongs to.
-        var inSpace = PlanOf(change, spaceId).SpaceId;
+        var inSpace = PlanOf(change, spaceId, knowledgeAllowed).SpaceId;
         var key = KeyOf(change, inSpace);
         lock (Adding)
         {
@@ -232,7 +234,7 @@ public sealed class Suggestions(
     // ##### Working out a change #####
 
     // What the request would do as the files are now, and the space it belongs to.
-    private (HomePlan Plan, Guid? SpaceId) PlanOf(SuggestedChange change, Guid? spaceId)
+    private (HomePlan Plan, Guid? SpaceId) PlanOf(SuggestedChange change, Guid? spaceId, IReadOnlyList<string>? knowledgeAllowed = null)
     {
         var space = spaceId is null ? null : SpaceLibrary.Find(paths, spaceId)?.Name ?? throw Invalid("The space is gone.");
         try
@@ -240,7 +242,7 @@ public sealed class Suggestions(
             return change.Kind switch
             {
                 ChangeKinds.Memory => PlanMemory(change, space),
-                ChangeKinds.Knowledge => PlanKnowledge(change, space),
+                ChangeKinds.Knowledge => PlanKnowledge(change, space, knowledgeAllowed),
                 ChangeKinds.Skill => PlanSkill(change, space),
                 ChangeKinds.Agent => PlanAgent(change),
                 ChangeKinds.Space => PlanSpace(change, space),
@@ -271,13 +273,13 @@ public sealed class Suggestions(
         return (MemoryTool.Planned(arguments, context, paths, changes), changes.SpaceIdOf(inSpace));
     }
 
-    private (HomePlan, Guid?) PlanKnowledge(SuggestedChange change, string? space)
+    private (HomePlan, Guid?) PlanKnowledge(SuggestedChange change, string? space, IReadOnlyList<string>? allowed)
     {
         var path = change.Target ?? throw Invalid("A document needs its path.");
         return (change.Action switch
         {
-            "add" => knowledge.Add(space, path, change.Description ?? throw Invalid("A new document needs a description."), change.Text ?? throw Invalid("A new document needs its text.")),
-            "update" => knowledge.Update(space, path, change.Description, change.Text),
+            "add" => knowledge.Add(space, path, change.Description ?? throw Invalid("A new document needs a description."), change.Text ?? throw Invalid("A new document needs its text."), allowed),
+            "update" => knowledge.Update(space, path, change.Description, change.Text, allowed),
             _ => throw Invalid("A document suggestion adds or updates a document."),
         }, changes.SpaceIdOf(space));
     }

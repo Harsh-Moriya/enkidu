@@ -77,9 +77,10 @@ public static class Policy
 
     // What the user's own skills do is theirs to decide, so loading one needs no yes unless the file says otherwise. Nor
     // does reading their knowledge, which changes nothing, or handing work to their own agents or starting a sub-agent,
-    // as every call made there is judged in turn. A question to the user is its own asking.
+    // as every call made there is judged in turn. A question to the user is its own asking, and so is a suggestion, which
+    // changes nothing until the user answers it.
     private static ToolRule UnlistedRule(string tool) =>
-        tool is LoadSkillTool.Name or ReadKnowledgeTool.Name or DelegateTool.Name or SpawnTool.Name or UseServerTool.Name or AskUserTool.Name
+        tool is LoadSkillTool.Name or ReadKnowledgeTool.Name or DelegateTool.Name or SpawnTool.Name or UseServerTool.Name or AskUserTool.Name or SuggestTool.Name
             ? ToolRule.Allow
             : ToolRule.Ask;
 

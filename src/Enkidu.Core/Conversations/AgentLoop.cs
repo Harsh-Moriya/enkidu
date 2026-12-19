@@ -58,6 +58,7 @@ public sealed class AgentLoop(
             SpawnTool.Name,
             ReadKnowledgeTool.Name,
             KnowledgeTool.Name,
+            SuggestTool.Name,
         ];
         if (agent.Knowledge is { Count: 0 })
         {
@@ -76,6 +77,12 @@ public sealed class AgentLoop(
             offered.Remove(SpawnTool.Name);
             offered.Remove(MemoryTool.Name);
             offered.Remove(KnowledgeTool.Name);
+        }
+
+        // What is noticed waits for a person to read it, so only a chat with one suggests: a run or a sub-agent has no one to show.
+        if (!scope.Interactive)
+        {
+            offered.Remove(SuggestTool.Name);
         }
 
         // Only a task run can put a question and wait: nobody is reading a chat that a person is not part of, and a sub-agent does one job.
@@ -119,6 +126,7 @@ public sealed class AgentLoop(
             Sandbox: sandbox?.Invoke(scope),
             Knowledge: agent.Knowledge,
             ConversationId: conversationId,
+            Suggested: (id, subject) => conversations.AnnounceSuggestion(conversationId, new SuggestionCreatedData(turn.TurnId, id, subject)),
             AddTools: loaded =>
             {
                 // A server's tools are listed from the next step on; a tool made again takes the place of its old self.

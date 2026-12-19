@@ -118,6 +118,12 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         });
 
     /// <summary>Says on the conversation that handed work over where it went.</summary>
+    public void AnnounceSuggestion(Guid conversationId, SuggestionCreatedData created) => events.Write(write =>
+    {
+        write.Append(conversationId, EventTypes.SuggestionCreated, created, Json.SuggestionCreatedData);
+        return true;
+    });
+
     public void AnnounceHandOff(Guid conversationId, HandOffStartedData started) => events.Write(write =>
     {
         write.Append(conversationId, EventTypes.HandOffStarted, started, Json.HandOffStartedData);

@@ -60,5 +60,6 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(UsageReport))]
 [JsonSerializable(typeof(ContextCompactedData))]
 [JsonSerializable(typeof(HandOffStartedData))]
+[JsonSerializable(typeof(SuggestionCreatedData))]
 [JsonSerializable(typeof(CompactResult))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;

@@ -19,6 +19,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("read_knowledge", ToolRule.Allow)]
     [InlineData("delegate", ToolRule.Allow)]
     [InlineData("use_server", ToolRule.Allow)]
+    [InlineData("suggest", ToolRule.Allow)]
     [InlineData("github__create_issue", ToolRule.Ask)]
     [InlineData("memory", ToolRule.Ask)]
     [InlineData("knowledge", ToolRule.Ask)]

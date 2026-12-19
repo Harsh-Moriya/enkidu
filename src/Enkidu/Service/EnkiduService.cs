@@ -134,6 +134,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, TimeProvider.System);
             tools.Add(ManageTool.Create(editor, taskEditor));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
+            tools.Add(SuggestTool.Create(suggestions, paths));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));

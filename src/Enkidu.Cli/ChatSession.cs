@@ -77,6 +77,7 @@ internal sealed class ChatSession(
             await ApplyAsync(choice.Model, choice.Reasoning, cancellationToken);
         }
 
+        await ShowStatusAsync(cancellationToken);
         while (true)
         {
             if (await read(cancellationToken) is not { } entry)
@@ -501,6 +502,12 @@ internal sealed class ChatSession(
             picking = true;
             var lines = ModelListing.Lines(matches, list.DefaultModel, current).ToArray();
             var picked = await choose("Model for this chat (type to narrow the list)", ["(keep " + current + ")", .. lines], cancellationToken);
+            if (picked < 0)
+            {
+                await screen.HintAsync("(Nothing changed.)");
+                return;
+            }
+
             model = picked == 0 ? null : matches[picked - 1].Id;
         }
         else if (level is null)
@@ -514,7 +521,12 @@ internal sealed class ChatSession(
         {
             var labels = new[] { "(the model's own default)" }.Concat(info.Reasoning.Levels).ToArray();
             var picked = await choose($"Reasoning for {info.Id}", labels, cancellationToken);
-            level = picked == 0 ? ModelListing.DefaultWord : info.Reasoning.Levels[picked - 1];
+            level = picked switch
+            {
+                < 0 => null,
+                0 => ModelListing.DefaultWord,
+                _ => info.Reasoning.Levels[picked - 1],
+            };
         }
 
         if (model is null && level is null)
@@ -556,6 +568,29 @@ internal sealed class ChatSession(
             _conversationId, new UpdateConversationRequest(Model: model, Reasoning: reasoning), cancellationToken);
         await screen.HintAsync(
             $"(Model: {chat.Model ?? "the default"}, reasoning: {chat.Reasoning ?? "the model's own default"}. From the next message.)");
+        await ShowStatusAsync(cancellationToken);
+    }
+
+    // The line under the box, which says which model answers. Only where there is a box to put it under.
+    private async Task ShowStatusAsync(CancellationToken cancellationToken)
+    {
+        if (!screen.IsLive)
+        {
+            return;
+        }
+
+        try
+        {
+            var chat = (await service.GetConversationAsync(_conversationId, cancellationToken)).Summary;
+            var model = chat.Model ?? (await service.ListModelsAsync(query: null, 1, cancellationToken)).DefaultModel;
+            // The provider and the maker are in the id; what a person knows the model by is the last part.
+            var name = model[(model.LastIndexOfAny([':', '/']) + 1)..];
+            screen.Status($"{name} · reasoning {chat.Reasoning ?? "default"}");
+        }
+        catch (ServiceException)
+        {
+            // The status is a convenience; the chat goes on without it.
+        }
     }
 
     // Shows what was said, and the reply still being written if there is one, and carries on in that conversation.
@@ -600,6 +635,7 @@ internal sealed class ChatSession(
 
         _conversationId = conversationId;
         _seen = chat.LastEventSeq;
+        await ShowStatusAsync(cancellationToken);
         if (chat.Active is { } active)
         {
             _seen = await ShowReplyAsync(conversationId, active.FollowAfter, cancellationToken);
@@ -655,6 +691,7 @@ internal sealed class ChatSession(
         // A question is asked beside the following, since it can be settled while the user thinks about it.
         CancellationTokenSource? settled = null;
         var asking = Task.FromResult(false);
+        screen.Working("Thinking");
         try
         {
             await foreach (var entry in service.FollowAsync(conversationId, after, cancellationToken))
@@ -662,6 +699,7 @@ internal sealed class ChatSession(
                 switch (entry.Type)
                 {
                     case EventTypes.MessageDelta:
+                        screen.Working("Replying");
                         await ShowAsync(shown, entry.Data.Deserialize(Json.MessageDeltaData)!.Text, cancellationToken);
                         break;
 
@@ -674,6 +712,7 @@ internal sealed class ChatSession(
 
                     case EventTypes.ToolStarted:
                         var call = entry.Data.Deserialize(Json.ToolStartedData)!;
+                        screen.Working($"Running {call.Name}");
                         // A suggestion is shown by its own line, once it is in the list.
                         if (call.Name != "suggest")
                         {
@@ -688,6 +727,7 @@ internal sealed class ChatSession(
                         break;
 
                     case EventTypes.ToolCompleted:
+                        screen.Working("Thinking");
                         var result = entry.Data.Deserialize(Json.ToolCompletedData)!;
                         if (result.Failed)
                         {
@@ -765,6 +805,7 @@ internal sealed class ChatSession(
         }
         finally
         {
+            screen.Working(null);
             await WithdrawAsync();
         }
 

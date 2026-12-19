@@ -50,6 +50,7 @@ internal sealed class LiveScreen : IAsyncDisposable
     private bool _dirty = true;
     private bool _closed;
     private bool _disposed;
+    private bool _handling;
     private int _caretRow;
     private int _drawnWidth;
     private int _drawnHeight;
@@ -131,6 +132,7 @@ internal sealed class LiveScreen : IAsyncDisposable
             }
 
             reader = _reader = new TaskCompletionSource<ChatEntry?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _handling = false;
             Deliver();
         }
 
@@ -482,7 +484,7 @@ internal sealed class LiveScreen : IAsyncDisposable
     }
 
     // Whether a message is being dealt with: one was handed over and the chat has not asked for the next.
-    private bool Busy => _reader is null && !_closed;
+    private bool Busy => _handling && !_closed;
 
     private void Submit(InputBox box)
     {
@@ -534,6 +536,7 @@ internal sealed class LiveScreen : IAsyncDisposable
 
         var reader = _reader;
         _reader = null;
+        _handling = true;
         _entry?.Dispose();
         _entry = new CancellationTokenSource();
         _commits.Add("");

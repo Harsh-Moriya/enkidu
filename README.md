@@ -59,6 +59,8 @@ At a terminal the bottom of the window holds a box you type in, with a line abov
 
 Text that arrives all at once is taken as pasted, so a pasted block of several lines stays one message until you press Enter, with its tabs and indentation as they were.
 
+Replies are shown formatted: headings, bold and italic, lists, quotes, tables, links and code blocks, with the marks that only style the text taken out. Code in C-like languages, Python, shell, YAML, SQL and JSON gets colors for keywords, strings, numbers and comments; other languages are shown as they are. A link is shown as its text followed by its address in grey, and a picture as `[image: description]`. Raw HTML in a reply is shown as text. Formatting is applied a block at a time, a paragraph or list or code block once it is whole, so the block being written is shown as plain text and changes into its formatted form when it ends; it also means a long code block appears when its closing fence arrives. In a pipe or a file the reply is left as the model wrote it, Markdown marks included.
+
 Colors respect `NO_COLOR`. Set `ENKIDU_ASCII` to draw with plain characters where the terminal's font lacks the line and spinner characters.
 
 When input or output is a pipe or a file, each line is one message, and the chat ends when the input does (at a terminal: Ctrl+D on Linux, Ctrl+Z then Enter on Windows). A question about [approval](#approvals) takes the next line as its answer, and is declined if the input has ended.

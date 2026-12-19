@@ -24,7 +24,7 @@ public sealed class SuggestToolTests : IDisposable
         _team = new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System, _store.Changes);
         _suggestions = new Suggestions(
             _store.Database, _store.Paths, _store.Changes, _team, new KnowledgeEditor(_store.Paths, TimeProvider.System, _store.Changes), TimeProvider.System);
-        _tool = SuggestTool.Create(_suggestions, _store.Paths);
+        _tool = SuggestTool.Create(_suggestions, _store.Paths, new ChatReader(_store.Database, _store.Paths, TimeProvider.System));
     }
 
     public void Dispose() => _store.Dispose();

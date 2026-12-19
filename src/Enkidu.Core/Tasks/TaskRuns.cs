@@ -2,6 +2,7 @@ using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Files;
+using Enkidu.Core.Learning;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Team;
@@ -176,6 +177,10 @@ public sealed class TaskRuns(
         store.TaskOfChat(conversationId) is { } taskId
             ? TimeSpan.FromHours(TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId)?.HoldHours ?? DefaultHoldHours)
             : null;
+
+    /// <summary>Whether a chat is the very chat of a run of the weekly learning review that is going, and not work handed on from it.</summary>
+    public bool InReview(Guid conversationId) =>
+        TaskOfChat(conversationId)?.Name == LearningReview.TaskName && store.RunOfChat(conversationId) is not null;
 
     /// <summary>Whether a chat is that of a run that is going, or work handed on from one.</summary>
     public bool InRun(Guid conversationId) => store.RunOfChat(conversationId) is not null;

@@ -30,7 +30,8 @@ public static class SuggestTool
         + "kind knowledge: action add (path in target, with description and text) or update. kind skill: action create "
         + "(name in target, with description and the steps in text) or edit. kind agent: action edit its description or "
         + "instructions (target is the agent's name; leave out for yourself). kind space: action edit the description or "
-        + "instructions of this space. Never put a secret in a suggestion.",
+        + "instructions of this space. Never put a secret in a suggestion. In a review of earlier chats, chat is required: the id of "
+        + "the chat where you saw it.",
         JsonElement.Parse(
             """
             {
@@ -44,32 +45,48 @@ public static class SuggestTool
                 "where": { "type": "string", "enum": ["global", "space"], "description": "For knowledge and skills: works everywhere, or only in the space of this chat." },
                 "text": { "type": "string", "description": "A memory line on one line, the text of a document, or the steps of a skill or instructions." },
                 "match": { "type": "string", "description": "Memory replace or remove: part of the one line." },
-                "description": { "type": "string", "description": "A document's, skill's, agent's or space's description, on one line." }
+                "description": { "type": "string", "description": "A document's, skill's, agent's or space's description, on one line." },
+                "chat": { "type": "string", "description": "Only in a review of earlier chats: the id of the chat the suggestion comes from." }
               },
               "required": ["kind", "action", "subject", "reason"]
             }
             """));
 
-    public static Tool Create(Suggestions suggestions, EnkiduPaths paths) => new(
+    public static Tool Create(Suggestions suggestions, EnkiduPaths paths, ChatReader reader) => new(
         Definition,
         (arguments, _) => new ToolIntent($"Suggest: {ToolArguments.Text(arguments, "subject", "what it is, on one line").Trim()}"),
         (arguments, context, _) =>
         {
             var (change, spaceId) = Requested(arguments, context, paths);
             var subject = ToolArguments.Text(arguments, "subject", "what it is, on one line");
+            var origin = new ChangeOrigin(SourceChat(arguments, context, reader));
             try
             {
                 var added = suggestions.Add(
-                    change, subject, ToolArguments.Text(arguments, "reason", "why you suggest it"), spaceId,
-                    new ChangeOrigin(context.ConversationId), context.Knowledge);
+                    change, subject, ToolArguments.Text(arguments, "reason", "why you suggest it"), spaceId, origin, context.Knowledge);
                 context.Suggested?.Invoke(added.Id, added.Subject);
-                return Task.FromResult<ToolOutput>($"Suggested: {added.Subject}. It is in the user's list and nothing has changed. They decide later, so do not ask them about it now.");
+                var waiting = context.Review ? $" {suggestions.List(SuggestionStatuses.Waiting, null).Count} now wait in the list." : "";
+                return Task.FromResult<ToolOutput>($"Suggested: {added.Subject}. It is in the user's list and nothing has changed.{waiting} They decide later, so do not ask them about it now.");
             }
             catch (TeamException refused)
             {
                 throw new ToolException(refused.Message);
             }
         });
+
+    // The chat a suggestion comes from: the one being talked in, or in a review the earlier chat that was read, which must be one the review may read.
+    private static Guid? SourceChat(JsonElement arguments, ToolContext context, ChatReader reader)
+    {
+        var given = Given(arguments, "chat");
+        if (!context.Review)
+        {
+            return given is null ? context.ConversationId : throw new ToolException("chat is only for a review of earlier chats.");
+        }
+
+        return Guid.TryParse(given, out var chat) && reader.CanRead(chat, context.Space)
+            ? chat
+            : throw new ToolException("chat must be the id of a chat you may read, the one where you saw what you suggest.");
+    }
 
     // What the arguments ask for, and the space it is for.
     private static (SuggestedChange Change, Guid? SpaceId) Requested(JsonElement arguments, ToolContext context, EnkiduPaths paths)

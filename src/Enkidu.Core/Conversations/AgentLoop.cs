@@ -34,22 +34,32 @@ public sealed class AgentLoop(
     Func<TurnScope, IReadOnlyList<Tool>>? customTools = null,
     Func<TurnScope, SandboxRule>? sandbox = null,
     Func<Guid, string, string?>? spendStop = null,
-    Func<Guid, bool>? inRun = null)
+    Func<Guid, bool>? inRun = null,
+    Func<Guid, bool>? inReview = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
+
+    // A review reads many chats, one call each, so it is given more.
+    internal const int MostReviewSteps = 80;
 
     /// <summary>Completes the turn with the model's answer.</summary>
     /// <exception cref="ModelException">No answer could be had.</exception>
     public async Task AnswerAsync(Guid conversationId, QueuedTurn turn, string modelId, CancellationToken cancellationToken)
     {
-        var scope = (scopes?.Invoke(turn) ?? TurnScope.Lead) with { InRun = inRun?.Invoke(conversationId) == true };
+        var given = scopes?.Invoke(turn) ?? TurnScope.Lead;
+        var scope = given with
+        {
+            InRun = inRun?.Invoke(conversationId) == true,
+            Review = given.Review || inReview?.Invoke(conversationId) == true,
+        };
         var agent = scope.Agent;
         var prompt = instructions(turn.WorkingDirectory, scope);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory and
         // knowledge, which ask the user before they save anything, and spawn, whose sub-agent can do nothing the agent cannot.
         // It reads and writes only the knowledge it is allowed, for the same reason as the skills.
-        List<Tool> custom = [.. customTools?.Invoke(scope) ?? []];
+        // The review is given nothing of the user's own: what a chat holds may come from a web page, and nobody watches the run.
+        List<Tool> custom = scope.Review ? [] : [.. customTools?.Invoke(scope) ?? []];
         HashSet<string> offered =
         [
             .. agent.Tools ?? tools.Definitions.Select(definition => definition.Name).Concat(custom.Select(tool => tool.Definition.Name)),
@@ -80,7 +90,7 @@ public sealed class AgentLoop(
         }
 
         // What is noticed waits for a person to read it, so only a chat with one suggests: a run or a sub-agent has no one to show.
-        if (!scope.Interactive)
+        if (!scope.Interactive && !scope.Review)
         {
             offered.Remove(SuggestTool.Name);
         }
@@ -112,6 +122,17 @@ public sealed class AgentLoop(
             offered.Remove(ManageTool.Name);
         }
 
+        // Reading the user's chats is for the review alone, and the review has these four tools whatever its agent is given.
+        if (scope.Review)
+        {
+            offered.IntersectWith([SuggestTool.Name, ReadKnowledgeTool.Name, LoadSkillTool.Name]);
+            offered.Add(ReadChatsTool.Name);
+        }
+        else
+        {
+            offered.Remove(ReadChatsTool.Name);
+        }
+
         // Asked once, as a turn has one model: it decides what read_file may return as well as what the history holds.
         var sendsImages = acceptsImages is null || await acceptsImages(modelId, cancellationToken);
         var context = new ToolContext(
@@ -127,6 +148,7 @@ public sealed class AgentLoop(
             Knowledge: agent.Knowledge,
             ConversationId: conversationId,
             Suggested: (id, subject) => conversations.AnnounceSuggestion(conversationId, new SuggestionCreatedData(turn.TurnId, id, subject)),
+            Review: scope.Review,
             AddTools: loaded =>
             {
                 // A server's tools are listed from the next step on; a tool made again takes the place of its old self.
@@ -206,10 +228,11 @@ public sealed class AgentLoop(
             }
 
             conversations.CompleteStep(conversationId, reply, calls, end?.Usage);
-            if (step == MostSteps)
+            var mostSteps = scope.Review ? MostReviewSteps : MostSteps;
+            if (step == mostSteps)
             {
                 throw new ModelException(
-                    TurnErrorCodes.StepLimit, $"The model was still calling tools after {MostSteps} steps, so the turn was ended.");
+                    TurnErrorCodes.StepLimit, $"The model was still calling tools after {mostSteps} steps, so the turn was ended.");
             }
 
             messages.Add(new ModelMessage(MessageRoles.Assistant, reply.Content) { ToolCalls = calls });

@@ -10,8 +10,9 @@ namespace Enkidu.Core.Conversations;
 /// <param name="Caller">Who handed the turn its work; null when a person asked for it.</param>
 /// <param name="SubAgent">Whether the turn is the job a sub-agent was started for.</param>
 /// <param name="InRun">Whether the turn belongs to a task run that is going, or to work handed on from one.</param>
+/// <param name="Review">Whether the turn is the run of the weekly learning review itself, which is given four tools and no others.</param>
 public sealed record TurnScope(
-    AgentDefinition Agent, SpaceDefinition? Space = null, bool Incomplete = false, TurnScope? Caller = null, bool SubAgent = false, bool InRun = false)
+    AgentDefinition Agent, SpaceDefinition? Space = null, bool Incomplete = false, TurnScope? Caller = null, bool SubAgent = false, bool InRun = false, bool Review = false)
 {
     /// <summary>Whether a person is answering through the turn, rather than a sub-agent, another agent or a task run.</summary>
     public bool Interactive => !SubAgent && Caller is null && !InRun;

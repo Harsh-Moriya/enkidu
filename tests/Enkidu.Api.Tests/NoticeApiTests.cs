@@ -38,7 +38,7 @@ public sealed class NoticeApiTests : IAsyncLifetime
         var settled = await notices.NextAsync();
 
         Assert.Equal(NoticeTypes.ApprovalRequested, asked.Type);
-        Assert.Equal((chat, "read_file", $"Read {_notes}", null, true, false), (asked.ConversationId, asked.Question.Tool, asked.Question.Summary, asked.Question.Task, asked.Question.CanGrant, asked.Question.Watched));
+        Assert.Equal((chat, "read_file", $"Read {_notes}, outside the working folder", null, true, false), (asked.ConversationId, asked.Question.Tool, asked.Question.Summary, asked.Question.Task, asked.Question.CanGrant, asked.Question.Watched));
         Assert.Equal(
             (NoticeTypes.ApprovalResolved, chat, asked.Question.ApprovalId, ApprovalStatuses.Approved),
             (settled.Type, settled.ConversationId, settled.ApprovalId, settled.Outcome));

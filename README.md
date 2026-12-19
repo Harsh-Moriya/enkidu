@@ -1280,6 +1280,14 @@ What you can do in the paired chat:
 
 - Send a message to talk to Enkidu. It goes to the current chat, which is the lead agent's chat that the first message starts. A reply shows that Enkidu is typing, and the answer arrives when it is done, as plain text in pieces of at most 4,096 characters.
 - Reply to one of the bot's messages to carry on with the chat that message came from. That chat becomes the current one.
+- A chat that Telegram starts, like one from the CLI on [another computer](#run-on-a-server) that sends no folder, works in `files/chat` in the home folder, so that its shell has somewhere to start. To use another folder, set `chats.working_folder` in `config.yaml` to its full path:
+
+  ```yaml
+  chats:
+    working_folder: /home/you/projects
+  ```
+
+  A chat in a space keeps working in the space's folder.
 - Send a photo, with a caption if you like, to give the model an image. The model of the chat has to take images.
 - `/new` starts a new chat, `/chats` lists recent ones as buttons to switch to, `/stop` stops the reply being written, `/tasks` lists the tasks, `/run <task>` runs one now, `/pending` puts again what is waiting for your answer, and `/help` lists the commands.
 - A question from a [task run](#tasks) arrives as its own message too, naming the task and when it goes unanswered, with one button to leave it unanswered. Reply to the message to answer: your words go to the agent, and the message's button then says **Answered**. A reply that is too long, or to a question that is over, is not an answer and goes on to the chat as any reply does.

@@ -32,7 +32,8 @@ internal static class ConversationEndpoints
         string defaultModel,
         ContextCompactor compactor,
         ImageFiles imageFiles,
-        EnkiduPaths paths)
+        EnkiduPaths paths,
+        string? chatFolder)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -61,6 +62,17 @@ internal static class ConversationEndpoints
             {
                 // A space that names no folder keeps what its chats make among its files.
                 folder = paths.FilesDirectoryOf(space.Name);
+                Directory.CreateDirectory(folder);
+            }
+            else if (folder is null)
+            {
+                // A client with no folder of its own, such as the phone or a CLI on another computer, still gets a place to work.
+                if (chatFolder is not null && !IsFolder(chatFolder))
+                {
+                    return Invalid($"chats.working_folder in config.yaml is {chatFolder}, which is not a folder on this computer. Fix it or give a workingDirectory.");
+                }
+
+                folder = chatFolder ?? Path.Combine(paths.FilesDirectory, "chat");
                 Directory.CreateDirectory(folder);
             }
 

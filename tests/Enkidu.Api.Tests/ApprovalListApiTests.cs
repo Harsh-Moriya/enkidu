@@ -36,7 +36,7 @@ public sealed class ApprovalListApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, plain.StatusCode);
         Assert.Empty(empty.Items);
         Assert.Equal(
-            (chat, "read_file", $"Read {file}", null, null, PendingKinds.Approval),
+            (chat, "read_file", $"Read {file}, outside the working folder", null, null, PendingKinds.Approval),
             (waiting.ConversationId, waiting.Tool, waiting.Summary, waiting.ExpiresAt, waiting.Task, waiting.Kind));
         Assert.Equal(HttpStatusCode.NoContent, answered.StatusCode);
         Assert.Empty(after.Items);
@@ -79,7 +79,7 @@ public sealed class ApprovalListApiTests : IAsyncLifetime
 
         Assert.Equal(["No question is waiting."], none);
         Assert.Equal(
-            $"{ChatListing.ShortId(waiting.ApprovalId)}  read_file  Read {file}  asked {waiting.AskedAt.UtcDateTime:yyyy-MM-dd HH:mm}  chat {chat}",
+            $"{ChatListing.ShortId(waiting.ApprovalId)}  read_file  Read {file}, outside the working folder  asked {waiting.AskedAt.UtcDateTime:yyyy-MM-dd HH:mm}  chat {chat}",
             Assert.Single(lines));
     }
 

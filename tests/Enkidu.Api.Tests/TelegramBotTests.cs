@@ -273,6 +273,21 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_the_bot_starts_has_a_folder_to_work_in_so_that_the_shell_can_run()
+    {
+        await StartAsync();
+        await PairAsync();
+        _model.Answer("list the files", "Done.");
+
+        _telegram.Say(Me, "list the files");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 2));
+
+        var chat = Assert.Single((await ConversationsAsync()).Items);
+        var detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat.Id), Cancellation))!;
+        Assert.Equal(Path.Combine(_host.Paths.FilesDirectory, "chat"), detail.Summary.WorkingDirectory);
+    }
+
+    [Fact]
     public async Task A_photo_goes_with_its_caption_as_the_largest_image_the_bot_may_download()
     {
         // The photo is seen only by a model that takes images.

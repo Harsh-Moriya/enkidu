@@ -130,6 +130,31 @@ internal sealed class LiveScreen : IAsyncDisposable
         }
     }
 
+    /// <summary>Clears what is on show, and draws the live part again at the top.</summary>
+    public void ClearScreen()
+    {
+        lock (_gate)
+        {
+            ClearCore();
+        }
+    }
+
+    private void ClearCore()
+    {
+        _terminal.Write("\u001b[2J\u001b[H");
+        _caretRow = 0;
+        _dirty = true;
+    }
+
+    /// <summary>Puts the text on the clipboard of the computer the terminal is on, by the sequence terminals take for it.</summary>
+    public void Copy(string text)
+    {
+        lock (_gate)
+        {
+            _terminal.Write($"\u001b]52;c;{Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(text))}\u0007");
+        }
+    }
+
     /// <summary>The title of the terminal window or tab. Left alone on a terminal that shows no colors and no Unicode.</summary>
     public void SetTitle(string title)
     {
@@ -515,9 +540,7 @@ internal sealed class LiveScreen : IAsyncDisposable
                 box.Insert("\n");
                 break;
             case ConsoleKey.L:
-                // Clears what is on show, and draws the live part again at the top.
-                _terminal.Write("\u001b[2J\u001b[H");
-                _caretRow = 0;
+                ClearCore();
                 break;
             case ConsoleKey.C:
                 if (Busy || _mode == Mode.Answering)
@@ -739,7 +762,7 @@ internal sealed class LiveScreen : IAsyncDisposable
 
                 if (box.IsEmpty && _mode == Mode.Typing)
                 {
-                    below[1] += Palette.Apply(Palette.Faint, "Message Enkidu, or type / for commands");
+                    below[1] += Palette.Apply(Palette.Faint, Cells.Truncate("Message Enkidu, or type / for commands", Math.Max(0, width - 2)));
                 }
 
                 caretRow = 1 + layout.CaretRow - first;

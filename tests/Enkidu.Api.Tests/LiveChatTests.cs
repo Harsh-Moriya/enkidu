@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using Enkidu.Contracts;
 using Enkidu.Cli;
 using Enkidu.Cli.Live;
 using Enkidu.Core.Models;
@@ -63,8 +65,8 @@ public sealed class LiveChatTests : IAsyncLifetime
         await UntilAsync(() => _terminal.Everything.Contains("Hi there, how can I help?"));
 
         var shown = _terminal.Everything;
-        Assert.True(Array.IndexOf(shown, "▌ hello") < Array.IndexOf(shown, "Hi there, how can I help?"));
-        Assert.Contains(shown, row => row.StartsWith("Type a message."));
+        Assert.True(Array.IndexOf(shown, "▌ hello") < Array.IndexOf(shown, "Hi there, how can I help?"), string.Join("\n", shown));
+        Assert.Contains(shown, row => row.StartsWith("/help lists the commands"));
         await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
         await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("reasoning")));
         // The reply is on screen a moment before its turn is over.
@@ -262,6 +264,107 @@ public sealed class LiveChatTests : IAsyncLifetime
         await UntilAsync(() => _terminal.Everything.Contains("Done."));
 
         Assert.Equal("one\n2‮\n\tthree\n", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public async Task The_chat_opens_with_a_greeting_and_leaves_a_line_saying_how_to_come_back()
+    {
+        _model.Answer("hello", "Hi there.");
+        _terminal.Resize(80, 14);
+        Begin();
+        await UntilAsync(() => _terminal.Everything.Any(row => row.Contains("Enkidu")));
+        Assert.Contains(_terminal.Everything, row => row.StartsWith(_host.Paths.Home[..20]));
+
+        _terminal.Type("hello");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Hi there.") && !_terminal.Rows.Any(row => row.Contains("Esc to stop")));
+        _terminal.Press(Ctrl('d'));
+        await _chat.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _live!.DisposeAsync();
+
+        Assert.True(_terminal.Everything.Any(row => row.StartsWith("Resume this chat with: enkidu chat --resume ") && row.Length == "Resume this chat with: enkidu chat --resume ".Length + 8), string.Join("\n", _terminal.Everything));
+    }
+
+    [Fact]
+    public async Task A_chat_that_was_never_spoken_in_leaves_no_line_about_coming_back()
+    {
+        Begin();
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
+        _terminal.Press(Ctrl('d'));
+        await _chat.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _live!.DisposeAsync();
+
+        Assert.DoesNotContain(_terminal.Everything, row => row.StartsWith("Resume this chat"));
+    }
+
+    [Fact]
+    public async Task Rename_titles_the_chat_copy_puts_the_last_reply_on_the_clipboard_and_clear_clears()
+    {
+        _model.Answer("hello", "Hi there.");
+        Begin();
+
+        _terminal.Type("hello");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Hi there.") && !_terminal.Rows.Any(row => row.Contains("Esc to stop")));
+
+        _terminal.Type("/rename My plan");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("(The chat is renamed.)"));
+        var chats = (await _host.Client.GetFromJsonAsync<ConversationList>(ApiV1.Conversations, ApiTestHost.Cancellation))!.Items;
+        Assert.Equal("My plan", Assert.Single(chats).Title);
+
+        _terminal.Type("/copy");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Written.ToString().Contains("\u001b]52;c;" + Convert.ToBase64String("Hi there."u8.ToArray()) + "\u0007"));
+        await UntilAsync(() => _terminal.Everything.Any(row => row.StartsWith("(Copied the last reply, 9 characters.")));
+
+        var before = _terminal.Written.Length;
+        _terminal.Type("/clear");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Written.ToString(before, _terminal.Written.Length - before).Contains("\u001b[2J"));
+    }
+
+    [Fact]
+    public async Task New_starts_another_chat_whose_messages_do_not_join_the_first()
+    {
+        _model.Answer("one", "First.");
+        _model.Answer("two", "Second.");
+        Begin();
+
+        _terminal.Type("one");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("First.") && !_terminal.Rows.Any(row => row.Contains("Esc to stop")));
+        _terminal.Type("/new");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("(A new chat.)"));
+        _terminal.Type("two");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Second."));
+
+        await UntilAsync(() => _model.Requests.Count == 2);
+        Assert.DoesNotContain(_model.Requests.Last().Messages, message => message.Content.Contains("First."));
+    }
+
+    [Fact]
+    public async Task A_very_narrow_window_still_shows_the_chat_without_the_live_part_drifting()
+    {
+        _model.Answer("hello", "A **long** reply that has to wrap in a window this small.");
+        _terminal.Resize(22, 16);
+        Begin();
+        await UntilAsync(() => _live!.Completer is not null);
+
+        _terminal.Type("/m");
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith(" /model")));
+        _terminal.Press(Key(ConsoleKey.Escape, '\u001b'));
+        _terminal.Press(Ctrl('u'));
+        _terminal.Type("hello");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("A long reply that has"));
+        await UntilAsync(() => !_terminal.Rows.Any(row => row.Contains("Esc to stop")) && _terminal.Rows.Any(row => row.Contains("deepseek")));
+
+        var rule = new string('─', 22);
+        Assert.Equal(2, _terminal.Rows.Count(row => row == rule));
+        Assert.Contains("A long reply that has", _terminal.Everything);
     }
 
     [Fact]

@@ -143,6 +143,56 @@ internal sealed class ChatScreen
         _live.SetPending("");
     }
 
+    /// <summary>The first thing shown: who this is, where it works and what to try. Only on a live screen.</summary>
+    public void Welcome(string version, string folder)
+    {
+        var live = _live!;
+        var palette = live.Palette;
+        var width = Columns;
+        live.Commit(palette.Apply(palette.AccentBold, palette.Logo) + " " + palette.Apply(palette.Bold, "Enkidu") + " " + palette.Apply(palette.Faint, Cells.Truncate(version, Math.Max(0, width - 10))));
+        live.Commit(palette.Apply(palette.Faint, Cells.Truncate(TerminalText.Clean(folder), width)));
+        live.Commit(palette.Apply(palette.Faint, Cells.Truncate($"/help lists the commands {palette.Dot} Shift+Enter starts a new line {palette.Dot} Esc stops a reply", width)));
+        live.Commit("");
+        _last = Last.Nothing;
+    }
+
+    /// <summary>One command of the list that /help gives, with its name where the eye finds it.</summary>
+    public Task CommandAsync(string name, string description)
+    {
+        if (_live is null)
+        {
+            return LineAsync($"{name}  {description}");
+        }
+
+        EndReply();
+        SetApart(Last.Other);
+        var palette = _live.Palette;
+        const int NameWidth = 10;
+        var rows = Cells.Wrap(TerminalText.Clean(description), Math.Max(10, Columns - NameWidth - 1));
+        for (var at = 0; at < rows.Count; at++)
+        {
+            var label = at == 0 ? palette.Apply(palette.Accent, name) + new string(' ', Math.Max(1, NameWidth - Cells.Width(name))) : new string(' ', NameWidth);
+            _live.Commit(label + palette.Apply(palette.Faint, rows[at]));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Clears the window. Only on a live screen.</summary>
+    public void Clear() => _live?.ClearScreen();
+
+    /// <summary>Puts the text on the clipboard. False where there is no terminal to ask.</summary>
+    public bool Copy(string text)
+    {
+        if (_live is null)
+        {
+            return false;
+        }
+
+        _live.Copy(text);
+        return true;
+    }
+
     /// <summary>The separator for a line of choices, such as the keys that answer a question.</summary>
     public string Dot => _live?.Palette.Dot ?? "-";
 

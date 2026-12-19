@@ -130,6 +130,10 @@ public static class SkillLibrary
             : (new Skill(name, description, folder, parts.Body), null);
     }
 
+    /// <summary>What is wrong with a <c>SKILL.md</c> as it would be read back; null when it is fine.</summary>
+    /// <param name="name">The name of the skill's folder.</param>
+    public static string? Problem(string name, string text) => Load(name, "", text).Problem;
+
     private sealed class SkillFront
     {
         public string? Name { get; set; }

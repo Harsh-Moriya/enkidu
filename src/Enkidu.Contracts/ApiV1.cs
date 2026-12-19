@@ -37,7 +37,11 @@ public static class ApiV1
     /// <summary>POST makes a new pairing code, which replaces any code that is valid, and answers with the status.</summary>
     public const string TelegramPairing = Telegram + "/pairing";
 
-    /// <summary>GET lists the skills in the home folder, and the skill folders left out with the reason.</summary>
+    /// <summary>
+    /// GET lists the skills in the home folder, and the skill folders left out with the reason. POST makes one from a
+    /// <see cref="DefinitionChange"/> (only <c>name</c>, <c>description</c> and <c>instructions</c> apply), and on one skill, named
+    /// <c>space:name</c> when it is a space's, PATCH changes or renames it and DELETE removes it into <c>removed/</c> with its folder.
+    /// </summary>
     public const string Skills = "/v1/skills";
 
     /// <summary>
@@ -158,6 +162,8 @@ public static class ApiV1
     public static string Agent(string name) => $"{Agents}/{Uri.EscapeDataString(name)}";
 
     public static string Space(string name) => $"{Spaces}/{Uri.EscapeDataString(name)}";
+
+    public static string Skill(string name) => $"{Skills}/{Uri.EscapeDataString(name)}";
 
     /// <summary>GET: what the model calls cost, grouped by <c>by</c> (see <see cref="UsageDimensions"/>) between <c>from</c> and <c>to</c>.</summary>
     public const string Usage = "/v1/usage";

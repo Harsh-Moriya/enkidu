@@ -17,12 +17,16 @@ internal sealed class FakeTerminal(int width = 40, int height = 12) : ITerminal
     private int _row;
     private int _column;
     private bool _pendingWrap;
+    private (int Row, int Column) _saved;
 
     public int Width { get; private set; } = width;
 
     public int Height { get; private set; } = height;
 
     public bool KeyAvailable => !_keys.IsEmpty;
+
+    /// <summary>The pictures drawn so far: the row and column of the cell each started in, and its sequence.</summary>
+    public List<(int Row, int Column, string Sequence)> Pictures { get; } = [];
 
     /// <summary>Whether the cursor is shown, as the last sequence about it left it.</summary>
     public bool CursorVisible { get; private set; } = true;
@@ -166,6 +170,28 @@ internal sealed class FakeTerminal(int width = 40, int height = 12) : ITerminal
             }
 
             return end < text.Length && text[end] == '\a' ? end + 1 : Math.Min(end + 2, text.Length);
+        }
+
+        if (text[at + 1] == '7')
+        {
+            _saved = (_row, _column);
+            return at + 2;
+        }
+
+        if (text[at + 1] == '8')
+        {
+            (_row, _column) = _saved;
+            _pendingWrap = false;
+            return at + 2;
+        }
+
+        if (text[at + 1] == 'P')
+        {
+            // A picture: up to the string terminator. It covers cells and draws nothing in them.
+            var stop = text.IndexOf("\u001b\\", at + 2, StringComparison.Ordinal);
+            var finish = stop < 0 ? text.Length : stop + 2;
+            Pictures.Add((_scrollback.Count + _row, _column, text[at..finish]));
+            return finish;
         }
 
         if (text[at + 1] != '[')

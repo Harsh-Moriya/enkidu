@@ -37,6 +37,9 @@ internal sealed class LiveScreen : IAsyncDisposable
     private readonly InputBox _typing = new();
     private readonly InputBox _answer = new();
     private readonly List<string> _commits = [];
+
+    // Pictures to put over rows of the next commit, found by the row's place in that commit.
+    private readonly List<Overlay> _overlays = [];
     private readonly Queue<string> _submitted = new();
     private readonly CancellationTokenSource _stop = new();
     private Task _pump = Task.CompletedTask;
@@ -92,6 +95,21 @@ internal sealed class LiveScreen : IAsyncDisposable
         lock (_gate)
         {
             _commits.Add(row);
+            _dirty = true;
+        }
+    }
+
+    /// <summary>
+    /// Prints finished lines above the live part, and puts a picture over some of them once they are on the screen. The
+    /// picture is a sequence that draws from the corner of a cell, and <paramref name="overlay"/> says which cell: its row
+    /// is counted among these lines.
+    /// </summary>
+    public void Commit(IReadOnlyList<string> rows, Overlay overlay)
+    {
+        lock (_gate)
+        {
+            _overlays.Add(overlay with { Row = _commits.Count + overlay.Row });
+            _commits.AddRange(rows);
             _dirty = true;
         }
     }
@@ -707,6 +725,7 @@ internal sealed class LiveScreen : IAsyncDisposable
             frame.Append(row).Append("\r\n");
         }
 
+        var printed = _commits.Count;
         _commits.Clear();
         frame.Append(string.Join("\r\n", live));
         if (live.Count > 0)
@@ -724,6 +743,26 @@ internal sealed class LiveScreen : IAsyncDisposable
             }
         }
 
+        // The cursor is now at the caret, which is the printed lines and then some of the live ones below the first line
+        // printed. A picture is drawn from where its cell is, and the cursor then goes back.
+        foreach (var overlay in _overlays)
+        {
+            var up = printed + caretRow - overlay.Row;
+            if (up <= 0 || up >= height)
+            {
+                continue;
+            }
+
+            frame.Append("\u001b7\u001b[").Append(up).Append("A\r");
+            if (overlay.Column > 0)
+            {
+                frame.Append("\u001b[").Append(overlay.Column).Append('C');
+            }
+
+            frame.Append(overlay.Sequence).Append("\u001b8");
+        }
+
+        _overlays.Clear();
         frame.Append(ShowCursor).Append(SyncEnd);
         _terminal.Write(frame.ToString());
         _caretRow = caretRow;
@@ -908,3 +947,8 @@ internal sealed class Picker
         return (rows, 1, caretColumn);
     }
 }
+
+/// <summary>A picture to show over a line that was printed: where its top left corner is, and the sequence that draws it.</summary>
+/// <param name="Row">A line, counted from the first of the lines printed together.</param>
+/// <param name="Column">How many cells in from the left of the window.</param>
+internal readonly record struct Overlay(int Row, int Column, string Sequence);

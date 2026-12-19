@@ -666,9 +666,12 @@ public static class CliApp
         string[]? command = null;
         using (var terminal = new SystemTerminal(output))
         {
-            await using var live = new LiveScreen(terminal, Palette.FromEnvironment());
+            var palette = Palette.FromEnvironment();
+            // Asked before the keys are read, since the answers arrive as keys.
+            var graphics = palette.Colored ? TerminalGraphics.Detect(terminal, TimeSpan.FromMilliseconds(300)) : null;
+            await using var live = new LiveScreen(terminal, palette);
             live.Start();
-            var chat = new ChatScreen(live);
+            var chat = new ChatScreen(live, graphics);
             if (menu is not null)
             {
                 chat.Welcome(ChatSession.Version(), Environment.CurrentDirectory);

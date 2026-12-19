@@ -280,8 +280,12 @@ public sealed class LiveChatTests : IAsyncLifetime
         await UntilAsync(() => _terminal.Everything.Contains("Hi there."));
         // Ctrl+D is taken as a request to leave only once the box is back to waiting, which is after the status line is read.
         await UntilAsync(() => !_terminal.Rows.Any(row => row.Contains("Esc to stop")) && _terminal.Rows.Any(row => row.Contains("deepseek")));
-        _terminal.Press(Ctrl('d'));
-        await _chat.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        // The status line is shown a moment before the chat is waiting again, so it is pressed until the chat leaves.
+        await UntilAsync(() =>
+        {
+            _terminal.Press(Ctrl('d'));
+            return _chat.IsCompleted;
+        });
         await _live!.DisposeAsync();
 
         Assert.True(_terminal.Everything.Any(row => row.StartsWith("Resume this chat with: enkidu chat --resume ") && row.Length == "Resume this chat with: enkidu chat --resume ".Length + 8), string.Join("\n", _terminal.Everything));
@@ -399,6 +403,27 @@ public sealed class LiveChatTests : IAsyncLifetime
         _chat = new ChatSession(service, _host.Paths.Home, _live.ReadAsync, _live.AnswerAsync, screen, choose: _live.ChooseAsync).RunAsync(_deadline.Token);
         await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
         Assert.Single(_terminal.Everything, row => row.StartsWith("╭─ Enkidu"));
+    }
+
+    [Fact]
+    public async Task The_sign_is_drawn_as_a_picture_beside_the_letters_and_the_box_is_not_disturbed()
+    {
+        _terminal.Resize(110, 24);
+        _live = new LiveScreen(_terminal, new Palette(ColorDepth.TrueColor, unicode: true));
+        _live.Start();
+        var screen = new ChatScreen(_live, new Graphics(10, 20));
+        screen.Welcome("0.1.0", _host.Paths.Home);
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
+
+        var picture = Assert.Single(_terminal.Pictures);
+        var shown = _terminal.Everything;
+        // Its corner is at the first row of the letters and just inside the frame, and the sequence is the sign's.
+        Assert.Equal(Array.FindIndex(shown, row => row.Contains("█▀▀▀")), picture.Row);
+        Assert.Equal(2, picture.Column);
+        Assert.StartsWith("\u001bP0;1;0q", picture.Sequence);
+        // Nothing printed after it landed in the wrong place: the frame closes and the box is under it.
+        Assert.StartsWith("╰", shown.Last(row => row.StartsWith('╰')));
+        Assert.Contains(_terminal.Rows, row => row.StartsWith("› Message Enkidu"));
     }
 
     [Fact]

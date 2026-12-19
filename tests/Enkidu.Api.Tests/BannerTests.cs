@@ -8,7 +8,7 @@ public sealed class BannerTests
     private static readonly Palette Plain = new(ColorDepth.None, unicode: true);
 
     private static IReadOnlyList<string> Render(int width, Palette? palette = null) =>
-        Banner.Render(width, palette ?? Plain, "0.1.0", @"C:\Work\a-rather-long-folder-name\that-goes-on");
+        Banner.Render(width, palette ?? Plain, "0.1.0", @"C:\Work\a-rather-long-folder-name\that-goes-on").Rows;
 
     [Theory]
     [InlineData(20)]
@@ -34,8 +34,8 @@ public sealed class BannerTests
 
         Assert.StartsWith("╭─ Enkidu 0.1.0 ", rows[0]);
         Assert.Contains(rows, row => row.Contains("█▀▀▀"));
-        // The sign is four rows of braille dots, one more than the letters, which are three.
-        Assert.Equal(4, rows.Count(row => row.Any(c => c is >= '\u2800' and <= '\u28FF')));
+        // The sign is three rows of braille dots, as many as the letters.
+        Assert.Equal(3, rows.Count(row => row.Any(c => c is >= '\u2800' and <= '\u28FF')));
         Assert.Contains(rows, row => row.Contains("/resume") && row.Contains("carry on with an earlier chat"));
         Assert.Equal(3, rows.Count(row => row.Contains("█") || row.Contains("▀") || row.Contains("▄")));
         Assert.Contains(rows, row => row.Contains("/resume") && row.Contains("carry on with an earlier chat"));
@@ -79,5 +79,32 @@ public sealed class BannerTests
         var colored = new Palette(ColorDepth.TrueColor, unicode: true);
 
         Assert.All(Render(100, colored), row => Assert.Equal(100, Cells.Width(row)));
+    }
+
+    [Theory]
+    [InlineData(120)]
+    [InlineData(60)]
+    public void With_a_terminal_that_shows_pictures_the_sign_is_a_picture_over_a_blank_place_beside_the_letters(int width)
+    {
+        var colored = new Palette(ColorDepth.TrueColor, unicode: true);
+        var banner = Banner.Render(width, colored, "0.1.0", @"C:\Work", new Graphics(10, 20));
+
+        var picture = Assert.IsType<Overlay>(banner.Picture);
+        // At the first of the three rows of letters, and in from the frame and its space.
+        Assert.Contains("█▀▀▀", Cells.Plain(banner.Rows[picture.Row]));
+        Assert.Contains("█▄▄▄", Cells.Plain(banner.Rows[picture.Row + 2]));
+        Assert.Equal(2, picture.Column);
+        // Where the picture goes there is nothing else drawn.
+        Assert.All(Enumerable.Range(0, 3), row => Assert.StartsWith("│" + new string(' ', 9), Cells.Plain(banner.Rows[picture.Row + row])));
+        Assert.StartsWith("\u001bP", picture.Sequence);
+        Assert.All(banner.Rows, row => Assert.Equal(width, Cells.Width(row)));
+    }
+
+    [Fact]
+    public void There_is_no_picture_without_graphics_without_colors_or_in_a_window_too_narrow_for_the_letters()
+    {
+        Assert.Null(Banner.Render(120, new Palette(ColorDepth.TrueColor, unicode: true), "0.1.0", "x").Picture);
+        Assert.Null(Banner.Render(120, Plain, "0.1.0", "x", new Graphics(10, 20)).Picture);
+        Assert.Null(Banner.Render(30, new Palette(ColorDepth.TrueColor, unicode: true), "0.1.0", "x", new Graphics(10, 20)).Picture);
     }
 }

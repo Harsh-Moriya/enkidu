@@ -182,6 +182,43 @@ public sealed class LiveChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_slash_offers_the_chats_commands_and_Tab_completes_one()
+    {
+        Begin();
+        await UntilAsync(() => _live!.Completer is not null);
+
+        _terminal.Type("/ag");
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith(" /agent")));
+        Assert.DoesNotContain(_terminal.Rows, row => row.StartsWith(" /resume"));
+        _terminal.Press(Key(ConsoleKey.Tab, '\t'));
+        await UntilAsync(() => _terminal.Rows.Contains("› /agent"));
+    }
+
+    [Fact]
+    public async Task Resume_without_an_id_picks_from_the_recent_chats_and_giving_up_changes_nothing()
+    {
+        _model.Answer("hello", "Hi there.");
+        Begin();
+
+        _terminal.Type("hello");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Hi there.") && !_terminal.Rows.Any(row => row.Contains("Esc to stop")));
+
+        _terminal.Type("/resume");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("Carry on with which chat?")));
+        _terminal.Press(Key(ConsoleKey.Escape, '\u001b'));
+        await UntilAsync(() => _terminal.Everything.Contains("(Nothing changed.)"));
+
+        _terminal.Type("/resume");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("Carry on with which chat?")));
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Any(row => row.StartsWith("Resuming:")));
+        Assert.Contains("▌ hello", _terminal.Everything);
+    }
+
+    [Fact]
     public async Task Esc_stops_a_reply_and_the_chat_goes_on()
     {
         var first = _model.ReplyTo("long");

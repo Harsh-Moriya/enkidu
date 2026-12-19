@@ -401,4 +401,102 @@ public sealed class LiveScreenTests : IAsyncLifetime
 
         public void Advance(TimeSpan by) => _now += by;
     }
+
+    private static readonly Suggestion[] Commands =
+    [
+        new("/model ", "/model", "Show or choose this chat's model."),
+        new("/memory ", "/memory", "Change what is remembered."),
+        new("/exit ", "/exit", "Leave the chat."),
+    ];
+
+    private void Offer() => _screen.Completer = typed => [.. Commands.Where(item => item.Label.StartsWith(typed, StringComparison.OrdinalIgnoreCase))];
+
+    [Fact]
+    public void A_slash_offers_the_commands_that_start_with_what_is_typed_with_what_each_does()
+    {
+        Offer();
+        _terminal.Type("/m");
+        Show();
+
+        Assert.Contains(_terminal.Rows, row => row.StartsWith(" /model") && row.Contains("Show or choose"));
+        Assert.Contains(_terminal.Rows, row => row.StartsWith(" /memory"));
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("/exit"));
+        Assert.Contains(_terminal.Rows, row => row.Contains("Tab completes"));
+
+        _terminal.Type("o");
+        Show();
+
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("/memory"));
+    }
+
+    [Fact]
+    public void Nothing_is_offered_for_text_that_is_not_a_command_or_a_command_already_whole()
+    {
+        Offer();
+        _terminal.Type("hello");
+        Show();
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("Tab completes"));
+
+        _terminal.Press(Ctrl('u'));
+        _terminal.Type("/exit");
+        Show();
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("Tab completes"));
+    }
+
+    [Fact]
+    public void Down_chooses_and_Tab_completes_the_chosen_one()
+    {
+        Offer();
+        _terminal.Type("/m");
+        Show();
+        _terminal.Press(Key(ConsoleKey.DownArrow));
+        Show();
+        _terminal.Press(Key(ConsoleKey.Tab, '\t'));
+        Show();
+
+        Assert.Equal("› /memory", _terminal.Rows[1]);
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("Tab completes"));
+    }
+
+    [Fact]
+    public async Task Enter_finishes_a_word_that_is_still_partial_and_sends_it_once_it_is_whole()
+    {
+        Offer();
+        var read = _screen.ReadAsync(Token);
+        _terminal.Type("/mo");
+        _terminal.Press(Enter);
+        Show();
+
+        Assert.False(read.IsCompleted);
+        Assert.Equal("› /model", _terminal.Rows[1]);
+
+        _terminal.Press(Enter);
+        Show();
+
+        Assert.Equal("/model", (await read)!.Text);
+    }
+
+    [Fact]
+    public async Task Esc_closes_the_list_and_leaves_the_text_and_the_reply_alone()
+    {
+        Offer();
+        var read = _screen.ReadAsync(Token);
+        _terminal.Type("/m");
+        Show();
+        _terminal.Press(Esc);
+        Show();
+
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("Tab completes"));
+        Assert.Equal("› /m", _terminal.Rows[1]);
+        Assert.False(read.IsCompleted);
+
+        _terminal.Type("o");
+        Show();
+        Assert.Contains(_terminal.Rows, row => row.Contains("Tab completes"));
+
+        _terminal.Press(Ctrl('c'));
+        Show();
+        Assert.False(read.IsCompleted);
+        Assert.Null(read.Exception);
+    }
 }

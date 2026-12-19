@@ -20,6 +20,8 @@ internal sealed class LiveScreen : IAsyncDisposable
 
     private const int MostQueuedShown = 3;
 
+    private const int MostSuggestionsShown = 6;
+
     private static readonly TimeSpan BetweenTicks = TimeSpan.FromMilliseconds(15);
 
     private enum Mode
@@ -43,6 +45,10 @@ internal sealed class LiveScreen : IAsyncDisposable
     private TaskCompletionSource<string?>? _answering;
     private CancellationTokenSource? _entry;
     private Picker? _picker;
+    private List<Suggestion> _suggestions = [];
+    private int _suggested;
+    private string _suggestedFor = "";
+    private bool _suggestionsHidden;
     private string _pending = "";
     private string? _activity;
     private DateTimeOffset _activityStart;
@@ -66,6 +72,12 @@ internal sealed class LiveScreen : IAsyncDisposable
     }
 
     public Palette Palette { get; }
+
+    /// <summary>
+    /// Offers what the first line of the box could be completed to, given its text; set by the chat, and left null
+    /// where there is nothing to offer.
+    /// </summary>
+    public Func<string, IReadOnlyList<Suggestion>>? Completer { get; set; }
 
     /// <summary>How many cells a line can use.</summary>
     public int Width => _terminal.Width;
@@ -297,6 +309,82 @@ internal sealed class LiveScreen : IAsyncDisposable
         var control = key.Modifiers.HasFlag(ConsoleModifiers.Control);
         var alt = key.Modifiers.HasFlag(ConsoleModifiers.Alt);
         var width = Math.Max(8, _terminal.Width - 2);
+        if (box == _typing && _suggestions.Count > 0 && HandleSuggestionKey(key, pasting))
+        {
+            RefreshSuggestions();
+            return;
+        }
+
+        HandleEditingKey(key, box, pasting, control, alt, width);
+        RefreshSuggestions();
+    }
+
+    // Whether the key was for the list of suggestions.
+    private bool HandleSuggestionKey(ConsoleKeyInfo key, bool pasting)
+    {
+        switch (key.Key)
+        {
+            case ConsoleKey.UpArrow:
+                _suggested = (_suggested + _suggestions.Count - 1) % _suggestions.Count;
+                return true;
+            case ConsoleKey.DownArrow:
+                _suggested = (_suggested + 1) % _suggestions.Count;
+                return true;
+            case ConsoleKey.Tab when !pasting:
+                Accept();
+                return true;
+            case ConsoleKey.Enter when !pasting && key.KeyChar != '\n' && !key.Modifiers.HasFlag(ConsoleModifiers.Shift) && !key.Modifiers.HasFlag(ConsoleModifiers.Alt):
+                // Enter finishes the word being typed, and only sends it once it is a whole one.
+                if (_typing.Text == _suggestions[_suggested].Replacement.TrimEnd())
+                {
+                    return false;
+                }
+
+                Accept();
+                return true;
+            case ConsoleKey.Escape:
+                _suggestionsHidden = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void Accept()
+    {
+        var chosen = _suggestions[_suggested].Replacement;
+        _typing.Clear();
+        _typing.Insert(chosen);
+    }
+
+    private void RefreshSuggestions()
+    {
+        var text = _typing.Text;
+        if (text != _suggestedFor)
+        {
+            _suggestedFor = text;
+            _suggestionsHidden = false;
+            _suggested = 0;
+        }
+
+        if (_mode != Mode.Typing || Completer is null || _suggestionsHidden || !text.StartsWith('/') || text.Contains('\n') || _typing.Caret != text.Length)
+        {
+            _suggestions = [];
+            return;
+        }
+
+        _suggestions = [.. Completer(text)];
+        // A command typed out in full has nothing left to complete.
+        if (_suggestions is [var only] && only.Replacement.TrimEnd() == text)
+        {
+            _suggestions = [];
+        }
+
+        _suggested = Math.Clamp(_suggested, 0, Math.Max(0, _suggestions.Count - 1));
+    }
+
+    private void HandleEditingKey(ConsoleKeyInfo key, InputBox box, bool pasting, bool control, bool alt, int width)
+    {
         switch (key.Key)
         {
             case ConsoleKey.Enter when key.KeyChar == '\n' || key.Modifiers.HasFlag(ConsoleModifiers.Shift) || alt || pasting:
@@ -613,6 +701,7 @@ internal sealed class LiveScreen : IAsyncDisposable
         var caretRow = 1;
         var caretColumn = 0;
         var room = Math.Max(1, height - 1);
+        var suggestionRows = _mode == Mode.Typing ? SuggestionRows(width, room) : [];
         switch (_mode)
         {
             case Mode.Picking:
@@ -624,7 +713,7 @@ internal sealed class LiveScreen : IAsyncDisposable
                 var box = _mode == Mode.Answering ? _answer : _typing;
                 var mark = _mode == Mode.Answering ? Palette.Apply(Palette.Notice, "?") : Palette.Apply(Palette.AccentBold, Palette.Prompt);
                 var layout = box.LayOut(Math.Max(8, width - 2));
-                var rowsLeft = Math.Max(1, room - 4 - (_activity is null ? 0 : 1));
+                var rowsLeft = Math.Max(1, room - 4 - (_activity is null ? 0 : 1) - suggestionRows.Count);
                 var first = Math.Max(0, layout.CaretRow - rowsLeft + 1);
                 for (var at = first; at < Math.Min(layout.Rows.Count, first + rowsLeft); at++)
                 {
@@ -642,6 +731,7 @@ internal sealed class LiveScreen : IAsyncDisposable
         }
 
         below.Add(rule);
+        below.AddRange(suggestionRows);
         if (_status.Length > 0)
         {
             below.Add(Palette.Apply(Palette.Faint, " " + Cells.Truncate(_status, width - 2)));
@@ -676,6 +766,33 @@ internal sealed class LiveScreen : IAsyncDisposable
         caret = (live.Count + caretRow, caretColumn);
         live.AddRange(below);
         return live;
+    }
+
+    // The list of what the text could be completed to, with the chosen one marked. It leaves room for the box.
+    private List<string> SuggestionRows(int width, int room)
+    {
+        var most = Math.Min(MostSuggestionsShown, room - 9);
+        if (_suggestions.Count == 0 || most < 1)
+        {
+            return [];
+        }
+
+        most = Math.Min(most, _suggestions.Count);
+        var first = Math.Clamp(_suggested - (most / 2), 0, _suggestions.Count - most);
+        var shown = _suggestions.Skip(first).Take(most).ToList();
+        var labelWidth = Math.Min(shown.Max(item => Cells.Width(item.Label)), Math.Max(8, width / 2));
+        var rows = new List<string>();
+        foreach (var item in shown)
+        {
+            var chosen = item == _suggestions[_suggested];
+            var label = Cells.Truncate(item.Label, labelWidth);
+            var padded = label + new string(' ', labelWidth - Cells.Width(label));
+            var description = Cells.Truncate(item.Description.ReplaceLineEndings(" "), Math.Max(0, width - labelWidth - 4));
+            rows.Add(" " + (chosen ? Palette.Apply(Palette.AccentBold, padded) : padded) + "  " + Palette.Apply(Palette.Faint, description));
+        }
+
+        rows.Add(Palette.Apply(Palette.Faint, Cells.Truncate($" Tab completes {Palette.Dot} Up and Down choose {Palette.Dot} Esc closes", width)));
+        return rows;
     }
 
     private static string Elapsed(TimeSpan time) =>

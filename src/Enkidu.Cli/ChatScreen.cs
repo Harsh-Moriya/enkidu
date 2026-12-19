@@ -42,6 +42,15 @@ internal sealed class ChatScreen
     /// <summary>Whether the chat is on a live screen, which shows what is going on and a status.</summary>
     public bool IsLive => _live is not null;
 
+    /// <summary>Offers what the box can complete to, as the text in it starts with a slash. Only on a live screen.</summary>
+    public void UseCompleter(Func<string, IReadOnlyList<Suggestion>> completer)
+    {
+        if (_live is not null)
+        {
+            _live.Completer = completer;
+        }
+    }
+
     /// <summary>The mark that goes before a line saying what was done.</summary>
     public string DoneMark => _live?.Palette.Done ?? Palette.Plain.Done;
 

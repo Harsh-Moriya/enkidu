@@ -255,7 +255,7 @@ public sealed class RemoteTests : IAsyncLifetime
         start.Environment.Remove("ENKIDU_REMOTE_PROGRAM");
         // The stand-in is the first ssh there is.
         start.Environment["PATH"] = AppContext.BaseDirectory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
-        start.Environment["STUB_SSH_ENKIDU"] = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "enkidu.exe" : "enkidu");
+        start.Environment["STUB_SSH_ENKIDU"] = EnkiduExecutable.FilePath;
         start.Environment["STUB_SSH_HOME"] = _other.Paths.Home;
         start.Environment["STUB_SSH_CONFIG"] = _other.Paths.ConfigDirectory;
         start.Environment["STUB_SSH_LOG"] = _log;

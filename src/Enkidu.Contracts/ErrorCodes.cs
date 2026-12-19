@@ -41,5 +41,8 @@ public static class ErrorCodes
 
     public const string InvalidRequest = "invalid_request";
 
+    /// <summary>A change cannot be taken back, because what it changed has changed since or is gone.</summary>
+    public const string UndoRefused = "undo_refused";
+
     public const string InternalError = "internal_error";
 }

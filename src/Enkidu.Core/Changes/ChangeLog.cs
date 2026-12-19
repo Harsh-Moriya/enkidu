@@ -17,7 +17,7 @@ namespace Enkidu.Core.Changes;
 /// <param name="paths">The home folder the files are in.</param>
 /// <param name="database">Where the changes are recorded.</param>
 /// <param name="time">Dates each change.</param>
-public sealed class ChangeLog(EnkiduPaths paths, Database database, TimeProvider time)
+public sealed partial class ChangeLog(EnkiduPaths paths, Database database, TimeProvider time)
 {
     private const string From = "changes c LEFT JOIN conversations v ON v.id = c.conversation_id";
 

@@ -20,11 +20,11 @@ internal static class Banner
         ["#   #", "#   #", "#   #", "#   #", "#   #", " ### "],
     ];
 
-    // The sign DINGIR, a star of eight thin rays with a wedge at the head of two of them, as the character looks in a
-    // font that has it, but as tall as the letters: twelve by twelve braille dots, which are three cells high.
-    private static readonly string[] Sign = DrawSign();
+    // The sign DINGIR as the character looks in Noto Sans Cuneiform (SIL Open Font License), in 8 by 4 braille cells (16 by 16 dots), since
+    // a terminal cannot draw a character any larger than one cell. It stands one row above the letters.
+    private static readonly string[] Sign = ["⢀⣴⣄⣿⡟⢀⡤⠀", "⣦⣽⣿⣿⣷⣋⣀⣀", "⢉⣭⣿⢿⠓⢄⠀⠀", "⠀⠙⠃⢸⠀⠀⠑⠀"];
 
-    private static readonly string[] SignAscii = ["\\ | /", "--*--", "/ | \\"];
+    private static readonly string[] SignAscii = ["", "\\ | /", "--*--", "/ | \\"];
 
     private static readonly (string Name, string What)[] Commands =
     [
@@ -37,10 +37,10 @@ internal static class Banner
         ("/copy", "copy the last reply"),
     ];
 
-    // The sign, a gap, and the letters with a dot between them.
+    // The sign with its gap, and the letters with a dot between them.
     private const int Dots = 31;
 
-    private const int LogoColumn = 8;
+    private const int LogoColumn = 10;
 
     private const int CommandsWidth = 38;
 
@@ -71,7 +71,7 @@ internal static class Banner
         return rows;
     }
 
-    // The sign and the name in big letters, three rows high.
+    // The sign and the name in big letters.
     private static List<Line> Name(Palette palette)
     {
         var letters = new string[6];
@@ -80,64 +80,19 @@ internal static class Banner
             letters[row] = string.Join(' ', Letters.Select(letter => letter[row]));
         }
 
+        // The sign is four rows high and the letters three, standing on the same line.
         var rows = new List<Line>();
-        for (var pair = 0; pair < 6; pair += 2)
+        for (var row = 0; row < 4; row++)
         {
             var line = new Line(palette);
-            line.Add(palette.AccentBold, (palette.Unicode ? Sign[pair / 2] : SignAscii[pair / 2]).PadRight(LogoColumn));
-            line.Add(palette.AccentBold, Blocks(palette, letters[pair], letters[pair + 1]));
-            rows.Add(line);
-        }
-
-        return rows;
-    }
-
-    private static string[] DrawSign()
-    {
-        const int Size = 12;
-        var dot = new bool[Size, Size];
-        for (var at = 0; at < Size; at++)
-        {
-            // The two diagonals, one dot thick, and the upright and the level, two dots thick.
-            dot[at, at] = true;
-            dot[at, Size - 1 - at] = true;
-            dot[at, Size / 2 - 1] = true;
-            dot[at, Size / 2] = true;
-            dot[Size / 2 - 1, at] = true;
-            dot[Size / 2, at] = true;
-        }
-
-        // The wedge heads, at the top of the upright and the left end of the level.
-        for (var at = 0; at < 2; at++)
-        {
-            dot[at, Size / 2 - 2] = dot[at, Size / 2 + 1] = true;
-            dot[Size / 2 - 2, at] = dot[Size / 2 + 1, at] = true;
-        }
-
-        // A braille cell holds two columns of four dots, whose bits are these.
-        int[,] bit = { { 0x01, 0x08 }, { 0x02, 0x10 }, { 0x04, 0x20 }, { 0x40, 0x80 } };
-        var rows = new string[Size / 4];
-        for (var cellRow = 0; cellRow < rows.Length; cellRow++)
-        {
-            var text = new StringBuilder();
-            for (var cell = 0; cell < Size / 2; cell++)
+            line.Add(palette.AccentBold, (palette.Unicode ? Sign[row] : SignAscii[row]).PadRight(LogoColumn));
+            if (row > 0)
             {
-                var mask = 0;
-                for (var r = 0; r < 4; r++)
-                {
-                    for (var c = 0; c < 2; c++)
-                    {
-                        if (dot[cellRow * 4 + r, cell * 2 + c])
-                        {
-                            mask |= bit[r, c];
-                        }
-                    }
-                }
-
-                text.Append((char)(0x2800 + mask));
+                var pair = (row - 1) * 2;
+                line.Add(palette.AccentBold, Blocks(palette, letters[pair], letters[pair + 1]));
             }
 
-            rows[cellRow] = text.ToString();
+            rows.Add(line);
         }
 
         return rows;

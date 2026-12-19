@@ -170,6 +170,23 @@ public sealed class SkillEditorTests : IDisposable
     }
 
     [Fact]
+    public void An_agent_that_goes_by_the_same_name_is_not_touched_by_a_skills_rename_or_removal_and_does_not_block_them()
+    {
+        _editor.Make(editor => editor.Create(TeamKind.Agent, "tidy", new(Description: "Agent.")));
+        _editor.Make(editor => editor.Create(TeamKind.Agent, "boss", new(Description: "Boss.", DelegatesTo: ["tidy"])));
+        Create();
+        var boss = Home("agents/boss/AGENT.md");
+        var before = File.ReadAllText(boss);
+
+        var renamed = _editor.Make(editor => editor.Edit(TeamKind.Skill, "tidy", new(Name: "boss")));
+        var removed = _editor.Make(editor => editor.Remove(TeamKind.Skill, "boss"));
+
+        Assert.Equal("Renamed the skill tidy to boss.", renamed);
+        Assert.DoesNotContain("still names it", removed);
+        Assert.Equal(before, File.ReadAllText(boss));
+    }
+
+    [Fact]
     public void The_text_shown_for_a_new_skill_is_the_whole_file_and_nothing_is_written_by_planning()
     {
         var plan = _editor.Create(TeamKind.Skill, "tidy", new(Description: "Tidy up.", Instructions: "Sort the files."));

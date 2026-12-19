@@ -140,6 +140,48 @@ public sealed class LiveChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_reply_is_formatted_block_by_block_and_a_block_is_raw_while_it_is_still_arriving()
+    {
+        var reply = _model.ReplyTo("md");
+        Begin();
+
+        _terminal.Type("md");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        reply.TryWrite("# Title\n\nSome **bol");
+        await UntilAsync(() => _terminal.Everything.Contains("Title") && _terminal.Rows.Contains("Some **bol"));
+        Assert.DoesNotContain("# Title", _terminal.Everything);
+
+        reply.TryWrite("d** words.\n\n- one\n- two\n");
+        await UntilAsync(() => _terminal.Everything.Contains("Some bold words."));
+        Assert.Contains("- two", _terminal.Rows);
+
+        reply.Complete();
+        await UntilAsync(() => _terminal.Everything.Contains("• two"));
+        var shown = _terminal.Everything.SkipWhile(row => row != "Title").Take(7).ToArray();
+        Assert.Equal(["Title", "", "Some bold words.", "", "• one", "• two"], shown.Take(6));
+    }
+
+    [Fact]
+    public async Task A_code_fence_is_held_until_it_is_closed()
+    {
+        var reply = _model.ReplyTo("code");
+        Begin();
+
+        _terminal.Type("code");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        reply.TryWrite("Here:\n\n```py\nprint(1)\n\nprint(2)\n");
+        await UntilAsync(() => _terminal.Everything.Contains("Here:") && _terminal.Rows.Contains("print(2)"));
+        Assert.DoesNotContain("  print(1)", _terminal.Everything);
+
+        reply.TryWrite("```\nDone.\n");
+        await UntilAsync(() => _terminal.Everything.Contains("  print(2)"));
+        Assert.DoesNotContain("```py", _terminal.Everything);
+        Assert.Contains("py", _terminal.Everything);
+        Assert.Contains("  print(1)", _terminal.Everything);
+        Assert.True(Array.IndexOf(_terminal.Everything, "  print(1)") + 2 == Array.IndexOf(_terminal.Everything, "  print(2)"));
+    }
+
+    [Fact]
     public async Task Esc_stops_a_reply_and_the_chat_goes_on()
     {
         var first = _model.ReplyTo("long");

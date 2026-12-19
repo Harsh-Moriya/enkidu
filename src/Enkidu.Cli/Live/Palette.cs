@@ -14,7 +14,7 @@ internal enum ColorDepth
 internal readonly record struct Shade(byte Red, byte Green, byte Blue, int Basic);
 
 /// <summary>What text looks like. Colors are foreground only, so that the terminal's own background and theme show through.</summary>
-internal readonly record struct Look(Shade? Color = null, bool Bold = false, bool Faint = false, bool Italic = false, bool Underline = false, bool Reverse = false);
+internal readonly record struct Look(Shade? Color = null, bool Bold = false, bool Faint = false, bool Italic = false, bool Underline = false, bool Reverse = false, bool Strike = false);
 
 /// <summary>
 /// The colors and marks of the chat. One accent green carries the identity; body text keeps the terminal's own
@@ -81,6 +81,10 @@ internal sealed class Palette(ColorDepth depth, bool unicode)
 
     public string Quote => unicode ? "▎" : "|";
 
+    public string Column => unicode ? "│" : "|";
+
+    public string Cross => unicode ? "┼" : "+";
+
     public string Bullet => unicode ? "•" : "-";
 
     public string[] Spinner => unicode ? ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] : ["|", "/", "-", "\\"];
@@ -124,6 +128,11 @@ internal sealed class Palette(ColorDepth depth, bool unicode)
         if (look.Reverse)
         {
             codes.Add("7");
+        }
+
+        if (look.Strike)
+        {
+            codes.Add("9");
         }
 
         if (look.Color is { } shade)

@@ -670,8 +670,7 @@ internal sealed class ChatSession(
         switch (message.Role)
         {
             case MessageRoles.User:
-                await screen.WriteAsync("> ", cancellationToken);
-                await screen.LineAsync(message.Content);
+                await screen.UserAsync(message.Content);
                 foreach (var image in message.Images ?? [])
                 {
                     await screen.HintAsync($"[image: {image.MediaType}]");
@@ -682,7 +681,7 @@ internal sealed class ChatSession(
             case MessageRoles.Assistant:
                 if (message.Content.Length > 0)
                 {
-                    await screen.LineAsync(message.Content.TrimEnd('\n'));
+                    await screen.ReplyAsync(message.Content.TrimEnd('\n'));
                 }
 
                 if (_details)
@@ -722,6 +721,7 @@ internal sealed class ChatSession(
         // A question is asked beside the following, since it can be settled while the user thinks about it.
         CancellationTokenSource? settled = null;
         var asking = Task.FromResult(false);
+        screen.BeginReply();
         screen.Working("Thinking");
         try
         {
@@ -850,6 +850,7 @@ internal sealed class ChatSession(
         }
         finally
         {
+            screen.EndReply();
             screen.Working(null);
             _finished.Clear();
             _calls.Clear();

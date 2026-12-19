@@ -16,8 +16,17 @@ internal sealed class ChatScreen
     private readonly TextWriter? _output;
     private readonly IAnsiConsole? _styles;
     private readonly LiveScreen? _live;
-    // The end of the reply that is not a whole row yet, shown by the live screen until it is.
-    private string _partial = "";
+    // The part of the reply that is not printed yet. A block of Markdown is printed once it is whole, and until then
+    // the live screen shows it as it arrives.
+    private string _block = "";
+    private Last _last = Last.Nothing;
+
+    private enum Last
+    {
+        Nothing,
+        Reply,
+        Other,
+    }
 
     /// <param name="output">Where the text goes.</param>
     /// <param name="styles">The same place as a terminal that can show colors; null when the output is not one.</param>
@@ -41,7 +50,9 @@ internal sealed class ChatScreen
     {
         if (_live is not null)
         {
-            Append(TerminalText.Clean(text));
+            _block += TerminalText.Clean(text);
+            Drain(final: false);
+            _live.SetPending(_block.TrimStart('\n'));
             return;
         }
 
@@ -53,11 +64,74 @@ internal sealed class ChatScreen
     {
         if (_live is not null)
         {
-            Append(TerminalText.Clean(text) + "\n");
+            // A line that only ends the reply has nothing to add under it.
+            var endsReply = text.Length == 0 && _block.Length > 0;
+            EndReply();
+            if (!endsReply && text.Length == 0)
+            {
+                _live.Commit("");
+                _last = Last.Nothing;
+            }
+            else if (!endsReply)
+            {
+                Print(TerminalText.Clean(text).Replace("\t", "    "), markdown: false);
+            }
+
             return Task.CompletedTask;
         }
 
         return _output!.WriteLineAsync(TerminalText.Clean(text));
+    }
+
+    /// <summary>What the user said, as it is shown when an earlier chat is read again.</summary>
+    public Task UserAsync(string text)
+    {
+        if (_live is null)
+        {
+            return _output!.WriteLineAsync("> " + TerminalText.Clean(text));
+        }
+
+        EndReply();
+        var bar = _live.Palette.Apply(_live.Palette.Accent, _live.Palette.Bar) + " ";
+        foreach (var row in Cells.Wrap(TerminalText.Clean(text).Replace("\t", "    "), Columns - 2))
+        {
+            _live.Commit(bar + row);
+        }
+
+        _last = Last.Nothing;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>A reply that is already whole, as when an earlier chat is read again.</summary>
+    public Task ReplyAsync(string text)
+    {
+        if (_live is null)
+        {
+            return LineAsync(text);
+        }
+
+        EndReply();
+        _block = TerminalText.Clean(text).TrimEnd('\n') + "\n";
+        EndReply();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Starts a reply: nothing printed before it needs to be set apart from it.</summary>
+    public void BeginReply() => _last = Last.Nothing;
+
+    /// <summary>
+    /// Prints what is left of the reply, whole or not. Called when the reply stops, or when anything else is to be
+    /// printed under it.
+    /// </summary>
+    public void EndReply()
+    {
+        if (_live is null || _block.Length == 0)
+        {
+            return;
+        }
+
+        Drain(final: true);
+        _live.SetPending("");
     }
 
     /// <summary>A line about how to use the chat.</summary>
@@ -80,7 +154,8 @@ internal sealed class ChatScreen
         if (_live is not null)
         {
             // What was being written ends where this line starts.
-            EndPartial();
+            EndReply();
+            SetApart(Last.Other);
             foreach (var row in Cells.Wrap(TerminalText.Clean(text).Replace("\t", "    "), Columns))
             {
                 _live.Commit(_live.Palette.Apply(look!.Value, row));
@@ -101,40 +176,99 @@ internal sealed class ChatScreen
 
     private int Columns => Math.Max(10, _live!.Width);
 
-    // Whole lines are printed as they are finished, and so are the rows of a long line that have no more room to grow;
-    // the last row is shown as the end of the reply until it is finished too.
-    private void Append(string text)
+    // Blocks that are whole are printed. A block ends at a blank line that is not inside a code fence, and after the
+    // line that closes a fence. A blank line followed by an indented line is not the end of a block, since the line may
+    // belong to a list item above it.
+    private void Drain(bool final)
     {
-        _partial += text.Replace("\t", "    ");
-        var lines = _partial.Split('\n');
-        for (var at = 0; at < lines.Length - 1; at++)
+        while (NextEnd(_block) is { } end && end > 0)
         {
-            Print(lines[at]);
+            Print(_block[..end], markdown: true);
+            _block = _block[end..];
         }
 
-        var rows = Cells.Wrap(lines[^1], Columns);
-        for (var at = 0; at < rows.Count - 1; at++)
+        if (final)
         {
-            _live!.Commit(rows[at]);
-        }
-
-        _partial = rows[^1];
-        _live!.SetPending(_partial);
-    }
-
-    private void EndPartial()
-    {
-        if (_partial.Length > 0)
-        {
-            Print(_partial);
-            _partial = "";
-            _live!.SetPending("");
+            Print(_block, markdown: true);
+            _block = "";
         }
     }
 
-    private void Print(string line)
+    private static int? NextEnd(string text)
     {
-        foreach (var row in Cells.Wrap(line, Columns))
+        char? fence = null;
+        var fenceLength = 0;
+        for (var start = 0; start < text.Length;)
+        {
+            var newline = text.IndexOf('\n', start);
+            if (newline < 0)
+            {
+                return null;
+            }
+
+            var line = text[start..newline];
+            var trimmed = line.Trim();
+            if (fence is { } open)
+            {
+                if (trimmed.Length >= fenceLength && trimmed.All(c => c == open))
+                {
+                    return newline + 1;
+                }
+            }
+            else if (trimmed.StartsWith("```", StringComparison.Ordinal) || trimmed.StartsWith("~~~", StringComparison.Ordinal))
+            {
+                fence = trimmed[0];
+                fenceLength = trimmed.TakeWhile(c => c == trimmed[0]).Count();
+            }
+            else if (line.Trim().Length == 0 && text[..start].Trim().Length > 0)
+            {
+                var next = newline + 1;
+                while (next < text.Length && text[next] == '\n')
+                {
+                    next++;
+                }
+
+                // Nothing has arrived yet to say what follows the blank line.
+                if (next >= text.Length)
+                {
+                    return null;
+                }
+
+                if (text[next] is not (' ' or '\t'))
+                {
+                    return next;
+                }
+            }
+
+            start = newline + 1;
+        }
+
+        return null;
+    }
+
+    // A reply and what is printed beside it, such as a hint, are set apart by a blank row, and so are two blocks of a reply.
+    private void SetApart(Last kind)
+    {
+        if (_last != Last.Nothing && (_last != kind || kind == Last.Reply))
+        {
+            _live!.Commit("");
+        }
+
+        _last = kind;
+    }
+
+    private void Print(string text, bool markdown)
+    {
+        var rows = markdown
+            ? MarkdownView.Render(text, Columns, _live!.Palette)
+            : Cells.Wrap(text, Columns);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        SetApart(markdown ? Last.Reply : Last.Other);
+        foreach (var row in rows)
         {
             _live!.Commit(row);
         }

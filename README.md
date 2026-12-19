@@ -194,7 +194,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
-| `manage` | Creates, changes, renames and removes spaces and agents, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
+| `manage` | Creates, changes, renames and removes spaces, agents, skills and tasks, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
 | your own | Programs you wrote, each a folder with a `TOOL.md`, asked about before they first run and whenever they change; see [Custom tools](#custom-tools) |
 | `use_server` | Starts one of your [MCP servers](#mcp-servers) if it is not running and gives the model its tools, named `<server>__<tool>`, for the rest of that reply |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
@@ -384,6 +384,16 @@ Loading a skill is allowed without asking, as the [policy](#approvals) shows, an
 ```
 
 Running a skill by name sends the model a message such as `Use the skill weekly-report now: call load_skill with that name first, then follow it.`, with your note added. The message is kept with the chat like any other, and the loading shows as a tool call. A command of the chat, such as `/help`, comes before a skill of the same name, so ask for that skill in words. A skill folder that cannot be used is not listed, and `/skills` says why.
+
+To make or change a skill, say so in a chat, such as "make that a skill called weekly-report". The agent calls `manage` with kind `skill`, which shows you the whole `SKILL.md` as it would be and asks every time, whatever the policy says. It writes only the `description` and the instructions: the file is read back with the rules above before it is saved, one that would not load is refused, other front matter fields and the other files in the folder are kept when a skill is changed, and no id is added. A skill of a space is named `space:name` and works in that space only; in a chat of a space a bare name means the space's own, and a skill that works everywhere is not changed from there. Removing a skill moves its whole folder into `removed/`. Each change is recorded, so [`enkidu undo`](#undoing-a-change) takes it back. The same is available outside a chat through the API:
+
+```
+POST   /v1/skills            {"name": "weekly-report", "description": "...", "instructions": "..."}
+PATCH  /v1/skills/{name}     {"instructions": "..."}   or   {"name": "new-name"} to rename
+DELETE /v1/skills/{name}
+```
+
+Each answers with what was done, such as `{"message":"Created the skill weekly-report, in skills/weekly-report/SKILL.md."}` or `{"message":"Removed the skill report. Its folder is now removed/20261219-135022-skill-report."}`. A skill that would not load is refused with `400 invalid_request` and the reason, a name that is taken with `409 already_exists`, and one that is not there with `404 not_found`.
 
 ## Custom tools
 
@@ -792,7 +802,7 @@ An agent of a space is written `space:name`. `new` and `edit` take `--descriptio
 - `rename` keeps the chats, and updates every `lead`, `delegates_to` and `delegates_to_spaces` that used the old name. A name that is taken is refused.
 - `remove` asks first (`--yes` skips the question), then moves the folder into `removed/` in the home folder and says what still names it. [`enkidu undo`](#undoing-a-change) moves it back.
 - The lead agent, `enkidu`, can be edited but not renamed or removed.
-- Your `policy.yaml` files, memory and skills are never written. They move with their folder.
+- Your `policy.yaml` files and memory are never written. They move with their folder.
 
 In a chat, say what you want. The agent asks for what it needs to know, then calls `manage`, which shows you the file as it would be and a line for anything that opens more than before:
 

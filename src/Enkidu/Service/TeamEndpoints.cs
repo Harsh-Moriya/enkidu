@@ -12,6 +12,7 @@ internal static class TeamEndpoints
     {
         Map(app, editor, TeamKind.Space, ApiV1.Spaces);
         Map(app, editor, TeamKind.Agent, ApiV1.Agents);
+        Map(app, editor, TeamKind.Skill, ApiV1.Skills);
     }
 
     private static void Map(WebApplication app, TeamEditor editor, TeamKind kind, string route)

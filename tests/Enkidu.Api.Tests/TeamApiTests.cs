@@ -39,6 +39,40 @@ public sealed class TeamApiTests : IAsyncLifetime
         Assert.StartsWith("Removed the space billing. Its folder is now removed/", said!.Message);
     }
 
+    [Fact]
+    public async Task Skills_are_made_changed_renamed_and_removed_through_the_api_and_listed_as_they_are()
+    {
+        var made = await _host.Client.PostAsJsonAsync(ApiV1.Skills, new DefinitionChange("tidy", "Tidy up.", Instructions: "Sort the files."), Cancellation);
+        var changed = await _host.Client.PatchAsJsonAsync(ApiV1.Skill("tidy"), new DefinitionChange(Instructions: "Sort the files by date."), Cancellation);
+        var renamed = await _host.Client.PatchAsJsonAsync(ApiV1.Skill("tidy"), new DefinitionChange("sort"), Cancellation);
+        var listed = (await _host.Client.GetFromJsonAsync<SkillList>(ApiV1.Skills, Cancellation))!;
+        var removed = await _host.Client.DeleteAsync(ApiV1.Skill("sort"), Cancellation);
+        var left = (await _host.Client.GetFromJsonAsync<SkillList>(ApiV1.Skills, Cancellation))!;
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK],
+            [made.StatusCode, changed.StatusCode, renamed.StatusCode, removed.StatusCode]);
+        Assert.Equal([("sort", "Tidy up.")], listed.Items.Select(skill => (skill.Name, skill.Description)));
+        Assert.Empty(left.Items);
+        Assert.StartsWith("Removed the skill sort. Its folder is now removed/", (await removed.Content.ReadFromJsonAsync<DefinitionResult>(Cancellation))!.Message);
+        var kinds = (await _host.Client.GetFromJsonAsync<ChangeList>(ApiV1.Changes, Cancellation))!.Items.Select(change => (change.Kind, change.Summary));
+        Assert.Equal(
+            [("skill", "Removed the skill sort"), ("skill", "Renamed the skill tidy to sort"), ("skill", "Changed the skill tidy"), ("skill", "Created the skill tidy")], kinds);
+    }
+
+    [Fact]
+    public async Task A_skill_of_a_space_is_named_with_the_space_and_one_that_the_loader_would_refuse_is_a_bad_request()
+    {
+        await _host.Client.PostAsJsonAsync(ApiV1.Spaces, new DefinitionChange("billing", "Invoices."), Cancellation);
+        var made = await _host.Client.PostAsJsonAsync(ApiV1.Skills, new DefinitionChange("billing:tidy", "Tidy up.", Instructions: "Sort."), Cancellation);
+        var refused = await _host.Client.PostAsJsonAsync(ApiV1.Skills, new DefinitionChange("empty", "No instructions."), Cancellation);
+        var removed = await _host.Client.DeleteAsync(ApiV1.Skill("billing:tidy"), Cancellation);
+
+        Assert.Equal([HttpStatusCode.Created, HttpStatusCode.BadRequest, HttpStatusCode.OK], [made.StatusCode, refused.StatusCode, removed.StatusCode]);
+        Assert.Contains("no instructions", await refused.Content.ReadAsStringAsync(Cancellation));
+        Assert.False(File.Exists(Path.Combine(_host.Paths.SkillsDirectory, "empty", "SKILL.md")));
+    }
+
     [Theory]
     [InlineData("POST", "/v1/spaces", """{"description":"d"}""", HttpStatusCode.BadRequest, "invalid_request")]
     [InlineData("POST", "/v1/agents", """{"name":"enkidu","description":"d"}""", HttpStatusCode.Conflict, "already_exists")]

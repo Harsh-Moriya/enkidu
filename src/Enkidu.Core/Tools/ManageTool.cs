@@ -8,7 +8,7 @@ using Enkidu.Core.Team;
 namespace Enkidu.Core.Tools;
 
 /// <summary>
-/// The tool <c>manage</c>: spaces, agents and tasks created and changed as the user asks in a chat. The model chooses the
+/// The tool <c>manage</c>: spaces, agents, skills and tasks created and changed as the user asks in a chat. The model chooses the
 /// values; <see cref="TeamEditor"/> and <see cref="TaskEditor"/> write the files. Every call is put to the user.
 /// </summary>
 public static class ManageTool
@@ -20,11 +20,12 @@ public static class ManageTool
 
     private static readonly ToolDefinition Definition = new(
         Name,
-        "Creates, changes, renames and removes the user's spaces, agents and tasks. Use it only when the user asks for that, "
-        + "and never write SPACE.md, AGENT.md or a task file yourself. Before creating one, ask the user about whatever they "
+        "Creates, changes, renames and removes the user's spaces, agents, skills and tasks. Use it only when the user asks for that, "
+        + "and never write SPACE.md, AGENT.md, SKILL.md or a task file yourself. Before creating one, ask the user about whatever they "
         + "have not said and you cannot tell: for a space what work belongs there, its working folder, instructions and a "
         + "lead agent; for an agent what it is for, how it should work, and whether it needs only some tools; for a task what "
-        + "it is to do, and when. Do not make up a folder or a model. It checks that folders and names exist, so do not "
+        + "it is to do, and when; for a skill what job it is for and the steps to follow (description says when to use it, "
+        + "instructions are the steps, and only those two are written). Do not make up a folder or a model. It checks that folders and names exist, so do not "
         + "check them first. The user is shown the exact change and asked to allow it. In a chat of a space it changes only "
         + "that space, its agents and its tasks. \"edit\" changes only the fields given, except that instructions (of a "
         + "space or agent) and prompt (of a task) replace all of them, so read the file first. A task is held until it is "
@@ -39,11 +40,11 @@ public static class ManageTool
               "type": "object",
               "properties": {
                 "action": { "type": "string", "enum": ["create", "edit", "rename", "remove"] },
-                "kind": { "type": "string", "enum": ["space", "agent", "task"] },
-                "name": { "type": "string", "description": "Lowercase letters, digits and hyphens. space:name for an agent or task of a space." },
+                "kind": { "type": "string", "enum": ["space", "agent", "skill", "task"] },
+                "name": { "type": "string", "description": "Lowercase letters, digits and hyphens. space:name for an agent, skill or task of a space." },
                 "new_name": { "type": "string", "description": "For rename." },
                 "description": { "type": "string", "description": "What it is for, on one line. Required for create." },
-                "instructions": { "type": "string" },
+                "instructions": { "type": "string", "description": "A space's or agent's instructions, or the steps of a skill." },
                 "lead": { "type": "string", "description": "A space's lead agent." },
                 "working_folder": { "type": "string", "description": "A space's folder, as a full path that exists." },
                 "model": { "type": "string", "description": "An agent's model, as provider:model." },
@@ -105,10 +106,10 @@ public static class ManageTool
     private static Change Planned(JsonElement arguments, ToolContext context, TeamEditor editor, TaskEditor tasks)
     {
         var action = ToolArguments.Text(arguments, "action", "create, edit, rename or remove");
-        var kindName = ToolArguments.Text(arguments, "kind", "space, agent or task");
-        if (kindName is not ("space" or "agent" or "task"))
+        var kindName = ToolArguments.Text(arguments, "kind", "space, agent, skill or task");
+        if (kindName is not ("space" or "agent" or "skill" or "task"))
         {
-            throw new ToolException("kind must be space, agent or task.");
+            throw new ToolException("kind must be space, agent, skill or task.");
         }
 
         var name = Within(context.Space, kindName, action, ToolArguments.Text(arguments, "name", "which one").Trim());
@@ -118,7 +119,7 @@ public static class ManageTool
             return new Change(() => plan(tasks).Summary, () => tasks.Make(plan));
         }
 
-        var kind = kindName == "space" ? TeamKind.Space : TeamKind.Agent;
+        var kind = kindName switch { "space" => TeamKind.Space, "skill" => TeamKind.Skill, _ => TeamKind.Agent };
         var change = new DefinitionChange(
             Description: Given(arguments, "description"),
             Instructions: Given(arguments, "instructions"),

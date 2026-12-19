@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Changes;
+using Enkidu.Core.Skills;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tools;
 using YamlDotNet.Core;
@@ -12,6 +13,7 @@ public enum TeamKind
 {
     Space,
     Agent,
+    Skill,
 }
 
 /// <summary>A change to a task that has been checked and not yet made.</summary>
@@ -28,7 +30,7 @@ public sealed class TeamException(string code, string message) : Exception(messa
 }
 
 /// <summary>
-/// Creates, changes, renames and removes spaces and agents, so that their files are written the same way whoever asks.
+/// Creates, changes, renames and removes spaces, agents and skills, so that their files are written the same way whoever asks.
 /// Nothing is saved that would not be read back, and no <c>policy.yaml</c> is ever written.
 /// </summary>
 /// <param name="paths">Where the spaces and agents are.</param>
@@ -41,6 +43,8 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
 
     private static readonly string[] AgentFields =
         ["description", "instructions", "model", "reasoning", "tools", "delegates_to", "delegates_to_spaces"];
+
+    private static readonly string[] SkillFields = ["description", "instructions"];
 
     /// <summary>Makes a plan and carries it out, with nothing else changing in between.</summary>
     /// <exception cref="TeamException">The change cannot be made.</exception>
@@ -85,7 +89,10 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
                 target.Kind == TeamKind.Space ? id : log.SpaceIdOf(target.Space),
                 $"Created {target.What}",
                 $"Created {target.What}, in {Shown(target.File)}.{Lines(opens)}",
-                new ChangeDetail([new FolderMove(null, Shown(target.Folder))], [new FileEdit(Shown(target.File), null, FrontMatter.WithId(text, id))])));
+                // A skill follows the format other tools share, so it gets no id of ours.
+                new ChangeDetail(
+                    [new FolderMove(null, Shown(target.Folder))],
+                    [new FileEdit(Shown(target.File), null, target.Kind == TeamKind.Skill ? text : FrontMatter.WithId(text, id))])));
     }
 
     /// <summary>Changes what a file says, or renames the space or agent when the change names another name.</summary>
@@ -134,9 +141,14 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             .Where(reference => reference.Dangles)
             .Select(reference => $"{reference.Key} in {Shown(reference.File)} still names it.")
             .ToArray();
-        var held = kind == TeamKind.Space ? "\nIts agents, skills and memory go with it." : "\nIts memory goes with it.";
+        var held = kind switch
+        {
+            TeamKind.Space => "\nIts agents, skills and memory go with it.",
+            TeamKind.Skill => "\nEvery file in its folder goes with it.",
+            _ => "\nIts memory goes with it.",
+        };
         var removed = Path.Combine(paths.Home, "removed");
-        var stem = $"{time.GetLocalNow():yyyyMMdd-HHmmss}-{(kind == TeamKind.Space ? "space" : "agent")}-{target.Shown.Replace(':', '-')}";
+        var stem = $"{time.GetLocalNow():yyyyMMdd-HHmmss}-{kind.ToString().ToLowerInvariant()}-{target.Shown.Replace(':', '-')}";
         var destination = Path.Combine(removed, stem);
         for (var copy = 2; Directory.Exists(destination); copy++)
         {
@@ -158,7 +170,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
     {
         RefuseLead(target);
         var renamed = Parse(target.Kind, target.Space is null ? newName : $"{target.Space}:{newName}");
-        var taken = target.Kind == TeamKind.Space
+        var taken = target.Kind != TeamKind.Agent
             ? Directory.Exists(renamed.Folder)
             // A name another agent has could silently come to mean that one wherever it is written.
             : Directory.Exists(renamed.Folder) || AgentLibrary.ScanAll(paths).Agents.Any(agent =>
@@ -222,6 +234,12 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
 
     private IEnumerable<Reference> Referring(Target target)
     {
+        // Nothing names a skill: an agent finds one by what it is for.
+        if (target.Kind == TeamKind.Skill)
+        {
+            return [];
+        }
+
         var agents = AgentLibrary.ScanAll(paths).Agents.Where(agent => agent.Id != Guid.Empty).ToList();
         if (target.Kind == TeamKind.Space)
         {
@@ -258,15 +276,21 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
     {
         public string Shown => Space is null ? Name : $"{Space}:{Name}";
 
-        public string What => Kind == TeamKind.Space ? $"the space {Name}" : $"the agent {Shown}";
+        public string What => Kind switch
+        {
+            TeamKind.Space => $"the space {Name}",
+            TeamKind.Skill => $"the skill {Shown}",
+            _ => $"the agent {Shown}",
+        };
 
-        public string File => Path.Combine(Folder, Kind == TeamKind.Space ? SpaceLibrary.FileName : AgentLibrary.FileName);
+        public string File => Path.Combine(
+            Folder, Kind switch { TeamKind.Space => SpaceLibrary.FileName, TeamKind.Skill => SkillLibrary.FileName, _ => AgentLibrary.FileName });
     }
 
     // A name becomes part of a path, so it is held to the shape of a name before anything is looked up by it.
     private Target Parse(TeamKind kind, string name)
     {
-        var colon = kind == TeamKind.Agent ? name.IndexOf(':') : -1;
+        var colon = kind != TeamKind.Space ? name.IndexOf(':') : -1;
         var space = colon < 0 ? null : name[..colon];
         var own = name[(colon + 1)..];
         if (!FrontMatter.IsName(own) || (space is not null && !FrontMatter.IsName(space)))
@@ -279,7 +303,12 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             throw new TeamException(ErrorCodes.NotFound, $"There is no space named {space}.");
         }
 
-        var folder = kind == TeamKind.Space ? Path.Combine(paths.SpacesDirectory, own) : Path.Combine(paths.AgentsDirectoryOf(space), own);
+        var folder = kind switch
+        {
+            TeamKind.Space => Path.Combine(paths.SpacesDirectory, own),
+            TeamKind.Skill => Path.Combine(paths.SkillsDirectoryOf(space), own),
+            _ => Path.Combine(paths.AgentsDirectoryOf(space), own),
+        };
         return new Target(kind, space, own, folder);
     }
 
@@ -288,7 +317,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         var target = Parse(kind, name);
         return File.Exists(target.File)
             ? target
-            : throw new TeamException(ErrorCodes.NotFound, $"There is no {(kind == TeamKind.Space ? "space" : "agent")} named {name}.");
+            : throw new TeamException(ErrorCodes.NotFound, $"There is no {kind.ToString().ToLowerInvariant()} named {name}.");
     }
 
     private static void RefuseLead(Target target)
@@ -316,9 +345,9 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
     // What the loader does not check, or only reports once the file is saved.
     private void Check(Target target, DefinitionChange change)
     {
-        var allowed = target.Kind == TeamKind.Space ? SpaceFields : AgentFields;
+        var allowed = target.Kind switch { TeamKind.Space => SpaceFields, TeamKind.Skill => SkillFields, _ => AgentFields };
         var given = Fields(change).Select(field => field.Key).Concat(change.Instructions is null ? [] : ["instructions"]);
-        var what = target.Kind == TeamKind.Space ? "A space" : "An agent";
+        var what = target.Kind switch { TeamKind.Space => "A space", TeamKind.Skill => "A skill", _ => "An agent" };
         if (given.FirstOrDefault(field => !allowed.Contains(field)) is { } foreign)
         {
             throw Invalid($"{what} has no {foreign}.");
@@ -327,7 +356,7 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         var removable = allowed.Except(["description", "instructions"]).ToArray();
         if (change.Unset?.FirstOrDefault(field => !removable.Contains(field)) is { } kept)
         {
-            throw Invalid($"{kept} cannot be unset. What can: {string.Join(", ", removable)}.");
+            throw Invalid(removable.Length == 0 ? $"{what} has nothing that can be unset." : $"{kept} cannot be unset. What can: {string.Join(", ", removable)}.");
         }
 
         if (change.Unset?.FirstOrDefault(field => given.Contains(field)) is { } both)
@@ -338,6 +367,11 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         if (change.WorkingFolder is { } folder && !(Path.IsPathFullyQualified(folder) && Directory.Exists(folder)))
         {
             throw Invalid($"The working folder must be the full path of a folder that exists, not \"{folder}\".");
+        }
+
+        if (target.Kind == TeamKind.Skill)
+        {
+            return;
         }
 
         // A space that is being made has no agents of its own yet.
@@ -426,16 +460,24 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
 
     private static void Verify(Target target, string text)
     {
-        var problem = FrontMatterEdit.Readable(text) ?? (target.Kind == TeamKind.Space
-            ? SpaceLibrary.Problem(target.Name, text)
-            : AgentLibrary.Problem(target.Space, target.Name, text));
+        var problem = FrontMatterEdit.Readable(text) ?? target.Kind switch
+        {
+            TeamKind.Space => SpaceLibrary.Problem(target.Name, text),
+            TeamKind.Skill => SkillLibrary.Problem(target.Name, text),
+            _ => AgentLibrary.Problem(target.Space, target.Name, text),
+        };
         if (problem is not null)
         {
             throw Invalid(problem);
         }
     }
 
-    private static string KindOf(Target target) => target.Kind == TeamKind.Space ? ChangeKinds.Space : ChangeKinds.Agent;
+    private static string KindOf(Target target) => target.Kind switch
+    {
+        TeamKind.Space => ChangeKinds.Space,
+        TeamKind.Skill => ChangeKinds.Skill,
+        _ => ChangeKinds.Agent,
+    };
 
     // A space's own files belong to it, and so do those of the agents inside it.
     private Guid? SpaceOf(Target target) => log.SpaceIdOf(target.Kind == TeamKind.Space ? target.Name : target.Space);

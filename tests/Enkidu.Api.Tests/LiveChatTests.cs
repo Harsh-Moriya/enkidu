@@ -235,6 +235,36 @@ public sealed class LiveChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_change_waits_in_a_panel_with_its_lines_counted_and_is_made_only_after_a_yes()
+    {
+        var file = Path.Combine(_host.Paths.Home, "plan.txt");
+        var arguments = System.Text.Json.JsonSerializer.Serialize(new { path = file, old_text = "two", new_text = "2‮" });
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "edit_file", arguments), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+        File.WriteAllText(file, "one\ntwo\n\tthree\n");
+        _terminal.Resize(70, 20);
+        Begin();
+
+        _terminal.Type("edit it");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("y yes · n no")));
+
+        Assert.Contains(_terminal.Everything, row => row.StartsWith("● edit_file asks for your approval") && row.EndsWith("+1 -1"));
+        Assert.Contains("▎ @@ line 2 @@", _terminal.Everything);
+        Assert.Contains("▎ - two", _terminal.Everything);
+        Assert.Contains("▎ + 2\\u{202E}", _terminal.Everything);
+        Assert.Equal("one\ntwo\n\tthree\n", File.ReadAllText(file));
+
+        _terminal.Type("y");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Done."));
+
+        Assert.Equal("one\n2‮\n\tthree\n", File.ReadAllText(file));
+    }
+
+    [Fact]
     public async Task Esc_stops_a_reply_and_the_chat_goes_on()
     {
         var first = _model.ReplyTo("long");

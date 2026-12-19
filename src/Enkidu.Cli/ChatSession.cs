@@ -1028,6 +1028,12 @@ internal sealed class ChatSession(
             ? $"{(request.Agent is null ? "The agent" : FromSubAgent(request) ? "A sub-agent" : TerminalText.Clean(request.Agent))} asks you"
             : $"{request.Tool} asks for your approval{asker}";
         var lines = request.Summary.Split('\n');
+        if (screen.IsLive)
+        {
+            screen.Panel(head, [.. lines.Select(line => TerminalText.Reveal(line.Replace("\t", "    ")))]);
+            return;
+        }
+
         if (lines.Length == 1)
         {
             await screen.NoticeAsync($"({head}: {TerminalText.Reveal(request.Summary)})");
@@ -1048,11 +1054,16 @@ internal sealed class ChatSession(
         await ShowRequestAsync(request);
         var question = request.Tool == ApprovalTools.AskUser;
         var span = request.Agent is null ? "chat" : FromSubAgent(request) ? "sub-agent" : "hand-off";
+        var dot = screen.Dot;
         await screen.HintAsync(question
             ? "type your answer, or /skip to leave it unanswered"
-            : request.CanGrant
-                ? $"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}"
-                : "y = yes, n = no (this is asked about every time)");
+            : screen.IsLive
+                ? request.CanGrant
+                    ? $"y yes {dot} n no {dot} a yes, and do not ask about {request.Tool} again in this {span}"
+                    : $"y yes {dot} n no {dot} this is asked about every time"
+                : request.CanGrant
+                    ? $"y = yes, n = no, a = yes, and do not ask about {request.Tool} again in this {span}"
+                    : "y = yes, n = no (this is asked about every time)");
         while (true)
         {
             var typed = await answer(settled);

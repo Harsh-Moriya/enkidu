@@ -143,6 +143,48 @@ internal sealed class ChatScreen
         _live.SetPending("");
     }
 
+    /// <summary>The separator for a line of choices, such as the keys that answer a question.</summary>
+    public string Dot => _live?.Palette.Dot ?? "-";
+
+    /// <summary>
+    /// What a question is about: a heading, and under it what would be done, one line at a time. A change to a file,
+    /// which comes as a diff, has its removed and added lines colored and counted. Only on a live screen.
+    /// </summary>
+    /// <param name="head">What is asked, such as which tool wants approval.</param>
+    /// <param name="body">The lines under it, already cleaned of what could hide the rest.</param>
+    public void Panel(string head, IReadOnlyList<string> body)
+    {
+        var live = _live!;
+        var palette = live.Palette;
+        EndReply();
+        SetApart(Last.Other);
+        var diffAt = body.ToList().FindIndex(line => line.StartsWith("@@ ", StringComparison.Ordinal) && line.EndsWith(" @@", StringComparison.Ordinal));
+        var added = diffAt < 0 ? 0 : body.Skip(diffAt + 1).Count(line => line.StartsWith("+ ", StringComparison.Ordinal));
+        var removed = diffAt < 0 ? 0 : body.Skip(diffAt + 1).Count(line => line.StartsWith("- ", StringComparison.Ordinal));
+        var counts = diffAt < 0 ? "" : $"  {palette.Apply(palette.Added, "+" + added)} {palette.Apply(palette.Removed, "-" + removed)}";
+        var mark = palette.Apply(palette.Notice with { Bold = true }, palette.Unicode ? "●" : "?");
+        foreach (var row in Cells.Wrap(TerminalText.Clean(head), Columns - 2).Take(1))
+        {
+            live.Commit($"{mark} {palette.Apply(palette.Bold, row)}{counts}");
+        }
+
+        var bar = palette.Apply(palette.Faint, palette.Quote) + " ";
+        for (var at = 0; at < body.Count; at++)
+        {
+            var line = TerminalText.Clean(body[at]).Replace("\t", "    ");
+            var look = diffAt < 0 || at < diffAt ? default
+                : at == diffAt ? palette.Faint
+                : line.StartsWith("+ ", StringComparison.Ordinal) ? palette.Added
+                : line.StartsWith("- ", StringComparison.Ordinal) ? palette.Removed
+                : palette.Faint;
+            var rows = Cells.Wrap(line, Columns - 2);
+            for (var row = 0; row < rows.Count; row++)
+            {
+                live.Commit(bar + palette.Apply(look, row == 0 ? rows[row] : "  " + rows[row].TrimStart()));
+            }
+        }
+    }
+
     /// <summary>A line about how to use the chat.</summary>
     public Task HintAsync(string text) => StyledAsync(text, Dim, _live?.Palette.Faint);
 

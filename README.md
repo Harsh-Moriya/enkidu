@@ -267,7 +267,7 @@ y = yes, n = no, a = yes, and do not ask about edit_file again in this chat
 ? y
 ```
 
-Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it: they stay in the box for later. Esc or Ctrl+C cancels the reply instead.
+At a terminal the question is a panel: a heading naming the tool, and under it, behind a bar, what would be done. A change to a file shows its removed lines in red and its added lines in green, with the counts after the heading, and the line under it lists the answers. Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it: they stay in the box for later. Esc or Ctrl+C cancels the reply instead.
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 

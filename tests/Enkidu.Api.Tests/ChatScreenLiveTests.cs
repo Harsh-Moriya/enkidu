@@ -71,4 +71,21 @@ public sealed class ChatScreenLiveTests : IAsyncLifetime
         Assert.DoesNotContain('\u001b', row);
         Assert.False(_terminal.Written.ToString().Contains("pwned\u0007", StringComparison.Ordinal));
     }
+
+    [Fact]
+    public async Task A_question_about_a_change_colors_what_is_removed_and_what_is_added()
+    {
+        var terminal = new FakeTerminal(60, 20);
+        await using var live = new LiveScreen(terminal, new Palette(ColorDepth.TrueColor, unicode: true));
+        var screen = new ChatScreen(live);
+
+        screen.Panel("edit_file asks for your approval", ["Edit a.txt", "@@ line 2 @@", "  one", "- two", "+ 2", "+ 3"]);
+        live.Flush();
+
+        var written = terminal.Written.ToString();
+        Assert.Contains("\u001b[38;2;229;83;75m- two\u001b[0m", written);
+        Assert.Contains("\u001b[38;2;63;185;80m+ 2\u001b[0m", written);
+        Assert.Contains("\u001b[38;2;63;185;80m+2\u001b[0m \u001b[38;2;229;83;75m-1\u001b[0m", written);
+        Assert.Contains("▎ Edit a.txt", terminal.Everything);
+    }
 }

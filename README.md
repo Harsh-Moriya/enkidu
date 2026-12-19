@@ -27,6 +27,8 @@ dotnet publish src/Enkidu -c Release -r linux-x64 -o publish
 
 The result is one file, `publish/enkidu` (`enkidu.exe` for Windows), of about 55 MB. On its first run it unpacks the SQLite library into `~/.net/enkidu` on Linux, or `%TEMP%\.net\enkidu` on Windows. The end-to-end tests run against such a file when the environment variable `ENKIDU_TEST_PROGRAM` holds its full path.
 
+The file contains other people's software. After publishing, `dotnet run build/ThirdPartyNotices.cs THIRD-PARTY-NOTICES.txt` writes the licences that have to go with it, and stops if a package has a licence whose text is not in `build/licenses`.
+
 ## Chat
 
 ```

@@ -1,5 +1,6 @@
 using Enkidu.Cli;
 using Enkidu.Cli.Live;
+using Enkidu.Core.Models;
 using Enkidu.Core.Tests;
 using static Enkidu.Api.Tests.FakeTerminal;
 
@@ -12,13 +13,18 @@ public sealed class LiveChatTests : IAsyncLifetime
     private readonly ScriptedModel _model = new();
     private readonly FakeTerminal _terminal = new(50, 14);
     private readonly CancellationTokenSource _deadline = CancellationTokenSource.CreateLinkedTokenSource(ApiTestHost.Cancellation);
-    private LiveScreen _live = null!;
+    private LiveScreen? _live;
     private Task _chat = Task.CompletedTask;
 
     public async ValueTask InitializeAsync()
     {
         _deadline.CancelAfter(TimeSpan.FromSeconds(30));
         await _host.StartAsync(_model);
+    }
+
+    // The chat starts when a test says so, once the model it will talk to is in place.
+    private void Begin()
+    {
         _live = new LiveScreen(_terminal, new Palette(ColorDepth.None, unicode: true));
         _live.Start();
         var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
@@ -37,7 +43,11 @@ public sealed class LiveChatTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         await _deadline.CancelAsync();
-        await _live.DisposeAsync();
+        if (_live is not null)
+        {
+            await _live.DisposeAsync();
+        }
+
         await _host.DisposeAsync();
         _deadline.Dispose();
     }
@@ -46,6 +56,7 @@ public sealed class LiveChatTests : IAsyncLifetime
     public async Task A_message_is_shown_with_a_bar_its_reply_follows_and_the_box_stays_below()
     {
         _model.Answer("hello", "Hi there, how can I help?");
+        Begin();
 
         _terminal.Type("hello");
         _terminal.Press(Key(ConsoleKey.Enter, '\r'));
@@ -65,6 +76,7 @@ public sealed class LiveChatTests : IAsyncLifetime
     {
         var first = _model.ReplyTo("one");
         _model.Answer("two", "Second answer.");
+        Begin();
 
         _terminal.Type("one");
         _terminal.Press(Key(ConsoleKey.Enter, '\r'));
@@ -86,10 +98,53 @@ public sealed class LiveChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Tool_work_is_said_in_one_line_and_the_calls_themselves_are_not_shown()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
+            [ListedModel.Calls("2", "read_file", """{"path":"more.txt"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("It is heron."));
+        await _host.StartAsync(model);
+        File.WriteAllText(Path.Combine(_host.Paths.Home, "notes.txt"), "codename: heron");
+        File.WriteAllText(Path.Combine(_host.Paths.Home, "more.txt"), "more");
+        Begin();
+
+        _terminal.Type("which?");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("It is heron."));
+
+        var shown = _terminal.Everything;
+        Assert.Contains("✓ Read 2 files", shown);
+        Assert.DoesNotContain(shown, row => row.Contains("read_file") || row.Contains("{\"path\""));
+        Assert.True(Array.IndexOf(shown, "✓ Read 2 files") < Array.IndexOf(shown, "It is heron."));
+    }
+
+    [Fact]
+    public async Task Details_shows_the_calls_as_the_model_made_them()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+        File.WriteAllText(Path.Combine(_host.Paths.Home, "notes.txt"), "x");
+        Begin();
+
+        _terminal.Type("/details on");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("(Tool calls are shown as the model made them.)"));
+        _terminal.Type("go");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Done."));
+
+        Assert.Contains("(read_file {\"path\":\"notes.txt\"})", _terminal.Everything);
+    }
+
+    [Fact]
     public async Task Esc_stops_a_reply_and_the_chat_goes_on()
     {
         var first = _model.ReplyTo("long");
         _model.Answer("next", "Fine.");
+        Begin();
 
         _terminal.Type("long");
         _terminal.Press(Key(ConsoleKey.Enter, '\r'));
@@ -106,6 +161,7 @@ public sealed class LiveChatTests : IAsyncLifetime
     [Fact]
     public async Task Ctrl_D_at_an_empty_box_ends_the_chat()
     {
+        Begin();
         await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
         _terminal.Press(Ctrl('d'));
 

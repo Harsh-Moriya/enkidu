@@ -171,7 +171,9 @@ Things to know:
 
 ## Tools
 
-The model can call tools while it answers, and is asked again with what they return until it replies in words. The chat shows each call:
+The model can call tools while it answers, and is asked again with what they return until it replies in words.
+
+At a terminal, the line above the box says what is going on while a tool works (for example "Reading notes.txt" or "Searching the web for “heron migration”"), and when the calls of a round are done one faint line sums them up, such as `✓ Read 2 files · Ran a command`. A call that fails is said in the same words, with the reason. `/details` shows the calls as the model made them instead, with their arguments, and `/details off` goes back. When input or output is a pipe or a file, the calls are always shown as the model made them, one per line:
 
 ```
 > What does notes/current.txt say about the release?

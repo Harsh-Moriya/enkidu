@@ -43,6 +43,7 @@ public sealed class DatabaseTests : IDisposable
                 "messages_fts_data",
                 "messages_fts_docsize",
                 "messages_fts_idx",
+                "suggestions",
                 "summaries",
                 "task_runs",
                 "task_states",
@@ -53,7 +54,7 @@ public sealed class DatabaseTests : IDisposable
                 "usage",
             ],
             tables);
-        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(18, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 

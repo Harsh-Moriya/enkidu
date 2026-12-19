@@ -33,8 +33,9 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
 
     /// <summary>Works out a change and makes it, with nothing else changing in between, and records it if it was made.</summary>
     /// <param name="plan">Looks at the files as they are now. What it throws is thrown by this.</param>
+    /// <param name="alsoIn">Runs in the same transaction, once the row is written and before the files are; what it throws undoes both.</param>
     /// <returns>What the person who asked is told.</returns>
-    public string Make(Func<HomeChange> plan, ChangeOrigin origin)
+    public string Make(Func<HomeChange> plan, ChangeOrigin origin, Action<SqliteConnection, SqliteTransaction, Guid>? alsoIn = null)
     {
         lock (Changing)
         {
@@ -42,7 +43,8 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
             using var connection = database.Open();
             // The row is written first and undone with the transaction if the files cannot be.
             using var transaction = connection.BeginTransaction();
-            Insert(connection, transaction, change, origin, undoes: null);
+            var id = Insert(connection, transaction, change, origin, undoes: null);
+            alsoIn?.Invoke(connection, transaction, id);
             Apply(change.Detail);
             transaction.Commit();
             return change.Done;

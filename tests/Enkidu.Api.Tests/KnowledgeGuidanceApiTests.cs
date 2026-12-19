@@ -85,6 +85,19 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         Assert.DoesNotContain("# Learning", prompt);
     }
 
+    [Fact]
+    public async Task A_released_review_has_the_four_tools_of_a_review_and_a_prompt_that_says_what_waits()
+    {
+        using var made = await _host.Client.PostAsync(ApiV1.LearningReview, content: null, Cancellation);
+        using var started = await _host.Client.PostAsync(ApiV1.RunTask("learning-review"), content: null, Cancellation);
+        await RunEndedAsync("learning-review");
+
+        var request = _model.Requests.First();
+        Assert.Equal(["load_skill", "read_chats", "read_knowledge", "suggest"], request.Tools.Select(tool => tool.Name).Order());
+        Assert.Contains("# Learning\n\nNothing you suggest changes anything until the user approves it.", request.SystemPrompt);
+        Assert.DoesNotContain("Suggest one when the user corrected", request.SystemPrompt);
+    }
+
     private async Task RunEndedAsync(string name)
     {
         for (var attempt = 0; attempt < 600; attempt++)

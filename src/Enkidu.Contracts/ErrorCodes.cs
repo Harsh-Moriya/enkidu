@@ -44,5 +44,11 @@ public static class ErrorCodes
     /// <summary>A change cannot be taken back, because what it changed has changed since or is gone.</summary>
     public const string UndoRefused = "undo_refused";
 
+    /// <summary>A suggestion was answered when what it would do had changed since the user saw it; the problem holds what it does now.</summary>
+    public const string SuggestionChanged = "suggestion_changed";
+
+    /// <summary>A suggestion that was already approved or rejected was answered again.</summary>
+    public const string SuggestionDecided = "suggestion_decided";
+
     public const string InternalError = "internal_error";
 }

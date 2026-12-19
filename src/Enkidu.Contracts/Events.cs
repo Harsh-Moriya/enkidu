@@ -55,6 +55,9 @@ public static class EventTypes
 
     /// <summary>A task was handed to a linked conversation. Payload: <see cref="HandOffStartedData"/>.</summary>
     public const string HandOffStarted = "handoff.started";
+
+    /// <summary>An agent put a change in the user's list of suggestions. Payload: <see cref="SuggestionCreatedData"/>.</summary>
+    public const string SuggestionCreated = "suggestion.created";
 }
 
 public static class TurnStatuses
@@ -154,6 +157,11 @@ public sealed record CompactResult(bool Compacted, int Turns, int TokensBefore, 
 /// <param name="Kind">A hand-off or a sub-agent, one of the conversation kinds.</param>
 public sealed record HandOffStartedData(
     Guid TurnId, string CallId, Guid ConversationId, string Agent, string? Space, string Kind = ConversationKinds.HandOff);
+
+/// <param name="TurnId">The turn whose agent suggested it.</param>
+/// <param name="SuggestionId">The suggestion, as <c>enkidu suggestions</c> lists it.</param>
+/// <param name="Subject">What it is, on one line.</param>
+public sealed record SuggestionCreatedData(Guid TurnId, Guid SuggestionId, string Subject);
 
 /// <param name="ApprovalId">What an answer names.</param>
 /// <param name="TurnId">The turn that waits.</param>

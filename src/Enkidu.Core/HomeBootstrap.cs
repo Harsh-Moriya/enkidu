@@ -40,6 +40,7 @@ public static class HomeBootstrap
           delegate: allow
           spawn: allow
           use_server: allow
+          suggest: allow
           memory: ask
           knowledge: ask
           web_search: allow

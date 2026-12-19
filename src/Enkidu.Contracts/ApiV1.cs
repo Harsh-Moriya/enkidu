@@ -94,6 +94,31 @@ public static class ApiV1
     /// </summary>
     public const string ChangeUndoRoute = Changes + "/{id:guid}/undo";
 
+    /// <summary>
+    /// GET lists the suggestions as a <see cref="SuggestionList"/>, the waiting ones by default, oldest first; <c>?status=</c> (one of
+    /// <see cref="SuggestionStatuses"/>) and <c>?spaceId=</c> narrow it. Each waiting one carries the diff it would make now.
+    /// </summary>
+    public const string Suggestions = "/v1/suggestions";
+
+    /// <summary>PATCH puts new text or a new description in a waiting suggestion, from an <see cref="EditSuggestionRequest"/>.</summary>
+    public const string SuggestionRoute = Suggestions + "/{id:guid}";
+
+    /// <summary>
+    /// POST applies a waiting suggestion from an <see cref="ApproveSuggestionRequest"/>, and answers with a <see cref="DefinitionResult"/>. It is a
+    /// 404 when there is none, a 409 <c>suggestion_decided</c> when it was answered already and a 409 <c>suggestion_changed</c> when the diff is
+    /// not the one shown; the message then holds the diff as it is now. Anything else that stops it is a 400 with the reason.
+    /// </summary>
+    public const string SuggestionApproveRoute = Suggestions + "/{id:guid}/approve";
+
+    /// <summary>POST rejects a waiting suggestion, from a <see cref="RejectSuggestionRequest"/>; the same suggestion is then not made again.</summary>
+    public const string SuggestionRejectRoute = Suggestions + "/{id:guid}/reject";
+
+    public static string SuggestionOf(Guid id) => $"{Suggestions}/{id}";
+
+    public static string SuggestionApproveOf(Guid id) => $"{Suggestions}/{id}/approve";
+
+    public static string SuggestionRejectOf(Guid id) => $"{Suggestions}/{id}/reject";
+
     public static string ChangeOf(Guid id) => $"{Changes}/{id}";
 
     public static string ChangeUndoOf(Guid id) => $"{Changes}/{id}/undo";

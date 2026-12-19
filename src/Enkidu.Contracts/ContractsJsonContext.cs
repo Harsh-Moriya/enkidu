@@ -36,6 +36,11 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(AgentFileChange))]
 [JsonSerializable(typeof(ChangeList))]
 [JsonSerializable(typeof(ChangeText))]
+[JsonSerializable(typeof(SuggestionList))]
+[JsonSerializable(typeof(SuggestionInfo))]
+[JsonSerializable(typeof(EditSuggestionRequest))]
+[JsonSerializable(typeof(ApproveSuggestionRequest))]
+[JsonSerializable(typeof(RejectSuggestionRequest))]
 [JsonSerializable(typeof(KnowledgeList))]
 [JsonSerializable(typeof(KnowledgeText))]
 [JsonSerializable(typeof(KnowledgeChange))]
@@ -55,5 +60,6 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(UsageReport))]
 [JsonSerializable(typeof(ContextCompactedData))]
 [JsonSerializable(typeof(HandOffStartedData))]
+[JsonSerializable(typeof(SuggestionCreatedData))]
 [JsonSerializable(typeof(CompactResult))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;

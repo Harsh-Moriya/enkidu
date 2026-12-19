@@ -45,18 +45,24 @@ public static class MemoryTool
         Definition,
         (arguments, context) =>
         {
-            var change = Plan(arguments, context, paths, log);
             // What is remembered goes into every later prompt, so the user is shown all of it.
-            return new ToolIntent($"{change.Verb} {change.Whose}:\n{Diff.Whole(change.Before, change.After)}");
+            return new ToolIntent(Planned(arguments, context, paths, log).Summary);
         },
         (arguments, context, _) =>
         {
             // Planned again, in the log's lock, from the file as it is then: two chats may change the same file at once.
-            var done = log.Make(() => Plan(arguments, context, paths, log).Recorded(paths), new ChangeOrigin(context.ConversationId));
+            var done = log.Make(() => Planned(arguments, context, paths, log).Change, new ChangeOrigin(context.ConversationId));
             return Task.FromResult<ToolOutput>(done);
         });
 
-    /// <summary>What the call would make of the file, worked out from the file as it is now.</summary>
+    /// <summary>What a call would do, as the user is shown it and as it is made, worked out from the file as it is now.</summary>
+    /// <exception cref="ToolException">The call cannot be made.</exception>
+    internal static HomePlan Planned(JsonElement arguments, ToolContext context, EnkiduPaths paths, ChangeLog log)
+    {
+        var change = Plan(arguments, context, paths, log);
+        return new HomePlan($"{change.Verb} {change.Whose}:\n{Diff.Whole(change.Before, change.After)}", change.Recorded(paths));
+    }
+
     private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths, ChangeLog log)
     {
         var action = ToolArguments.Text(arguments, "action", "add, replace or remove");

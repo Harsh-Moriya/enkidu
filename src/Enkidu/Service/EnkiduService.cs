@@ -6,6 +6,7 @@ using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Files;
 using Enkidu.Core.Knowledge;
+using Enkidu.Core.Learning;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -130,8 +131,10 @@ public sealed class EnkiduService : IAsyncDisposable
             var taskStates = new TaskStore(database, TimeProvider.System);
             var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
             var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System, changes);
+            var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, TimeProvider.System);
             tools.Add(ManageTool.Create(editor, taskEditor));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
+            tools.Add(SuggestTool.Create(suggestions, paths));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
@@ -311,6 +314,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 editor,
                 knowledgeEditor,
                 changes,
+                suggestions,
                 files,
                 usage,
                 mcp,
@@ -534,6 +538,7 @@ public sealed class EnkiduService : IAsyncDisposable
         TeamEditor editor,
         KnowledgeEditor knowledgeEditor,
         ChangeLog changes,
+        Suggestions suggestions,
         FileCatalog files,
         UsageLog usage,
         McpServers mcp,
@@ -590,6 +595,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
         app.MapChanges(changes);
+        app.MapSuggestions(suggestions);
         app.MapFiles(files);
         app.MapBackup(paths, database, TimeProvider.System);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);

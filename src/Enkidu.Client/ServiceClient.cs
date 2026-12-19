@@ -356,6 +356,46 @@ internal sealed class ServiceClient : IDisposable
     public Task<string> UndoChangeAsync(Guid id, CancellationToken cancellationToken) =>
         ChangeAsync(HttpMethod.Post, ApiV1.ChangeUndoOf(id), content: null, cancellationToken);
 
+    /// <summary>The suggestions with one status: the waiting ones oldest first, with the diff each would make now.</summary>
+    /// <param name="status">One of <see cref="SuggestionStatuses"/>.</param>
+    /// <param name="spaceId">Only the suggestions of this space; null for all.</param>
+    public async Task<SuggestionList> ListSuggestionsAsync(CancellationToken cancellationToken, string status = SuggestionStatuses.Waiting, Guid? spaceId = null)
+    {
+        var query = $"status={Uri.EscapeDataString(status)}{(spaceId is { } space ? $"&spaceId={space}" : "")}";
+        using var response = await _http.GetAsync($"{ApiV1.Suggestions}?{query}", cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.SuggestionList, cancellationToken))!;
+    }
+
+    /// <summary>Puts other text or another description in a waiting suggestion.</summary>
+    /// <exception cref="ServiceException">There is no such suggestion, it was answered already, or what is given is not allowed.</exception>
+    public async Task<SuggestionInfo> EditSuggestionAsync(Guid id, EditSuggestionRequest edit, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PatchAsync(ApiV1.SuggestionOf(id), JsonContent.Create(edit, Json.EditSuggestionRequest), cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.SuggestionInfo, cancellationToken))!;
+    }
+
+    /// <summary>Applies a suggestion if its diff is still the one shown, and returns what the service says was done.</summary>
+    /// <param name="shown"><see cref="SuggestionInfo.Shown"/> of the diff that was shown.</param>
+    /// <exception cref="ServiceException">It cannot be applied, was answered already, or has changed since; the message says which.</exception>
+    public Task<string> ApproveSuggestionAsync(Guid id, string shown, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Post, ApiV1.SuggestionApproveOf(id), JsonContent.Create(new ApproveSuggestionRequest(shown), Json.ApproveSuggestionRequest), cancellationToken);
+
+    /// <summary>Turns a suggestion down, and returns what the service says was done.</summary>
+    public Task<string> RejectSuggestionAsync(Guid id, string? note, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Post, ApiV1.SuggestionRejectOf(id), JsonContent.Create(new RejectSuggestionRequest(note), Json.RejectSuggestionRequest), cancellationToken);
+
     /// <summary>The files agents made and the ones put in the files folders, newest first.</summary>
     /// <param name="query">The filters, as a query string such as <c>?state=missing</c>; empty for none.</param>
     /// <exception cref="ServiceException">A filter is not allowed.</exception>

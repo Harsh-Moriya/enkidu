@@ -192,6 +192,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `read_knowledge` | Lists your [knowledge](#knowledge) or returns one document of it, read on demand and not sent with every message |
 | `knowledge` | Adds, changes, moves or retires a document of your [knowledge](#writing-documents), showing you the change and asking every time |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
+| `suggest` | Puts a change it noticed in your [list of suggestions](#suggestions), where you read it and decide; it changes nothing itself, and is offered only in a chat you take part in |
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
 | `manage` | Creates, changes, renames and removes spaces, agents, skills and tasks, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
@@ -845,6 +846,47 @@ An id is the last characters of the one listed, at least four. `undo` takes a ch
 - A path that goes through a link is refused.
 
 A refusal says what is different and, when a later change touched the same files, which one to undo first. It never half undoes: a refused undo changes nothing. Nothing is deleted. A file or folder that a change made is moved into `removed/` in the home folder, under a name with the time and `undone`. An undo is a change of its own, so it appears in the list and can itself be undone, which does the change again. A change is undone once.
+
+## Suggestions
+
+An agent can notice something worth keeping, such as a correction you made that will matter again, and put it in a list instead of changing anything. A suggestion is one change to your memory, knowledge, a skill, an agent or a space: its subject, the reason, the chat it came from and what it would do to the files. Nothing applies until you approve it, and one you reject is not suggested again. When you ask an agent outright to remember or change something, it still asks you at once with `memory`, `knowledge` or `manage`.
+
+```
+enkidu suggestions                       List what is waiting, oldest first, with the reason
+enkidu suggestions --rejected            List what you turned down
+enkidu suggestions --space work          Only those of a space
+enkidu suggestions approve 3f9a1c2e      Show what it would change, ask, and apply it (--yes does not ask)
+enkidu suggestions edit 3f9a1c2e --text "..."      Change what it would write (--file, --description too)
+enkidu suggestions reject 3f9a1c2e --why "No"      Turn it down
+```
+
+In a chat the line `Suggested: <subject>` shows when an agent adds one. Approving applies the change through the same editors as any other and records it, so [`enkidu undo`](#undoing-a-change) takes it back, and `enkidu changes` names the chat it came from.
+
+- **What you approve is what you saw.** A suggestion is stored as a request, and its diff is worked out from the files as they are every time it is shown. Approving sends the fingerprint of the diff you saw. If the files changed since, nothing is written and the new diff is shown.
+- **One that no longer fits** the files, such as a document that was moved, is listed with the reason. Edit it or reject it.
+- **Only text can be suggested:** a memory line, a document, the steps of a skill, or the description or instructions of an agent or space. Never a model, tools, delegation, a lead or a working folder, policies, secrets or configuration.
+- **Limits:** 30 waiting at a time, a subject of one line, and a reason of at most 1000 characters. The same change as one that is waiting or was rejected is refused, whatever its case and spacing.
+- Only an agent in a chat you take part in has `suggest`. Task runs, work handed over and sub-agents do not. An agent whose `knowledge:` limits it can suggest only the documents it could write. The default policy allows it, as it changes nothing; `suggest: deny` in a policy turns it off.
+
+The same through the API:
+
+```
+GET   /v1/suggestions?status=waiting&spaceId=     waiting, applied or rejected; a waiting one carries diff, problem and shown
+PATCH /v1/suggestions/{id}                        {"text": "...", "description": "..."}
+POST  /v1/suggestions/{id}/approve                {"shown": "<the shown value of the diff you saw>"}
+POST  /v1/suggestions/{id}/reject                 {"note": "..."}
+```
+
+A waiting suggestion, as the service returned it for a chat that said so twice (shortened):
+
+```json
+{"id": "01a28d77-ca52-7c45-ba11-3750098b503d", "kind": "memory", "action": "add", "target": "user",
+ "subject": "User drinks green tea only, never black tea", "status": "waiting", "text": "Drinks green tea only; never black tea.",
+ "diff": "Add to what is known about the user, in USER.md:\n@@ line 2 @@\n  # About you\n+ - Drinks green tea only; never black tea.",
+ "shown": "f43f33add379809230e529af9ddb9a4511add8be87e3c5d410ca875f64b5b531", "problem": null}
+```
+
+Approving answers `409 suggestion_changed` with the new diff in the message when the diff differs from the one shown, and `409 suggestion_decided` when the suggestion was answered already.
 
 ## Tasks
 

@@ -199,6 +199,18 @@ public sealed class UndoTests : IDisposable
     }
 
     [Fact]
+    public void A_moved_document_that_is_gone_from_where_it_was_moved_to_is_refused()
+    {
+        _knowledge.Make(editor => editor.Add(null, "note", "A note.", "One."));
+        _knowledge.Make(editor => editor.Move(null, "note", "other"));
+        var moved = Latest();
+        File.Delete(Home("knowledge/other.md"));
+
+        Assert.Contains("knowledge/other.md is no longer there.", Refusal(moved).Message);
+        Assert.False(File.Exists(Home("knowledge/note.md")));
+    }
+
+    [Fact]
     public void A_retired_document_is_not_brought_back_over_one_written_in_its_place()
     {
         _knowledge.Make(editor => editor.Add(null, "note", "A note.", "One."));

@@ -376,7 +376,7 @@ public sealed class ChangeLogTests : IDisposable
         using var connection = _store.Database.Open();
         return [.. connection
             .Query<(string Kind, Guid? SpaceId, string Summary, string Detail)>(
-                "SELECT kind, space_id, summary, detail FROM changes ORDER BY created_at, rowid")
+                "SELECT kind, space_id, summary, detail FROM changes ORDER BY rowid")
             .Select(row => new Stored(row.Kind, row.SpaceId, row.Summary, JsonSerializer.Deserialize<ChangeDetail>(row.Detail, JsonSerializerOptions.Web)!))];
     }
 

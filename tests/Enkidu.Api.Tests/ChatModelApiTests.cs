@@ -49,6 +49,23 @@ public sealed class ChatModelApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_conversation_that_is_read_says_how_much_room_its_finished_turns_take()
+    {
+        _model.Answer("first", new string('x', 3496));
+        var chat = await _host.CreateConversationAsync();
+        var empty = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation))!;
+        await _host.PostAsync(chat, "first");
+        await UntilAnsweredAsync(1);
+
+        var read = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation))!;
+
+        Assert.Equal(0, empty.Context!.Tokens);
+        // Both messages, at about 3.5 characters to a token.
+        Assert.Equal((int)Math.Ceiling((5 + 3496) / 3.5), read.Context!.Tokens);
+        Assert.True(read.Context.Window >= 1000);
+    }
+
+    [Fact]
     public async Task A_chat_goes_back_to_the_default_model_and_level_when_given_an_empty_one()
     {
         var chat = await _host.CreateConversationAsync();

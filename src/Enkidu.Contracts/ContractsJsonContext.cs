@@ -22,6 +22,7 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(AnswerApprovalRequest))]
 [JsonSerializable(typeof(ConversationList))]
 [JsonSerializable(typeof(ConversationDetail))]
+[JsonSerializable(typeof(ContextUsage))]
 [JsonSerializable(typeof(ConversationSummary))]
 [JsonSerializable(typeof(UpdateConversationRequest))]
 [JsonSerializable(typeof(ModelList))]

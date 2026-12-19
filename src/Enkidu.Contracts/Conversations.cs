@@ -101,5 +101,11 @@ public sealed record ActiveTurn(Guid TurnId, long FollowAfter);
 /// <param name="Messages">Everything said, oldest first, tool calls and results included.</param>
 /// <param name="LastEventSeq">The number of the newest event, where a client that shows the messages follows from.</param>
 /// <param name="Active">The oldest turn that is waiting or running, if any.</param>
+/// <param name="Context">How much of the model's window the finished turns take. Given when one conversation is read, and null elsewhere.</param>
 public sealed record ConversationDetail(
-    ConversationSummary Summary, IReadOnlyList<StoredMessage> Messages, long LastEventSeq, ActiveTurn? Active);
+    ConversationSummary Summary, IReadOnlyList<StoredMessage> Messages, long LastEventSeq, ActiveTurn? Active, ContextUsage? Context = null);
+
+/// <summary>The size of a conversation next to the room the model has for it.</summary>
+/// <param name="Tokens">An estimate of what the finished turns and the summary of earlier ones come to, from the length of the text. It leaves out the instructions and tool descriptions that go with every request.</param>
+/// <param name="Window">The most tokens the model takes in one request, or the figure used where it is not known.</param>
+public sealed record ContextUsage(int Tokens, int Window);

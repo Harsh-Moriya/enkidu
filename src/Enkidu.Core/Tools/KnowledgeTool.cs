@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Models;
 
@@ -51,7 +52,7 @@ public static class KnowledgeTool
         (arguments, context, _) =>
         {
             var plan = Planned(arguments, context);
-            return Task.FromResult<ToolOutput>(Refusing(() => editor.Make(plan)));
+            return Task.FromResult<ToolOutput>(Refusing(() => editor.Make(plan, new ChangeOrigin(context.ConversationId))));
         });
 
     private static T Refusing<T>(Func<T> work)
@@ -71,7 +72,7 @@ public static class KnowledgeTool
     }
 
     // What the arguments ask for, as it is to be asked of the editor.
-    private static Func<KnowledgeEditor, KnowledgePlan> Planned(JsonElement arguments, ToolContext context)
+    private static Func<KnowledgeEditor, HomePlan> Planned(JsonElement arguments, ToolContext context)
     {
         var action = ToolArguments.Text(arguments, "action", "add, update, move or retire");
         var space = ToolArguments.Text(arguments, "where", "global or space") switch

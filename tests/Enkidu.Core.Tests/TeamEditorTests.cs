@@ -14,7 +14,7 @@ public sealed class TeamEditorTests : IDisposable
     private readonly TemporaryStore _store = new();
     private readonly TeamEditor _editor;
 
-    public TeamEditorTests() => _editor = new TeamEditor(_store.Paths, ["read_file", "shell", "web_search"], TimeProvider.System);
+    public TeamEditorTests() => _editor = new TeamEditor(_store.Paths, ["read_file", "shell", "web_search"], TimeProvider.System, _store.Changes);
 
     public void Dispose() => _store.Dispose();
 
@@ -262,7 +262,7 @@ public sealed class TeamEditorTests : IDisposable
     [Fact]
     public void Two_removed_at_the_same_moment_under_one_name_are_both_kept()
     {
-        var editor = new TeamEditor(Paths, [], new Stopped());
+        var editor = new TeamEditor(Paths, [], new Stopped(), _store.Changes);
         foreach (var description in new[] { "first", "second" })
         {
             editor.Make(made => made.Create(TeamKind.Agent, "writer", new(Description: description)));

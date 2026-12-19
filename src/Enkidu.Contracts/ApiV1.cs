@@ -75,6 +75,25 @@ public static class ApiV1
     /// <summary>GET returns the file's bytes, served with its media type. A file that is missing or removed is a 404.</summary>
     public const string FileContentRoute = Files + "/{id:guid}/content";
 
+    /// <summary>
+    /// GET lists the changes made to memory, knowledge, skills, agents and spaces, newest first, as a <see cref="ChangeList"/>. <c>?kind=</c>
+    /// (one of <see cref="ChangeKinds"/>), <c>?spaceId=</c> and <c>?limit=</c> (1 to 500, default 50) narrow it.
+    /// </summary>
+    public const string Changes = "/v1/changes";
+
+    /// <summary>GET returns one change and what it did to the files as a <see cref="ChangeText"/>; a 404 when there is none.</summary>
+    public const string ChangeRoute = Changes + "/{id:guid}";
+
+    /// <summary>
+    /// POST takes the change back, if what it changed is still as it left it, and answers with a <see cref="DefinitionResult"/>. It is a 404
+    /// when there is no such change and a 409 when it cannot be taken back, with the reason in the message.
+    /// </summary>
+    public const string ChangeUndoRoute = Changes + "/{id:guid}/undo";
+
+    public static string ChangeOf(Guid id) => $"{Changes}/{id}";
+
+    public static string ChangeUndoOf(Guid id) => $"{Changes}/{id}/undo";
+
     public static string FileOf(Guid id) => $"{Files}/{id}";
 
     public static string FileContentOf(Guid id) => $"{Files}/{id}/content";

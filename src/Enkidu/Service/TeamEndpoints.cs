@@ -1,4 +1,5 @@
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Team;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,25 +23,26 @@ internal static class TeamEndpoints
         app.MapDelete($"{route}/{{name}}", (string name) => Make(editor, team => team.Remove(kind, name)));
     }
 
-    private static IResult Make(TeamEditor editor, Func<TeamEditor, TeamPlan> plan, int status = StatusCodes.Status200OK) =>
+    private static IResult Make(TeamEditor editor, Func<TeamEditor, HomePlan> plan, int status = StatusCodes.Status200OK) =>
         Result(() => editor.Make(plan), status);
 
     /// <summary>What was done as the response, or why it could not be done.</summary>
-    internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK)
+    internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK, string? refused = null)
     {
         try
         {
             return TypedResults.Json(new DefinitionResult(change()), ContractsJsonContext.Default.DefinitionResult, statusCode: status);
         }
-        catch (TeamException refused)
+        catch (TeamException exception)
         {
-            var refusal = refused.Code switch
+            var refusal = exception.Code switch
             {
                 ErrorCodes.NotFound => StatusCodes.Status404NotFound,
                 ErrorCodes.AlreadyExists => StatusCodes.Status409Conflict,
+                var code when code == refused => StatusCodes.Status409Conflict,
                 _ => StatusCodes.Status400BadRequest,
             };
-            return ApiProblems.Result(refusal, refused.Code, refused.Message);
+            return ApiProblems.Result(refusal, exception.Code, exception.Message);
         }
     }
 }

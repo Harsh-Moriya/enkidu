@@ -1,5 +1,6 @@
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tools;
 using YamlDotNet.Core;
@@ -13,7 +14,7 @@ public enum TeamKind
     Agent,
 }
 
-/// <summary>A change that has been checked and not yet made.</summary>
+/// <summary>A change to a task that has been checked and not yet made.</summary>
 /// <param name="Summary">What the user is asked to allow: the files as they would be, and what that opens up.</param>
 /// <param name="Apply">Makes the change and says what was done.</param>
 public sealed record TeamPlan(string Summary, Func<string> Apply);
@@ -33,11 +34,9 @@ public sealed class TeamException(string code, string message) : Exception(messa
 /// <param name="paths">Where the spaces and agents are.</param>
 /// <param name="toolNames">The tools there are, so that an agent is not given one that does not exist.</param>
 /// <param name="time">Dates the folders that are removed.</param>
-public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> toolNames, TimeProvider time)
+/// <param name="log">Makes and records each change.</param>
+public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> toolNames, TimeProvider time, ChangeLog log)
 {
-    // Two changes at once could both find a name free, or each write over what the other made of a file.
-    private static readonly Lock Changing = new();
-
     private static readonly string[] SpaceFields = ["description", "instructions", "lead", "working_folder"];
 
     private static readonly string[] AgentFields =
@@ -45,25 +44,22 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
 
     /// <summary>Makes a plan and carries it out, with nothing else changing in between.</summary>
     /// <exception cref="TeamException">The change cannot be made.</exception>
-    public string Make(Func<TeamEditor, TeamPlan> plan)
+    public string Make(Func<TeamEditor, HomePlan> plan, ChangeOrigin origin = default)
     {
-        lock (Changing)
+        try
         {
-            try
-            {
-                return plan(this).Apply();
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                throw new TeamException(ErrorCodes.InvalidRequest, $"The files could not be changed: {exception.Message}");
-            }
+            return log.Make(() => plan(this).Change, origin);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new TeamException(ErrorCodes.InvalidRequest, $"The files could not be changed: {exception.Message}");
         }
     }
 
     /// <param name="kind">What to make.</param>
     /// <param name="name">Its name; <c>space:name</c> for an agent of a space.</param>
     /// <param name="change">What its file says. A description is required.</param>
-    public TeamPlan Create(TeamKind kind, string name, DefinitionChange change)
+    public HomePlan Create(TeamKind kind, string name, DefinitionChange change)
     {
         var target = Parse(kind, name);
         if (Directory.Exists(target.Folder))
@@ -81,18 +77,19 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         var text = Rewrite("---\n---\n", change, target.Name);
         Verify(target, text);
         var opens = Opens(target, before: null, change);
-        return new TeamPlan(
+        var id = Guid.CreateVersion7();
+        return new HomePlan(
             $"Create {Shown(target.File)}:\n{Diff.Whole(text)}{Lines(opens)}",
-            () =>
-            {
-                Directory.CreateDirectory(target.Folder);
-                Write(target.File, FrontMatter.WithId(text, Guid.CreateVersion7()));
-                return $"Created {target.What}, in {Shown(target.File)}.{Lines(opens)}";
-            });
+            new HomeChange(
+                KindOf(target),
+                target.Kind == TeamKind.Space ? id : log.SpaceIdOf(target.Space),
+                $"Created {target.What}",
+                $"Created {target.What}, in {Shown(target.File)}.{Lines(opens)}",
+                new ChangeDetail([new FolderMove(null, Shown(target.Folder))], [new FileEdit(Shown(target.File), null, FrontMatter.WithId(text, id))])));
     }
 
     /// <summary>Changes what a file says, or renames the space or agent when the change names another name.</summary>
-    public TeamPlan Edit(TeamKind kind, string name, DefinitionChange change)
+    public HomePlan Edit(TeamKind kind, string name, DefinitionChange change)
     {
         var target = Existing(kind, name);
         if (change.Name is { } asked && Own(target.Space, asked) is var renamed && renamed != target.Name)
@@ -118,17 +115,18 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
 
         Verify(target, after);
         var opens = Opens(target, FrontMatterEdit.Front(before), change);
-        return new TeamPlan(
+        return new HomePlan(
             $"Change {Shown(target.File)}:\n{Diff.Whole(before.ReplaceLineEndings("\n"), after.ReplaceLineEndings("\n"))}{Lines(opens)}",
-            () =>
-            {
-                Write(target.File, after);
-                return $"Changed {target.What}, in {Shown(target.File)}.{Lines(opens)}";
-            });
+            new HomeChange(
+                KindOf(target),
+                SpaceOf(target),
+                $"Changed {target.What}",
+                $"Changed {target.What}, in {Shown(target.File)}.{Lines(opens)}",
+                new ChangeDetail([], [new FileEdit(Shown(target.File), before, after)])));
     }
 
     /// <summary>Moves the folder out of the way, keeping everything in it.</summary>
-    public TeamPlan Remove(TeamKind kind, string name)
+    public HomePlan Remove(TeamKind kind, string name)
     {
         var target = Existing(kind, name);
         RefuseLead(target);
@@ -137,26 +135,26 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             .Select(reference => $"{reference.Key} in {Shown(reference.File)} still names it.")
             .ToArray();
         var held = kind == TeamKind.Space ? "\nIts agents, skills and memory go with it." : "\nIts memory goes with it.";
-        return new TeamPlan(
-            $"Remove {target.What}: {Shown(target.Folder)} moves into removed/, where it is kept.{held}{Lines(left)}",
-            () =>
-            {
-                var removed = Path.Combine(paths.Home, "removed");
-                Directory.CreateDirectory(removed);
-                var stem = $"{time.GetLocalNow():yyyyMMdd-HHmmss}-{(kind == TeamKind.Space ? "space" : "agent")}-{target.Shown.Replace(':', '-')}";
-                var destination = Path.Combine(removed, stem);
-                for (var copy = 2; Directory.Exists(destination); copy++)
-                {
-                    destination = Path.Combine(removed, $"{stem}-{copy}");
-                }
+        var removed = Path.Combine(paths.Home, "removed");
+        var stem = $"{time.GetLocalNow():yyyyMMdd-HHmmss}-{(kind == TeamKind.Space ? "space" : "agent")}-{target.Shown.Replace(':', '-')}";
+        var destination = Path.Combine(removed, stem);
+        for (var copy = 2; Directory.Exists(destination); copy++)
+        {
+            destination = Path.Combine(removed, $"{stem}-{copy}");
+        }
 
-                Directory.Move(target.Folder, destination);
-                return $"Removed {target.What}. Its folder is now {Shown(destination)}.{Lines(left)}";
-            });
+        return new HomePlan(
+            $"Remove {target.What}: {Shown(target.Folder)} moves into removed/, where it is kept.{held}{Lines(left)}",
+            new HomeChange(
+                KindOf(target),
+                SpaceOf(target),
+                $"Removed {target.What}",
+                $"Removed {target.What}. Its folder is now {Shown(destination)}.{Lines(left)}",
+                new ChangeDetail([new FolderMove(Shown(target.Folder), Shown(destination))], [])));
     }
 
     // Every chat keeps the id in the file, so only the folder, the name and what refers to the name change.
-    private TeamPlan Rename(Target target, string newName)
+    private HomePlan Rename(Target target, string newName)
     {
         RefuseLead(target);
         var renamed = Parse(target.Kind, target.Space is null ? newName : $"{target.Space}:{newName}");
@@ -170,9 +168,10 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
             throw new TeamException(ErrorCodes.AlreadyExists, $"The name {newName} is taken.");
         }
 
-        var own = Rewrite(SharedFile.ReadAllText(target.File), new DefinitionChange(), newName);
+        var ownBefore = SharedFile.ReadAllText(target.File);
+        var own = Rewrite(ownBefore, new DefinitionChange(), newName);
         Verify(renamed, own);
-        var updates = new List<(string File, string Key, string Text)>();
+        var updates = new List<(string File, string Key, string Before, string Text)>();
         var notes = new List<string>();
         foreach (var reference in Referring(target))
         {
@@ -185,10 +184,11 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
                 "delegates_to" => new DefinitionChange(DelegatesTo: names),
                 _ => new DefinitionChange(DelegatesToSpaces: names),
             };
-            var text = Rewrite(SharedFile.ReadAllText(reference.File), change);
+            var before = SharedFile.ReadAllText(reference.File);
+            var text = Rewrite(before, change);
             if (FrontMatterEdit.Readable(text) is null)
             {
-                updates.Add((reference.File, reference.Key, text));
+                updates.Add((reference.File, reference.Key, before, text));
             }
             else
             {
@@ -197,22 +197,19 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         }
 
         string[] also = [.. updates.Select(update => $"It changes {update.Key} in {Shown(update.File)}."), .. notes];
-        return new TeamPlan(
+        // A file inside the folder is written where the folder now is.
+        var moved = target.Folder + Path.DirectorySeparatorChar;
+        string Moved(string file) => file.StartsWith(moved, StringComparison.Ordinal) ? Path.Combine(renamed.Folder, file[moved.Length..]) : file;
+        return new HomePlan(
             $"Rename {target.What} to {renamed.Shown}: {Shown(target.Folder)} becomes {Shown(renamed.Folder)}.{Lines(also)}",
-            () =>
-            {
-                Directory.Move(target.Folder, renamed.Folder);
-                Write(renamed.File, own);
-                var moved = target.Folder + Path.DirectorySeparatorChar;
-                foreach (var (file, _, text) in updates)
-                {
-                    Write(
-                        file.StartsWith(moved, StringComparison.Ordinal) ? Path.Combine(renamed.Folder, file[moved.Length..]) : file,
-                        text);
-                }
-
-                return $"Renamed {target.What} to {renamed.Shown}.{Lines(also)}";
-            });
+            new HomeChange(
+                KindOf(target),
+                SpaceOf(target),
+                $"Renamed {target.What} to {renamed.Shown}",
+                $"Renamed {target.What} to {renamed.Shown}.{Lines(also)}",
+                new ChangeDetail(
+                    [new FolderMove(Shown(target.Folder), Shown(renamed.Folder))],
+                    [new FileEdit(Shown(renamed.File), ownBefore, own), .. updates.Select(update => new FileEdit(Shown(Moved(update.File)), update.Before, update.Text))])));
     }
 
     /// <summary>Where a name of the target is written.</summary>
@@ -438,7 +435,10 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
         }
     }
 
-    private static void Write(string file, string text) => File.WriteAllText(file, text);
+    private static string KindOf(Target target) => target.Kind == TeamKind.Space ? ChangeKinds.Space : ChangeKinds.Agent;
+
+    // A space's own files belong to it, and so do those of the agents inside it.
+    private Guid? SpaceOf(Target target) => log.SpaceIdOf(target.Kind == TeamKind.Space ? target.Name : target.Space);
 
     private string Shown(string path) => Path.GetRelativePath(paths.Home, path).Replace('\\', '/');
 

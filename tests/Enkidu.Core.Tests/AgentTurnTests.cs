@@ -80,7 +80,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
         var model = new ListedModel(
             [Calls("c1", "beta", "{}"), Calls("c2", "alpha", "{}"), new ReplyEnd("tool_calls", null)],
             Says("done"));
-        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths));
+        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths, _store.Changes));
         var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("careful"));
 
         var events = await AnswerAsync(runner, chat.Id, "go");
@@ -98,7 +98,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
         Add("blind", "knowledge: none");
         Add("blind-and-careful", "tools: [alpha]\nknowledge: none");
         var model = new ListedModel(Says("one"), Says("two"), Says("three"));
-        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths), KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System)));
+        var runner = Runner(model, Tool("alpha"), ReadKnowledgeTool.Create(_store.Paths), KnowledgeTool.Create(new KnowledgeEditor(_store.Paths, TimeProvider.System, _store.Changes)));
 
         foreach (var name in new[] { "careful", "blind", "blind-and-careful" })
         {
@@ -138,7 +138,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
         var model = new ListedModel(
             [Calls("c1", "memory", """{"target":"agent","action":"add","text":"Answers in French"}"""), new ReplyEnd("tool_calls", null)],
             Says("saved"));
-        var runner = Runner(model, Tool("alpha"), MemoryTool.Create(_store.Paths));
+        var runner = Runner(model, Tool("alpha"), MemoryTool.Create(_store.Paths, _store.Changes));
         var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("careful"));
 
         await AnswerAsync(runner, chat.Id, "remember it");
@@ -249,7 +249,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
                 new ReplyEnd("tool_calls", null),
             ],
             Says("done"));
-        var runner = Runner(model, LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths));
+        var runner = Runner(model, LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths, _store.Changes));
         var spaceId = Assert.Single(SpaceLibrary.Scan(_store.Paths).Spaces).Id;
         var reviewer = Assert.Single(AgentLibrary.Scan(_store.Paths, "work").Agents, agent => agent.Name == "reviewer").Id;
         var chat = Conversations.Create(spaceId, workingDirectory: null, reviewer);

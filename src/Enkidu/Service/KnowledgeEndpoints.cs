@@ -1,5 +1,6 @@
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Tasks;
@@ -62,7 +63,7 @@ internal static class KnowledgeEndpoints
 
     /// <summary>What was done as the response, or why it could not be done.</summary>
     private static IResult Change(
-        EnkiduPaths paths, KnowledgeEditor editor, Guid? spaceId, Func<KnowledgeEditor, string?, KnowledgePlan> plan, int status = StatusCodes.Status200OK)
+        EnkiduPaths paths, KnowledgeEditor editor, Guid? spaceId, Func<KnowledgeEditor, string?, HomePlan> plan, int status = StatusCodes.Status200OK)
     {
         var space = SpaceLibrary.Find(paths, spaceId);
         if (spaceId is not null && space is null)

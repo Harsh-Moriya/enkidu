@@ -1,14 +1,15 @@
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Knowledge;
 
 namespace Enkidu.Core.Tests;
 
 public sealed class KnowledgeEditorTests : IDisposable
 {
-    private readonly TemporaryHome _home = new();
+    private readonly TemporaryStore _home = new();
     private readonly KnowledgeEditor _editor;
 
-    public KnowledgeEditorTests() => _editor = new KnowledgeEditor(_home.Paths, new Stopped());
+    public KnowledgeEditorTests() => _editor = new KnowledgeEditor(_home.Paths, new Stopped(), _home.Changes);
 
     public void Dispose() => _home.Dispose();
 
@@ -334,7 +335,7 @@ public sealed class KnowledgeEditorTests : IDisposable
         _editor.Make(editor => editor.Add(null, "career/goals", "d", "Goals.", allowed));
         _editor.Make(editor => editor.Update(null, "career/cv", "e", null, allowed));
         _editor.Make(editor => editor.Move(null, "career/goals", "career/aims", allowed));
-        var refused = new Func<KnowledgePlan>[]
+        var refused = new Func<HomePlan>[]
         {
             () => _editor.Add(null, "health/new", "d", "Text.", allowed),
             () => _editor.Update(null, "health/diet", "e", null, allowed),

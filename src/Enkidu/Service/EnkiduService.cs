@@ -1,6 +1,7 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Files;
@@ -109,25 +110,26 @@ public sealed class EnkiduService : IAsyncDisposable
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
                 conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root));
+            var changes = new ChangeLog(paths, database, TimeProvider.System);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
             List<Tool> tools =
             [
                 ReadFileTool.Create(sandbox, paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
-                WriteFileTool.Create(sandbox, paths, files),
-                EditFileTool.Create(sandbox, paths, files),
+                WriteFileTool.Create(sandbox, paths, files, changes),
+                EditFileTool.Create(sandbox, paths, files, changes),
                 ShellTool.Create(secrets, sandbox),
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
-                MemoryTool.Create(paths),
+                MemoryTool.Create(paths, changes),
                 ReadKnowledgeTool.Create(paths),
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
             var knownTools = new KnownTools(paths, toolNames);
-            var editor = new TeamEditor(paths, knownTools, TimeProvider.System);
+            var editor = new TeamEditor(paths, knownTools, TimeProvider.System, changes);
             var taskStates = new TaskStore(database, TimeProvider.System);
             var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
-            var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System);
+            var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System, changes);
             tools.Add(ManageTool.Create(editor, taskEditor));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
@@ -308,6 +310,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 trusted,
                 editor,
                 knowledgeEditor,
+                changes,
                 files,
                 usage,
                 mcp,
@@ -530,6 +533,7 @@ public sealed class EnkiduService : IAsyncDisposable
         TrustedTools trusted,
         TeamEditor editor,
         KnowledgeEditor knowledgeEditor,
+        ChangeLog changes,
         FileCatalog files,
         UsageLog usage,
         McpServers mcp,
@@ -585,6 +589,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapProviders(secrets, logger);
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
+        app.MapChanges(changes);
         app.MapFiles(files);
         app.MapBackup(paths, database, TimeProvider.System);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);

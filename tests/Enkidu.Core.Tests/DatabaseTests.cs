@@ -32,6 +32,7 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(
             [
                 "approvals",
+                "changes",
                 "conversation_grants",
                 "conversations",
                 "events",
@@ -52,7 +53,7 @@ public sealed class DatabaseTests : IDisposable
                 "usage",
             ],
             tables);
-        Assert.Equal(16, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(17, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 

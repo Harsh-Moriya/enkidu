@@ -1,15 +1,10 @@
 using System.Globalization;
-using System.Text;
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Knowledge;
-
-/// <summary>A change that has been checked and not yet made.</summary>
-/// <param name="Summary">What the user is asked to allow: the document as it would be.</param>
-/// <param name="Apply">Makes the change and says what was done.</param>
-public sealed record KnowledgePlan(string Summary, Func<string> Apply);
 
 /// <summary>Why a change was not made.</summary>
 /// <param name="code">One of <see cref="ErrorCodes"/>.</param>
@@ -25,27 +20,22 @@ public sealed class KnowledgeException(string code, string message) : Exception(
 /// </summary>
 /// <param name="paths">Where the knowledge is.</param>
 /// <param name="time">Dates what is changed and what is retired.</param>
-public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time)
+/// <param name="log">Makes and records each change.</param>
+public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time, ChangeLog log)
 {
     private const int MostNamesShown = 20;
 
-    // Two changes at once could both find a path free, or each write over what the other made of a document.
-    private static readonly Lock Changing = new();
-
     /// <summary>Makes a plan and carries it out, with nothing else changing in between.</summary>
     /// <exception cref="KnowledgeException">The change cannot be made.</exception>
-    public string Make(Func<KnowledgeEditor, KnowledgePlan> plan)
+    public string Make(Func<KnowledgeEditor, HomePlan> plan, ChangeOrigin origin = default)
     {
-        lock (Changing)
+        try
         {
-            try
-            {
-                return plan(this).Apply();
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                throw Invalid($"The files could not be changed: {exception.Message}");
-            }
+            return log.Make(() => plan(this).Change, origin);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw Invalid($"The files could not be changed: {exception.Message}");
         }
     }
 
@@ -53,7 +43,7 @@ public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time)
     /// <param name="space">The space whose knowledge it joins; null for the knowledge that works everywhere.</param>
     /// <param name="path">Where it goes, such as <c>career/cv</c>.</param>
     /// <param name="allowed">The top-level names an agent may use; null for all.</param>
-    public KnowledgePlan Add(string? space, string path, string description, string text, IReadOnlyList<string>? allowed = null)
+    public HomePlan Add(string? space, string path, string description, string text, IReadOnlyList<string>? allowed = null)
     {
         var target = Locate(space, path, allowed);
         if (File.Exists(target.File))
@@ -72,20 +62,20 @@ public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time)
         var shadows = space is not null && File.Exists(Path.Combine([paths.KnowledgeDirectoryOf(null), .. target.Path.Split('/')]) + KnowledgeLibrary.Extension)
             ? "\nIn this space it takes the place of the document of the same path that works everywhere."
             : "";
-        return new KnowledgePlan(
+        return new HomePlan(
             $"Add the document {target.Path} to {target.Layer}:\n{Diff.Whole(written)}\n{Holding(space, target.Path)}{shadows}",
-            () =>
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(target.File)!);
-                Write(target.File, written);
-                return $"Added the document {target.Path} to {target.Layer}. It holds {body.Length} of the {KnowledgeLibrary.LongestBody} characters it may.";
-            });
+            Change(
+                space,
+                $"Added the document {target.Path} to {target.Layer}",
+                $"Added the document {target.Path} to {target.Layer}. It holds {body.Length} of the {KnowledgeLibrary.LongestBody} characters it may.",
+                [],
+                [new FileEdit(Shown(target.File), null, written)]));
     }
 
     /// <summary>Changes a document's description, its text or both.</summary>
     /// <param name="description">The new description; null leaves it.</param>
     /// <param name="text">All of the new text, in place of the old; null leaves it.</param>
-    public KnowledgePlan Update(string? space, string path, string? description, string? text, IReadOnlyList<string>? allowed = null)
+    public HomePlan Update(string? space, string path, string? description, string? text, IReadOnlyList<string>? allowed = null)
     {
         var target = Existing(space, path, allowed);
         if (description is null && text is null)
@@ -115,17 +105,18 @@ public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time)
 
         var after = FrontMatterEdit.Rewrite(before, Fields(newDescription), null, body);
         Verify(target, after);
-        return new KnowledgePlan(
+        return new HomePlan(
             $"Change the document {target.Path} of {target.Layer}:\n{Diff.Whole(before.ReplaceLineEndings("\n"), after.ReplaceLineEndings("\n"))}",
-            () =>
-            {
-                Write(target.File, after);
-                return $"Changed the document {target.Path} of {target.Layer}. It holds {body?.Length ?? current.Body.Length} of the {KnowledgeLibrary.LongestBody} characters it may.";
-            });
+            Change(
+                space,
+                $"Changed the document {target.Path} of {target.Layer}",
+                $"Changed the document {target.Path} of {target.Layer}. It holds {body?.Length ?? current.Body.Length} of the {KnowledgeLibrary.LongestBody} characters it may.",
+                [],
+                [new FileEdit(Shown(target.File), before, after)]));
     }
 
     /// <summary>Gives a document another path in the same knowledge.</summary>
-    public KnowledgePlan Move(string? space, string path, string to, IReadOnlyList<string>? allowed = null)
+    public HomePlan Move(string? space, string path, string to, IReadOnlyList<string>? allowed = null)
     {
         var from = Existing(space, path, allowed);
         var destination = Locate(space, to, allowed);
@@ -139,39 +130,37 @@ public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time)
             throw new KnowledgeException(ErrorCodes.AlreadyExists, $"There is already a document {destination.Path} in {destination.Layer}.");
         }
 
-        return new KnowledgePlan(
+        return new HomePlan(
             $"Move the document {from.Path} of {from.Layer} to {destination.Path}.",
-            () =>
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(destination.File)!);
-                File.Move(from.File, destination.File);
-                PruneEmpty(paths.KnowledgeDirectoryOf(space), Path.GetDirectoryName(from.File)!);
-                return $"Moved the document {from.Path} of {from.Layer} to {destination.Path}.";
-            });
+            Change(
+                space,
+                $"Moved the document {from.Path} of {from.Layer} to {destination.Path}",
+                $"Moved the document {from.Path} of {from.Layer} to {destination.Path}.",
+                [new FolderMove(Shown(from.File), Shown(destination.File))],
+                []));
     }
 
     /// <summary>Moves a document out of the knowledge into <c>removed/</c>, where it is kept.</summary>
-    public KnowledgePlan Retire(string? space, string path, IReadOnlyList<string>? allowed = null)
+    public HomePlan Retire(string? space, string path, IReadOnlyList<string>? allowed = null)
     {
         var target = Existing(space, path, allowed);
-        return new KnowledgePlan(
-            $"Retire the document {target.Path} of {target.Layer}: it moves into {Shown(Path.Combine(paths.KnowledgeDirectoryOf(space), KnowledgeLibrary.RemovedFolder))}, where it is kept and no longer read.",
-            () =>
-            {
-                var folders = target.Path.Split('/');
-                var folder = Path.Combine([paths.KnowledgeDirectoryOf(space), KnowledgeLibrary.RemovedFolder, .. folders[..^1]]);
-                var stem = $"{folders[^1]}-{time.GetLocalNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
-                var destination = Path.Combine(folder, stem + KnowledgeLibrary.Extension);
-                for (var copy = 2; File.Exists(destination); copy++)
-                {
-                    destination = Path.Combine(folder, $"{stem}-{copy}{KnowledgeLibrary.Extension}");
-                }
+        var folders = target.Path.Split('/');
+        var folder = Path.Combine([paths.KnowledgeDirectoryOf(space), KnowledgeLibrary.RemovedFolder, .. folders[..^1]]);
+        var stem = $"{folders[^1]}-{time.GetLocalNow().ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}";
+        var destination = Path.Combine(folder, stem + KnowledgeLibrary.Extension);
+        for (var copy = 2; File.Exists(destination); copy++)
+        {
+            destination = Path.Combine(folder, $"{stem}-{copy}{KnowledgeLibrary.Extension}");
+        }
 
-                Directory.CreateDirectory(folder);
-                File.Move(target.File, destination);
-                PruneEmpty(paths.KnowledgeDirectoryOf(space), Path.GetDirectoryName(target.File)!);
-                return $"Retired the document {target.Path} of {target.Layer}. It is now {Shown(destination)}.";
-            });
+        return new HomePlan(
+            $"Retire the document {target.Path} of {target.Layer}: it moves into {Shown(Path.Combine(paths.KnowledgeDirectoryOf(space), KnowledgeLibrary.RemovedFolder))}, where it is kept and no longer read.",
+            Change(
+                space,
+                $"Retired the document {target.Path} of {target.Layer}",
+                $"Retired the document {target.Path} of {target.Layer}. It is now {Shown(destination)}.",
+                [new FolderMove(Shown(target.File), Shown(destination))],
+                []));
     }
 
     private sealed record Target(string Path, string File, string Layer);
@@ -257,31 +246,9 @@ public sealed class KnowledgeEditor(EnkiduPaths paths, TimeProvider time)
         }
     }
 
-    // Beside the target and moved over it, so that a reader never sees a partial file.
-    private static void Write(string file, string text)
-    {
-        var temporary = file + ".tmp";
-        File.WriteAllText(temporary, text, new UTF8Encoding(false));
-        try
-        {
-            File.Move(temporary, file, overwrite: true);
-        }
-        catch
-        {
-            File.Delete(temporary);
-            throw;
-        }
-    }
-
-    // A folder that a document has left is not kept, so that the knowledge shows no topic that has nothing in it.
-    private static void PruneEmpty(string root, string folder)
-    {
-        while (folder.Length > root.Length && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())
-        {
-            Directory.Delete(folder);
-            folder = Path.GetDirectoryName(folder)!;
-        }
-    }
+    // The folder below which one that a change leaves empty is kept: the knowledge itself.
+    private HomeChange Change(string? space, string summary, string done, FolderMove[] moves, FileEdit[] files) =>
+        new(ChangeKinds.Knowledge, log.SpaceIdOf(space), summary, done, new ChangeDetail(moves, files, Shown(paths.KnowledgeDirectoryOf(space))));
 
     // What is already beside a new document, so that the user can tell a duplicate from something new.
     private string Holding(string? space, string path)

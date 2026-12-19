@@ -16,7 +16,7 @@ public sealed class ManageToolTests : IDisposable
     private readonly TemporaryStore _store = new();
     private readonly Tool _tool;
 
-    public ManageToolTests() => _tool = ManageTool.Create(new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System), new TaskEditor(_store.Paths, new TaskStore(_store.Database, TimeProvider.System), TimeProvider.System));
+    public ManageToolTests() => _tool = ManageTool.Create(new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System, _store.Changes), new TaskEditor(_store.Paths, new TaskStore(_store.Database, TimeProvider.System), TimeProvider.System));
 
     public void Dispose() => _store.Dispose();
 

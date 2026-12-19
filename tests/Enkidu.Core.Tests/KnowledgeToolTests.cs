@@ -6,7 +6,7 @@ namespace Enkidu.Core.Tests;
 
 public sealed class KnowledgeToolTests : IDisposable
 {
-    private readonly TemporaryHome _home = new();
+    private readonly TemporaryStore _home = new();
     private readonly List<ToolIntent> _asked = [];
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -119,7 +119,7 @@ public sealed class KnowledgeToolTests : IDisposable
 
     private Task<ToolResult> RunAsync(string arguments, ToolContext? context = null, string? answer = null) =>
         new ToolRegistry(
-                [KnowledgeTool.Create(new KnowledgeEditor(_home.Paths, TimeProvider.System))],
+                [KnowledgeTool.Create(new KnowledgeEditor(_home.Paths, TimeProvider.System, _home.Changes))],
                 new Secrets(_home.Paths, _ => null),
                 _home.Paths.ToolOutputDirectory)
             .RunAsync(

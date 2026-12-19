@@ -877,6 +877,15 @@ POST  /v1/suggestions/{id}/approve                {"shown": "<the shown value of
 POST  /v1/suggestions/{id}/reject                 {"note": "..."}
 ```
 
+A waiting suggestion, as the service returned it for a chat that said so twice (shortened):
+
+```json
+{"id": "01a28d77-ca52-7c45-ba11-3750098b503d", "kind": "memory", "action": "add", "target": "user",
+ "subject": "User drinks green tea only, never black tea", "status": "waiting", "text": "Drinks green tea only; never black tea.",
+ "diff": "Add to what is known about the user, in USER.md:\n@@ line 2 @@\n  # About you\n+ - Drinks green tea only; never black tea.",
+ "shown": "f43f33add379809230e529af9ddb9a4511add8be87e3c5d410ca875f64b5b531", "problem": null}
+```
+
 Approving answers `409 suggestion_changed` with the new diff in the message when the diff differs from the one shown, and `409 suggestion_decided` when the suggestion was answered already.
 
 ## Tasks

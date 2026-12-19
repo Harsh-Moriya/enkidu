@@ -33,6 +33,9 @@ internal sealed class ChatSession(
 
     private const int RecentChats = 10;
 
+    // What a terminal can be asked to put on the clipboard in one go.
+    private const int MostCopied = 60_000;
+
     private const int MostModelsShown = 15;
 
     private static readonly TimeSpan BeforeAskingAgain = TimeSpan.FromSeconds(1);
@@ -71,7 +74,15 @@ internal sealed class ChatSession(
     public async Task RunAsync(CancellationToken cancellationToken)
     {
         _details = !screen.IsLive;
-        await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
+        if (screen.IsLive)
+        {
+            screen.Welcome(Version(), workingDirectory);
+        }
+        else
+        {
+            await screen.HintAsync("Type a message. /help lists the commands, and /exit leaves.");
+        }
+
         if (resume is { } earlier)
         {
             await OpenAsync(earlier, cancellationToken);
@@ -99,6 +110,7 @@ internal sealed class ChatSession(
         {
             if (await read(cancellationToken) is not { } entry)
             {
+                await GoodbyeAsync();
                 return;
             }
 
@@ -117,6 +129,7 @@ internal sealed class ChatSession(
                 {
                     if (!await RunCommandAsync(name, arguments, cancellationToken))
                     {
+                        await GoodbyeAsync();
                         return;
                     }
 
@@ -177,6 +190,7 @@ internal sealed class ChatSession(
     [
         new("/help", "List the commands.", (_, _) => ShowHelpAsync()),
         new("/resume", "List recent chats, or carry on with one: /resume <id>.", ResumeAsync),
+        new("/new", "Start a new chat here, in the same space.", (_, token) => NewAsync(token)),
         new("/agent", "List the agents, or start a new chat with one: /agent <name>.", AgentAsync),
         new("/space", "List the spaces, or start a new chat in one: /space <name>, or /space none for no space.", SpaceAsync),
         new("/model", "Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].", ModelAsync),
@@ -184,6 +198,9 @@ internal sealed class ChatSession(
         new("/skills", "List the skills. /<skill-name> [arguments] runs one.", (_, token) => SkillsAsync(token)),
         new("/tools", "List the custom tools you wrote, and whether each is trusted.", (_, token) => ToolsAsync(token)),
         new("/details", "Show the tool calls as the model made them, or hide them again: /details on, /details off.", (words, _) => DetailsAsync(words)),
+        new("/rename", "Give this chat a title: /rename <title>.", RenameAsync),
+        new("/copy", "Copy the last reply to the clipboard.", (_, token) => CopyAsync(token)),
+        new("/clear", "Clear the window. The chat is kept.", (_, _) => ClearAsync()),
         new("/compact", "Summarize the earlier messages now, to make room.", (_, token) => CompactAsync(token)),
         new("/exit", "Leave the chat. The service keeps running.", (_, _) => Task.FromResult(false)),
     ];
@@ -204,7 +221,7 @@ internal sealed class ChatSession(
     {
         foreach (var command in Commands())
         {
-            await screen.LineAsync($"{command.Name}  {command.Description}");
+            await screen.CommandAsync(command.Name, command.Description);
         }
 
         await screen.HintAsync("At a terminal, Shift+Enter starts a new line and the up arrow recalls earlier messages.");
@@ -464,6 +481,80 @@ internal sealed class ChatSession(
         await screen.HintAsync(_details ? "(Tool calls are shown as the model made them.)" : "(Tool calls are summed up in a line.)");
         return true;
     }
+
+    private async Task<bool> NewAsync(CancellationToken cancellationToken)
+    {
+        await StartAsync(_space, agentId: null, cancellationToken);
+        await screen.NoticeAsync(_space is null ? "(A new chat.)" : $"(A new chat in the space {_space.Name}.)");
+        await ShowStatusAsync(cancellationToken, reloadCompletions: false);
+        return true;
+    }
+
+    private async Task<bool> RenameAsync(string title, CancellationToken cancellationToken)
+    {
+        if (title.Length == 0)
+        {
+            await screen.HintAsync("/rename <title> gives this chat a title of up to 200 characters.");
+            return true;
+        }
+
+        try
+        {
+            await service.UpdateConversationAsync(_conversationId, new UpdateConversationRequest(Title: title), cancellationToken);
+            await screen.HintAsync("(The chat is renamed.)");
+            await ShowStatusAsync(cancellationToken, reloadCompletions: false);
+        }
+        catch (ServiceException problem)
+        {
+            await screen.NoticeAsync($"({problem.Message})");
+        }
+
+        return true;
+    }
+
+    private async Task<bool> CopyAsync(CancellationToken cancellationToken)
+    {
+        var last = (await service.GetConversationAsync(_conversationId, cancellationToken)).Messages
+            .LastOrDefault(message => message.Role == MessageRoles.Assistant && message.Content.Length > 0);
+        if (last is null)
+        {
+            await screen.NoticeAsync("(There is no reply to copy yet.)");
+        }
+        else if (last.Content.Length > MostCopied)
+        {
+            await screen.NoticeAsync($"(The last reply is longer than {MostCopied:N0} characters, which is more than terminals take. Select it with the mouse.)");
+        }
+        else if (!screen.Copy(last.Content))
+        {
+            await screen.NoticeAsync("(Copying works at a terminal only.)");
+        }
+        else
+        {
+            await screen.HintAsync($"(Copied the last reply, {last.Content.Length:N0} characters. A terminal may ask you to allow it.)");
+        }
+
+        return true;
+    }
+
+    private Task<bool> ClearAsync()
+    {
+        screen.Clear();
+        return Task.FromResult(true);
+    }
+
+    // Said when the chat is left, so that it can be found again.
+    private async Task GoodbyeAsync()
+    {
+        if (screen.IsLive && _seen > 0)
+        {
+            await screen.HintAsync($"Resume this chat with: enkidu chat --resume {ChatListing.ShortId(_conversationId)}");
+        }
+    }
+
+    // The version that is told in the greeting: the release, without the commit it was built from.
+    private static string Version() =>
+        typeof(ChatSession).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "";
 
     private async Task<bool> CompactAsync(CancellationToken cancellationToken)
     {

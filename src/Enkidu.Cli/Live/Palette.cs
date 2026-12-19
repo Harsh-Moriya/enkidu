@@ -20,7 +20,7 @@ internal readonly record struct Look(Shade? Color = null, bool Bold = false, boo
 /// The colors and marks of the chat. One accent green carries the identity; body text keeps the terminal's own
 /// foreground and secondary text is faint, so that both stay legible on a dark or a light background.
 /// </summary>
-internal sealed class Palette(ColorDepth depth, bool unicode)
+internal sealed class Palette(ColorDepth depth, bool unicode, bool light = false)
 {
     private static readonly Shade AccentShade = new(0x2E, 0x9E, 0x5B, 32);
 
@@ -38,9 +38,20 @@ internal sealed class Palette(ColorDepth depth, bool unicode)
     /// <summary>Whether to draw with Unicode marks (box lines, braille, the cuneiform sign) or plain ASCII.</summary>
     public bool Unicode => unicode;
 
-    public Look Accent { get; } = new(AccentShade);
+    // On a light background the same hues are darker, so that they keep their contrast.
+    private readonly Shade _accent = light ? new(0x1F, 0x7A, 0x44, 32) : AccentShade;
 
-    public Look AccentBold { get; } = new(AccentShade, Bold: true);
+    private readonly Shade _added = light ? new(0x1A, 0x7F, 0x37, 32) : AddedShade;
+
+    private readonly Shade _removed = light ? new(0xCF, 0x22, 0x2E, 31) : RemovedShade;
+
+    private readonly Shade _notice = light ? new(0x9A, 0x67, 0x00, 33) : NoticeShade;
+
+    private readonly Shade _code = light ? new(0x09, 0x69, 0xDA, 34) : CodeShade;
+
+    public Look Accent => new(_accent);
+
+    public Look AccentBold => new(_accent, Bold: true);
 
     public Look Faint { get; } = new(Faint: true);
 
@@ -48,23 +59,40 @@ internal sealed class Palette(ColorDepth depth, bool unicode)
 
     public Look Italic { get; } = new(Italic: true);
 
-    public Look Notice { get; } = new(NoticeShade);
+    public Look Notice => new(_notice);
 
-    public Look Failure { get; } = new(RemovedShade);
+    public Look Failure => new(_removed);
 
-    public Look Added { get; } = new(AddedShade);
+    public Look Added => new(_added);
 
-    public Look Removed { get; } = new(RemovedShade);
+    public Look Removed => new(_removed);
 
-    public Look Code { get; } = new(CodeShade);
+    public Look Code => new(_code);
 
-    public Look Link { get; } = new(CodeShade, Underline: true);
+    public Look Link => new(_code, Underline: true);
 
     /// <summary>The plain text the chat leaves in a pipe or a file, where nothing is colored.</summary>
     public static Palette Plain { get; } = new(ColorDepth.None, unicode: false);
 
     /// <summary>The palette for this process's terminal, from its environment.</summary>
-    public static Palette FromEnvironment() => new(DepthFromEnvironment(), UnicodeFromEnvironment());
+    public static Palette FromEnvironment() => new(
+        DepthFromEnvironment(),
+        UnicodeFromEnvironment(),
+        IsLight(Environment.GetEnvironmentVariable("ENKIDU_THEME"), Environment.GetEnvironmentVariable("COLORFGBG")));
+
+    /// <summary>
+    /// Whether the background is light: as <c>ENKIDU_THEME</c> says, else as <c>COLORFGBG</c> does (the last number is
+    /// the background, 7 and 15 being the light ones), which only some terminals set. Dark is assumed otherwise.
+    /// </summary>
+    public static bool IsLight(string? theme, string? colorFgBg)
+    {
+        if (theme is not null && theme.Trim().ToLowerInvariant() is "light" or "dark")
+        {
+            return theme.Trim().Equals("light", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return int.TryParse(colorFgBg?.Split(';')[^1], out var background) && background is 7 or 15;
+    }
 
     // The line drawn across the screen, the bar before the user's words and the other marks.
     public string Rule => unicode ? "─" : "-";

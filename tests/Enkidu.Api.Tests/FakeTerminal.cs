@@ -28,7 +28,10 @@ internal sealed class FakeTerminal(int width = 40, int height = 12) : ITerminal
     public bool CursorVisible { get; private set; } = true;
 
     /// <summary>Everything written, escape sequences included.</summary>
-    public StringBuilder Written { get; } = new();
+    public Transcript Written { get; } = new();
+
+    // The screen is changed by the live screen's own thread and read by the test's, so each takes the same lock.
+    private readonly object _gate = new();
 
     public int CursorRow => _row;
 
@@ -54,6 +57,14 @@ internal sealed class FakeTerminal(int width = 40, int height = 12) : ITerminal
 
     public void Resize(int newWidth, int newHeight)
     {
+        lock (_gate)
+        {
+            Reshape(newWidth, newHeight);
+        }
+    }
+
+    private void Reshape(int newWidth, int newHeight)
+    {
         var old = _grid;
         _grid = NewGrid(newWidth, newHeight);
         for (var row = 0; row < Math.Min(newHeight, old.Length); row++)
@@ -68,24 +79,44 @@ internal sealed class FakeTerminal(int width = 40, int height = 12) : ITerminal
     }
 
     /// <summary>The rows on the screen, each without the blanks at its end.</summary>
-    public string[] Rows => [.. _grid.Select(Text)];
+    public string[] Rows
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _grid.Select(Text)];
+            }
+        }
+    }
 
     /// <summary>What a person could scroll through: the lines that left the screen, then the screen without its empty rows at the end.</summary>
     public string[] Everything
     {
         get
         {
-            var rows = _scrollback.Concat(Rows).ToList();
-            while (rows.Count > 0 && rows[^1].Length == 0)
+            lock (_gate)
             {
-                rows.RemoveAt(rows.Count - 1);
-            }
+                var rows = _scrollback.Concat(Rows).ToList();
+                while (rows.Count > 0 && rows[^1].Length == 0)
+                {
+                    rows.RemoveAt(rows.Count - 1);
+                }
 
-            return [.. rows];
+                return [.. rows];
+            }
         }
     }
 
     public void Write(string text)
+    {
+        lock (_gate)
+        {
+            WriteLocked(text);
+        }
+    }
+
+    private void WriteLocked(string text)
     {
         Written.Append(text);
         for (var at = 0; at < text.Length;)
@@ -284,4 +315,45 @@ internal sealed class FakeTerminal(int width = 40, int height = 12) : ITerminal
         >= '0' and <= '9' => ConsoleKey.D0 + (c - '0'),
         _ => ConsoleKey.NoName,
     };
+
+    /// <summary>Everything written, which the test reads while the live screen may still be writing.</summary>
+    internal sealed class Transcript
+    {
+        private readonly StringBuilder _text = new();
+
+        public int Length
+        {
+            get
+            {
+                lock (_text)
+                {
+                    return _text.Length;
+                }
+            }
+        }
+
+        public void Append(string text)
+        {
+            lock (_text)
+            {
+                _text.Append(text);
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_text)
+            {
+                return _text.ToString();
+            }
+        }
+
+        public string ToString(int start, int length)
+        {
+            lock (_text)
+            {
+                return _text.ToString(start, length);
+            }
+        }
+    }
 }

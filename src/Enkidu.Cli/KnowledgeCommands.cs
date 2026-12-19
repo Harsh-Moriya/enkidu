@@ -131,7 +131,7 @@ internal static class KnowledgeCommands
     };
 
     // The text comes from the command line or from a file, as typing a document in a shell is awkward.
-    private static Func<ParseResult, string?> TextOptions(Command command)
+    internal static Func<ParseResult, string?> TextOptions(Command command)
     {
         var text = new Option<string?>("--text") { Description = "The text of the document." };
         var file = new Option<string?>("--file") { Description = "A file holding the text of the document." };

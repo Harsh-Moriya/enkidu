@@ -9,16 +9,19 @@ namespace Enkidu.Cli;
 /// </summary>
 internal static class Banner
 {
-    // Each letter as rows of dots, five rows high.
+    // Each letter as rows of dots, six rows high. Two rows of dots make one row on the screen, in half blocks.
     private static readonly string[][] Letters =
     [
-        ["###", "#  ", "## ", "#  ", "###"],
-        ["#   #", "##  #", "# # #", "#  ##", "#   #"],
-        ["#  #", "# # ", "##  ", "# # ", "#  #"],
-        ["###", " # ", " # ", " # ", "###"],
-        ["### ", "#  #", "#  #", "#  #", "### "],
-        ["#  #", "#  #", "#  #", "#  #", " ## "],
+        ["####", "#   ", "### ", "#   ", "#   ", "####"],
+        ["#   #", "##  #", "# # #", "# # #", "#  ##", "#   #"],
+        ["#  #", "# # ", "##  ", "##  ", "# # ", "#  #"],
+        ["###", " # ", " # ", " # ", " # ", "###"],
+        ["###  ", "#  # ", "#   #", "#   #", "#  # ", "###  "],
+        ["#   #", "#   #", "#   #", "#   #", "#   #", " ### "],
     ];
+
+    // The sign DINGIR, a star of eight rays, drawn in the same dots so that it is as tall as the letters.
+    private static readonly string[] Sign = ["  ##  ", "# ## #", "######", "######", "# ## #", "  ##  "];
 
     private static readonly (string Name, string What)[] Commands =
     [
@@ -31,9 +34,10 @@ internal static class Banner
         ("/copy", "copy the last reply"),
     ];
 
-    private const int Dots = 28;
+    // The sign, a gap, and the letters with a dot between them.
+    private const int Dots = 31;
 
-    private const int LogoColumn = 4;
+    private const int LogoColumn = 8;
 
     private const int CommandsWidth = 38;
 
@@ -43,22 +47,17 @@ internal static class Banner
     public static IReadOnlyList<string> Render(int width, Palette palette, string version, string folder)
     {
         var inner = Math.Max(1, width - 4);
-        var name = Name(palette, scale: 2);
-        var small = Name(palette, scale: 1);
+        var name = Name(palette);
         var rows = new List<string> { Top(width, palette, version) };
         var where = Line.Of(palette, palette.Faint, TerminalText.Clean(folder));
 
-        if (inner >= LogoColumn + Dots * 2 + Separator + CommandsWidth)
+        if (inner >= LogoColumn + Dots + Separator + CommandsWidth)
         {
             Beside(rows, palette, inner, name, where);
         }
-        else if (inner >= LogoColumn + Dots + Separator + CommandsWidth)
-        {
-            Beside(rows, palette, inner, small, where);
-        }
         else if (inner >= LogoColumn + Dots)
         {
-            Stacked(rows, palette, inner, small, where);
+            Stacked(rows, palette, inner, name, where);
         }
         else
         {
@@ -69,48 +68,61 @@ internal static class Banner
         return rows;
     }
 
-    // The name in big letters, with the logo before them in the middle row.
-    private static List<Line> Name(Palette palette, int scale)
+    // The sign and the name in big letters, three rows high.
+    private static List<Line> Name(Palette palette)
     {
+        var dots = new List<string>();
+        for (var row = 0; row < 6; row++)
+        {
+            dots.Add(Sign[row].PadRight(LogoColumn));
+        }
+
+        var letters = new string[6];
+        for (var row = 0; row < 6; row++)
+        {
+            letters[row] = string.Join(' ', Letters.Select(letter => letter[row]));
+        }
+
         var rows = new List<Line>();
-        for (var row = 0; row < 5; row++)
+        for (var pair = 0; pair < 6; pair += 2)
         {
             var line = new Line(palette);
-            line.Add(row == 2 ? palette.AccentBold : default, row == 2 ? palette.Logo : "");
-            line.Pad(LogoColumn);
-            var dots = new StringBuilder();
-            for (var letter = 0; letter < Letters.Length; letter++)
-            {
-                if (letter > 0)
-                {
-                    dots.Append(' ');
-                }
-
-                dots.Append(Letters[letter][row]);
-            }
-
-            foreach (var dot in dots.ToString())
-            {
-                line.Add(dot == '#' ? palette.AccentBold : default, dot == '#' ? Repeat(palette.Pixel, scale) : new string(' ', scale));
-            }
-
+            line.Add(palette.AccentBold, Blocks(palette, dots[pair], dots[pair + 1]));
+            line.Add(palette.AccentBold, Blocks(palette, letters[pair], letters[pair + 1]));
             rows.Add(line);
         }
 
         return rows;
     }
 
+    // Two rows of dots as one row of cells: half blocks where only one of the two is set, and plain marks where the
+    // terminal shows no Unicode.
+    private static string Blocks(Palette palette, string top, string bottom)
+    {
+        var text = new StringBuilder();
+        for (var at = 0; at < Math.Max(top.Length, bottom.Length); at++)
+        {
+            var up = at < top.Length && top[at] == '#';
+            var down = at < bottom.Length && bottom[at] == '#';
+            text.Append(up || down ? (palette.Unicode ? (up && down ? '█' : up ? '▀' : '▄') : '#') : ' ');
+        }
+
+        return text.ToString();
+    }
+
     // The name on the left and the commands on the right, divided by a line.
     private static void Beside(List<string> rows, Palette palette, int inner, List<Line> name, Line where)
     {
-        var left = new List<Line> { new(palette) };
-        left.AddRange(name);
-        left.Add(new Line(palette));
-        left.Add(where.Prefixed(LogoColumn));
         var right = new List<Line> { Heading(palette) };
         right.AddRange(Entries(palette));
         right.Add(new Line(palette));
         right.AddRange(KeyLines(palette));
+        // The name sits in the middle of the height of the commands.
+        var left = new List<Line>();
+        left.AddRange(Enumerable.Range(0, (right.Count - (name.Count + 2)) / 2).Select(_ => new Line(palette)));
+        left.AddRange(name);
+        left.Add(new Line(palette));
+        left.Add(where.Prefixed(LogoColumn));
         var leftWidth = inner - Separator - CommandsWidth;
         var rightWidth = CommandsWidth;
         for (var row = 0; row < Math.Max(left.Count, right.Count); row++)
@@ -124,6 +136,7 @@ internal static class Banner
     // The name above, and the commands under it in one or two columns.
     private static void Stacked(List<string> rows, Palette palette, int inner, List<Line> name, Line where)
     {
+        rows.Add(Frame(palette, new Line(palette).Fitted(inner)));
         rows.AddRange(name.Select(line => Frame(palette, line.Fitted(inner))));
         rows.Add(Frame(palette, where.Prefixed(LogoColumn).Fitted(inner)));
         rows.Add(palette.Apply(palette.Faint, palette.TeeLeft + Repeat(palette.Rule, inner + 2) + palette.TeeRight));

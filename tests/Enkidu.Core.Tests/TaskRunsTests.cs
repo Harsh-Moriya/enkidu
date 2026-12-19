@@ -209,6 +209,28 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Only_the_chat_of_a_going_run_of_the_learning_review_is_the_review()
+    {
+        _model.Close();
+        var review = Write("learning-review", "Look back", "HOLD");
+        var plain = Write("plain", "Plain", "HOLD");
+        _runs.Run(_runs.Find("learning-review"));
+        _runs.Run(_runs.Find("plain"));
+        await _model.EnteredAsync(2);
+        var reviewChat = _states.Runs(review, 1)[0].ConversationId!.Value;
+        var plainChat = _states.Runs(plain, 1)[0].ConversationId!.Value;
+
+        var going = (_runs.InReview(reviewChat), _runs.InReview(plainChat));
+        _model.Open();
+        await EndedAsync(review);
+        await EndedAsync(plain);
+
+        Assert.Equal((true, false), going);
+        Assert.False(_runs.InReview(reviewChat));
+        Assert.False(_runs.InReview(Guid.CreateVersion7()));
+    }
+
+    [Fact]
     public async Task A_run_is_not_started_when_the_day_has_spent_exactly_its_limit()
     {
         SpendAsAnotherRun(DailyCap);

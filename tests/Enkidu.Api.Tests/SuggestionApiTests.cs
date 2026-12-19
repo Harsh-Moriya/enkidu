@@ -113,4 +113,40 @@ public sealed class SuggestionApiTests : IAsyncLifetime
         Assert.Contains(lines, line => line.Contains("Prefers"));
         Assert.Contains(lines, line => line.StartsWith("Why: Said so twice."));
     }
+
+    [Fact]
+    public async Task The_review_is_made_as_a_held_weekly_task_for_the_chats_in_no_space_and_once_only()
+    {
+        using var service = Service();
+
+        var made = await service.CreateLearningReviewAsync(Cancellation);
+        var again = await Assert.ThrowsAsync<ServiceException>(() => service.CreateLearningReviewAsync(Cancellation));
+        using var anonymous = new HttpClient { BaseAddress = _host.Service.Address };
+        using var refused = await anonymous.PostAsync(ApiV1.LearningReview, content: null, Cancellation);
+
+        var task = Assert.Single((await _host.Client.GetFromJsonAsync<TaskList>(ApiV1.Tasks, Cancellation))!.Items);
+        Assert.StartsWith("Created the task learning-review", made);
+        Assert.Contains("There is already a task at tasks/learning-review.md", again.Message);
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        Assert.Equal(("learning-review", TaskStatuses.Held, TaskKinds.Recurring, "0 8 * * 1", "skip", 2d, null), (task.Name, task.Status, task.Kind, task.Cron, task.CatchUp, task.CapUsd, task.Space));
+        Assert.Contains("read_chats", task.Prompt);
+        Assert.Contains("that are in no space", task.Prompt);
+    }
+
+    [Fact]
+    public async Task The_review_of_a_space_is_a_task_of_that_space_and_an_unknown_space_is_refused()
+    {
+        var space = Guid.NewGuid();
+        Directory.CreateDirectory(Path.Combine(_host.Paths.SpacesDirectory, "hunt"));
+        File.WriteAllText(Path.Combine(_host.Paths.SpacesDirectory, "hunt", "SPACE.md"), $"---\nid: {space}\nname: hunt\ndescription: Job hunt.\n---\n");
+
+        using var created = await _host.Client.PostAsync($"{ApiV1.LearningReview}?spaceId={space}", content: null, Cancellation);
+        using var unknown = await _host.Client.PostAsync($"{ApiV1.LearningReview}?spaceId={Guid.NewGuid()}", content: null, Cancellation);
+
+        var task = Assert.Single((await _host.Client.GetFromJsonAsync<TaskList>(ApiV1.Tasks, Cancellation))!.Items);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        Assert.Equal(("hunt:learning-review", "hunt", TaskStatuses.Held), (task.Name, task.Space, task.Status));
+        Assert.Contains("of the space hunt", task.Prompt);
+    }
 }

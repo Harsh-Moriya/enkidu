@@ -34,7 +34,32 @@ internal static class SuggestionCommands
         suggestions.Subcommands.Add(Approve(installation, openOutput));
         suggestions.Subcommands.Add(Edit(installation, openOutput));
         suggestions.Subcommands.Add(Reject(installation, openOutput));
+        suggestions.Subcommands.Add(Review(installation, openOutput));
         return suggestions;
+    }
+
+    private static Command Review(Installation installation, Func<TextWriter> openOutput)
+    {
+        var space = KnowledgeCommands.SpaceOption();
+        space.Description = "Review the chats of this space: a name from \"enkidu spaces\". Without it, the chats that are in no space.";
+        var review = new Command(
+            "review", "Make the weekly task that looks back over your chats for corrections and work that came again, and suggests from them. It is held until you release it.")
+        {
+            space,
+        };
+        review.SetAction(async (result, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var said = await service.CreateLearningReviewAsync(CancellationToken.None, await KnowledgeCommands.SpaceIdAsync(service, result.GetValue(space)));
+            var output = openOutput();
+            foreach (var line in said.Split('\n'))
+            {
+                await output.WriteLineAsync(TerminalText.Clean(line));
+            }
+
+            return 0;
+        });
+        return review;
     }
 
     private static Command Approve(Installation installation, Func<TextWriter> openOutput)

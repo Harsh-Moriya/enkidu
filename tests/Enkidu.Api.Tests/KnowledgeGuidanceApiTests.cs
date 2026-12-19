@@ -85,6 +85,31 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         Assert.DoesNotContain("# Learning", prompt);
     }
 
+    [Fact]
+    public async Task A_released_review_has_the_four_tools_of_a_review_and_a_prompt_that_says_what_waits()
+    {
+        WaitingSuggestion("Likes tea");
+        using var made = await _host.Client.PostAsync(ApiV1.LearningReview, content: null, Cancellation);
+        using var started = await _host.Client.PostAsync(ApiV1.RunTask("learning-review"), content: null, Cancellation);
+        await RunEndedAsync("learning-review");
+
+        var request = _model.Requests.First();
+        Assert.Equal(["load_skill", "read_chats", "read_knowledge", "suggest"], request.Tools.Select(tool => tool.Name).Order());
+        Assert.Contains("# Learning\n\nNothing you suggest changes anything until the user approves it.", request.SystemPrompt);
+        Assert.DoesNotContain("Suggest one when the user corrected", request.SystemPrompt);
+        Assert.Contains("\n- Likes tea\n", request.SystemPrompt);
+    }
+
+    private void WaitingSuggestion(string subject)
+    {
+        using var database = new Database(_host.Paths.DatabaseFile);
+        var changes = new ChangeLog(_host.Paths, database, TimeProvider.System);
+        var suggestions = new Suggestions(
+            database, _host.Paths, changes, new TeamEditor(_host.Paths, ["read_file"], TimeProvider.System, changes),
+            new KnowledgeEditor(_host.Paths, TimeProvider.System, changes), TimeProvider.System);
+        suggestions.Add(new("memory", "add", "user", Text: $"{subject}."), subject, "Said so.", null, default);
+    }
+
     private async Task RunEndedAsync(string name)
     {
         for (var attempt = 0; attempt < 600; attempt++)

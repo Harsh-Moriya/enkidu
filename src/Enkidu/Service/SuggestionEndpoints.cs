@@ -1,5 +1,8 @@
 using Enkidu.Contracts;
+using Enkidu.Core;
 using Enkidu.Core.Learning;
+using Enkidu.Core.Spaces;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,8 +11,18 @@ namespace Enkidu.Service;
 
 internal static class SuggestionEndpoints
 {
-    public static void MapSuggestions(this WebApplication app, Suggestions suggestions)
+    public static void MapSuggestions(this WebApplication app, Suggestions suggestions, EnkiduPaths paths, TaskEditor tasks)
     {
+        app.MapPost(ApiV1.LearningReview, IResult (Guid? spaceId) =>
+        {
+            var space = SpaceLibrary.Find(paths, spaceId);
+            return spaceId is not null && space is null
+                ? ApiProblems.UnknownSpace()
+                : TeamEndpoints.Result(
+                    () => tasks.Make(editor => editor.Create(LearningReview.NameIn(space?.Name), LearningReview.Change(space?.Name))),
+                    StatusCodes.Status201Created);
+        });
+
         app.MapGet(ApiV1.Suggestions, IResult (string? status, Guid? spaceId) =>
             status is not null && !SuggestionStatuses.All.Contains(status)
                 ? ApiProblems.Result(

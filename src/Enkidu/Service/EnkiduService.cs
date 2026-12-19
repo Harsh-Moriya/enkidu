@@ -134,7 +134,9 @@ public sealed class EnkiduService : IAsyncDisposable
             var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, TimeProvider.System);
             tools.Add(ManageTool.Create(editor, taskEditor));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
-            tools.Add(SuggestTool.Create(suggestions, paths));
+            var chatReader = new ChatReader(database, paths, TimeProvider.System);
+            tools.Add(SuggestTool.Create(suggestions, paths, chatReader));
+            tools.Add(ReadChatsTool.Create(chatReader));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
             var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
@@ -219,7 +221,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 (folder, scope) => SystemPrompt.Build(
                     paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
                     UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope)), scope.Interactive,
-                    scope.Interactive ? suggestions.Remembered(scope.Space?.Id) : null),
+                    scope.Interactive || scope.Review ? suggestions.Remembered(scope.Space?.Id) : null, scope.Review),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),
@@ -240,7 +242,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 },
                 scope => SandboxRule.For(sandbox.Settings, scope),
                 (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId),
-                conversationId => taskRuns?.InRun(conversationId) == true);
+                conversationId => taskRuns?.InRun(conversationId) == true,
+                conversationId => taskRuns?.InReview(conversationId) == true);
             turns = new TurnRunner(
                 conversations,
                 agent,
@@ -596,7 +599,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
         app.MapChanges(changes);
-        app.MapSuggestions(suggestions);
+        app.MapSuggestions(suggestions, paths, taskEditor);
         app.MapFiles(files);
         app.MapBackup(paths, database, TimeProvider.System);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);

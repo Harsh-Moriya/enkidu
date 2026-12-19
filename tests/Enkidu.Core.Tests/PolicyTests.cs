@@ -20,6 +20,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("delegate", ToolRule.Allow)]
     [InlineData("use_server", ToolRule.Allow)]
     [InlineData("suggest", ToolRule.Allow)]
+    [InlineData("read_chats", ToolRule.Allow)]
     [InlineData("github__create_issue", ToolRule.Ask)]
     [InlineData("memory", ToolRule.Ask)]
     [InlineData("knowledge", ToolRule.Ask)]
@@ -39,6 +40,16 @@ public sealed class PolicyTests : IDisposable
         File.WriteAllText(_home.Paths.PolicyFile, content);
 
         Assert.Equal(expected, Policy.RuleFor(_home.Paths, "suggest").Rule);
+    }
+
+    [Theory]
+    [InlineData("tools:\n  shell: ask\n", ToolRule.Allow)]
+    [InlineData("tools:\n  read_chats: deny\n", ToolRule.Deny)]
+    public void A_policy_file_from_before_reviews_lets_a_review_read_chats_unless_the_file_says_otherwise(string content, ToolRule expected)
+    {
+        File.WriteAllText(_home.Paths.PolicyFile, content);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "read_chats").Rule);
     }
 
     [Fact]

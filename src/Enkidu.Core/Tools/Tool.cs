@@ -49,6 +49,7 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// <param name="Knowledge">The top-level knowledge folders and documents the agent may read; null for all.</param>
 /// <param name="ConversationId">The chat the turn belongs to; what a file written is credited to. Null outside a chat.</param>
 /// <param name="Suggested">Tells the chat that a suggestion was made, with its id and subject; null where nobody reads it.</param>
+/// <param name="Review">Whether the turn is a run of the weekly learning review, which reads chats and suggests from them.</param>
 public sealed record ToolContext(
     string? WorkingDirectory,
     bool AcceptsImages = false,
@@ -63,7 +64,8 @@ public sealed record ToolContext(
     SandboxRule? Sandbox = null,
     IReadOnlyList<string>? Knowledge = null,
     Guid? ConversationId = null,
-    Action<Guid, string>? Suggested = null);
+    Action<Guid, string>? Suggested = null,
+    bool Review = false);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

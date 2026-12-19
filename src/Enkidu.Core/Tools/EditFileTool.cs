@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 
@@ -26,10 +27,10 @@ public static class EditFileTool
             }
             """));
 
-    public static Tool Create(Sandbox sandbox, EnkiduPaths paths, FileCatalog? files = null) => new(
+    public static Tool Create(Sandbox sandbox, EnkiduPaths paths, FileCatalog? files = null, ChangeLog? changes = null) => new(
         Definition,
         (arguments, context) => Examine(arguments, context, paths, sandbox),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, files, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, files, changes, cancellationToken));
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
@@ -38,11 +39,13 @@ public static class EditFileTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, FileCatalog? files, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, FileCatalog? files, ChangeLog? changes,
+        CancellationToken cancellationToken)
     {
         // Worked out again from the file as it is now, as it may have changed since the user was asked.
         var edit = Plan(arguments, context, paths, sandbox);
         await FileChange.WriteAsync(edit.Target, edit.After, edit.Encoding, cancellationToken);
+        changes?.Record(edit.Target, edit.Before, edit.After, new ChangeOrigin(context.ConversationId));
         if (context.ConversationId is { } chat)
         {
             files?.Record(edit.Target, chat);

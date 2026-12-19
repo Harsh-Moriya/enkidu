@@ -49,6 +49,74 @@ public sealed class ChangeLog(EnkiduPaths paths, Database database, TimeProvider
         }
     }
 
+    /// <summary>
+    /// Records a change to a file that a tool has already written, when the file is one of what the log keeps; a file of
+    /// anywhere else, or one that holds policy, is left out.
+    /// </summary>
+    /// <param name="target">The file, as written.</param>
+    /// <param name="before">What it held; null when it was made.</param>
+    /// <param name="after">What it holds now.</param>
+    public void Record(string target, string? before, string after, ChangeOrigin origin)
+    {
+        var relative = Relative(target);
+        if (relative is null || Classify(relative) is not var (kind, space))
+        {
+            return;
+        }
+
+        lock (Changing)
+        {
+            using var connection = database.Open();
+            using var transaction = connection.BeginTransaction();
+            Insert(
+                connection, transaction,
+                new HomeChange(
+                    kind, SpaceIdOf(space), $"{(before is null ? "Made" : "Changed")} {relative}", "",
+                    new ChangeDetail([], [new FileEdit(relative, before, after)])),
+                origin, undoes: null);
+            transaction.Commit();
+        }
+    }
+
+    // The kind of what a file is, and the space it belongs to; null for what the log does not keep. Policy decides what an
+    // agent may do, so it is never among them.
+    private static (string Kind, string? Space)? Classify(string relative)
+    {
+        var parts = relative.Split('/');
+        if (parts[^1] is "policy.yaml")
+        {
+            return null;
+        }
+
+        string? space = null;
+        if (parts is ["spaces", var name, ..])
+        {
+            (space, parts) = (name, parts[2..]);
+        }
+
+        return parts switch
+        {
+            ["USER.md"] when space is null => (ChangeKinds.Memory, null),
+            ["MEMORY.md"] when space is not null => (ChangeKinds.Memory, space),
+            ["SPACE.md"] when space is not null => (ChangeKinds.Space, space),
+            ["agents", _, "MEMORY.md"] => (ChangeKinds.Memory, space),
+            ["agents", _, _, ..] => (ChangeKinds.Agent, space),
+            ["skills", _, ..] => (ChangeKinds.Skill, space),
+            ["knowledge", _, ..] => (ChangeKinds.Knowledge, space),
+            _ => null,
+        };
+    }
+
+    // Where a file is in the home folder, as a record names it; null for one that is not in it.
+    private string? Relative(string target)
+    {
+        var home = Path.TrimEndingDirectorySeparator(Path.GetFullPath(paths.Home));
+        var full = Path.GetFullPath(target);
+        return full.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? full[(home.Length + 1)..].Replace(Path.DirectorySeparatorChar, '/')
+            : null;
+    }
+
     /// <summary>The changes, newest first.</summary>
     /// <param name="kind">One of <see cref="ChangeKinds"/>; null for every kind.</param>
     /// <param name="spaceId">Only the changes to this space's files; null for all.</param>

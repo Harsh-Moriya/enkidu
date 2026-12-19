@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 
@@ -24,10 +25,10 @@ public static class WriteFileTool
             }
             """));
 
-    public static Tool Create(Sandbox sandbox, EnkiduPaths paths, FileCatalog? files = null) => new(
+    public static Tool Create(Sandbox sandbox, EnkiduPaths paths, FileCatalog? files = null, ChangeLog? changes = null) => new(
         Definition,
         (arguments, context) => Examine(arguments, context, paths, sandbox),
-        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, files, cancellationToken));
+        (arguments, context, cancellationToken) => RunAsync(arguments, context, paths, sandbox, files, changes, cancellationToken));
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
@@ -46,15 +47,23 @@ public static class WriteFileTool
     }
 
     private static async Task<ToolOutput> RunAsync(
-        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, FileCatalog? files, CancellationToken cancellationToken)
+        JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox, FileCatalog? files, ChangeLog? changes,
+        CancellationToken cancellationToken)
     {
         var (file, content) = Read(arguments, context);
         // What is written is where the links were followed to, so that it is what was examined.
         var target = FileChange.Reach(file, context, paths, sandbox).Target;
         // A file that is replaced keeps the way it is encoded.
         var existed = File.Exists(target);
-        var encoding = existed ? FileChange.Read(target, file, strict: false).Encoding : new UTF8Encoding(false);
+        string? before = null;
+        Encoding encoding = new UTF8Encoding(false);
+        if (existed)
+        {
+            (before, encoding) = FileChange.Read(target, file, strict: false);
+        }
+
         await FileChange.WriteAsync(target, content, encoding, cancellationToken);
+        changes?.Record(target, before, content, new ChangeOrigin(context.ConversationId));
         if (context.ConversationId is { } chat)
         {
             files?.Record(target, chat);

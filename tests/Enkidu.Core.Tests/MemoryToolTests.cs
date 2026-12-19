@@ -7,7 +7,7 @@ namespace Enkidu.Core.Tests;
 
 public sealed class MemoryToolTests : IDisposable
 {
-    private readonly TemporaryHome _home = new();
+    private readonly TemporaryStore _home = new();
     private readonly List<ToolIntent> _asked = [];
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
@@ -211,7 +211,8 @@ public sealed class MemoryToolTests : IDisposable
             Cancellation);
 
         Assert.True(result.Failed);
-        Assert.False(File.Exists(_home.Paths.UserFile));
+        Assert.DoesNotContain("- x", File.Exists(_home.Paths.UserFile) ? File.ReadAllText(_home.Paths.UserFile) : "");
+        Assert.Empty(_home.Changes.List(null, null, 10));
     }
 
     [Fact]
@@ -241,7 +242,7 @@ public sealed class MemoryToolTests : IDisposable
     }
 
     private ToolRegistry Registry() =>
-        new([MemoryTool.Create(_home.Paths)], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
+        new([MemoryTool.Create(_home.Paths, _home.Changes)], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
 
     private Task<ToolResult> RunAsync(string arguments, string? agent = null) =>
         RunInAsync(arguments, new ToolContext(null, Agent: agent));

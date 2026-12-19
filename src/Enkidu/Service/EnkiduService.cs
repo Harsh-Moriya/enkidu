@@ -110,22 +110,22 @@ public sealed class EnkiduService : IAsyncDisposable
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
                 conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root));
+            var changes = new ChangeLog(paths, database, TimeProvider.System);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
             List<Tool> tools =
             [
                 ReadFileTool.Create(sandbox, paths.ToolOutputDirectory, paths.ConfigDirectory, paths.SkillsDirectoryOf),
-                WriteFileTool.Create(sandbox, paths, files),
-                EditFileTool.Create(sandbox, paths, files),
+                WriteFileTool.Create(sandbox, paths, files, changes),
+                EditFileTool.Create(sandbox, paths, files, changes),
                 ShellTool.Create(secrets, sandbox),
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
-                MemoryTool.Create(paths),
+                MemoryTool.Create(paths, changes),
                 ReadKnowledgeTool.Create(paths),
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
             var knownTools = new KnownTools(paths, toolNames);
-            var changes = new ChangeLog(paths, database, TimeProvider.System);
             var editor = new TeamEditor(paths, knownTools, TimeProvider.System, changes);
             var taskStates = new TaskStore(database, TimeProvider.System);
             var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);

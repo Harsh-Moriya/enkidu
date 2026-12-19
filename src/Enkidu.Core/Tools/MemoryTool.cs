@@ -1,6 +1,7 @@
-using System.Text;
 using System.Text.Json;
 using Enkidu.Core.Agents;
+using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
@@ -16,9 +17,6 @@ public static class MemoryTool
     private const string Bullet = "- ";
 
     private const int MostLinesListed = 5;
-
-    // Two chats may change the same file at once, and each reads it whole before writing it back.
-    private static readonly Lock Writing = new();
 
     private static readonly ToolDefinition Definition = new(
         Name,
@@ -43,33 +41,28 @@ public static class MemoryTool
             }
             """));
 
-    public static Tool Create(EnkiduPaths paths) => new(
+    public static Tool Create(EnkiduPaths paths, ChangeLog log) => new(
         Definition,
         (arguments, context) =>
         {
-            var change = Plan(arguments, context, paths);
+            var change = Plan(arguments, context, paths, log);
             // What is remembered goes into every later prompt, so the user is shown all of it.
             return new ToolIntent($"{change.Verb} {change.Whose}:\n{Diff.Whole(change.Before, change.After)}");
         },
         (arguments, context, _) =>
         {
-            lock (Writing)
-            {
-                var change = Plan(arguments, context, paths);
-                Directory.CreateDirectory(Path.GetDirectoryName(change.File)!);
-                File.WriteAllText(change.File, change.After.Replace("\n", change.LineEnding), new UTF8Encoding(false));
-                return Task.FromResult<ToolOutput>(
-                    $"{change.Done} {change.Whose}. It holds {change.After.Length} of the {LargestFile} characters it may.");
-            }
+            // Planned again, in the log's lock, from the file as it is then: two chats may change the same file at once.
+            var done = log.Make(() => Plan(arguments, context, paths, log).Recorded(paths), new ChangeOrigin(context.ConversationId));
+            return Task.FromResult<ToolOutput>(done);
         });
 
     /// <summary>What the call would make of the file, worked out from the file as it is now.</summary>
-    private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths)
+    private static Change Plan(JsonElement arguments, ToolContext context, EnkiduPaths paths, ChangeLog log)
     {
         var action = ToolArguments.Text(arguments, "action", "add, replace or remove");
-        var (file, whose) = ToolArguments.Text(arguments, "target", "user, agent or space") switch
+        var (file, whose, space) = ToolArguments.Text(arguments, "target", "user, agent or space") switch
         {
-            "user" => (paths.UserFile, "what is known about the user, in USER.md"),
+            "user" => (paths.UserFile, "what is known about the user, in USER.md", null),
             "agent" => AgentFile(context, paths),
             "space" => SpaceFile(context, paths),
             _ => throw new ToolException("target must be user, agent or space."),
@@ -86,6 +79,7 @@ public static class MemoryTool
 
         string verb;
         string done;
+        LineEdit edit;
         switch (action)
         {
             case "add":
@@ -96,16 +90,18 @@ public static class MemoryTool
                 }
 
                 lines.Add(added);
-                (verb, done) = ("Add to", "Added to");
+                (verb, done, edit) = ("Add to", "Added to", new LineEdit("", null, added));
                 break;
             case "replace":
                 var replacement = Bullet + Line(arguments, "text", "the line to put in place of the old one");
-                lines[Found(lines, arguments)] = replacement;
-                (verb, done) = ("Change", "Changed");
+                var replaced = Found(lines, arguments);
+                (verb, done, edit) = ("Change", "Changed", new LineEdit("", lines[replaced], replacement));
+                lines[replaced] = replacement;
                 break;
             case "remove":
-                lines.RemoveAt(Found(lines, arguments));
-                (verb, done) = ("Remove from", "Removed from");
+                var removed = Found(lines, arguments);
+                (verb, done, edit) = ("Remove from", "Removed from", new LineEdit("", lines[removed], null));
+                lines.RemoveAt(removed);
                 break;
             default:
                 throw new ToolException("action must be add, replace or remove.");
@@ -119,20 +115,20 @@ public static class MemoryTool
                 + "Replace or remove older lines first, then add this one.");
         }
 
-        return new Change(file, whose, verb, done, before, after, lineEnding);
+        return new Change(file, whose, verb, done, before, after, lineEnding, File.Exists(file) ? raw : null, log.SpaceIdOf(space), edit);
     }
 
     /// <summary>The agent's file; an agent that is not named is the lead agent.</summary>
-    private static (string File, string Whose) AgentFile(ToolContext context, EnkiduPaths paths)
+    private static (string File, string Whose, string? Space) AgentFile(ToolContext context, EnkiduPaths paths)
     {
         var agent = context.Agent ?? AgentDefinition.OrchestratorName;
         var folder = context.AgentSpace is null ? $"agents/{agent}" : $"spaces/{context.AgentSpace}/agents/{agent}";
-        return (paths.AgentMemoryFile(agent, context.AgentSpace), $"the memory of the agent {agent}, in {folder}/MEMORY.md");
+        return (paths.AgentMemoryFile(agent, context.AgentSpace), $"the memory of the agent {agent}, in {folder}/MEMORY.md", context.AgentSpace);
     }
 
-    private static (string File, string Whose) SpaceFile(ToolContext context, EnkiduPaths paths) =>
+    private static (string File, string Whose, string? Space) SpaceFile(ToolContext context, EnkiduPaths paths) =>
         context.Space is { } space
-            ? (paths.SpaceMemoryFile(space), $"the memory of the space {space}, in spaces/{space}/MEMORY.md")
+            ? (paths.SpaceMemoryFile(space), $"the memory of the space {space}, in spaces/{space}/MEMORY.md", space)
             : throw new ToolException("This conversation is in no space. Use target user or agent.");
 
     private static string Line(JsonElement arguments, string name, string purpose)
@@ -174,5 +170,20 @@ public static class MemoryTool
         throw new ToolException($"{holding} \"{match}\". Give part of exactly one line.{list}");
     }
 
-    private sealed record Change(string File, string Whose, string Verb, string Done, string Before, string After, string LineEnding);
+    /// <param name="Before">The file with its line breaks as \n.</param>
+    /// <param name="Raw">The file as it was written; null when it was not there.</param>
+    /// <param name="Edit">The one line this takes out, puts in or swaps, with no path yet.</param>
+    private sealed record Change(
+        string File, string Whose, string Verb, string Done, string Before, string After, string LineEnding, string? Raw, Guid? SpaceId, LineEdit Edit)
+    {
+        /// <summary>The change to make, with the file as it will be written: its own line breaks, which are kept.</summary>
+        public HomeChange Recorded(EnkiduPaths paths)
+        {
+            var path = Path.GetRelativePath(paths.Home, File).Replace('\\', '/');
+            var written = After.Replace("\n", LineEnding);
+            return new HomeChange(
+                ChangeKinds.Memory, SpaceId, $"{Verb} {Whose}", $"{Done} {Whose}. It holds {After.Length} of the {LargestFile} characters it may.",
+                new ChangeDetail([], [new FileEdit(path, Raw, written)], Lines: [Edit with { Path = path }]));
+        }
+    }
 }

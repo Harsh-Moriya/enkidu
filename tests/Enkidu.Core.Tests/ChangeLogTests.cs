@@ -4,6 +4,7 @@ using Enkidu.Contracts;
 using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Knowledge;
+using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
@@ -243,6 +244,132 @@ public sealed class ChangeLogTests : IDisposable
         Assert.Contains("+ description: Work history.", added.Diff);
         Assert.Null(_store.Changes.Find(Guid.NewGuid()));
     }
+
+    [Fact]
+    public async Task A_memory_line_added_replaced_and_removed_is_recorded_as_the_line_and_as_the_whole_file()
+    {
+        var memory = MemoryTool.Create(_store.Paths, _store.Changes);
+        var context = new ToolContext(null);
+
+        await memory.RunAsync(JsonElement.Parse("""{"target":"user","action":"add","text":"Likes tea"}"""), context, Cancellation);
+        await memory.RunAsync(JsonElement.Parse("""{"target":"user","action":"replace","match":"tea","text":"Likes coffee"}"""), context, Cancellation);
+        await memory.RunAsync(JsonElement.Parse("""{"target":"user","action":"remove","match":"coffee"}"""), context, Cancellation);
+
+        var rows = Rows();
+        Assert.All(rows, row => Assert.Equal((ChangeKinds.Memory, null), (row.Kind, row.SpaceId)));
+        Assert.Equal(
+            [new LineEdit("USER.md", null, "- Likes tea"), new LineEdit("USER.md", "- Likes tea", "- Likes coffee"), new LineEdit("USER.md", "- Likes coffee", null)],
+            rows.Select(row => Assert.Single(row.Detail.Lines!)));
+        Assert.Equal("Add to what is known about the user, in USER.md", rows[0].Summary);
+        var replaced = Assert.Single(rows[1].Detail.Files);
+        Assert.Equal("USER.md", replaced.Path);
+        Assert.EndsWith("- Likes tea\n", replaced.Before);
+        Assert.EndsWith("- Likes coffee\n", replaced.After);
+        Assert.DoesNotContain("tea", replaced.After);
+    }
+
+    [Fact]
+    public async Task A_memory_file_keeps_its_line_breaks_and_a_space_memory_is_recorded_for_the_space()
+    {
+        _team.Make(editor => editor.Create(TeamKind.Space, "work", new(Description: "Work.")));
+        var space = SpaceLibrary.Scan(_store.Paths).Spaces.Single().Id;
+        File.WriteAllText(_store.Paths.SpaceMemoryFile("work"), "- One\r\n");
+
+        await MemoryTool.Create(_store.Paths, _store.Changes).RunAsync(
+            JsonElement.Parse("""{"target":"space","action":"add","text":"Two"}"""), new ToolContext(null, Space: "work"), Cancellation);
+
+        var row = Rows()[^1];
+        Assert.Equal((ChangeKinds.Memory, space), (row.Kind, row.SpaceId));
+        var file = Assert.Single(row.Detail.Files);
+        Assert.Equal(("spaces/work/MEMORY.md", "- One\r\n", "- One\r\n- Two\r\n"), (file.Path, file.Before, file.After));
+        Assert.Equal("- One\r\n- Two\r\n", File.ReadAllText(_store.Paths.SpaceMemoryFile("work")));
+    }
+
+    [Fact]
+    public async Task A_memory_call_that_is_refused_leaves_no_row()
+    {
+        var result = await Assert.ThrowsAsync<ToolException>(async () => await MemoryTool.Create(_store.Paths, _store.Changes).RunAsync(
+            JsonElement.Parse("""{"target":"user","action":"remove","match":"nothing like this"}"""), new ToolContext(null), Cancellation));
+
+        Assert.Contains("nothing like this", result.Message);
+        Assert.Empty(Rows());
+    }
+
+    [Theory]
+    [InlineData("knowledge/notes.md", ChangeKinds.Knowledge)]
+    [InlineData("skills/tidy/SKILL.md", ChangeKinds.Skill)]
+    [InlineData("agents/writer/AGENT.md", ChangeKinds.Agent)]
+    [InlineData("agents/writer/MEMORY.md", ChangeKinds.Memory)]
+    [InlineData("spaces/work/agents/writer/AGENT.md", ChangeKinds.Agent)]
+    [InlineData("spaces/work/SPACE.md", ChangeKinds.Space)]
+    [InlineData("spaces/work/skills/tidy/SKILL.md", ChangeKinds.Skill)]
+    [InlineData("USER.md", ChangeKinds.Memory)]
+    public async Task A_file_written_or_edited_among_the_five_kinds_is_recorded_with_what_it_held(string path, string kind)
+    {
+        var tools = Files();
+        var file = Path.Combine(_store.Paths.Home, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.Delete(file);
+
+        await tools.Write.RunAsync(Json(new { path = file, content = "one\n" }), new ToolContext(null), Cancellation);
+        await tools.Edit.RunAsync(Json(new { path = file, old_text = "one", new_text = "two" }), new ToolContext(null), Cancellation);
+
+        var rows = Rows();
+        Assert.Equal([(kind, $"Made {path}"), (kind, $"Changed {path}")], rows.Select(row => (row.Kind, row.Summary)));
+        Assert.Equal([new FileEdit(path, null, "one\n")], rows[0].Detail.Files);
+        Assert.Equal([new FileEdit(path, "one\n", "two\n")], rows[1].Detail.Files);
+    }
+
+    [Theory]
+    [InlineData("policies/default.yaml")]
+    [InlineData("spaces/work/policy.yaml")]
+    [InlineData("agents/writer/policy.yaml")]
+    [InlineData("config.yaml")]
+    [InlineData("mcp.yaml")]
+    [InlineData("tools/mine/TOOL.md")]
+    [InlineData("tasks/daily.md")]
+    [InlineData("files/report.md")]
+    [InlineData("spaces/work/tools/mine/TOOL.md")]
+    public async Task A_file_the_log_does_not_keep_is_written_without_a_row(string path)
+    {
+        var file = Path.Combine(_store.Paths.Home, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+
+        await Files().Write.RunAsync(Json(new { path = file, content = "one\n" }), new ToolContext(null), Cancellation);
+
+        Assert.Equal("one\n", File.ReadAllText(file));
+        Assert.Empty(Rows());
+    }
+
+    [Fact]
+    public async Task A_file_in_a_working_folder_is_written_without_a_row_and_a_chat_is_named_for_one_that_has_a_row()
+    {
+        var folder = Directory.CreateTempSubdirectory("enkidu-work-").FullName;
+        try
+        {
+            var chat = _store.Conversations.Create(spaceId: null);
+            var tools = Files();
+
+            await tools.Write.RunAsync(Json(new { path = Path.Combine(folder, "notes.md"), content = "text\n" }), new ToolContext(folder, ConversationId: chat.Id), Cancellation);
+            Assert.Empty(Rows());
+
+            await tools.Write.RunAsync(
+                Json(new { path = Path.Combine(_store.Paths.KnowledgeDirectory, "n.md"), content = "text\n" }), new ToolContext(folder, ConversationId: chat.Id), Cancellation);
+            Assert.Equal(chat.Id, Assert.Single(_store.Changes.List(null, null, 10)).ConversationId);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    private (Tool Write, Tool Edit) Files()
+    {
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [], []);
+        return (WriteFileTool.Create(sandbox, _store.Paths, changes: _store.Changes), EditFileTool.Create(sandbox, _store.Paths, changes: _store.Changes));
+    }
+
+    private static JsonElement Json(object value) => JsonSerializer.SerializeToElement(value);
 
     private List<Stored> Rows()
     {

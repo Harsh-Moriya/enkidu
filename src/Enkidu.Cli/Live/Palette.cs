@@ -128,9 +128,6 @@ internal sealed class Palette(ColorDepth depth, bool unicode, bool light = false
 
     public string TeeRight => unicode ? "┤" : "+";
 
-    /// <summary>One dot of the big letters.</summary>
-    public string Pixel => unicode ? "█" : "#";
-
     public string[] Spinner => unicode ? ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] : ["|", "/", "-", "\\"];
 
     /// <summary>The Sumerian sign DINGIR, for the banner; a plain diamond where the terminal may lack a font for it.</summary>

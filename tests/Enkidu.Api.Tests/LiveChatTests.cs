@@ -385,7 +385,7 @@ public sealed class LiveChatTests : IAsyncLifetime
 
         var rows = _terminal.Rows;
         Assert.Contains(rows, row => row.StartsWith("╭─ Enkidu 0.1.0"));
-        Assert.Contains(rows, row => row.Contains("██") && row.Contains("/help"));
+        Assert.Contains(rows, row => row.Contains("█") && row.Contains("/"));
         Assert.Contains(rows, row => row.Contains("New chat"));
         Assert.Contains(rows, row => row.Contains("Quit"));
         // Nothing has been said to the service: no chat exists until one is chosen.

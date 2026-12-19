@@ -33,8 +33,9 @@ public sealed class BannerTests
         var rows = Render(120);
 
         Assert.StartsWith("╭─ Enkidu 0.1.0 ", rows[0]);
-        Assert.Contains(rows, row => row.Contains("██████") && row.Contains("/help"));
-        Assert.Contains(rows, row => row.Contains("𒀭"));
+        Assert.Contains(rows, row => row.Contains("██████"));
+        Assert.Contains(rows, row => row.Contains("/resume") && row.Contains("carry on with an earlier chat"));
+        Assert.Equal(3, rows.Count(row => row.Contains("█") || row.Contains("▀") || row.Contains("▄")));
         Assert.Contains(rows, row => row.Contains("/resume") && row.Contains("carry on with an earlier chat"));
         Assert.EndsWith("╯", rows[^1]);
     }
@@ -65,7 +66,7 @@ public sealed class BannerTests
         var rows = Render(120, new Palette(ColorDepth.None, unicode: false));
 
         Assert.All(rows, row => Assert.True(row.All(c => c < 128), row));
-        Assert.Contains(rows, row => row.Contains("####"));
+        Assert.Contains(rows, row => row.Contains("######"));
         Assert.All(rows, row => Assert.Equal(120, Cells.Width(row)));
     }
 

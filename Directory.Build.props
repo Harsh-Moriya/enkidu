@@ -7,5 +7,13 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <Version>0.1.0</Version>
+    <!-- Inside the assemblies, so that a published program is one file and its logs still name lines. -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <!-- A small Linux server has no ICU, and .NET stops at the start without it unless told not to use it. Windows always has it,
+       and needs it for time zone names such as Europe/London. Built on Linux, the tests run the way the program does. -->
+  <PropertyGroup Condition="$(RuntimeIdentifier.StartsWith('linux-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')))">
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 </Project>

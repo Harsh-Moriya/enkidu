@@ -7,7 +7,7 @@ Enkidu is in early development. You can chat in a terminal with language models 
 ## Requirements
 
 - Windows or Linux
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works, to build it. A [published file](#build-and-test) runs without .NET; on Linux it needs only OpenSSL, which Debian and Ubuntu install along with `curl`
 - On Linux, [bubblewrap](https://github.com/containers/bubblewrap) for the [sandbox](#sandbox), recommended
 - An [OpenRouter API key](https://openrouter.ai/keys), which is what the built-in models use. Replies are billed to it. A key of another provider works for its own models, see [other providers](#other-providers)
 - Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
@@ -18,6 +18,14 @@ Enkidu is in early development. You can chat in a terminal with language models 
 dotnet build
 dotnet test
 ```
+
+To make a program that needs no .NET, publish it for the platform it is to run on, `win-x64`, `linux-x64` or `linux-arm64`:
+
+```
+dotnet publish src/Enkidu -c Release -r linux-x64 -o publish
+```
+
+The result is one file, `publish/enkidu` (`enkidu.exe` for Windows), of about 55 MB. On its first run it unpacks the SQLite library into `~/.net/enkidu` on Linux, or `%TEMP%\.net\enkidu` on Windows. The end-to-end tests run against such a file when the environment variable `ENKIDU_TEST_PROGRAM` holds its full path.
 
 ## Chat
 
@@ -953,7 +961,7 @@ Write the weekly status report from the notes in the project folder.
 | `agent` | The agent that does it. Without one, the lead agent chooses. A name that no agent has is listed as a problem, and the task is kept |
 | `cron` | Five fields (minute, hour, day of month, month, day of week), as in `0 9 * * 1` for every Monday at 9. Makes the task recurring. Quote it, since YAML reads `*` at the start as something else |
 | `at` | `yyyy-MM-ddTHH:mm`, or with `:ss`, and no offset: the time one run is wanted. Not together with `cron`. A time that falls in the hour a clock skips forward is taken as just after it |
-| `timezone` | The time zone of `cron` or `at`, such as `Europe/London`. Without one, the computer's |
+| `timezone` | The time zone of `cron` or `at`, such as `Europe/London`. Without one, the computer's. Windows' own names, such as `GMT Standard Time`, work on Windows only |
 | `catch_up` | For a recurring task, `once` (the default) to run one time for the times missed while the service was off, or `skip` to wait for the next. A task with no `cron` cannot have it |
 | `hold_hours` | The hours a run waits for you to answer a question about a call before the call is declined. More than 0 and at most 720, and a fraction such as `0.5` is fine. Without it, 12 |
 | `cap_usd` | The most a run may spend, in dollars. More than 0 and at most 100000. See [Spending limits](#spending-limits-on-runs). Without it, a run has no limit of its own |
@@ -1283,10 +1291,10 @@ sudo adduser --disabled-password --gecos "" enkidu   The user the service runs a
 sudo loginctl enable-linger enkidu                   Keep its services running when nobody is logged in
 ```
 
-On your computer, build a self-contained copy, which needs no .NET on the server, and copy it over (replace `server` with the address or `~/.ssh/config` name of the server, and add your ssh key to the `enkidu` user's `~/.ssh/authorized_keys`):
+On your computer, build the one file that needs no .NET on the server, and copy it over (replace `server` with the address or `~/.ssh/config` name of the server, and add your ssh key to the `enkidu` user's `~/.ssh/authorized_keys`):
 
 ```
-dotnet publish src/Enkidu -c Release -r linux-x64 --self-contained -o publish
+dotnet publish src/Enkidu -c Release -r linux-x64 -o publish
 scp -r publish enkidu@server:enkidu
 ```
 

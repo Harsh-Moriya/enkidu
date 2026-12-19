@@ -4,6 +4,14 @@
     <AssemblyName>enkidu</AssemblyName>
   </PropertyGroup>
 
+  <!-- `dotnet publish -r <platform>` makes one file that needs no .NET. The native SQLite library is unpacked from it on the first run. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>

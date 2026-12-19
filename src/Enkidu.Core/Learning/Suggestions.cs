@@ -49,6 +49,8 @@ public sealed class Suggestions(
 
     internal const int LongestNote = 500;
 
+    internal const int MostRemembered = 20;
+
     private const string Columns =
         "s.id, s.kind, s.space_id, s.subject, s.request, s.reason, s.conversation_id, v.title AS conversation_title, s.status, s.note, s.change_id, s.created_at, s.decided_at";
 
@@ -141,6 +143,25 @@ public sealed class Suggestions(
             """,
             new { status, spaceId });
         return [.. rows.Select(Info)];
+    }
+
+    /// <summary>
+    /// One line for each suggestion that waits or was rejected, newest first, for the prompt of an agent that must not suggest
+    /// them again: those that work everywhere, and a space's when the chat is in that space.
+    /// </summary>
+    public IReadOnlyList<string> Remembered(Guid? spaceId)
+    {
+        using var connection = database.Open();
+        return [.. connection.Query<(string Subject, string Status, string? Note)>(
+            """
+            SELECT subject, status, note FROM suggestions
+            WHERE status IN ('waiting', 'rejected') AND (space_id IS NULL OR space_id = @spaceId)
+            ORDER BY created_at DESC, rowid DESC LIMIT @MostRemembered
+            """,
+            new { spaceId, MostRemembered })
+            .Select(row => row.Status == SuggestionStatuses.Waiting
+                ? row.Subject
+                : $"{row.Subject} (rejected{(row.Note is null ? "" : $": {row.Note}")})")];
     }
 
     public SuggestionInfo? Find(Guid id) => Load(id) is { } row ? Info(row) : null;

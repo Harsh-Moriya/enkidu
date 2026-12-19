@@ -20,8 +20,9 @@ public static class MemoryTool
 
     private static readonly ToolDefinition Definition = new(
         Name,
-        "Keeps what is worth remembering in later conversations, one short line at a time, and changes or drops a line that "
-        + "is no longer true. Use target \"user\" for facts about the user that any agent should know, and target \"agent\" "
+        "Keeps what the user asks you to remember in later conversations, one short line at a time, and changes or drops a line "
+        + "that is no longer true. Use it when the user asks to remember, change or forget something; what you notice yourself "
+        + "goes to suggest, not here. Use target \"user\" for facts about the user that any agent should know, and target \"agent\" "
         + "for how you in particular should work, and, in a conversation of a space, target \"space\" for facts about that "
         + "space and its work. Save only what will matter again, such as a preference, a correction "
         + "or a standing fact, never a secret or the contents of a file. "

@@ -151,6 +151,43 @@ public sealed class SystemPromptTests : IDisposable
         Assert.EndsWith("a relative path starts there. Today is 2026-03-04.", Build("/projects/site"));
     }
 
+    [Fact]
+    public void Only_a_chat_with_a_person_is_told_to_suggest_and_a_file_of_headings_adds_nothing()
+    {
+        HomeBootstrap.Run(_home.Paths);
+
+        var chat = SystemPrompt.Build(_home.Paths, new FixedTime(), null, interactive: true);
+        var unattended = SystemPrompt.Build(_home.Paths, new FixedTime(), null);
+        var subAgent = SystemPrompt.Build(_home.Paths, new FixedTime(), null, subAgent: true, interactive: false);
+
+        Assert.Contains("# Learning\n\nYou can put a change in the user's list with suggest", chat);
+        Assert.Contains("use memory, knowledge or manage, which ask them at once, not suggest.", chat);
+        Assert.DoesNotContain("LEARNING.md", chat);
+        Assert.DoesNotContain("Already in the user's list", chat);
+        Assert.DoesNotContain("# Learning", unattended);
+        Assert.DoesNotContain("# Learning", subAgent);
+        Assert.True(File.Exists(_home.Paths.LearningFile));
+    }
+
+    [Fact]
+    public void The_users_guidance_in_learning_md_and_what_waits_or_was_rejected_follow_the_rules_and_the_date_stays_last()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.UserFile, "Lives in Pune.\n");
+        File.WriteAllText(_home.Paths.LearningFile, "# What to learn\n\nNever suggest anything about my health.\n");
+
+        var prompt = SystemPrompt.Build(
+            _home.Paths, new FixedTime(), null, interactive: true, remembered: ["Prefers tea", "Uses tabs (rejected: No\nnever)"]);
+
+        Assert.Contains(
+            "from LEARNING.md, which comes before the rules above:\n\n# What to learn\n\nNever suggest anything about my health.", prompt);
+        Assert.Contains(
+            "take a rejection as what the user wants:\n- Prefers tea\n- Uses tabs (rejected: No never)\n\n# Where you are", prompt);
+        // The user's files, which change seldom, come before what changes with each answer, and the date comes last.
+        Assert.True(prompt.IndexOf("Lives in Pune.", StringComparison.Ordinal) < prompt.IndexOf("# Learning", StringComparison.Ordinal));
+        Assert.EndsWith("Today is 2026-03-04.", prompt);
+    }
+
     private string Build(string? folder) => SystemPrompt.Build(_home.Paths, new FixedTime(), folder);
 
     private sealed class FixedTime(int day = 4) : TimeProvider

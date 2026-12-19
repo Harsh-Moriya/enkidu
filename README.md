@@ -43,18 +43,23 @@ enkidu providers add openrouter
 
 Each run starts a new conversation, whose working folder is the one you are in, unless you [resume an earlier chat](#earlier-chats). A chat in a [space](#spaces) works in the space's folder instead. Leave with `/exit`, or with Ctrl+D or Ctrl+C on an empty prompt.
 
-At a terminal the prompt is a small editor:
+At a terminal the bottom of the window holds a box you type in, with a line above it that says what Enkidu is doing (with the time it has taken) and a line below it that names the model. Everything finished is printed above the box as ordinary text, so the terminal's own scrollback, search and selection work as usual. You can type, and send, the next message while a reply is still arriving: it is shown as waiting and goes out when the reply is over.
 
 | Keys | Effect |
 |---|---|
 | Enter | Send |
-| Shift+Enter | Start a new line |
-| Up and down arrows | Recall messages typed earlier in this run; nothing is saved to disk |
-| Ctrl+C | Throw away what is typed, or leave if the prompt is empty. During a reply, cancel it |
-| Esc | During a reply, cancel it. Other keys typed meanwhile appear at the next prompt |
-| Ctrl+D | Leave, if the prompt is empty |
+| Shift+Enter, Alt+Enter, Ctrl+J, or `\` before Enter | Start a new line (Shift+Enter is not told apart from Enter by every Linux terminal, so the others are there too) |
+| Left and right arrows, Home, End | Move; Ctrl or Alt with the arrows moves by word; Ctrl+A and Ctrl+E go to the start and end of the line |
+| Up and down arrows | Move between lines; from the first line, recall messages typed earlier in this run (nothing is saved to disk) |
+| Ctrl+W, Ctrl+U, Ctrl+K | Delete the word before the caret, back to the start of the line, on to the end of the line |
+| Ctrl+L | Clear the window |
+| Ctrl+C | Throw away what is typed, or leave if the box is empty. During a reply, cancel it |
+| Esc | During a reply, cancel it |
+| Ctrl+D | Leave, if the box is empty |
 
-A pasted block of several lines stays one message until you press Enter. The editor turns pasted tabs into spaces and removes indentation that every line shares. On Linux, pasting with Ctrl+V needs `xsel`.
+Text that arrives all at once is taken as pasted, so a pasted block of several lines stays one message until you press Enter, with its tabs and indentation as they were.
+
+Colors respect `NO_COLOR`. Set `ENKIDU_ASCII` to draw with plain characters where the terminal's font lacks the line and spinner characters.
 
 When input or output is a pipe or a file, each line is one message, and the chat ends when the input does (at a terminal: Ctrl+D on Linux, Ctrl+Z then Enter on Windows). A question about [approval](#approvals) takes the next line as its answer, and is declined if the input has ended.
 
@@ -256,7 +261,7 @@ y = yes, n = no, a = yes, and do not ask about edit_file again in this chat
 ? y
 ```
 
-Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it, and wait for the next prompt. Esc or Ctrl+C cancels the reply instead.
+Type `y`, `n` or `a` and press Enter; anything else asks again. Keys typed before the question appeared do not answer it: they stay in the box for later. Esc or Ctrl+C cancels the reply instead.
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 

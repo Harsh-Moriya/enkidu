@@ -16,7 +16,7 @@ internal delegate Task<string?> ReadAnswer(CancellationToken cancellationToken);
 
 /// <summary>
 /// Lets the user pick one of the labels with the arrow keys, typing to narrow them down. Returns the index of the one
-/// picked. Only where there is a terminal to pick on.
+/// picked, or -1 when the user gave up. Only where there is a terminal to pick on.
 /// </summary>
 internal delegate Task<int> ChooseEntry(string title, IReadOnlyList<string> labels, CancellationToken cancellationToken);
 

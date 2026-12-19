@@ -3,6 +3,7 @@ using System.CommandLine.Invocation;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using Enkidu.Cli.Live;
 using Enkidu.Contracts;
 using Spectre.Console;
 
@@ -650,21 +651,24 @@ public static class CliApp
                 reasoning is null ? null : ModelListing.ForService(reasoning));
         var input = OpenInput();
         var output = OpenOutput();
-        // Set up after the output, whose encoding it takes over.
-        var screen = new ChatScreen(output, Console.IsOutputRedirected ? null : AnsiConsole.Console);
-        // The line editor needs a terminal on both sides.
+        // The live screen needs a terminal on both sides; otherwise lines are read and written as they come.
         if (Console.IsInputRedirected || Console.IsOutputRedirected)
         {
-            await ChatSessionAsync(ChatInput.Lines(input, screen), ChatInput.Answers(input, screen), choose: null);
+            // Set up after the output, whose encoding it takes over.
+            var screen = new ChatScreen(output, Console.IsOutputRedirected ? null : AnsiConsole.Console);
+            await ChatSessionAsync(screen, ChatInput.Lines(input, screen), ChatInput.Answers(input, screen), choose: null);
         }
         else
         {
-            await using var editor = new LineEditor();
-            await ChatSessionAsync(editor.ReadAsync, editor.AnswerAsync, editor.ChooseAsync);
+            using var terminal = new SystemTerminal(output);
+            await using var live = new LiveScreen(terminal, Palette.FromEnvironment());
+            live.Start();
+            await ChatSessionAsync(new ChatScreen(live), live.ReadAsync, live.AnswerAsync, live.ChooseAsync);
         }
+
         return 0;
 
-        Task ChatSessionAsync(ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
+        Task ChatSessionAsync(ChatScreen screen, ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
             new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent, space, installation.Remote is not null)
                 .RunAsync(CancellationToken.None);
     }

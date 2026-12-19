@@ -1,0 +1,124 @@
+using Enkidu.Cli;
+using Enkidu.Cli.Live;
+using Enkidu.Core.Tests;
+using static Enkidu.Api.Tests.FakeTerminal;
+
+namespace Enkidu.Api.Tests;
+
+/// <summary>A whole chat on the live screen: what is typed, what the model says, and what a person sees.</summary>
+public sealed class LiveChatTests : IAsyncLifetime
+{
+    private readonly ApiTestHost _host = new();
+    private readonly ScriptedModel _model = new();
+    private readonly FakeTerminal _terminal = new(50, 14);
+    private readonly CancellationTokenSource _deadline = CancellationTokenSource.CreateLinkedTokenSource(ApiTestHost.Cancellation);
+    private LiveScreen _live = null!;
+    private Task _chat = Task.CompletedTask;
+
+    public async ValueTask InitializeAsync()
+    {
+        _deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        await _host.StartAsync(_model);
+        _live = new LiveScreen(_terminal, new Palette(ColorDepth.None, unicode: true));
+        _live.Start();
+        var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        Directory.CreateDirectory(_host.Paths.Home);
+        var screen = new ChatScreen(_live);
+        _chat = Task.Run(async () =>
+        {
+            using (service)
+            {
+                await new ChatSession(service, _host.Paths.Home, _live.ReadAsync, _live.AnswerAsync, screen, choose: _live.ChooseAsync)
+                    .RunAsync(_deadline.Token);
+            }
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _deadline.CancelAsync();
+        await _live.DisposeAsync();
+        await _host.DisposeAsync();
+        _deadline.Dispose();
+    }
+
+    [Fact]
+    public async Task A_message_is_shown_with_a_bar_its_reply_follows_and_the_box_stays_below()
+    {
+        _model.Answer("hello", "Hi there, how can I help?");
+
+        _terminal.Type("hello");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Hi there, how can I help?"));
+
+        var shown = _terminal.Everything;
+        Assert.True(Array.IndexOf(shown, "▌ hello") < Array.IndexOf(shown, "Hi there, how can I help?"));
+        Assert.Contains(shown, row => row.StartsWith("Type a message."));
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("reasoning")));
+        // The reply is on screen a moment before its turn is over.
+        await UntilAsync(() => !_terminal.Rows.Any(row => row.Contains("Esc to stop")));
+    }
+
+    [Fact]
+    public async Task A_message_typed_while_the_reply_is_being_written_waits_and_is_sent_after_it()
+    {
+        var first = _model.ReplyTo("one");
+        _model.Answer("two", "Second answer.");
+
+        _terminal.Type("one");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        first.TryWrite("The first, ");
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("The first,")) && _terminal.Rows.Any(row => row.Contains("Esc to stop")));
+
+        _terminal.Type("two");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Rows.Contains(" queued · two"));
+
+        first.TryWrite("long one.");
+        first.Complete();
+        await UntilAsync(() => _terminal.Everything.Contains("Second answer."));
+
+        var shown = _terminal.Everything;
+        Assert.Equal(
+            ["▌ one", "The first, long one.", "", "▌ two", "Second answer."],
+            shown.SkipWhile(row => row != "▌ one").Take(5));
+    }
+
+    [Fact]
+    public async Task Esc_stops_a_reply_and_the_chat_goes_on()
+    {
+        var first = _model.ReplyTo("long");
+        _model.Answer("next", "Fine.");
+
+        _terminal.Type("long");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        first.TryWrite("Starting to write");
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("Esc to stop")));
+        _terminal.Press(Key(ConsoleKey.Escape, '\u001b'));
+        await UntilAsync(() => _terminal.Everything.Contains("(The reply was interrupted.)"));
+
+        _terminal.Type("next");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        await UntilAsync(() => _terminal.Everything.Contains("Fine."));
+    }
+
+    [Fact]
+    public async Task Ctrl_D_at_an_empty_box_ends_the_chat()
+    {
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
+        _terminal.Press(Ctrl('d'));
+
+        await _chat.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    private static async Task UntilAsync(Func<bool> happened)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(15));
+        while (!happened())
+        {
+            await Task.Delay(20, deadline.Token);
+        }
+    }
+}

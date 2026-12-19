@@ -790,7 +790,7 @@ An agent of a space is written `space:name`. `new` and `edit` take `--descriptio
 
 - `edit` changes only what you name, and leaves the other lines and comments of the file as they are. `--unset` takes a setting out, and may be repeated.
 - `rename` keeps the chats, and updates every `lead`, `delegates_to` and `delegates_to_spaces` that used the old name. A name that is taken is refused.
-- `remove` asks first (`--yes` skips the question), then moves the folder into `removed/` in the home folder and says what still names it. Move the folder back to undo it.
+- `remove` asks first (`--yes` skips the question), then moves the folder into `removed/` in the home folder and says what still names it. [`enkidu undo`](#undoing-a-change) moves it back.
 - The lead agent, `enkidu`, can be edited but not renamed or removed.
 - Your `policy.yaml` files, memory and skills are never written. They move with their folder.
 
@@ -813,6 +813,28 @@ y = yes, n = no, a = yes, and do not ask about manage again in this chat
 ```
 
 Every call is asked about: neither `a` nor `manage: allow` in a [policy](#approvals) skips the question, and `manage: deny` turns the tool off. Only your own agents have it, not those of a space, and not while doing [handed work](#handing-work-over); one with a `tools` list needs `manage` in it. In a chat of a space it changes only that space and its agents. Instructions it writes can be up to 8,000 characters.
+
+## Undoing a change
+
+Every change made to your memory, knowledge, skills, agents and spaces, by an agent in a chat or by a command, is recorded with what it did to the files. A change an agent made names the chat it came from. The record covers the `memory`, `knowledge` and `manage` tools, the commands above, and a `write_file` or `edit_file` of a file in the home folder that is memory, knowledge, a skill, an agent or a space. It leaves out policies, config, secrets, tasks, custom tools, MCP servers, and anything in a working folder.
+
+```
+enkidu changes                       List the changes, newest first
+enkidu changes --space work          Only those to a space
+enkidu changes --kind knowledge      Only one kind: memory, knowledge, skill, agent or space
+enkidu changes --limit 200           Show more than the 50 listed by default
+enkidu changes show 3f9a1c2e         Show where a change came from and what it did to the files
+enkidu undo 3f9a1c2e                 Show the change, ask, and take it back (--yes does not ask)
+```
+
+An id is the last characters of the one listed, at least four. `undo` takes a change back only when what it changed is still as it left it, and checks every file before it writes any:
+
+- A file the change wrote must still hold exactly what the change wrote, so a file you edited since is refused, and so is one that is gone.
+- A file or folder the change moved must still be where it put it, and the place it came from must be free.
+- A memory line is taken back line by line, so lines saved since stay. It is refused when the line is gone, is there twice, or would take the file past its 6000 characters.
+- A path that goes through a link is refused.
+
+A refusal says what is different and, when a later change touched the same files, which one to undo first. It never half undoes: a refused undo changes nothing. Nothing is deleted. A file or folder that a change made is moved into `removed/` in the home folder, under a name with the time and `undone`. An undo is a change of its own, so it appears in the list and can itself be undone, which does the change again. A change is undone once.
 
 ## Tasks
 
@@ -1511,6 +1533,16 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 {"message":"Retired the document immigration/visa of the knowledge that works everywhere. It is now knowledge/removed/immigration/visa-20261214-193723.md."}
 ```
 
+### Changes in the API
+
+`GET /v1/changes` lists the [recorded changes](#undoing-a-change), newest first. `kind` (`memory`, `knowledge`, `skill`, `agent` or `space`), `spaceId` and `limit` (1 to 500, default 50) narrow it; anything else for those is a 400. An item holds `id`, `kind`, `summary`, `createdAt`, the space it belongs to (`spaceId`, `space`), the chat that made it (`conversationId`, `conversationTitle`, `agentId`; all null for a change made by a command, and `conversationId` and its title null once the chat is deleted), `undoesId` for a change that took another back, and `undoneAt` while it has been taken back.
+
+```json
+{"items":[{"id":"01a28d3a-7956-7f09-9cd5-e30e5380ef89","kind":"knowledge","summary":"Added the document career/cv to the knowledge that works everywhere","createdAt":"2026-12-19T10:21:07.1+00:00","spaceId":null,"space":null,"conversationId":"01a28d3a-7f27-7867-bb42-61087947edf1","conversationTitle":"Setting up","agentId":null,"undoesId":null,"undoneAt":null}]}
+```
+
+`GET /v1/changes/{id}` returns `{"change":{...},"diff":"..."}`, where `diff` lists what the change moved and the files it wrote as lines removed and added, and is a 404 when there is no such change. `POST /v1/changes/{id}/undo` takes it back and answers with what was done, as `{"message":"..."}`. It is a 404 when there is no such change and a 409 with the code `undo_refused` when it cannot be taken back, with the reason in `detail`.
+
 ### Files in the API
 
 `GET /v1/files` lists the [files](#the-list-of-files), newest change first, after looking at the files folders. Query: `spaceId`, `taskId`, `runId`, `conversationId` and `state` (`present`, `missing` or `removed`; without it, the files that are present or missing). A `state` that is none of the three is a 400.
@@ -1731,7 +1763,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 
 | Status | `code` | Cause |
 |---|---|---|
-| `400` | `invalid_request` | A `spaceId` that is no space, an `agentId` that is no agent or belongs to another space, a space whose `working_folder` is not there, a message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, a stream position that is not a number of 0 or higher, or a change to a space or an agent that cannot be made |
+| `400` | `invalid_request` | A `spaceId` that is no space, an `agentId` that is no agent or belongs to another space, a space whose `working_folder` is not there, a message with neither `content` nor a picture, a picture that [is refused](#images-in-the-api), a `workingDirectory` that is not the full path of a folder, an unknown `answer`, an invalid `title`, an unknown `archived` filter, a `by` that is not one of the groupings, a `from` or `to` that is not a day written `yyyy-MM-dd`, a `from` after `to`, a `model` or `reasoning` that the models do not allow, a search with no word in it, a `limit` outside 1 to 1000, a body that is not JSON, a stream position that is not a number of 0 or higher, or a change to a space or an agent that cannot be made, or a `kind` or `limit` of the changes that is not allowed |
 | `401` | `unauthorized` | A missing or wrong token |
 | `404` | `not_found` | No such address, or no space or agent of that name to change |
 | `404` | `conversation_not_found` | No such conversation |
@@ -1739,6 +1771,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `404` | `approval_not_found` | No such approval in that conversation |
 | `404` | `image_not_found` | No such picture in that conversation |
 | `409` | `already_exists` | The space or agent to create is already there, or the new name is taken |
+| `409` | `undo_refused` | A change cannot be taken back: a file it wrote was changed or is gone, what it moved is not where it left it, the place it came from is taken, or it was undone already |
 | `409` | `key_from_environment` | The provider's key comes from an environment variable, which the app cannot change |
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |

@@ -305,6 +305,57 @@ internal sealed class ServiceClient : IDisposable
     public Task<string> CreateLibrarianAsync(CancellationToken cancellationToken, Guid? spaceId = null) =>
         ChangeAsync(HttpMethod.Post, In(ApiV1.KnowledgeLibrarian, spaceId), content: null, cancellationToken);
 
+    /// <summary>The changes made to memory, knowledge, skills, agents and spaces, newest first.</summary>
+    /// <param name="kind">One of <see cref="ChangeKinds"/>; null for every kind.</param>
+    /// <param name="spaceId">Only the changes to this space; null for all.</param>
+    /// <exception cref="ServiceException">The kind or the limit is not allowed.</exception>
+    public async Task<ChangeList> ListChangesAsync(CancellationToken cancellationToken, string? kind = null, Guid? spaceId = null, int? limit = null)
+    {
+        List<string> query = [];
+        if (kind is not null)
+        {
+            query.Add($"kind={Uri.EscapeDataString(kind)}");
+        }
+
+        if (spaceId is { } space)
+        {
+            query.Add($"spaceId={space}");
+        }
+
+        if (limit is { } most)
+        {
+            query.Add($"limit={most}");
+        }
+
+        using var response = await _http.GetAsync(query.Count == 0 ? ApiV1.Changes : $"{ApiV1.Changes}?{string.Join('&', query)}", cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ChangeList, cancellationToken))!;
+    }
+
+    /// <summary>One change and what it did to the files.</summary>
+    /// <exception cref="ServiceException">There is no such change.</exception>
+    public async Task<ChangeText> GetChangeAsync(Guid id, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.ChangeOf(id), cancellationToken);
+        if (response.StatusCode is HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ChangeText, cancellationToken))!;
+    }
+
+    /// <summary>Takes a change back, and returns what the service says was done.</summary>
+    /// <exception cref="ServiceException">There is no such change, or it cannot be taken back, and why.</exception>
+    public Task<string> UndoChangeAsync(Guid id, CancellationToken cancellationToken) =>
+        ChangeAsync(HttpMethod.Post, ApiV1.ChangeUndoOf(id), content: null, cancellationToken);
+
     /// <summary>The files agents made and the ones put in the files folders, newest first.</summary>
     /// <param name="query">The filters, as a query string such as <c>?state=missing</c>; empty for none.</param>
     /// <exception cref="ServiceException">A filter is not allowed.</exception>

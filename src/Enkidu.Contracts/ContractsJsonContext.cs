@@ -34,6 +34,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(AgentFile))]
 [JsonSerializable(typeof(AgentFileList))]
 [JsonSerializable(typeof(AgentFileChange))]
+[JsonSerializable(typeof(ChangeList))]
+[JsonSerializable(typeof(ChangeText))]
 [JsonSerializable(typeof(KnowledgeList))]
 [JsonSerializable(typeof(KnowledgeText))]
 [JsonSerializable(typeof(KnowledgeChange))]

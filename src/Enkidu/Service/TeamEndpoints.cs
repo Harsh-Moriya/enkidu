@@ -27,21 +27,22 @@ internal static class TeamEndpoints
         Result(() => editor.Make(plan), status);
 
     /// <summary>What was done as the response, or why it could not be done.</summary>
-    internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK)
+    internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK, string? refused = null)
     {
         try
         {
             return TypedResults.Json(new DefinitionResult(change()), ContractsJsonContext.Default.DefinitionResult, statusCode: status);
         }
-        catch (TeamException refused)
+        catch (TeamException exception)
         {
-            var refusal = refused.Code switch
+            var refusal = exception.Code switch
             {
                 ErrorCodes.NotFound => StatusCodes.Status404NotFound,
                 ErrorCodes.AlreadyExists => StatusCodes.Status409Conflict,
+                var code when code == refused => StatusCodes.Status409Conflict,
                 _ => StatusCodes.Status400BadRequest,
             };
-            return ApiProblems.Result(refusal, refused.Code, refused.Message);
+            return ApiProblems.Result(refusal, exception.Code, exception.Message);
         }
     }
 }

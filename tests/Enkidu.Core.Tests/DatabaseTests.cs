@@ -84,6 +84,26 @@ public sealed class DatabaseTests : IDisposable
     }
 
     [Fact]
+    public void A_database_from_before_phase_6_gains_empty_change_and_suggestion_lists_and_keeps_its_data()
+    {
+        using var connection = _database.Open();
+        var assembly = typeof(Database).Assembly;
+        foreach (var script in assembly.GetManifestResourceNames().Where(name => name.StartsWith("Migrations/")).Order().Take(16))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
+            connection.Execute(reader.ReadToEnd());
+        }
+
+        connection.Execute("PRAGMA user_version = 16; INSERT INTO conversations (id, created_at, updated_at) VALUES ('c', 'now', 'now')");
+
+        _database.Migrate();
+
+        Assert.Equal(Database.SchemaVersion, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM conversations"));
+        Assert.Equal((0, 0), (connection.ExecuteScalar<int>("SELECT COUNT(*) FROM changes"), connection.ExecuteScalar<int>("SELECT COUNT(*) FROM suggestions")));
+    }
+
+    [Fact]
     public void Migrating_again_keeps_the_data()
     {
         _database.Migrate();

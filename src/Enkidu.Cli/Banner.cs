@@ -26,9 +26,6 @@ internal static class Banner
 
     private static readonly string[] SignAscii = ["\\ | /", "--*--", "/ | \\"];
 
-    // The cells the sign takes across; the letters follow it after a gap.
-    private const int SignCells = 6;
-
     private static readonly (string Name, string What)[] Commands =
     [
         ("/help", "every command"),
@@ -43,11 +40,20 @@ internal static class Banner
     // The sign with its gap, and the letters with a dot between them.
     private const int Dots = 31;
 
-    private const int LogoColumn = 8;
+    // The cells before the letters when the sign is dots: its width and a gap. A picture is wider.
+    private const int DotsLogoColumn = 8;
 
     private const int CommandsWidth = 38;
 
     private const int Separator = 3;
+
+    // The gap between the sign and the letters, and how many rows tall a picture of the sign is.
+    private const int Gap = 2;
+
+    private const int PictureRows = 4;
+
+    // How many cells across the picture of the sign is, which is as many as it is tall.
+    private static int PictureCells(Graphics cell) => (PictureRows * cell.CellHeight + cell.CellWidth - 1) / cell.CellWidth;
 
     /// <summary>
     /// The rows of the banner, each exactly <paramref name="width"/> cells wide. Where the terminal shows pictures, the
@@ -57,18 +63,20 @@ internal static class Banner
     {
         var inner = Math.Max(1, width - 4);
         var picture = graphics is not null && palette.Colored;
-        var name = Name(palette, picture);
+        // A picture of the sign is a third taller than the letters, and so wider, and stands level with their middle.
+        var logoColumn = picture ? PictureCells(graphics!.Value) + Gap : DotsLogoColumn;
+        var name = Name(palette, picture, logoColumn);
         int? anchor = null;
         var rows = new List<string> { Top(width, palette, version) };
         var where = Line.Of(palette, palette.Faint, TerminalText.Clean(folder));
 
-        if (inner >= LogoColumn + Dots + Separator + CommandsWidth)
+        if (inner >= logoColumn + Dots + Separator + CommandsWidth)
         {
-            anchor = Beside(rows, palette, inner, name, where);
+            anchor = Beside(rows, palette, inner, name, where, logoColumn);
         }
-        else if (inner >= LogoColumn + Dots)
+        else if (inner >= logoColumn + Dots)
         {
-            anchor = Stacked(rows, palette, inner, name, where);
+            anchor = Stacked(rows, palette, inner, name, where, logoColumn);
         }
         else
         {
@@ -82,15 +90,16 @@ internal static class Banner
         }
 
         var cell = graphics!.Value;
-        var sixel = SignImage.Sixel(SignCells * cell.CellWidth, 3 * cell.CellHeight - 2, palette.Accent.Color!.Value);
-        return new Rendered(rows, new Overlay(row, 2, sixel));
+        // From the blank row above the letters, five rows high, with the sign four rows high in the middle of them.
+        var sixel = SignImage.Sixel(PictureCells(cell) * cell.CellWidth, 5 * cell.CellHeight - 2, palette.Accent.Color!.Value, PictureRows * cell.CellHeight);
+        return new Rendered(rows, new Overlay(row - 1, 2, sixel));
     }
 
     /// <summary>The banner: its rows, and the picture of the sign to put over them, if the terminal can show one.</summary>
     internal readonly record struct Rendered(IReadOnlyList<string> Rows, Overlay? Picture);
 
     // The sign and the name in big letters, three rows high. Where the sign is a picture, its place is left blank.
-    private static List<Line> Name(Palette palette, bool picture)
+    private static List<Line> Name(Palette palette, bool picture, int logoColumn)
     {
         var letters = new string[6];
         for (var row = 0; row < 6; row++)
@@ -103,7 +112,7 @@ internal static class Banner
         {
             var line = new Line(palette);
             line.Add(palette.AccentBold, picture ? "" : palette.Unicode ? Sign[row] : SignAscii[row]);
-            line.Pad(LogoColumn);
+            line.Pad(logoColumn);
             line.Add(palette.AccentBold, Blocks(palette, letters[row * 2], letters[row * 2 + 1]));
             rows.Add(line);
         }
@@ -127,7 +136,7 @@ internal static class Banner
     }
 
     // The name on the left and the commands on the right, divided by a line.
-    private static int Beside(List<string> rows, Palette palette, int inner, List<Line> name, Line where)
+    private static int Beside(List<string> rows, Palette palette, int inner, List<Line> name, Line where, int logoColumn)
     {
         var right = new List<Line> { Heading(palette) };
         right.AddRange(Entries(palette));
@@ -139,7 +148,7 @@ internal static class Banner
         var anchor = rows.Count + left.Count;
         left.AddRange(name);
         left.Add(new Line(palette));
-        left.Add(where.Prefixed(LogoColumn));
+        left.Add(where.Prefixed(logoColumn));
         var leftWidth = inner - Separator - CommandsWidth;
         var rightWidth = CommandsWidth;
         for (var row = 0; row < Math.Max(left.Count, right.Count); row++)
@@ -153,12 +162,12 @@ internal static class Banner
     }
 
     // The name above, and the commands under it in one or two columns.
-    private static int Stacked(List<string> rows, Palette palette, int inner, List<Line> name, Line where)
+    private static int Stacked(List<string> rows, Palette palette, int inner, List<Line> name, Line where, int logoColumn)
     {
         rows.Add(Frame(palette, new Line(palette).Fitted(inner)));
         var anchor = rows.Count;
         rows.AddRange(name.Select(line => Frame(palette, line.Fitted(inner))));
-        rows.Add(Frame(palette, where.Prefixed(LogoColumn).Fitted(inner)));
+        rows.Add(Frame(palette, where.Prefixed(logoColumn).Fitted(inner)));
         rows.Add(palette.Apply(palette.Faint, palette.TeeLeft + Repeat(palette.Rule, inner + 2) + palette.TeeRight));
         rows.Add(Frame(palette, Heading(palette).Fitted(inner)));
         var entries = Entries(palette).ToList();

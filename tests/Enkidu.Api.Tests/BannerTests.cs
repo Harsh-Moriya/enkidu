@@ -90,12 +90,15 @@ public sealed class BannerTests
         var banner = Banner.Render(width, colored, "0.1.0", @"C:\Work", new Graphics(10, 20));
 
         var picture = Assert.IsType<Overlay>(banner.Picture);
-        // At the first of the three rows of letters, and in from the frame and its space.
-        Assert.Contains("█▀▀▀", Cells.Plain(banner.Rows[picture.Row]));
-        Assert.Contains("█▄▄▄", Cells.Plain(banner.Rows[picture.Row + 2]));
+        // From the blank row above the three rows of letters, and in from the frame and its space.
+        Assert.StartsWith("│" + new string(' ', 11), Cells.Plain(banner.Rows[picture.Row]));
+        Assert.Contains("█▀▀▀", Cells.Plain(banner.Rows[picture.Row + 1]));
+        Assert.Contains("█▄▄▄", Cells.Plain(banner.Rows[picture.Row + 3]));
         Assert.Equal(2, picture.Column);
-        // Where the picture goes there is nothing else drawn.
-        Assert.All(Enumerable.Range(0, 3), row => Assert.StartsWith("│" + new string(' ', 9), Cells.Plain(banner.Rows[picture.Row + row])));
+        // Where the picture goes there is nothing else drawn: ten cells, eight for the sign and two for the gap.
+        Assert.All(Enumerable.Range(0, 4), row => Assert.StartsWith("│" + new string(' ', 11), Cells.Plain(banner.Rows[picture.Row + row])));
+        // A picture of five rows of twenty pixels, cut to whole bands of six, so that it stays inside them.
+        Assert.Contains(";80;96#", picture.Sequence);
         Assert.StartsWith("\u001bP", picture.Sequence);
         Assert.All(banner.Rows, row => Assert.Equal(width, Cells.Width(row)));
     }

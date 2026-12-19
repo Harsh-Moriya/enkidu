@@ -24,15 +24,24 @@ public static class SystemPrompt
     // When to save a document, in the user's own words of what belongs: the writes are approved by the user and capped, and
     // the weekly librarian tidies, so this is what keeps the filing from taking over the work.
     private static readonly string Saving =
-        $"After you have done what the user asked, you may save one lasting fact with {KnowledgeTool.Name}. Save it only if all of these hold:\n"
+        $"After you have done what the user asked, you may suggest one lasting fact as a document, with {SuggestTool.Name} and kind knowledge. Suggest it only if all of these hold:\n"
         + "- It will still be true in months.\n"
         + "- It is about the user, their work or their projects.\n"
         + "- It will be useful in other conversations, not just this one.\n"
         + "- It is not in the documents above yet. If one covers the topic, update it rather than adding a second.\n"
         + "- It is not about how you should work (that belongs in memory), not something you can read from the files in the working folder, "
         + "and not a secret such as a password or a key.\n"
-        + $"If you are unsure whether something belongs, save nothing and say nothing. Finish the request first, make at most one {KnowledgeTool.Name} "
-        + "call in a turn, never ask the user a question only to file something, and do not mention knowledge unless you saved something.";
+        + "If you are unsure whether something belongs, suggest nothing and say nothing. Finish the request first, never ask the user a "
+        + $"question only to file something, and when the user asks you to keep a document, use {KnowledgeTool.Name}, which asks them at once.";
+
+    // What to notice, in the user's interest and without getting in the way: the user decides later, from a list.
+    private static readonly string Learning =
+        $"# Learning\n\nYou can put a change in the user's list with {SuggestTool.Name}, and they approve or reject it later: nothing changes until they do. "
+        + "Suggest one when the user corrected how you work, such as \"stop doing that\" or \"always do this\", or stated something lasting about themselves, "
+        + "and it will matter in other conversations, even though they did not ask you to remember it. "
+        + "Do it after you have finished the request, at most once in a turn. If you are unsure, suggest nothing, and do not mention it to the user. "
+        + $"Only when the user says outright to remember, save, keep or forget something, use {MemoryTool.Name}, {KnowledgeTool.Name} or {ManageTool.Name}, "
+        + $"which ask them at once, and not {SuggestTool.Name}.";
 
     private const string Job =
         "# Your job\n\nYou are a sub-agent: another run of this agent gave you the task and waits for your reply. Your reply "
@@ -46,11 +55,12 @@ public static class SystemPrompt
     /// <param name="subAgent">Whether the reply is the job of a sub-agent, which is told so.</param>
     /// <param name="servers">The MCP servers the reply may use, listed by name; null for none.</param>
     /// <param name="sandbox">What the model is told about how its commands are confined; null for nothing.</param>
-    /// <param name="interactive">Whether a person is answering through the reply, who is then told when to save what it learns as knowledge.</param>
+    /// <param name="interactive">Whether a person is answering through the reply, who is then told when to suggest what it learns.</param>
+    /// <param name="remembered">What waits in the user's list of suggestions or was rejected, one line each, so that it is not suggested again.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
         HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null,
-        bool interactive = false)
+        bool interactive = false, IReadOnlyList<string>? remembered = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -71,10 +81,34 @@ public static class SystemPrompt
             agent is { Body.Length: > 0 } ? $"# Your role as {agent.Name}\n\n{agent.Body}" : null,
             agent is null ? null : Section($"What you have learned as {agent.Name}, from MEMORY.md", paths.AgentMemoryFile(agent.Name, agent.Space)),
             subAgent ? Job : null,
+            interactive ? LearningSection(paths, remembered) : null,
             // Last, so that the part that changes from day to day follows the parts that do not.
             $"# Where you are\n\nThe computer runs {system}. {folder}{(sandbox is null ? "" : $" {sandbox}")} Today is {today}.",
         ];
         return string.Join("\n\n", parts.OfType<string>());
+    }
+
+    // After the files that change less, as the list of suggestions changes with the user's answers.
+    private static string LearningSection(EnkiduPaths paths, IReadOnlyList<string>? remembered)
+    {
+        var text = new StringBuilder(Learning);
+        // A file holding only headings says nothing.
+        var guidance = File.Exists(paths.LearningFile) ? SharedFile.ReadAllText(paths.LearningFile).Trim() : "";
+        if (guidance.Split('\n').Any(line => line.Trim() is { Length: > 0 } trimmed && !trimmed.StartsWith('#')))
+        {
+            text.Append($"\n\nThe user's own guidance on what to suggest and what to leave alone, from LEARNING.md, which comes before the rules above:\n\n{guidance}");
+        }
+
+        if (remembered is { Count: > 0 })
+        {
+            text.Append("\n\nAlready in the user's list, or turned down. Do not suggest these again, and take a rejection as what the user wants:");
+            foreach (var line in remembered)
+            {
+                text.Append($"\n- {string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}");
+            }
+        }
+
+        return text.ToString();
     }
 
     private static string About(SpaceDefinition space) =>

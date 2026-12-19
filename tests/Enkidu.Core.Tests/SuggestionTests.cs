@@ -313,4 +313,36 @@ public sealed class SuggestionTests : IDisposable
         Assert.Equal([inSpace], _suggestions.List("waiting", space).Select(info => info.Id));
         Assert.Equal("work", _suggestions.Find(inSpace)!.Space);
     }
+
+    [Fact]
+    public void What_waits_or_was_rejected_is_remembered_for_the_prompt_by_space_and_what_was_applied_is_not()
+    {
+        var work = MakeSpace();
+        var other = MakeSpace("home");
+        Guid Add(string subject, string text, string target, Guid? space = null) =>
+            _suggestions.Add(new("memory", "add", target, Text: text), subject, "r", space, default).Id;
+        Add("Global waiting", "One.", "user");
+        var rejected = Add("Global rejected", "Two.", "user");
+        var applied = Add("Global applied", "Three.", "user");
+        Add("Work fact", "Four.", "space", work);
+        Add("Home fact", "Five.", "space", other);
+        _suggestions.Reject(rejected, "No\nthanks");
+        Approve(applied);
+
+        Assert.Equal(["Global rejected (rejected: No\nthanks)", "Global waiting"], _suggestions.Remembered(null));
+        Assert.Equal(["Work fact", "Global rejected (rejected: No\nthanks)", "Global waiting"], _suggestions.Remembered(work));
+    }
+
+    [Fact]
+    public void No_more_than_twenty_are_remembered_and_the_newest_come_first()
+    {
+        var ids = Enumerable.Range(0, 25).Select(number =>
+            _suggestions.Add(new("memory", "add", "user", Text: $"Fact {number}."), $"Subject {number}", "r", null, default).Id).ToList();
+        _suggestions.Reject(ids[24], null);
+
+        var lines = _suggestions.Remembered(null);
+
+        Assert.Equal(20, lines.Count);
+        Assert.Equal(["Subject 24 (rejected)", "Subject 23"], lines.Take(2));
+    }
 }

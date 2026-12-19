@@ -56,6 +56,11 @@ public static class HomeBootstrap
 
         """;
 
+    private const string LearningTemplate = """
+        # What to learn
+
+        """;
+
     private const string InstructionsTemplate = """
         # Instructions for every agent
 
@@ -68,6 +73,7 @@ public static class HomeBootstrap
         CreateIfMissing(paths.ConfigFile, ConfigTemplate);
         CreateIfMissing(paths.UserFile, UserTemplate);
         CreateIfMissing(paths.InstructionsFile, InstructionsTemplate);
+        CreateIfMissing(paths.LearningFile, LearningTemplate);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.PolicyFile)!);
         CreateIfMissing(paths.PolicyFile, PolicyTemplate);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.OrchestratorFile)!);

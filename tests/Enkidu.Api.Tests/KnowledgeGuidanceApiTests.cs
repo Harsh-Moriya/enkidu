@@ -1,12 +1,17 @@
 using System.Net.Http.Json;
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
+using Enkidu.Core.Knowledge;
+using Enkidu.Core.Learning;
+using Enkidu.Core.Storage;
+using Enkidu.Core.Team;
 using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
 
 public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
 {
-    private const string Guidance = "you may save one lasting fact with knowledge";
+    private const string Guidance = "you may suggest one lasting fact as a document";
 
     private readonly ApiTestHost _host = new();
     private readonly ListedModel _model = new(ListedModel.Says("Done."));
@@ -36,6 +41,33 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         var prompt = Assert.Single(_model.Requests).SystemPrompt!;
         Assert.Contains("# Knowledge", prompt);
         Assert.Contains(Guidance, prompt);
+        Assert.Contains("# Learning", prompt);
+    }
+
+    [Fact]
+    public async Task A_chat_is_told_what_waits_or_was_rejected_and_what_is_in_learning_md()
+    {
+        File.WriteAllText(_host.Paths.LearningFile, "# What to learn\n\nNever suggest anything about my health.\n");
+        using (var database = new Database(_host.Paths.DatabaseFile))
+        {
+            var changes = new ChangeLog(_host.Paths, database, TimeProvider.System);
+            var suggestions = new Suggestions(
+                database, _host.Paths, changes, new TeamEditor(_host.Paths, ["read_file"], TimeProvider.System, changes),
+                new KnowledgeEditor(_host.Paths, TimeProvider.System, changes), TimeProvider.System);
+            suggestions.Add(new("memory", "add", "user", Text: "Likes tea."), "Likes tea", "Said so.", null, default);
+            var turnedDown = suggestions.Add(new("memory", "add", "user", Text: "Likes tabs."), "Likes tabs", "Said so.", null, default);
+            suggestions.Reject(turnedDown.Id, "Not true");
+        }
+
+        using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(SpaceId: null), Cancellation);
+        var chat = (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
+        using var stream = await _host.FollowAsync(chat.Id);
+        using var posted = await _host.Client.PostAsJsonAsync(ApiV1.Messages(chat.Id), new PostMessageRequest("hello"), Cancellation);
+        await stream.UntilAsync(EventTypes.TurnCompleted);
+
+        var prompt = Assert.Single(_model.Requests).SystemPrompt!;
+        Assert.Contains("Never suggest anything about my health.", prompt);
+        Assert.Contains("\n- Likes tabs (rejected: Not true)\n- Likes tea\n", prompt);
     }
 
     [Fact]
@@ -50,6 +82,7 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         var prompt = _model.Requests.First().SystemPrompt!;
         Assert.Contains("# Knowledge", prompt);
         Assert.DoesNotContain(Guidance, prompt);
+        Assert.DoesNotContain("# Learning", prompt);
     }
 
     private async Task RunEndedAsync(string name)

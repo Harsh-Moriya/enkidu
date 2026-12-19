@@ -386,19 +386,19 @@ public sealed class KnowledgeTests : IDisposable
         var subAgent = SystemPrompt.Build(_home.Paths, TimeProvider.System, null, subAgent: true);
 
         Assert.Contains(
-            "\n- career/: cv\n\nAfter you have done what the user asked, you may save one lasting fact with knowledge. Save it only if all of these hold:\n"
+            "\n- career/: cv\n\nAfter you have done what the user asked, you may suggest one lasting fact as a document, with suggest and kind knowledge. Suggest it only if all of these hold:\n"
             + "- It will still be true in months.\n"
             + "- It is about the user, their work or their projects.\n"
             + "- It will be useful in other conversations, not just this one.\n"
             + "- It is not in the documents above yet. If one covers the topic, update it rather than adding a second.\n"
             + "- It is not about how you should work (that belongs in memory), not something you can read from the files in the working folder, "
             + "and not a secret such as a password or a key.\n"
-            + "If you are unsure whether something belongs, save nothing and say nothing. Finish the request first, make at most one knowledge "
-            + "call in a turn, never ask the user a question only to file something, and do not mention knowledge unless you saved something."
+            + "If you are unsure whether something belongs, suggest nothing and say nothing. Finish the request first, never ask the user a "
+            + "question only to file something, and when the user asks you to keep a document, use knowledge, which asks them at once."
             + "\n\n# Instructions from ENKIDU.md",
             chat);
-        Assert.DoesNotContain("save one lasting fact", unattended);
-        Assert.DoesNotContain("save one lasting fact", subAgent);
+        Assert.DoesNotContain("suggest one lasting fact", unattended);
+        Assert.DoesNotContain("suggest one lasting fact", subAgent);
         Assert.Contains("\n- career/: cv\n\n# Instructions from ENKIDU.md", unattended);
     }
 
@@ -416,7 +416,7 @@ public sealed class KnowledgeTests : IDisposable
         Assert.Contains("# Knowledge\n\nThe user keeps documents about themselves and their work, and there are none yet.\n\nAfter you have done", bare);
         Assert.Contains("there are none yet.", limited);
         Assert.DoesNotContain("# Knowledge", blind);
-        Assert.DoesNotContain("save one lasting fact", blind);
+        Assert.DoesNotContain("suggest one lasting fact", blind);
     }
 
     [Theory]

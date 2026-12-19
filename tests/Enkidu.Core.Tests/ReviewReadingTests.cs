@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Dapper;
+using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Knowledge;
@@ -250,6 +251,30 @@ public sealed class ReviewReadingTests : IDisposable
             Assert.DoesNotContain(ReadChatsTool.Name, offered);
             Assert.Contains("custom_thing", offered);
         }
+    }
+
+    [Fact]
+    public async Task A_review_may_make_more_calls_in_a_turn_than_a_chat_and_a_chat_is_stopped_at_its_limit()
+    {
+        var lead = AgentLibrary.Scan(_store.Paths).Agents[0];
+        var calls = Enumerable.Range(0, AgentLoop.MostSteps + 5).Select(number => Calls($"call-{number}", ReadChatsTool.Name, "{}")).ToList();
+        var outcomes = new List<string?>();
+        foreach (var review in new[] { true, false })
+        {
+            _store.ScopeFor = _ => new TurnScope(lead, Review: review);
+            var model = new ListedModel([.. calls.Select(call => new[] { call, new ReplyEnd("tool_calls", null) }), Says("Done.")]);
+            var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _readChats), "test:default", _ => { }, scopes: _store.ScopeFor);
+            var id = _store.Conversations.Create(spaceId: null).Id;
+
+            var asked = _store.Conversations.PostMessage(id, "go")!.TurnId;
+            runner.Wake(id);
+            var seen = await _store.UntilEndOfAsync(id, asked);
+            await runner.StopAsync();
+
+            outcomes.Add(TemporaryStore.Data<TurnCompletedData>(seen[^1]).Error?.Code);
+        }
+
+        Assert.Equal([null, TurnErrorCodes.StepLimit], outcomes);
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

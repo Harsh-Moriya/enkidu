@@ -7,7 +7,7 @@ namespace Enkidu.Core.Learning;
 
 /// <summary>
 /// What the weekly review may read of the user's chats: only what the user and Enkidu said, never what a tool returned, and
-/// only the chats of the review's own layer. Chats that a task run, handed-over work or a sub-agent made are the user's too little to read.
+/// only the chats of the review's own layer. Chats that a task run, handed-over work or a sub-agent made are not ones the user had.
 /// </summary>
 public sealed class ChatReader(Database database, EnkiduPaths paths, TimeProvider time)
 {
@@ -21,7 +21,7 @@ public sealed class ChatReader(Database database, EnkiduPaths paths, TimeProvide
     // A global review sees the chats in no space, and a space's review only that space's.
     private const string Readable =
         """
-        c.kind = 'chat' AND c.parent_id IS NULL AND c.space_id IS @spaceId
+        c.parent_id IS NULL AND c.space_id IS @spaceId
         AND NOT EXISTS (SELECT 1 FROM task_runs r WHERE r.conversation_id = c.id)
         """;
 
@@ -69,7 +69,7 @@ public sealed class ChatReader(Database database, EnkiduPaths paths, TimeProvide
         var last = connection.QuerySingleOrDefault<string?>(
             """
             SELECT MAX(earlier.ended_at) FROM task_runs run
-            JOIN task_runs earlier ON earlier.task_id = run.task_id AND earlier.status = 'completed' AND earlier.id <> run.id
+            JOIN task_runs earlier ON earlier.task_id = run.task_id AND earlier.status = 'completed'
             WHERE run.conversation_id = @reviewChat
             """,
             new { reviewChat });

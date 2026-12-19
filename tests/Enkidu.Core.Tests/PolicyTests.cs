@@ -42,6 +42,16 @@ public sealed class PolicyTests : IDisposable
         Assert.Equal(expected, Policy.RuleFor(_home.Paths, "suggest").Rule);
     }
 
+    [Theory]
+    [InlineData("tools:\n  shell: ask\n", ToolRule.Allow)]
+    [InlineData("tools:\n  read_chats: deny\n", ToolRule.Deny)]
+    public void A_policy_file_from_before_reviews_lets_a_review_read_chats_unless_the_file_says_otherwise(string content, ToolRule expected)
+    {
+        File.WriteAllText(_home.Paths.PolicyFile, content);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "read_chats").Rule);
+    }
+
     [Fact]
     public void A_policy_file_from_before_servers_still_lets_the_model_load_one()
     {

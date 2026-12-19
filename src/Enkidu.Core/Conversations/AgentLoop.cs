@@ -58,8 +58,7 @@ public sealed class AgentLoop(
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, memory and
         // knowledge, which ask the user before they save anything, and spawn, whose sub-agent can do nothing the agent cannot.
         // It reads and writes only the knowledge it is allowed, for the same reason as the skills.
-        // The review is given nothing of the user's own: what a chat holds may come from a web page, and nobody watches the run.
-        List<Tool> custom = scope.Review ? [] : [.. customTools?.Invoke(scope) ?? []];
+        List<Tool> custom = [.. customTools?.Invoke(scope) ?? []];
         HashSet<string> offered =
         [
             .. agent.Tools ?? tools.Definitions.Select(definition => definition.Name).Concat(custom.Select(tool => tool.Definition.Name)),

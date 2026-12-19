@@ -393,6 +393,8 @@ PATCH  /v1/skills/{name}     {"instructions": "..."}   or   {"name": "new-name"}
 DELETE /v1/skills/{name}
 ```
 
+Each answers with what was done, such as `{"message":"Created the skill weekly-report, in skills/weekly-report/SKILL.md."}` or `{"message":"Removed the skill report. Its folder is now removed/20261219-135022-skill-report."}`. A skill that would not load is refused with `400 invalid_request` and the reason, a name that is taken with `409 already_exists`, and one that is not there with `404 not_found`.
+
 ## Custom tools
 
 A custom tool is a program of your own that the model can call, such as a lookup in a system only you can reach. Each is a folder in your home folder, `tools/<name>/`, holding a `TOOL.md` and the script it runs:

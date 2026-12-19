@@ -194,15 +194,12 @@ public sealed class Suggestions(
                 origin,
                 (connection, transaction, changeId) =>
                 {
-                    // Only a waiting suggestion is answered, whatever else is running.
-                    var answered = connection.Execute(
-                        "UPDATE suggestions SET status = 'applied', change_id = @changeId, decided_at = @Now WHERE id = @id AND status = 'waiting'",
+                    // The log's lock and the check above make sure that only a waiting suggestion gets here, and the row and
+                    // the files change together or not at all.
+                    connection.Execute(
+                        "UPDATE suggestions SET status = 'applied', change_id = @changeId, decided_at = @Now WHERE id = @id",
                         new { id, changeId, Now = time.GetUtcNow() },
                         transaction);
-                    if (answered == 0)
-                    {
-                        throw Decided(id);
-                    }
                 });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Enkidu.Cli.Live;
 using Enkidu.Contracts;
 
 namespace Enkidu.Cli;
@@ -46,6 +47,12 @@ internal sealed class ChatSession(
     // Whether the calls themselves are shown, as the model wrote them, and not what they do. A chat read by a program
     // is a log, so there they are.
     private bool _details;
+
+    // What the box completes a slash to, loaded when the chat starts and when it moves to another space. Replaced as a
+    // whole, since the box reads them from its own thread.
+    private IReadOnlyList<SkillInfo> _skills = [];
+    private IReadOnlyList<AgentInfo> _agents = [];
+    private IReadOnlyList<SpaceInfo> _spaces = [];
 
     // The chats announced as a sub-agent's, so that their questions can be said to be.
     private readonly HashSet<Guid> _subAgents = [];
@@ -217,6 +224,18 @@ internal sealed class ChatSession(
                 return true;
             }
 
+            if (choose is not null)
+            {
+                var picked = await choose("Carry on with which chat?", [.. recent.Select(chat => ChatListing.Lines([chat]).First())], cancellationToken);
+                if (picked < 0)
+                {
+                    await screen.HintAsync("(Nothing changed.)");
+                    return true;
+                }
+
+                return await ResumeAsync(recent[picked].Id.ToString(), cancellationToken);
+            }
+
             foreach (var line in ChatListing.Lines(recent))
             {
                 await screen.LineAsync(line);
@@ -265,6 +284,18 @@ internal sealed class ChatSession(
     {
         try
         {
+            if (name.Length == 0 && choose is not null && (await service.ListSpacesAsync(cancellationToken)) is { Items.Count: > 0 } listed)
+            {
+                var picked = await choose("Start a new chat in which space?", ["(no space)", .. listed.Items.Select(space => $"{space.Name}  {space.Description}")], cancellationToken);
+                if (picked < 0)
+                {
+                    await screen.HintAsync("(Nothing changed.)");
+                    return true;
+                }
+
+                return await SpaceAsync(picked == 0 ? SpaceListing.None : listed.Items[picked - 1].Name, cancellationToken);
+            }
+
             if (name.Length == 0)
             {
                 foreach (var line in SpaceListing.Lines(await service.ListSpacesAsync(cancellationToken)))
@@ -298,6 +329,18 @@ internal sealed class ChatSession(
     {
         try
         {
+            if (name.Length == 0 && choose is not null && (await service.ListAgentsAsync(cancellationToken, _space?.Id)) is { Items.Count: > 0 } listed)
+            {
+                var picked = await choose("Start a new chat with which agent?", [.. listed.Items.Select(agent => $"{agent.Name}{(agent.Orchestrator ? " (lead)" : "")}  {agent.Description}")], cancellationToken);
+                if (picked < 0)
+                {
+                    await screen.HintAsync("(Nothing changed.)");
+                    return true;
+                }
+
+                return await AgentAsync(listed.Items[picked].Name, cancellationToken);
+            }
+
             if (name.Length == 0)
             {
                 foreach (var line in AgentListing.Lines(await service.ListAgentsAsync(cancellationToken, _space?.Id)))
@@ -609,11 +652,43 @@ internal sealed class ChatSession(
             // The provider and the maker are in the id; what a person knows the model by is the last part.
             var name = model[(model.LastIndexOfAny([':', '/']) + 1)..];
             screen.Status($"{name} · reasoning {chat.Reasoning ?? "default"}");
+            _skills = (await service.ListSkillsAsync(cancellationToken, _space?.Id)).Items;
+            _agents = (await service.ListAgentsAsync(cancellationToken, _space?.Id)).Items;
+            _spaces = (await service.ListSpacesAsync(cancellationToken)).Items;
+            screen.UseCompleter(Complete);
         }
         catch (ServiceException)
         {
-            // The status is a convenience; the chat goes on without it.
+            // The status and the completions are conveniences; the chat goes on without them.
         }
+    }
+
+    // What the text of the box, which starts with a slash, can be completed to: a command or skill while its name is
+    // typed, then an argument for the few commands that take a name.
+    private IReadOnlyList<Suggestion> Complete(string typed)
+    {
+        var space = typed.IndexOf(' ');
+        if (space < 0)
+        {
+            var commands = Commands().Select(command => new Suggestion(command.Name + " ", command.Name, command.Description));
+            var skills = _skills
+                .Where(skill => Commands().All(command => command.Name != "/" + skill.Name))
+                .Select(skill => new Suggestion($"/{skill.Name} ", $"/{skill.Name}", skill.Description));
+            return [.. commands.Concat(skills).Where(item => item.Label.StartsWith(typed, StringComparison.OrdinalIgnoreCase))];
+        }
+
+        var name = typed[..space];
+        var word = typed[(space + 1)..];
+        IEnumerable<Suggestion> options = name switch
+        {
+            "/agent" => _agents.Select(agent => new Suggestion($"/agent {agent.Name}", agent.Name, agent.Description)),
+            "/space" => _spaces
+                .Select(listed => new Suggestion($"/space {listed.Name}", listed.Name, listed.Description))
+                .Append(new Suggestion($"/space {SpaceListing.None}", SpaceListing.None, "Start a new chat in no space.")),
+            "/details" => [new Suggestion("/details on", "on", "Show the tool calls as the model made them."), new Suggestion("/details off", "off", "Sum the tool calls up in a line.")],
+            _ => [],
+        };
+        return [.. options.Where(item => item.Label.StartsWith(word, StringComparison.OrdinalIgnoreCase))];
     }
 
     // Shows what was said, and the reply still being written if there is one, and carries on in that conversation.

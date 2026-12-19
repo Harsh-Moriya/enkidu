@@ -115,6 +115,22 @@ internal sealed class Palette(ColorDepth depth, bool unicode, bool light = false
 
     public string Bullet => unicode ? "•" : "-";
 
+    // The corners and sides of the frame around the banner.
+    public string TopLeft => unicode ? "╭" : "+";
+
+    public string TopRight => unicode ? "╮" : "+";
+
+    public string BottomLeft => unicode ? "╰" : "+";
+
+    public string BottomRight => unicode ? "╯" : "+";
+
+    public string TeeLeft => unicode ? "├" : "+";
+
+    public string TeeRight => unicode ? "┤" : "+";
+
+    /// <summary>One dot of the big letters.</summary>
+    public string Pixel => unicode ? "█" : "#";
+
     public string[] Spinner => unicode ? ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] : ["|", "/", "-", "\\"];
 
     /// <summary>The Sumerian sign DINGIR, for the banner; a plain diamond where the terminal may lack a font for it.</summary>

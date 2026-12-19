@@ -901,6 +901,15 @@ Chats are not the only place a pattern shows. `enkidu suggestions review` makes 
 - **What it can do.** Four tools, whatever agent the task names: `read_chats`, `suggest`, `read_knowledge` and `load_skill`. It cannot write a file, run a command, fetch a page, hand work over or use a server or a tool of yours, because a chat can hold text from a web page and nobody watches the run. It asks you nothing and changes nothing: each suggestion waits in the list, names the chat it came from, and the report says how many were made and how many wait.
 - **What it skips.** Anything already in your files, skills or documents, and anything on the list, waiting or turned down. `LEARNING.md` applies to it as to a chat.
 
+On a home with a correction made in three chats and a job done the same way in three others, one run, which cost under a cent on DeepSeek V4.1 Flash, left this in the list. Each suggestion names one of the chats it came from, and the reason names them all:
+
+```
+ae3c5649  2026-12-19 15:32  memory     Always write in plain paragraphs, never bullet points or lists  [chat: Explaining index funds]
+    Why: In "Sourdough steps" (2026-12-17), "Explaining index funds" (2026-12-15) and "Facts about Lisbon" (2026-12-13) the user each time asked for plain paragraphs and no bullet points, ...
+13a4aa2b  2026-12-19 15:32  skill      Skill for the weekly status report  [chat: Tuesday status report]
+    Why: In "Tuesday status report" (2026-12-14), "Status report from notes" (2026-12-16) and "Weekly update" (2026-12-18) the same job was asked for the same way each time: three sections Done, Next and Blocked, ...
+```
+
 ## Tasks
 
 A task is a piece of work for an agent, written down once: a title, what to do, and, if you like, when. It is either **recurring**, with a `cron` time that repeats, or **one-off**, with an `at` time or with no time at all. A task is **held** until it is released, so adding one never starts anything. `enkidu tasks` lists them with their state, and when each would next run.

@@ -10,7 +10,7 @@ public sealed class SignImageTests
     [Fact]
     public void The_picture_is_a_clear_background_sixel_in_the_color_given()
     {
-        var sixel = SignImage.Sixel(60, 60, Green);
+        var sixel = SignImage.Sixel(60, 60, Green, 60);
 
         Assert.StartsWith("\u001bP0;1;0q\"1;1;60;60#1;2;18;62;36#1", sixel);
         Assert.EndsWith("\u001b\\", sixel);
@@ -21,7 +21,7 @@ public sealed class SignImageTests
     [Fact]
     public void A_height_that_is_not_whole_bands_is_cut_so_that_the_picture_never_ends_below_where_it_was_asked_to()
     {
-        var sixel = SignImage.Sixel(40, 47, Green);
+        var sixel = SignImage.Sixel(40, 47, Green, 99);
 
         Assert.Contains(";40;42#", sixel);
         Assert.Equal(6, sixel.Count(c => c == '-'));
@@ -31,7 +31,7 @@ public sealed class SignImageTests
     public void Each_band_draws_the_width_whole_and_the_sign_leaves_ink_in_the_middle_and_none_beyond_its_square()
     {
         // Wide and short: the sign is as tall as the picture and sits in the middle, with clear space either side.
-        var sixel = SignImage.Sixel(120, 60, Green);
+        var sixel = SignImage.Sixel(120, 60, Green, 60);
         var bands = sixel[(sixel.IndexOf("#1", sixel.IndexOf("#1;2;", StringComparison.Ordinal) + 5, StringComparison.Ordinal) + 2)..^2].Split('-');
 
         Assert.Equal(10, bands.Length);

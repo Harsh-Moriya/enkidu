@@ -417,8 +417,8 @@ public sealed class LiveChatTests : IAsyncLifetime
 
         var picture = Assert.Single(_terminal.Pictures);
         var shown = _terminal.Everything;
-        // Its corner is at the first row of the letters and just inside the frame, and the sequence is the sign's.
-        Assert.Equal(Array.FindIndex(shown, row => row.Contains("█▀▀▀")), picture.Row);
+        // Its corner is at the row above the letters and just inside the frame, and the sequence is the sign's.
+        Assert.Equal(Array.FindIndex(shown, row => row.Contains("█▀▀▀")) - 1, picture.Row);
         Assert.Equal(2, picture.Column);
         Assert.StartsWith("\u001bP0;1;0q", picture.Sequence);
         // Nothing printed after it landed in the wrong place: the frame closes and the box is under it.

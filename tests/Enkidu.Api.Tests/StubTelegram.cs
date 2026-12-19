@@ -52,6 +52,9 @@ internal sealed class StubTelegram : IAsyncDisposable
 
     public IEnumerable<Call> Of(string method) => Calls.Where(call => call.Method == method);
 
+    /// <summary>Whether a message sent as HTML is refused the way Telegram does for tags it cannot read.</summary>
+    public bool RefuseFormatting { get; set; }
+
     /// <summary>Every message the bot sent, in order.</summary>
     public ConcurrentQueue<Outgoing> Outbox { get; } = new();
 
@@ -179,6 +182,11 @@ internal sealed class StubTelegram : IAsyncDisposable
             case "getUpdates":
                 return await UpdatesAsync(call.Body);
             case "sendMessage":
+                if (RefuseFormatting && call.Body.TryGetProperty("parse_mode", out _))
+                {
+                    return Failed(400, "Bad Request: can't parse entities: Unsupported start tag");
+                }
+
                 var sent = Interlocked.Increment(ref _lastMessage);
                 Outbox.Enqueue(new Outgoing(
                     call.Body.GetProperty("chat_id").GetInt64(),

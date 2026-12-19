@@ -273,6 +273,50 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_answer_written_in_markdown_is_sent_as_formatting_and_as_plain_words_when_telegram_will_not_read_it()
+    {
+        await StartAsync();
+        await PairAsync();
+        _model.Answer("format it", "**Done.** Run `ls -l`:\n\n```\nls -l\n```");
+        _model.Answer("again", "**Done.** Run `ls -l`.");
+
+        _telegram.Say(Me, "format it");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 2));
+        _telegram.RefuseFormatting = true;
+        _telegram.Say(Me, "again");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 3));
+
+        Assert.Equal(["<b>Done.</b> Run <code>ls -l</code>:\n\n<pre>ls -l</pre>", "Done. Run ls -l."], _telegram.Sent(Me).Skip(1));
+    }
+
+    [Fact]
+    public void A_call_that_waits_for_approval_shows_what_it_will_run_as_code_below_what_it_is()
+    {
+        var text = TelegramBot.AskText(
+            new PendingApproval(Guid.NewGuid(), Guid.NewGuid(), "shell", "Run in /home/me/work, and stop after 120 seconds:\necho \"a < b\"\nls", DateTimeOffset.UtcNow, null, null),
+            "Chat: Specs & <more>");
+
+        Assert.Equal(
+            "<b>shell</b> waits for your approval.\nChat: Specs &amp; &lt;more&gt;\n\nRun in /home/me/work, and stop after 120 seconds:\n<pre>echo \"a &lt; b\"\nls</pre>",
+            text);
+    }
+
+    [Fact]
+    public async Task A_chat_the_bot_starts_has_a_folder_to_work_in_so_that_the_shell_can_run()
+    {
+        await StartAsync();
+        await PairAsync();
+        _model.Answer("list the files", "Done.");
+
+        _telegram.Say(Me, "list the files");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 2));
+
+        var chat = Assert.Single((await ConversationsAsync()).Items);
+        var detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat.Id), Cancellation))!;
+        Assert.Equal(Path.Combine(_host.Paths.FilesDirectory, "chat"), detail.Summary.WorkingDirectory);
+    }
+
+    [Fact]
     public async Task A_photo_goes_with_its_caption_as_the_largest_image_the_bot_may_download()
     {
         // The photo is seen only by a model that takes images.
@@ -384,7 +428,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
         await WaitForSentAsync(3);
 
-        Assert.StartsWith("read_file waits for your approval.\nChat: ", question.Text);
+        Assert.StartsWith("<b>read_file</b> waits for your approval.\nChat: ", question.Text);
         Assert.Contains($"Read {_notes}", question.Text);
         Assert.Equal(["Yes", "Yes, for this chat", "No"], ButtonsOf(question).Select(button => button.Text));
         Assert.Equal("Written.", _telegram.Sent(Me)[2]);
@@ -464,7 +508,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         await WaitForSentAsync(2);
 
         Assert.Equal(1, whileWatched);
-        Assert.StartsWith("read_file waits for your approval.", _telegram.Sent(Me)[1]);
+        Assert.StartsWith("<b>read_file</b> waits for your approval.", _telegram.Sent(Me)[1]);
         Assert.Equal(2, _telegram.Sent(Me).Count);
     }
 
@@ -484,7 +528,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
 
         Assert.Equal("Nothing is waiting for your answer.", _telegram.Sent(Me)[1]);
         Assert.Equal(_telegram.Sent(Me)[2], _telegram.Sent(Me)[3]);
-        Assert.StartsWith("read_file waits for your approval.", _telegram.Sent(Me)[3]);
+        Assert.StartsWith("<b>read_file</b> waits for your approval.", _telegram.Sent(Me)[3]);
         // One question has one answer, whichever of its messages is pressed.
         var first = _telegram.Outbox.Where(message => message.ChatId == Me && message.Markup is not null).ToList();
         _telegram.Tap(Me, first[1].Id, ButtonsOf(first[1])[0].Data);
@@ -506,15 +550,16 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.Say(Me, "/run report");
         var question = await QuestionAsync();
         _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task report is done.", StringComparison.Ordinal))));
-        var report = _telegram.Outbox.Single(message => message.Text.StartsWith("Task report is done.", StringComparison.Ordinal));
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("<b>Task report is done.</b>", StringComparison.Ordinal))));
+        var report = _telegram.Outbox.Single(message => message.Text.StartsWith("<b>Task report is done.</b>", StringComparison.Ordinal));
+        await RememberedAsync(report);
         var run = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("report"), Cancellation))!.Items.Single();
         _telegram.Say(Me, "thanks", replyTo: report.Id);
         Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Contains("You are welcome.")));
         var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(run.ConversationId!.Value), Cancellation))!;
 
-        Assert.StartsWith("Task report waits for your approval.", question.Text.Replace("read_file waits for your approval.\nTask report", "Task report waits for your approval."));
-        Assert.Equal("Task report is done.\n\nWritten.", report.Text);
+        Assert.StartsWith("<b>read_file</b> waits for your approval.\nTask report", question.Text);
+        Assert.Equal("<b>Task report is done.</b>\n\nWritten.", report.Text);
         Assert.Contains(chat.Messages, message => message is { Role: MessageRoles.User, Content: "thanks" });
     }
 
@@ -529,11 +574,11 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.Say(Me, "/run plan");
         var question = await AskedAsync();
         _telegram.Say(Me, "  Friday  ", replyTo: question.Id);
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task plan is done.", StringComparison.Ordinal))));
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("<b>Task plan is done.</b>", StringComparison.Ordinal))));
         var run = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("plan"), Cancellation))!.Items.Single();
         var chat = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(run.ConversationId!.Value), Cancellation))!;
 
-        Assert.StartsWith("Task plan asks you:\n\nWhich day do we deploy?\n\nReply to this message to answer.\n\nIt goes unanswered if nobody answers by ", question.Text);
+        Assert.StartsWith("<b>Task plan</b> asks you:\n\nWhich day do we deploy?\n\nReply to this message to answer.\n\n<i>It goes unanswered if nobody answers by ", question.Text);
         Assert.Equal(["Leave unanswered"], ButtonsOf(question).Select(button => button.Text));
         Assert.Equal(["Answered"], await EditedToAsync(question.Id));
         Assert.Contains("The user answered: Friday", model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content);
@@ -552,7 +597,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.Say(Me, "/run plan");
         var skipped = await AskedAsync();
         _telegram.Tap(Me, skipped.Id, ButtonsOf(skipped)[0].Data);
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("Task plan is done.", StringComparison.Ordinal))));
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("<b>Task plan is done.</b>", StringComparison.Ordinal))));
         _telegram.Say(Me, "/run late");
         var late = await AskedAsync(index: 1);
 
@@ -622,14 +667,16 @@ public sealed class TelegramBotTests : IAsyncLifetime
     {
         await StartAsync(model: new ListedModel(ListedModel.Says("All done.")));
         await PairAsync();
+        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        var pairedAt = store.Get(Enkidu.Core.Telegram.TelegramStore.RunsKey);
         Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
         File.WriteAllText(Path.Combine(_host.Paths.TasksDirectoryOf(null), "tidy.md"), "---\nname: tidy\ntitle: Tidy\n---\nTidy up.");
         using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("tidy"), content: null, Cancellation);
         await WaitForSentAsync(2);
-        Assert.Equal("Task tidy is done.\n\nAll done.", _telegram.Sent(Me)[1]);
+        Assert.Equal("<b>Task tidy is done.</b>\n\nAll done.", _telegram.Sent(Me)[1]);
 
-        // Back to before the run, as if the bot had not been told, and listening begins again.
-        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        // Back to before the run, as if the bot had not been told, and listening begins again. The bot notes the run a moment after it sent the report.
+        Assert.True(await _telegram.UntilAsync(() => store.Get(Enkidu.Core.Telegram.TelegramStore.RunsKey) != pairedAt));
         store.Set(Enkidu.Core.Telegram.TelegramStore.RunsKey, DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O"));
         (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
         await WaitForSentAsync(3);
@@ -737,14 +784,25 @@ public sealed class TelegramBotTests : IAsyncLifetime
             [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.Contains(" asks you:", StringComparison.Ordinal))];
 
         Assert.True(await _telegram.UntilAsync(() => Asked().Count > index));
-        return Asked()[index];
+        var asked = Asked()[index];
+        await RememberedAsync(asked);
+        return asked;
     }
 
     // The question the bot put, counting from the first.
     private async Task<StubTelegram.Outgoing> QuestionAsync(int index = 0)
     {
         Assert.True(await _telegram.UntilAsync(() => Questions().Count > index));
-        return Questions()[index];
+        var asked = Questions()[index];
+        await RememberedAsync(asked);
+        return asked;
+    }
+
+    // The bot notes the number of a message a moment after Telegram has it, and a button or a reply is no use to it before that.
+    private async Task RememberedAsync(StubTelegram.Outgoing message)
+    {
+        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        Assert.True(await _telegram.UntilAsync(() => store.ConversationOf(Me, message.Id) is not null));
     }
 
     private List<StubTelegram.Outgoing> Questions() =>

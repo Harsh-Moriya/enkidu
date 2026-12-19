@@ -12,6 +12,7 @@ namespace Enkidu.Core;
 /// <param name="ClaudeModels">Names of Claude models to offer besides the built-in ones.</param>
 /// <param name="Sandbox">How programs run for the model are confined; the defaults when null.</param>
 /// <param name="DailyCapUsd">The most all task runs may spend in a local day, in dollars; null for no limit.</param>
+/// <param name="ChatFolder">Where a chat works when its client names no folder and it is in no space; null for the chat folder among the files.</param>
 public sealed record EnkiduConfig(
     int ServicePort,
     string DefaultModel,
@@ -20,7 +21,8 @@ public sealed record EnkiduConfig(
     string? ClaudePath = null,
     IReadOnlyList<string>? ClaudeModels = null,
     SandboxSettings? Sandbox = null,
-    double? DailyCapUsd = null)
+    double? DailyCapUsd = null,
+    string? ChatFolder = null)
 {
     public const int DefaultServicePort = 47318;
 
@@ -49,6 +51,12 @@ public sealed record EnkiduConfig(
             throw new InvalidDataException($"caps.daily_usd in {paths.ConfigFile} must be more than 0, not {document.Caps.DailyUsd}.");
         }
 
+        var chatFolder = document?.Chats?.WorkingFolder?.Trim();
+        if (chatFolder is not null && !Path.IsPathFullyQualified(chatFolder))
+        {
+            throw new InvalidDataException($"chats.working_folder in {paths.ConfigFile} must be a full path, not \"{chatFolder}\".");
+        }
+
         return new EnkiduConfig(
             port,
             ModelId("model.default", document?.Model?.Default ?? BuiltInDefaultModel, paths),
@@ -57,7 +65,8 @@ public sealed record EnkiduConfig(
             document?.Claude?.Path,
             ClaudeModelNames(document?.Claude?.Models, paths),
             SandboxOf(document?.Sandbox, paths),
-            document?.Caps?.DailyUsd);
+            document?.Caps?.DailyUsd,
+            chatFolder);
     }
 
     /// <summary>Whether a model is asked to answer without reasoning first.</summary>
@@ -129,6 +138,13 @@ public sealed record EnkiduConfig(
         public SandboxSection? Sandbox { get; set; }
 
         public CapsSection? Caps { get; set; }
+
+        public ChatsSection? Chats { get; set; }
+    }
+
+    private sealed class ChatsSection
+    {
+        public string? WorkingFolder { get; set; }
     }
 
     private sealed class CapsSection

@@ -88,6 +88,20 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal((null, 2.5), (untouched, EnkiduConfig.Load(_home.Paths).DailyCapUsd));
     }
 
+    [Fact]
+    public void The_folder_of_chats_that_name_none_is_unset_until_the_settings_give_a_full_path_and_a_relative_one_is_refused()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        var untouched = EnkiduConfig.Load(_home.Paths).ChatFolder;
+        var folder = Path.Combine(_home.Paths.Home, "work");
+        File.WriteAllText(_home.Paths.ConfigFile, $"chats:\n  working_folder: \"{folder.Replace("\\", "\\\\")}\"\n");
+        var given = EnkiduConfig.Load(_home.Paths).ChatFolder;
+        File.WriteAllText(_home.Paths.ConfigFile, "chats:\n  working_folder: work\n");
+
+        Assert.Equal((null, folder), (untouched, given));
+        Assert.Contains("chats.working_folder", Assert.Throws<InvalidDataException>(() => EnkiduConfig.Load(_home.Paths)).Message);
+    }
+
     [Theory]
     [InlineData("caps:\n  daily_usd: 0\n")]
     [InlineData("caps:\n  daily_usd: -3\n")]

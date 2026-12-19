@@ -73,6 +73,23 @@ public sealed class ConversationApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_that_names_no_folder_and_is_in_no_space_works_in_the_folder_the_settings_name_and_one_that_is_not_there_is_refused()
+    {
+        var work = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "work")).FullName;
+        Directory.CreateDirectory(_host.Paths.Home);
+        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nchats:\n  working_folder: '{work}'\n");
+        await _host.StartAsync(_model);
+
+        using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(SpaceId: null), Cancellation);
+        Directory.Delete(work);
+        using var gone = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(SpaceId: null), Cancellation);
+
+        Assert.Equal(work, (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!.WorkingDirectory);
+        Assert.Equal(HttpStatusCode.BadRequest, gone.StatusCode);
+        Assert.Contains("chats.working_folder", await gone.Content.ReadAsStringAsync(Cancellation));
+    }
+
+    [Fact]
     public async Task A_chat_in_a_space_with_no_folder_works_in_the_files_of_the_space_unless_a_folder_is_given()
     {
         await _host.StartAsync(_model);
@@ -87,7 +104,7 @@ public sealed class ConversationApiTests : IAsyncLifetime
 
         var files = _host.Paths.FilesDirectoryOf("bare");
         Assert.Equal(
-            [files, _host.Paths.Home, own, null],
+            [files, _host.Paths.Home, own, Path.Combine(_host.Paths.FilesDirectory, "chat")],
             [inFiles.WorkingDirectory, asked.WorkingDirectory, inOwn.WorkingDirectory, nowhere.WorkingDirectory]);
         Assert.True(Directory.Exists(files));
         Assert.False(Directory.Exists(_host.Paths.FilesDirectoryOf("named")));
@@ -151,7 +168,7 @@ public sealed class ConversationApiTests : IAsyncLifetime
         await AssertProblemAsync(await AnswerAsync(id, asked.ApprovalId, ApprovalAnswers.No), HttpStatusCode.Conflict, ErrorCodes.ApprovalResolved);
         var events = await stream.UntilAsync(EventTypes.TurnCompleted);
 
-        Assert.Equal((turn, "read_file", $"Read {file}"), (asked.TurnId, asked.Tool, asked.Summary));
+        Assert.Equal((turn, "read_file", $"Read {file}, outside the working folder"), (asked.TurnId, asked.Tool, asked.Summary));
         Assert.Equal(HttpStatusCode.NoContent, answered.StatusCode);
         Assert.Equal(
             "codename: heron",

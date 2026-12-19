@@ -298,6 +298,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 approvals,
                 catalog,
                 config.DefaultModel,
+                config.ChatFolder,
                 paths,
                 compactor,
                 images,
@@ -519,6 +520,7 @@ public sealed class EnkiduService : IAsyncDisposable
         ApprovalBroker approvals,
         ModelCatalog catalog,
         string defaultModel,
+        string? chatFolder,
         EnkiduPaths paths,
         ContextCompactor compactor,
         ImageFiles images,
@@ -593,7 +595,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapTeam(editor);
         app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, notices, TimeProvider.System);
         app.MapUsage(usage, paths, TimeProvider.System);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths, chatFolder);
         return app;
     }
 }

@@ -673,17 +673,31 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             }
         }
 
-        var asking = question.Kind == PendingKinds.Question;
-        var text = asking
-            ? $"{where} asks you:\n\n{Shorten(question.Summary, ShownLength)}\n\nReply to this message to answer."
-            : $"{question.Tool} waits for your approval.\n{where}\n\n{Shorten(question.Summary, ShownLength)}";
-        if (question.ExpiresAt is { } expires)
-        {
-            text += $"\n\n{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.";
-        }
-
-        var sent = await _api.SendMessageAsync(chat, text, stopping, [Answers(question)]);
+        var text = AskText(question, where);
+        var sent = await SendHtmlAsync(chat, text, stopping, [Answers(question)]);
         _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
+    }
+
+    // A question in words, or a call that needs approval with what it will do set apart as code.
+    internal static string AskText(PendingApproval question, string where)
+    {
+        var asking = question.Kind == PendingKinds.Question;
+        var summary = Shorten(question.Summary, ShownLength);
+        var text = asking
+            ? $"<b>{TelegramText.Escape(where)}</b> asks you:\n\n{TelegramText.Format(summary)}\n\nReply to this message to answer."
+            : $"<b>{TelegramText.Escape(question.Tool)}</b> waits for your approval.\n{TelegramText.Escape(where)}\n\n{Described(summary)}";
+        return question.ExpiresAt is { } expires
+            ? $"{text}\n\n<i>{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.</i>"
+            : text;
+    }
+
+    // The first line says what it is; the lines after it are what it would run or change.
+    private static string Described(string summary)
+    {
+        var lines = summary.ReplaceLineEndings("\n").Split('\n', 2);
+        return lines.Length == 1 || lines[1].Trim().Length == 0
+            ? TelegramText.Escape(lines[0])
+            : $"{TelegramText.Escape(lines[0])}\n<pre>{TelegramText.Escape(lines[1].TrimEnd())}</pre>";
     }
 
     // The buttons that answer a question; the one for the rest of the chat only where that applies. A question that is answered in words has one to leave it.
@@ -809,14 +823,14 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
-        await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report");
+        await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report", markdown: true);
         _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     internal static string ReportText(TaskRunReport report, string? reply)
     {
         var run = report.Run;
-        var text = new StringBuilder($"Task {report.Task} {Said(run.Status)}.");
+        var text = new StringBuilder($"**Task {report.Task} {Said(run.Status)}.**");
         if (run.Reason is { Length: > 0 } reason)
         {
             text.Append('\n').Append(reason);
@@ -881,7 +895,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
                 else if (entry.Type == EventTypes.TurnCompleted
                     && entry.Data.Deserialize(ContractsJsonContext.Default.TurnCompletedData) is { } completed && completed.TurnId == turnId)
                 {
-                    await SendAsync(chatId, EndOf(completed, reply), stopping, conversationId);
+                    await SendAsync(chatId, EndOf(completed, reply), stopping, conversationId, markdown: completed.Status == TurnStatuses.Completed);
                     return;
                 }
             }
@@ -930,15 +944,32 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
     }
 
-    private async Task SendAsync(long chatId, string text, CancellationToken stopping, Guid? conversationId = null, string kind = "reply")
+    // Markdown in the text is shown as formatting, which is how models write.
+    private async Task SendAsync(
+        long chatId, string text, CancellationToken stopping, Guid? conversationId = null, string kind = "reply", bool markdown = false)
     {
-        foreach (var piece in TelegramText.Split(text))
+        foreach (var piece in markdown ? TelegramText.Html(text) : TelegramText.Split(text))
         {
-            var sent = await _api.SendMessageAsync(chatId, piece, stopping);
+            var sent = markdown ? await SendHtmlAsync(chatId, piece, stopping) : await _api.SendMessageAsync(chatId, piece, stopping);
             if (conversationId is { } conversation)
             {
                 _store.Remember(chatId, sent, conversation, kind);
             }
+        }
+    }
+
+    // Telegram is told the text is HTML. When it will not read it, the words go without the formatting, which is better than none.
+    private async Task<long> SendHtmlAsync(
+        long chatId, string html, CancellationToken stopping, IReadOnlyList<IReadOnlyList<TelegramButton>>? buttons = null)
+    {
+        try
+        {
+            return await _api.SendMessageAsync(chatId, html, stopping, buttons, html: true);
+        }
+        catch (TelegramException exception) when (exception.IsBadFormatting)
+        {
+            _logger.Information("Telegram would not read the formatting of a message, so it was sent as plain text");
+            return await _api.SendMessageAsync(chatId, TelegramText.Plain(html), stopping, buttons);
         }
     }
 

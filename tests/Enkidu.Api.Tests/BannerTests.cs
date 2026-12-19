@@ -33,7 +33,9 @@ public sealed class BannerTests
         var rows = Render(120);
 
         Assert.StartsWith("╭─ Enkidu 0.1.0 ", rows[0]);
-        Assert.Contains(rows, row => row.Contains("██████"));
+        Assert.Contains(rows, row => row.Contains("█▀▀▀"));
+        // The sign is three rows of braille dots, as tall as the letters.
+        Assert.Equal(3, rows.Count(row => row.Any(c => c is >= '\u2800' and <= '\u28FF')));
         Assert.Contains(rows, row => row.Contains("/resume") && row.Contains("carry on with an earlier chat"));
         Assert.Equal(3, rows.Count(row => row.Contains("█") || row.Contains("▀") || row.Contains("▄")));
         Assert.Contains(rows, row => row.Contains("/resume") && row.Contains("carry on with an earlier chat"));
@@ -66,7 +68,8 @@ public sealed class BannerTests
         var rows = Render(120, new Palette(ColorDepth.None, unicode: false));
 
         Assert.All(rows, row => Assert.True(row.All(c => c < 128), row));
-        Assert.Contains(rows, row => row.Contains("######"));
+        Assert.Contains(rows, row => row.Contains("--*--"));
+        Assert.Contains(rows, row => row.Contains("####"));
         Assert.All(rows, row => Assert.Equal(120, Cells.Width(row)));
     }
 

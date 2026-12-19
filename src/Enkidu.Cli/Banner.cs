@@ -20,8 +20,11 @@ internal static class Banner
         ["#   #", "#   #", "#   #", "#   #", "#   #", " ### "],
     ];
 
-    // The sign DINGIR, a star of eight rays, drawn in the same dots so that it is as tall as the letters.
-    private static readonly string[] Sign = ["  ##  ", "# ## #", "######", "######", "# ## #", "  ##  "];
+    // The sign DINGIR, a star of eight thin rays with a wedge at the head of two of them, as the character looks in a
+    // font that has it, but as tall as the letters: twelve by twelve braille dots, which are three cells high.
+    private static readonly string[] Sign = DrawSign();
+
+    private static readonly string[] SignAscii = ["\\ | /", "--*--", "/ | \\"];
 
     private static readonly (string Name, string What)[] Commands =
     [
@@ -71,12 +74,6 @@ internal static class Banner
     // The sign and the name in big letters, three rows high.
     private static List<Line> Name(Palette palette)
     {
-        var dots = new List<string>();
-        for (var row = 0; row < 6; row++)
-        {
-            dots.Add(Sign[row].PadRight(LogoColumn));
-        }
-
         var letters = new string[6];
         for (var row = 0; row < 6; row++)
         {
@@ -87,9 +84,60 @@ internal static class Banner
         for (var pair = 0; pair < 6; pair += 2)
         {
             var line = new Line(palette);
-            line.Add(palette.AccentBold, Blocks(palette, dots[pair], dots[pair + 1]));
+            line.Add(palette.AccentBold, (palette.Unicode ? Sign[pair / 2] : SignAscii[pair / 2]).PadRight(LogoColumn));
             line.Add(palette.AccentBold, Blocks(palette, letters[pair], letters[pair + 1]));
             rows.Add(line);
+        }
+
+        return rows;
+    }
+
+    private static string[] DrawSign()
+    {
+        const int Size = 12;
+        var dot = new bool[Size, Size];
+        for (var at = 0; at < Size; at++)
+        {
+            // The two diagonals, one dot thick, and the upright and the level, two dots thick.
+            dot[at, at] = true;
+            dot[at, Size - 1 - at] = true;
+            dot[at, Size / 2 - 1] = true;
+            dot[at, Size / 2] = true;
+            dot[Size / 2 - 1, at] = true;
+            dot[Size / 2, at] = true;
+        }
+
+        // The wedge heads, at the top of the upright and the left end of the level.
+        for (var at = 0; at < 2; at++)
+        {
+            dot[at, Size / 2 - 2] = dot[at, Size / 2 + 1] = true;
+            dot[Size / 2 - 2, at] = dot[Size / 2 + 1, at] = true;
+        }
+
+        // A braille cell holds two columns of four dots, whose bits are these.
+        int[,] bit = { { 0x01, 0x08 }, { 0x02, 0x10 }, { 0x04, 0x20 }, { 0x40, 0x80 } };
+        var rows = new string[Size / 4];
+        for (var cellRow = 0; cellRow < rows.Length; cellRow++)
+        {
+            var text = new StringBuilder();
+            for (var cell = 0; cell < Size / 2; cell++)
+            {
+                var mask = 0;
+                for (var r = 0; r < 4; r++)
+                {
+                    for (var c = 0; c < 2; c++)
+                    {
+                        if (dot[cellRow * 4 + r, cell * 2 + c])
+                        {
+                            mask |= bit[r, c];
+                        }
+                    }
+                }
+
+                text.Append((char)(0x2800 + mask));
+            }
+
+            rows[cellRow] = text.ToString();
         }
 
         return rows;

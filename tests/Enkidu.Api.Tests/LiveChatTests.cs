@@ -66,7 +66,7 @@ public sealed class LiveChatTests : IAsyncLifetime
 
         var shown = _terminal.Everything;
         Assert.True(Array.IndexOf(shown, "▌ hello") < Array.IndexOf(shown, "Hi there, how can I help?"), string.Join("\n", shown));
-        Assert.Contains(shown, row => row.StartsWith("/help lists the commands"));
+        Assert.Contains(shown, row => row.Contains("/help"));
         await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
         await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("reasoning")));
         // The reply is on screen a moment before its turn is over.
@@ -273,7 +273,7 @@ public sealed class LiveChatTests : IAsyncLifetime
         _terminal.Resize(80, 14);
         Begin();
         await UntilAsync(() => _terminal.Everything.Any(row => row.Contains("Enkidu")));
-        Assert.Contains(_terminal.Everything, row => row.StartsWith(_host.Paths.Home[..20]));
+        Assert.Contains(_terminal.Everything, row => row.Contains(_host.Paths.Home[..20]));
 
         _terminal.Type("hello");
         _terminal.Press(Key(ConsoleKey.Enter, '\r'));
@@ -367,6 +367,38 @@ public sealed class LiveChatTests : IAsyncLifetime
         var rule = new string('─', 22);
         Assert.Equal(2, _terminal.Rows.Count(row => row == rule));
         Assert.Contains("A long reply that has", _terminal.Everything);
+    }
+
+    [Fact]
+    public async Task The_start_menu_shows_under_the_banner_and_a_chat_starts_only_when_one_is_chosen()
+    {
+        _model.Answer("hello", "Hi there.");
+        _terminal.Resize(110, 24);
+        _live = new LiveScreen(_terminal, new Palette(ColorDepth.None, unicode: true));
+        _live.Start();
+        using var service = new ServiceClient(new ServiceEndpoint(_host.Service.Address, _host.Token));
+        var screen = new ChatScreen(_live);
+        screen.Welcome("0.1.0", _host.Paths.Home);
+
+        var menu = Task.Run(() => StartMenu.RunAsync(service, _live.ChooseAsync, _deadline.Token));
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("What would you like to do?")));
+
+        var rows = _terminal.Rows;
+        Assert.Contains(rows, row => row.StartsWith("╭─ Enkidu 0.1.0"));
+        Assert.Contains(rows, row => row.Contains("██") && row.Contains("/help"));
+        Assert.Contains(rows, row => row.Contains("New chat"));
+        Assert.Contains(rows, row => row.Contains("Quit"));
+        // Nothing has been said to the service: no chat exists until one is chosen.
+        Assert.Empty(await service.ListConversationsAsync(ArchiveFilters.All, query: null, limit: 10, _deadline.Token));
+        Assert.False(menu.IsCompleted);
+
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+        Assert.Equal(new StartChoice.NewChat(), await menu.WaitAsync(TimeSpan.FromSeconds(10), _deadline.Token));
+
+        // The chat then goes on under the same banner, which is not drawn a second time.
+        _chat = new ChatSession(service, _host.Paths.Home, _live.ReadAsync, _live.AnswerAsync, screen, choose: _live.ChooseAsync).RunAsync(_deadline.Token);
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
+        Assert.Single(_terminal.Everything, row => row.StartsWith("╭─ Enkidu"));
     }
 
     [Fact]

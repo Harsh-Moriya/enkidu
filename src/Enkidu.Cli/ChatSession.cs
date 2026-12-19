@@ -552,7 +552,7 @@ internal sealed class ChatSession(
     }
 
     // The version that is told in the greeting: the release, without the commit it was built from.
-    private static string Version() =>
+    internal static string Version() =>
         typeof(ChatSession).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? "";
 

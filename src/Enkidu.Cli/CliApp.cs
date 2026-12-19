@@ -95,17 +95,22 @@ public static class CliApp
         var rootResume = ResumeOption();
         var (chatModel, chatReasoning, chatAgent, chatSpace) = (ModelOption(), ReasoningOption(), AgentOption(), SpaceOption());
         var (rootModel, rootReasoning, rootAgent, rootSpace) = (ModelOption(), ReasoningOption(), AgentOption(), SpaceOption());
+        // What the menu runs in place of a chat; set once the commands are built.
+        RootCommand? built = null;
         Task<int> Chat(
-            ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning, Option<string?> agent, Option<string?> space) =>
+            ParseResult result, Option<string?> resume, Option<string?> model, Option<string?> reasoning, Option<string?> agent, Option<string?> space,
+            bool menuFirst = false) =>
             ChatAsync(
                 installation,
                 result.GetResult(resume) is null ? null : result.GetValue(resume) ?? "",
                 result.GetValue(model),
                 result.GetValue(reasoning),
                 result.GetValue(agent),
-                result.GetValue(space));
+                result.GetValue(space),
+                // Without a word to say what it is for, enkidu asks at a terminal.
+                menuFirst && new Option[] { resume, model, reasoning, agent, space }.All(option => result.GetResult(option) is null) ? arguments => built!.Parse(arguments).InvokeAsync() : null);
 
-        var chat = new Command("chat", "Chat in a new conversation, or carry on with an earlier one. This is what enkidu does by itself.")
+        var chat = new Command("chat", "Chat in a new conversation, or carry on with an earlier one. Without options, enkidu by itself opens a menu at a terminal first.")
         {
             chatResume,
             chatModel,
@@ -143,7 +148,8 @@ public static class CliApp
             chat, Chats(installation), Models(installation), Providers(installation), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), AnswerCommand.Create(installation), Tools(installation), Knowledge(installation), ChangeCommands.Changes(installation, OpenOutput), ChangeCommands.Undo(installation, OpenOutput), SuggestionCommands.Create(installation, OpenOutput), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
-        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace));
+        root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace, menuFirst: true));
+        built = root;
         root.Options.OfType<VersionOption>().Single().Action = new ShowVersion();
         return root;
     }
@@ -622,7 +628,8 @@ public static class CliApp
     }
 
     private static async Task<int> ChatAsync(
-        Installation installation, string? resume, string? model, string? reasoning, string? agentName, string? spaceName)
+        Installation installation, string? resume, string? model, string? reasoning, string? agentName, string? spaceName,
+        Func<string[], Task<int>>? menu = null)
     {
         if (resume is not null && agentName is not null)
         {
@@ -637,11 +644,7 @@ public static class CliApp
         using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
         var space = spaceName is null ? null : await SpaceListing.FindAsync(service, spaceName, CancellationToken.None);
         var agent = agentName is null ? null : await AgentListing.FindAsync(service, agentName, CancellationToken.None, space?.Id);
-        // An agent of a space, named from outside it, brings its space.
-        if (space is null && agent?.Space is { } home)
-        {
-            space = await SpaceListing.FindAsync(service, home, CancellationToken.None);
-        }
+        await BringSpaceAsync();
         var earlier = resume is null ? (Guid?)null : await ResumedChatAsync(service, resume);
         // Said before the chat starts, so that a model that does not exist stops it there.
         var choice = model is null && reasoning is null
@@ -657,16 +660,53 @@ public static class CliApp
             // Set up after the output, whose encoding it takes over.
             var screen = new ChatScreen(output, Console.IsOutputRedirected ? null : AnsiConsole.Console);
             await ChatSessionAsync(screen, ChatInput.Lines(input, screen), ChatInput.Answers(input, screen), choose: null);
-        }
-        else
-        {
-            using var terminal = new SystemTerminal(output);
-            await using var live = new LiveScreen(terminal, Palette.FromEnvironment());
-            live.Start();
-            await ChatSessionAsync(new ChatScreen(live), live.ReadAsync, live.AnswerAsync, live.ChooseAsync);
+            return 0;
         }
 
-        return 0;
+        string[]? command = null;
+        using (var terminal = new SystemTerminal(output))
+        {
+            await using var live = new LiveScreen(terminal, Palette.FromEnvironment());
+            live.Start();
+            var chat = new ChatScreen(live);
+            if (menu is not null)
+            {
+                chat.Welcome(ChatSession.Version(), Environment.CurrentDirectory);
+                switch (await StartMenu.RunAsync(service, live.ChooseAsync, CancellationToken.None))
+                {
+                    case StartChoice.Quit:
+                        return 0;
+                    case StartChoice.Run run:
+                        command = run.Arguments;
+                        break;
+                    case StartChoice.Resume resumed:
+                        earlier = resumed.Id;
+                        break;
+                    case StartChoice.NewChat fresh:
+                        space = fresh.Space;
+                        agent = fresh.Agent;
+                        break;
+                }
+            }
+
+            if (command is null)
+            {
+                await BringSpaceAsync();
+                await ChatSessionAsync(chat, live.ReadAsync, live.AnswerAsync, live.ChooseAsync);
+            }
+        }
+
+        // Run after the screen is given back, since it writes on the terminal as any command does.
+        return command is null ? 0 : await menu!(command);
+
+        // An agent of a space, named from outside it, brings its space.
+        async Task BringSpaceAsync()
+        {
+            if (space is null && agent?.Space is { } home)
+            {
+                space = await SpaceListing.FindAsync(service, home, CancellationToken.None);
+            }
+        }
 
         Task ChatSessionAsync(ChatScreen screen, ReadEntry read, ReadAnswer answer, ChooseEntry? choose) =>
             new ChatSession(service, Environment.CurrentDirectory, read, answer, screen, earlier, choice, choose, agent, space, installation.Remote is not null)

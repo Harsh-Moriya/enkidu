@@ -21,6 +21,9 @@ internal sealed class ChatScreen
     private string _block = "";
     private Last _last = Last.Nothing;
 
+    // Whether the banner has been shown, so that it is not shown again when a chat starts after the menu.
+    private bool _greeted;
+
     private enum Last
     {
         Nothing,
@@ -143,15 +146,21 @@ internal sealed class ChatScreen
         _live.SetPending("");
     }
 
-    /// <summary>The first thing shown: who this is, where it works and what to try. Only on a live screen.</summary>
+    /// <summary>The banner that opens the screen, once: who this is, where it works and what to try. Only on a live screen.</summary>
     public void Welcome(string version, string folder)
     {
+        if (_greeted)
+        {
+            return;
+        }
+
+        _greeted = true;
         var live = _live!;
-        var palette = live.Palette;
-        var width = Columns;
-        live.Commit(palette.Apply(palette.AccentBold, palette.Logo) + " " + palette.Apply(palette.Bold, "Enkidu") + " " + palette.Apply(palette.Faint, Cells.Truncate(version, Math.Max(0, width - 10))));
-        live.Commit(palette.Apply(palette.Faint, Cells.Truncate(TerminalText.Clean(folder), width)));
-        live.Commit(palette.Apply(palette.Faint, Cells.Truncate($"/help lists the commands {palette.Dot} Shift+Enter starts a new line {palette.Dot} Esc stops a reply", width)));
+        foreach (var row in Banner.Render(Columns, live.Palette, version, folder))
+        {
+            live.Commit(row);
+        }
+
         live.Commit("");
         _last = Last.Nothing;
     }

@@ -21,6 +21,9 @@ internal sealed class ChatScreen
     private string _block = "";
     private Last _last = Last.Nothing;
 
+    // What the terminal can show in pictures, if it can show any.
+    private readonly Graphics? _graphics;
+
     // Whether the banner has been shown, so that it is not shown again when a chat starts after the menu.
     private bool _greeted;
 
@@ -40,7 +43,11 @@ internal sealed class ChatScreen
     }
 
     /// <param name="live">The terminal's live screen, which the text is printed above.</param>
-    public ChatScreen(LiveScreen live) => _live = live;
+    public ChatScreen(LiveScreen live, Graphics? graphics = null)
+    {
+        _live = live;
+        _graphics = graphics;
+    }
 
     /// <summary>Whether the chat is on a live screen, which shows what is going on and a status.</summary>
     public bool IsLive => _live is not null;
@@ -156,9 +163,17 @@ internal sealed class ChatScreen
 
         _greeted = true;
         var live = _live!;
-        foreach (var row in Banner.Render(Columns, live.Palette, version, folder))
+        var banner = Banner.Render(Columns, live.Palette, version, folder, _graphics);
+        if (banner.Picture is { } picture)
         {
-            live.Commit(row);
+            live.Commit(banner.Rows, picture);
+        }
+        else
+        {
+            foreach (var row in banner.Rows)
+            {
+                live.Commit(row);
+            }
         }
 
         live.Commit("");

@@ -127,8 +127,18 @@ internal static class ConversationEndpoints
             }
         });
 
-        app.MapGet(ApiV1.ConversationRoute, IResult (Guid conversationId) =>
-            library.Detail(conversationId) is { } detail ? TypedResults.Ok(detail) : UnknownConversation(conversationId));
+        app.MapGet(ApiV1.ConversationRoute, async Task<IResult> (Guid conversationId, CancellationToken cancellationToken) =>
+        {
+            if (library.Detail(conversationId) is not { } detail)
+            {
+                return UnknownConversation(conversationId);
+            }
+
+            var (summary, settled) = conversations.UnsummarizedTurns(conversationId, null);
+            var tokens = ContextCompactor.Estimate(null, [], summary, [.. settled.SelectMany(turn => turn.Messages)]);
+            var window = await compactor.WindowAsync(detail.Summary.Model ?? defaultModel, cancellationToken);
+            return TypedResults.Ok(detail with { Context = new ContextUsage(tokens, window) });
+        });
 
         app.MapPatch(ApiV1.ConversationRoute, async Task<IResult> (
             Guid conversationId, UpdateConversationRequest request, CancellationToken cancellationToken) =>

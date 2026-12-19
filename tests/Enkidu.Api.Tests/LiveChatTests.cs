@@ -219,6 +219,22 @@ public sealed class LiveChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_status_line_gains_the_context_used_and_the_cost_once_a_reply_is_done()
+    {
+        _model.Usage = new ModelUsage(1000, 50, 0.0123);
+        _model.Answer("hello", "Hi there.");
+        _terminal.Resize(100, 14);
+        Begin();
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("reasoning default")));
+        Assert.DoesNotContain(_terminal.Rows, row => row.Contains("context"));
+
+        _terminal.Type("hello");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+
+        await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("reasoning default · context <1% · $0.012")));
+    }
+
+    [Fact]
     public async Task Esc_stops_a_reply_and_the_chat_goes_on()
     {
         var first = _model.ReplyTo("long");

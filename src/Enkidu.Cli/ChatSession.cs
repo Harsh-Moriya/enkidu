@@ -637,8 +637,8 @@ internal sealed class ChatSession(
         await ShowStatusAsync(cancellationToken);
     }
 
-    // The line under the box, which says which model answers. Only where there is a box to put it under.
-    private async Task ShowStatusAsync(CancellationToken cancellationToken)
+    // The line under the box and the title of the window. Only where there is a box to put them in.
+    private async Task ShowStatusAsync(CancellationToken cancellationToken, bool reloadCompletions = true)
     {
         if (!screen.IsLive)
         {
@@ -647,20 +647,57 @@ internal sealed class ChatSession(
 
         try
         {
-            var chat = (await service.GetConversationAsync(_conversationId, cancellationToken)).Summary;
+            var detail = await service.GetConversationAsync(_conversationId, cancellationToken);
+            var chat = detail.Summary;
             var model = chat.Model ?? (await service.ListModelsAsync(query: null, 1, cancellationToken)).DefaultModel;
             // The provider and the maker are in the id; what a person knows the model by is the last part.
-            var name = model[(model.LastIndexOfAny([':', '/']) + 1)..];
-            screen.Status($"{name} · reasoning {chat.Reasoning ?? "default"}");
-            _skills = (await service.ListSkillsAsync(cancellationToken, _space?.Id)).Items;
-            _agents = (await service.ListAgentsAsync(cancellationToken, _space?.Id)).Items;
-            _spaces = (await service.ListSpacesAsync(cancellationToken)).Items;
-            screen.UseCompleter(Complete);
+            var parts = new List<string>
+            {
+                model[(model.LastIndexOfAny([':', '/']) + 1)..],
+                $"reasoning {chat.Reasoning ?? "default"}",
+            };
+            if (detail.Context is { Tokens: > 0, Window: > 0 } context)
+            {
+                var percent = 100.0 * context.Tokens / context.Window;
+                parts.Add(percent < 1 ? "context <1%" : $"context {Math.Round(percent):0}%");
+            }
+
+            if (await ChatCostAsync(chat, cancellationToken) is { } cost)
+            {
+                parts.Add(cost < 0.1 ? $"${cost:0.000}" : $"${cost:0.00}");
+            }
+
+            if (_space is not null)
+            {
+                parts.Add($"space {_space.Name}");
+            }
+
+            if (chat.AgentId is { } agentId && _agents.FirstOrDefault(agent => agent.Id == agentId) is { } agent)
+            {
+                parts.Add($"agent {agent.Name[(agent.Name.IndexOf(':') + 1)..]}");
+            }
+
+            screen.Status(string.Join(" · ", parts));
+            screen.Title(chat.Title is { Length: > 0 } title ? $"{title} - Enkidu" : "Enkidu");
+            if (reloadCompletions)
+            {
+                _skills = (await service.ListSkillsAsync(cancellationToken, _space?.Id)).Items;
+                _agents = (await service.ListAgentsAsync(cancellationToken, _space?.Id)).Items;
+                _spaces = (await service.ListSpacesAsync(cancellationToken)).Items;
+                screen.UseCompleter(Complete);
+            }
         }
-        catch (ServiceException)
+        catch (Exception exception) when (exception is ServiceException or HttpRequestException)
         {
             // The status and the completions are conveniences; the chat goes on without them.
         }
+    }
+
+    // What this chat has cost so far, when every call of it was priced.
+    private async Task<double?> ChatCostAsync(ConversationSummary chat, CancellationToken cancellationToken)
+    {
+        var report = await service.GetUsageAsync(UsageDimensions.Chat, DateOnly.FromDateTime(chat.CreatedAt.LocalDateTime), cancellationToken);
+        return report.Groups.FirstOrDefault(group => group.Key == chat.Id.ToString())?.CostUsd;
     }
 
     // What the text of the box, which starts with a slash, can be completed to: a command or skill while its name is
@@ -927,6 +964,16 @@ internal sealed class ChatSession(
         {
             screen.EndReply();
             screen.Working(null);
+            using var quick = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try
+            {
+                await ShowStatusAsync(quick.Token, reloadCompletions: false);
+            }
+            catch (OperationCanceledException)
+            {
+                // A service that does not answer in time leaves the status as it was.
+            }
+
             _finished.Clear();
             _calls.Clear();
             await WithdrawAsync();

@@ -155,6 +155,9 @@ internal sealed class ChatScreen
     /// <summary>Says what is going on, with a spinner and the time it takes; null says nothing is. Only on a live screen.</summary>
     public void Working(string? label) => _live?.SetActivity(label);
 
+    /// <summary>The title of the terminal's window or tab. Only on a live screen.</summary>
+    public void Title(string text) => _live?.SetTitle(text);
+
     /// <summary>The line under the box. Only on a live screen.</summary>
     public void Status(string text) => _live?.SetStatus(text);
 

@@ -53,6 +53,7 @@ internal sealed class LiveScreen : IAsyncDisposable
     private string? _activity;
     private DateTimeOffset _activityStart;
     private string _status = "";
+    private string _title = "";
     private bool _dirty = true;
     private bool _closed;
     private bool _disposed;
@@ -126,6 +127,22 @@ internal sealed class LiveScreen : IAsyncDisposable
         {
             _status = text;
             _dirty = true;
+        }
+    }
+
+    /// <summary>The title of the terminal window or tab. Left alone on a terminal that shows no colors and no Unicode.</summary>
+    public void SetTitle(string title)
+    {
+        var clean = new string([.. title.Where(c => !char.IsControl(c))]);
+        lock (_gate)
+        {
+            if (clean == _title || !(Palette.Colored || Palette.Unicode))
+            {
+                return;
+            }
+
+            _title = clean;
+            _terminal.Write($"\u001b]0;{clean}\u0007");
         }
     }
 

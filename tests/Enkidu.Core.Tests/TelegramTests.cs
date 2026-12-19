@@ -126,6 +126,57 @@ public sealed class TelegramTests : IDisposable
         Assert.All(pieces, piece => Assert.False(char.IsHighSurrogate(piece[^1])));
     }
 
+    // ##### Formatting #####
+
+    [Theory]
+    [InlineData("**Done** and *really* so", "<b>Done</b> and <i>really</i> so")]
+    [InlineData("Use `a < b` here", "Use <code>a &lt; b</code> here")]
+    [InlineData("# Title\n- one\n  - two\n* three", "<b>Title</b>\n• one\n  • two\n• three")]
+    [InlineData("See [the docs](https://example.com/a?b=1&c=2) now", "See <a href=\"https://example.com/a?b=1&amp;c=2\">the docs</a> now")]
+    [InlineData("A snake_case_name and 2 * 3 * 4 stay as written", "A snake_case_name and 2 * 3 * 4 stay as written")]
+    [InlineData("**a `*b*` c**", "<b>a <code>*b*</code> c</b>")]
+    [InlineData("1 < 2 & 3 > 2", "1 &lt; 2 &amp; 3 &gt; 2")]
+    [InlineData("[x](javascript:alert(1))", "[x](javascript:alert(1))")]
+    public void Markdown_becomes_the_html_that_telegram_shows_and_everything_else_is_written_out(string markdown, string html) =>
+        Assert.Equal([html], TelegramText.Html(markdown));
+
+    [Fact]
+    public void A_fenced_block_and_a_table_are_shown_as_code_with_their_text_written_out_and_the_blocks_are_kept_apart()
+    {
+        var markdown = "Run:\n\n```bash\necho \"<hi>\" **not bold**\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nDone.";
+
+        Assert.Equal(
+            ["Run:\n\n<pre>echo \"&lt;hi&gt;\" **not bold**</pre>\n\n<pre>| a | b |\n|---|---|\n| 1 | 2 |</pre>\n\nDone."],
+            TelegramText.Html(markdown));
+    }
+
+    [Fact]
+    public void A_fence_that_is_never_closed_is_code_to_the_end()
+    {
+        Assert.Equal(["<pre>a\nb</pre>"], TelegramText.Html("```\na\nb"));
+    }
+
+    [Fact]
+    public void A_long_text_is_cut_between_blocks_and_a_long_code_block_is_cut_into_blocks_of_code_that_each_close()
+    {
+        var paragraph = new string('a', 60);
+        var code = string.Join('\n', Enumerable.Repeat(new string('x', 40), 10));
+        var text = $"{paragraph}\n\n{paragraph}\n\n```\n{code}\n```";
+
+        var pieces = TelegramText.Html(text, 130);
+
+        Assert.Equal($"{paragraph}\n\n{paragraph}", pieces[0]);
+        Assert.All(pieces.Skip(1), piece => Assert.True(piece.StartsWith("<pre>", StringComparison.Ordinal) && piece.EndsWith("</pre>", StringComparison.Ordinal)));
+        Assert.All(pieces, piece => Assert.True(TelegramText.Plain(piece).Length <= 130));
+        Assert.Equal(code.Replace("\n", ""), string.Concat(pieces.Skip(1).Select(piece => TelegramText.Plain(piece).Replace("\n", ""))));
+    }
+
+    [Fact]
+    public void The_words_of_html_without_its_tags_are_what_a_message_says_when_telegram_will_not_read_it()
+    {
+        Assert.Equal("Task a & b is <done>.\ncode", TelegramText.Plain("<b>Task a &amp; b is &lt;done&gt;.</b>\n<pre>code</pre>"));
+    }
+
     // ##### The Bot API #####
 
     [Fact]

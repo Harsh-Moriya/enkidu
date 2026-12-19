@@ -17,6 +17,9 @@ public sealed class TelegramException(int code, string description, int? retryAf
 
     /// <summary>The token is not one of a bot.</summary>
     public bool IsRejectedToken => code is 401 or 404;
+
+    /// <summary>The text could not be read as HTML, such as for tags that do not nest.</summary>
+    public bool IsBadFormatting => code == 400 && Message.Contains("parse entities", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <param name="Id">The bot's own number.</param>
@@ -77,9 +80,10 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
         return [.. result.EnumerateArray().Select(ReadUpdate).OfType<TelegramUpdate>()];
     }
 
+    /// <param name="html">Whether the text is HTML in Telegram's small set of tags, shown without a preview of its links.</param>
     /// <returns>The number of the message that was sent.</returns>
     public async Task<long> SendMessageAsync(
-        long chatId, string text, CancellationToken cancellationToken, IReadOnlyList<IReadOnlyList<TelegramButton>>? buttons = null)
+        long chatId, string text, CancellationToken cancellationToken, IReadOnlyList<IReadOnlyList<TelegramButton>>? buttons = null, bool html = false)
     {
         var result = await CallAsync(
             "sendMessage",
@@ -87,6 +91,14 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
             {
                 writer.WriteNumber("chat_id", chatId);
                 writer.WriteString("text", text);
+                if (html)
+                {
+                    writer.WriteString("parse_mode", "HTML");
+                    writer.WriteStartObject("link_preview_options");
+                    writer.WriteBoolean("is_disabled", true);
+                    writer.WriteEndObject();
+                }
+
                 if (buttons is not null)
                 {
                     WriteKeyboard(writer, buttons);

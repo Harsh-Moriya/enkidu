@@ -43,6 +43,22 @@ internal static class StartMenu
         ("status", "Status  The running service"),
     ];
 
+    /// <summary>
+    /// Runs a session, which is the screen with its menu and the chat that follows it, and when the session ends having
+    /// picked a command, runs that, waits for a key, and starts the session again with its banner already shown.
+    /// </summary>
+    /// <param name="session">Takes whether it is the first, and gives the command to run, or null when it is over.</param>
+    public static async Task LoopAsync(Func<bool, Task<string[]?>> session, Func<string[], Task> run, Action waitForKey)
+    {
+        var first = true;
+        while (await session(first) is { } command)
+        {
+            await run(command);
+            waitForKey();
+            first = false;
+        }
+    }
+
     /// <summary>Shows the menu until something is chosen.</summary>
     public static async Task<StartChoice> RunAsync(ServiceClient service, ChooseEntry choose, CancellationToken cancellationToken)
     {

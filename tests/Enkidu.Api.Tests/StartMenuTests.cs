@@ -110,4 +110,38 @@ public sealed class StartMenuTests : IAsyncLifetime
         // Esc in More goes back to the first list, which then quits.
         Assert.IsType<StartChoice.Quit>(await RunAsync(Picks(1, -1, -1)));
     }
+
+    [Fact]
+    public async Task A_command_from_the_menu_is_run_and_then_the_menu_comes_again_until_a_session_ends_without_one()
+    {
+        var events = new List<string>();
+        var sessions = new Queue<string[]?>([["usage"], ["chats", "list"], null]);
+
+        await StartMenu.LoopAsync(
+            first =>
+            {
+                events.Add(first ? "session first" : "session again");
+                return Task.FromResult(sessions.Dequeue());
+            },
+            command =>
+            {
+                events.Add("run " + string.Join(' ', command));
+                return Task.CompletedTask;
+            },
+            () => events.Add("key"));
+
+        Assert.Equal(
+            ["session first", "run usage", "key", "session again", "run chats list", "key", "session again"],
+            events);
+    }
+
+    [Fact]
+    public async Task A_session_that_ends_at_once_runs_nothing_and_waits_for_no_key()
+    {
+        var ran = false;
+
+        await StartMenu.LoopAsync(_ => Task.FromResult<string[]?>(null), _ => { ran = true; return Task.CompletedTask; }, () => ran = true);
+
+        Assert.False(ran);
+    }
 }

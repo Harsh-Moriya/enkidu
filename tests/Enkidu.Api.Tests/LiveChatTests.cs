@@ -277,7 +277,9 @@ public sealed class LiveChatTests : IAsyncLifetime
 
         _terminal.Type("hello");
         _terminal.Press(Key(ConsoleKey.Enter, '\r'));
-        await UntilAsync(() => _terminal.Everything.Contains("Hi there.") && !_terminal.Rows.Any(row => row.Contains("Esc to stop")));
+        await UntilAsync(() => _terminal.Everything.Contains("Hi there."));
+        // Ctrl+D is taken as a request to leave only once the box is back to waiting, which is after the status line is read.
+        await UntilAsync(() => !_terminal.Rows.Any(row => row.Contains("Esc to stop")) && _terminal.Rows.Any(row => row.Contains("deepseek")));
         _terminal.Press(Ctrl('d'));
         await _chat.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         await _live!.DisposeAsync();

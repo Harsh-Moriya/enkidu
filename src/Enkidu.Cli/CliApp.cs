@@ -663,44 +663,65 @@ public static class CliApp
             return 0;
         }
 
-        string[]? command = null;
-        using (var terminal = new SystemTerminal(output))
-        {
-            var palette = Palette.FromEnvironment();
-            // Asked before the keys are read, since the answers arrive as keys.
-            var graphics = palette.Colored ? TerminalGraphics.Detect(terminal, TimeSpan.FromMilliseconds(300)) : null;
-            await using var live = new LiveScreen(terminal, palette);
-            live.Start();
-            var chat = new ChatScreen(live, graphics);
-            if (menu is not null)
+        // A command picked from the menu is run with the screen given back, since it writes on the terminal as any command
+        // does, and then the menu comes again.
+        await StartMenu.LoopAsync(
+            async first =>
             {
-                chat.Welcome(ChatSession.Version(), Environment.CurrentDirectory);
-                switch (await StartMenu.RunAsync(service, live.ChooseAsync, CancellationToken.None))
+                using var terminal = new SystemTerminal(output);
+                var palette = Palette.FromEnvironment();
+                // Asked before the keys are read, since the answers arrive as keys.
+                var graphics = palette.Colored ? TerminalGraphics.Detect(terminal, TimeSpan.FromMilliseconds(300)) : null;
+                await using var live = new LiveScreen(terminal, palette);
+                live.Start();
+                var chat = new ChatScreen(live, graphics);
+                if (menu is not null)
                 {
-                    case StartChoice.Quit:
-                        return 0;
-                    case StartChoice.Run run:
-                        command = run.Arguments;
-                        break;
-                    case StartChoice.Resume resumed:
-                        earlier = resumed.Id;
-                        break;
-                    case StartChoice.NewChat fresh:
-                        space = fresh.Space;
-                        agent = fresh.Agent;
-                        break;
-                }
-            }
+                    if (first)
+                    {
+                        chat.Welcome(ChatSession.Version(), Environment.CurrentDirectory);
+                    }
 
-            if (command is null)
-            {
+                    switch (await StartMenu.RunAsync(service, live.ChooseAsync, CancellationToken.None))
+                    {
+                        case StartChoice.Quit:
+                            return null;
+                        case StartChoice.Run run:
+                            return run.Arguments;
+                        case StartChoice.Resume resumed:
+                            earlier = resumed.Id;
+                            break;
+                        case StartChoice.NewChat fresh:
+                            space = fresh.Space;
+                            agent = fresh.Agent;
+                            break;
+                    }
+                }
+
                 await BringSpaceAsync();
                 await ChatSessionAsync(chat, live.ReadAsync, live.AnswerAsync, live.ChooseAsync);
-            }
-        }
-
-        // Run after the screen is given back, since it writes on the terminal as any command does.
-        return command is null ? 0 : await menu!(command);
+                return null;
+            },
+            async command =>
+            {
+                try
+                {
+                    await menu!(command);
+                }
+                // The same problems that end a command run by itself, said the same way; here the menu goes on.
+                catch (Exception exception) when (exception is ServiceException or HttpRequestException or IOException
+                    or InvalidDataException or UnauthorizedAccessException or Win32Exception)
+                {
+                    Console.Error.WriteLine($"enkidu: {exception.Message}");
+                }
+            },
+            () =>
+            {
+                Console.WriteLine();
+                Console.WriteLine("Press any key to go back to the menu.");
+                Console.ReadKey(intercept: true);
+            });
+        return 0;
 
         // An agent of a space, named from outside it, brings its space.
         async Task BringSpaceAsync()

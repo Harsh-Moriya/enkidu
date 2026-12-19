@@ -63,6 +63,13 @@ public static class ApiV1
     public const string KnowledgeLibrarian = "/v1/knowledge-librarian";
 
     /// <summary>
+    /// POST makes the held weekly task that looks back over the chats for corrections and work that came again and suggests from
+    /// them, for the chats of <c>?spaceId=</c> or for those in no space, and answers with a <see cref="DefinitionResult"/>. It is a
+    /// 409 when the task is already there.
+    /// </summary>
+    public const string LearningReview = "/v1/learning-review";
+
+    /// <summary>
     /// GET lists the files agents made and the ones put in the files folders, newest first, as an <see cref="AgentFileList"/>. It first
     /// brings the list in step with the folders, so a file made by a command or put there by hand is in it and one deleted by hand is
     /// <c>missing</c>. <c>?spaceId=</c>, <c>?taskId=</c>, <c>?runId=</c>, <c>?conversationId=</c> and <c>?state=</c> narrow it; without a

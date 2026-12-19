@@ -193,6 +193,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `knowledge` | Adds, changes, moves or retires a document of your [knowledge](#writing-documents), showing you the change and asking every time |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
 | `suggest` | Puts a change it noticed in your [list of suggestions](#suggestions), where you read it and decide; it changes nothing itself, and is offered only in a chat you take part in |
+| `read_chats` | Lists the chats changed since the last review and returns what was said in one; only the weekly [review](#the-weekly-review) has it |
 | `delegate` | Hands a task to another agent or to a space and returns the reply; see [Handing work over](#handing-work-over) |
 | `spawn` | Has one job done by a sub-agent and returns its reply; see [Sub-agents](#sub-agents) |
 | `manage` | Creates, changes, renames and removes spaces, agents, skills and tasks, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
@@ -858,6 +859,7 @@ enkidu suggestions --space work          Only those of a space
 enkidu suggestions approve 3f9a1c2e      Show what it would change, ask, and apply it (--yes does not ask)
 enkidu suggestions edit 3f9a1c2e --text "..."      Change what it would write (--file, --description too)
 enkidu suggestions reject 3f9a1c2e --why "No"      Turn it down
+enkidu suggestions review [--space work]        Make the weekly review task, held until you release it
 ```
 
 In a chat the line `Suggested: <subject>` shows when an agent adds one. Approving applies the change through the same editors as any other and records it, so [`enkidu undo`](#undoing-a-change) takes it back, and `enkidu changes` names the chat it came from.
@@ -877,6 +879,7 @@ GET   /v1/suggestions?status=waiting&spaceId=     waiting, applied or rejected; 
 PATCH /v1/suggestions/{id}                        {"text": "...", "description": "..."}
 POST  /v1/suggestions/{id}/approve                {"shown": "<the shown value of the diff you saw>"}
 POST  /v1/suggestions/{id}/reject                 {"note": "..."}
+POST  /v1/learning-review?spaceId=                makes the held weekly review task; 201, or 409 when it is there already
 ```
 
 A waiting suggestion, as the service returned it for a chat that said so twice (shortened):
@@ -889,6 +892,14 @@ A waiting suggestion, as the service returned it for a chat that said so twice (
 ```
 
 Approving answers `409 suggestion_changed` with the new diff in the message when the diff differs from the one shown, and `409 suggestion_decided` when the suggestion was answered already.
+
+### The weekly review
+
+Chats are not the only place a pattern shows. `enkidu suggestions review` makes a [task](#tasks) named `learning-review` that looks back over your chats once a week for a correction you made more than once, a job done the same way several times, and a fact about you that keeps coming up, and puts what it finds in the list above. `--space work` makes `work:learning-review` for the chats of that space. Like the [librarian](#tidying-the-knowledge) it is held until you release it (`enkidu tasks release learning-review`), then runs on Mondays at 8:00 in the time zone of the computer the service runs on, skips a Monday missed while the service was off, and stops at $2 a run.
+
+- **What it reads.** The chats changed since the last review that completed, at most 30 days back and 50 chats, newest first, and what you and Enkidu said in them, never what a tool returned. A review of no space reads the chats in no space, and a space's review reads only that space's. Chats made by task runs, by work handed over and by sub-agents are left out.
+- **What it can do.** Four tools, whatever agent the task names: `read_chats`, `suggest`, `read_knowledge` and `load_skill`. It cannot write a file, run a command, fetch a page, hand work over or use a server or a tool of yours, because a chat can hold text from a web page and nobody watches the run. It asks you nothing and changes nothing: each suggestion waits in the list, names the chat it came from, and the report says how many were made and how many wait.
+- **What it skips.** Anything already in your files, skills or documents, and anything on the list, waiting or turned down. `LEARNING.md` applies to it as to a chat.
 
 ## Tasks
 

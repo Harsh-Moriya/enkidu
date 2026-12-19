@@ -599,7 +599,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
         app.MapChanges(changes);
-        app.MapSuggestions(suggestions);
+        app.MapSuggestions(suggestions, paths, taskEditor);
         app.MapFiles(files);
         app.MapBackup(paths, database, TimeProvider.System);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);

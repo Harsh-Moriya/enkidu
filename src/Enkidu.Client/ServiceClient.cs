@@ -305,6 +305,12 @@ internal sealed class ServiceClient : IDisposable
     public Task<string> CreateLibrarianAsync(CancellationToken cancellationToken, Guid? spaceId = null) =>
         ChangeAsync(HttpMethod.Post, In(ApiV1.KnowledgeLibrarian, spaceId), content: null, cancellationToken);
 
+    /// <summary>Makes the held weekly task that looks back over the chats and suggests from them, and returns what the service says was done.</summary>
+    /// <param name="spaceId">The space whose chats it reads; null for the chats that are in no space.</param>
+    /// <exception cref="ServiceException">The task cannot be made, as when it is already there.</exception>
+    public Task<string> CreateLearningReviewAsync(CancellationToken cancellationToken, Guid? spaceId = null) =>
+        ChangeAsync(HttpMethod.Post, In(ApiV1.LearningReview, spaceId), content: null, cancellationToken);
+
     /// <summary>The changes made to memory, knowledge, skills, agents and spaces, newest first.</summary>
     /// <param name="kind">One of <see cref="ChangeKinds"/>; null for every kind.</param>
     /// <param name="spaceId">Only the changes to this space; null for all.</param>

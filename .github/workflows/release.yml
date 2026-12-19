@@ -1,0 +1,107 @@
+# A pushed version tag, such as v0.1.0, becomes a draft release that a person publishes.
+# Run by hand, it builds and tests the same files and makes no release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        include:
+          - { platform: win-x64, machine: windows-2025, file: enkidu.exe, asset: enkidu-win-x64.exe }
+          - { platform: linux-x64, machine: ubuntu-24.04, file: enkidu, asset: enkidu-linux-x64 }
+          - { platform: linux-arm64, machine: ubuntu-24.04-arm, file: enkidu, asset: enkidu-linux-arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The newest patch, not the one global.json starts from: the .NET runtime that builds the file is inside it.
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Check that the tag names this version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(dotnet msbuild src/Enkidu -getProperty:Version)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME and Directory.Build.props says $version."
+            exit 1
+          fi
+
+      - name: Publish
+        run: dotnet publish src/Enkidu -c Release -r ${{ matrix.platform }} -o publish
+
+      # Before the tests, whose restore forgets what was published. The packages and notices are the same on every platform.
+      - name: Collect the third-party notices
+        if: matrix.platform == 'linux-x64'
+        run: dotnet run build/ThirdPartyNotices.cs publish/THIRD-PARTY-NOTICES.txt
+
+      # Ubuntu 24.04 stops an unprivileged bwrap, which the sandbox tests run, unless AppArmor is told otherwise.
+      - name: Prepare the sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # One test project at a time: together they load the machine so much that tests about timing fail.
+      - name: Test, with the end-to-end tests on the published file
+        run: dotnet test -c Release --max-parallel-test-modules 1
+        env:
+          ENKIDU_TEST_PROGRAM: ${{ github.workspace }}/publish/${{ matrix.file }}
+
+      - name: Run the file on a bare Debian
+        if: runner.os == 'Linux'
+        run: docker run --rm -v "$PWD/publish/enkidu:/usr/local/bin/enkidu:ro" -v "$PWD/build:/build:ro" debian:stable-slim sh /build/bare-linux.sh
+
+      - name: Name the file for its platform
+        run: mv "publish/${{ matrix.file }}" "publish/${{ matrix.asset }}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: publish/
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: files
+          merge-multiple: true
+
+      - name: Write the checksums
+        working-directory: files
+        run: sha256sum enkidu-* > SHA256SUMS && cat SHA256SUMS
+
+      - name: Make the draft
+        working-directory: files
+        run: >-
+          gh release create "$GITHUB_REF_NAME" ./*
+          --repo "$GITHUB_REPOSITORY" --verify-tag --draft
+          --title "Enkidu ${GITHUB_REF_NAME#v}"
+          --notes "Built from $GITHUB_SHA. SHA256SUMS holds the checksum of each program."
+        env:
+          GH_TOKEN: ${{ github.token }}

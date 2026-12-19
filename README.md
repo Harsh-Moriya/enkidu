@@ -29,6 +29,15 @@ The result is one file, `publish/enkidu` (`enkidu.exe` for Windows), of about 55
 
 The file contains other people's software. After publishing, `dotnet run build/ThirdPartyNotices.cs THIRD-PARTY-NOTICES.txt` writes the licences that have to go with it, and stops if a package has a licence whose text is not in `build/licenses`.
 
+To make a release, set `<Version>` in `Directory.Build.props`, commit and push that, then push a tag of the same number:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+[A workflow](.github/workflows/release.yml) builds the file for each platform with the newest .NET 10 patch, runs the tests against it on a machine of that kind, and makes a draft release with the three programs, their checksums and the licences. Nobody sees the draft until you publish it on GitHub. A tag that differs from the version is refused. Started by hand from the Actions page, the workflow does the same without making a release.
+
 ## Chat
 
 ```

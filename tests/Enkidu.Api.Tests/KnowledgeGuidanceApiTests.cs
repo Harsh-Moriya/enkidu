@@ -6,7 +6,7 @@ namespace Enkidu.Api.Tests;
 
 public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
 {
-    private const string Guidance = "you may save one lasting fact with knowledge";
+    private const string Guidance = "you may suggest one lasting fact as a document";
 
     private readonly ApiTestHost _host = new();
     private readonly ListedModel _model = new(ListedModel.Says("Done."));
@@ -36,6 +36,7 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         var prompt = Assert.Single(_model.Requests).SystemPrompt!;
         Assert.Contains("# Knowledge", prompt);
         Assert.Contains(Guidance, prompt);
+        Assert.Contains("# Learning", prompt);
     }
 
     [Fact]
@@ -50,6 +51,7 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         var prompt = _model.Requests.First().SystemPrompt!;
         Assert.Contains("# Knowledge", prompt);
         Assert.DoesNotContain(Guidance, prompt);
+        Assert.DoesNotContain("# Learning", prompt);
     }
 
     private async Task RunEndedAsync(string name)

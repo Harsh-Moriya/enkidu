@@ -90,7 +90,7 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         await _bot.ReportAsync(Me, Ended(cutoff.AddSeconds(5)), CancellationToken.None);
         await _bot.ReportAsync(Me, Ended(cutoff.AddSeconds(5)), CancellationToken.None);
 
-        Assert.Equal(["Task tidy is done."], _telegram.Sent(Me));
+        Assert.Equal(["<b>Task tidy is done.</b>"], _telegram.Sent(Me));
         Assert.Equal(cutoff.AddSeconds(5), DateTimeOffset.Parse(_store.Get(TelegramStore.RunsKey)!));
     }
 
@@ -125,10 +125,10 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         var run = new TaskRunInfo(Guid.NewGuid(), TaskRunStatuses.Stopped, "It spent its limit.", Guid.NewGuid(), null, now, now, now, Files: ["files/a.md", "files/b.md"]);
 
         Assert.Equal(
-            "Task weekly was stopped.\nIt spent its limit.\n\nHalf done.\n\nFiles: files/a.md, files/b.md",
+            "**Task weekly was stopped.**\nIt spent its limit.\n\nHalf done.\n\nFiles: files/a.md, files/b.md",
             TelegramBot.ReportText(new TaskRunReport("weekly", run), "Half done."));
         Assert.Equal(
-            "Task weekly is done.",
+            "**Task weekly is done.**",
             TelegramBot.ReportText(new TaskRunReport("weekly", run with { Status = TaskRunStatuses.Completed, Reason = null, Files = [] }), null));
     }
 

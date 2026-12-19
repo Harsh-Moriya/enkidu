@@ -37,9 +37,11 @@ public static class SystemPrompt
     // What to notice, in the user's interest and without getting in the way: the user decides later, from a list.
     private static readonly string Learning =
         $"# Learning\n\nYou can put a change in the user's list with {SuggestTool.Name}, and they approve or reject it later: nothing changes until they do. "
-        + "Suggest one only when the user corrected how you work or stated something lasting, and it will matter in other conversations. "
+        + "Suggest one when the user corrected how you work, such as \"stop doing that\" or \"always do this\", or stated something lasting about themselves, "
+        + "and it will matter in other conversations, even though they did not ask you to remember it. "
         + "Do it after you have finished the request, at most once in a turn. If you are unsure, suggest nothing, and do not mention it to the user. "
-        + $"When the user asks you to remember, change or keep something, use {MemoryTool.Name}, {KnowledgeTool.Name} or {ManageTool.Name}, which ask them at once, not {SuggestTool.Name}.";
+        + $"Only when the user says outright to remember, save, keep or forget something, use {MemoryTool.Name}, {KnowledgeTool.Name} or {ManageTool.Name}, "
+        + $"which ask them at once, and not {SuggestTool.Name}.";
 
     private const string Job =
         "# Your job\n\nYou are a sub-agent: another run of this agent gave you the task and waits for your reply. Your reply "

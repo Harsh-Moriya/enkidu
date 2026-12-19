@@ -161,7 +161,7 @@ public sealed class SystemPromptTests : IDisposable
         var subAgent = SystemPrompt.Build(_home.Paths, new FixedTime(), null, subAgent: true, interactive: false);
 
         Assert.Contains("# Learning\n\nYou can put a change in the user's list with suggest", chat);
-        Assert.Contains("use memory, knowledge or manage, which ask them at once, not suggest.", chat);
+        Assert.Contains("use memory, knowledge or manage, which ask them at once, and not suggest.", chat);
         Assert.DoesNotContain("LEARNING.md", chat);
         Assert.DoesNotContain("Already in the user's list", chat);
         Assert.DoesNotContain("# Learning", unattended);

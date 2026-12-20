@@ -100,7 +100,7 @@ jobs:
 
       # Next to the programs, so that releases/latest/download/install.sh is the script of the newest release.
       - name: Add the install scripts
-        run: cp install/install.sh install/install.ps1 files/
+        run: cp install/install.sh install/install.ps1 install/server-setup.sh files/
 
       - name: Write the checksums
         working-directory: files

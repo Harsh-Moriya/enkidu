@@ -67,7 +67,7 @@ enkidu stop
 
 Then delete the program: `%LOCALAPPDATA%\Programs\enkidu` on Windows (and take that folder out of your `PATH` under Environment Variables in System Properties), or `~/.local/bin/enkidu` on Linux. The program also leaves a copy of the SQLite library it unpacked, in `%TEMP%\.net\enkidu` or `~/.net/enkidu`.
 
-What you made and what the service keeps is [elsewhere](#files), and removing the program does not touch it: `~/.enkidu` (chats, agents, tasks, files), your keys in `%APPDATA%\enkidu` or `~/.config/enkidu`, and the backups that updates saved in `enkidu-backups` in your user folder. Delete them too only when you no longer want them; a [backup](#backup-and-restore) is the way to keep the chats. On a server where you ran `sudo loginctl enable-linger`, `sudo loginctl disable-linger <user>` undoes that.
+What you made and what the service keeps is [elsewhere](#files), and removing the program does not touch it: `~/.enkidu` (chats, agents, tasks, files), your keys in `%APPDATA%\enkidu` or `~/.config/enkidu`, and the backups that updates saved in `enkidu-backups` in your user folder. Delete them too only when you no longer want them; a [backup](#backup-and-restore) is the way to keep the chats. On a server where you ran `sudo loginctl enable-linger`, `sudo loginctl disable-linger <user>` undoes that, and `sudo deluser --remove-home enkidu` removes the user that `server-setup.sh` made, with everything in its home folder.
 
 ## Build and test
 
@@ -1351,7 +1351,13 @@ Without lingering, systemd starts a user's services when the user first logs in 
 
 ## Run on a server
 
-A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On the server, as an administrator:
+A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On the server, as an administrator, one command prepares it:
+
+```
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/server-setup.sh | sudo sh
+```
+
+It installs `bubblewrap` for the [sandbox](#sandbox) where `apt` is there, creates the user `enkidu` with no password (it can log in only with a key), turns on lingering for it so that its service runs from boot and when nobody is logged in, and adds the ssh keys of the administrator who ran it to the user's `~/.ssh/authorized_keys`. It does not install enkidu. It can be run again: what is done is left alone and only a key that is not there is added. By hand it is these three commands and a copy of your key:
 
 ```
 sudo apt install bubblewrap                          For the sandbox, recommended
@@ -1359,7 +1365,7 @@ sudo adduser --disabled-password --gecos "" enkidu   The user the service runs a
 sudo loginctl enable-linger enkidu                   Keep its services running when nobody is logged in
 ```
 
-Add your ssh key to the `enkidu` user's `~/.ssh/authorized_keys` (replace `server` below with the address or `~/.ssh/config` name of the server). Then, on the server as the `enkidu` user, [install it](#install-and-update) and turn on startup:
+Replace `server` below with the address or `~/.ssh/config` name of the server. Then, on the server as the `enkidu` user, [install it](#install-and-update) and turn on startup:
 
 ```
 ssh enkidu@server

@@ -16,6 +16,8 @@ jobs:
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 60
     strategy:
+      # One platform failing must not cancel the others, so that a run shows what each of them does.
+      fail-fast: false
       matrix:
         include:
           - { platform: win-x64, machine: windows-2025, file: enkidu.exe, asset: enkidu-win-x64.exe }

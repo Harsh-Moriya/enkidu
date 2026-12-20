@@ -7,10 +7,54 @@ Enkidu is in early development. You can chat in a terminal with language models 
 ## Requirements
 
 - Windows or Linux
-- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works, to build it. A [published file](#build-and-test) runs without .NET; on Linux it needs only OpenSSL, which Debian and Ubuntu install along with `curl`
+- Nothing else to [install a release](#install-and-update): the program runs without .NET. On Linux it needs only OpenSSL, which Debian and Ubuntu install along with `curl`
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works, only to build it from this repository
 - On Linux, [bubblewrap](https://github.com/containers/bubblewrap) for the [sandbox](#sandbox), recommended
 - An [OpenRouter API key](https://openrouter.ai/keys), which is what the built-in models use. Replies are billed to it. A key of another provider works for its own models, see [other providers](#other-providers)
 - Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
+
+## Install and update
+
+A release has one program for Windows, `win-x64`, and two for Linux, `linux-x64` and `linux-arm64`, and a script for each system that puts the right one in place. They are for your own use for now: this repository has no licence that lets anyone else use them.
+
+On Windows, in PowerShell:
+
+```
+irm https://github.com/Harsh-Moriya/enkidu/releases/latest/download/install.ps1 | iex
+```
+
+On Linux:
+
+```
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/install.sh | sh
+```
+
+Then store a key and chat:
+
+```
+enkidu providers add openrouter
+enkidu
+```
+
+The script downloads the program and the release's `SHA256SUMS`, and installs the program only if its checksum matches and it runs on this computer. Otherwise nothing is changed. It puts the program in `%LOCALAPPDATA%\Programs\enkidu` on Windows, which it adds to your own `PATH`, and in `~/.local/bin` on Linux, where it says so if that folder is not on your `PATH` (Debian and Ubuntu put it there at login once it exists). Open a new terminal on Windows for the `PATH` to be seen. A Linux computer needs `curl`; the checksum is checked with `sha256sum`.
+
+**To update, run the same command again.** If the release has a different program, the script:
+
+1. stops the service, if one is running, and remembers that it was;
+2. saves a [backup](#backup-and-restore) of the home folder in `enkidu-backups` in your user folder, which nothing deletes (a failed backup is said and does not stop the update);
+3. replaces the program, and
+4. starts the service again if it was running. One that was stopped stays stopped.
+
+When the program is the one that is installed, it says so and changes nothing. Your chats, settings and keys are not touched: they are in the home folder, not next to the program. A new version may change the database the first time it runs, and an older enkidu refuses a database that a newer one wrote, so going back to an older release can mean restoring the backup that the update made. Close open chats before you update, since the service stops.
+
+Two variables change what the script does. Set one before the command, as `$env:ENKIDU_VERSION = 'v0.1.0'` in PowerShell, or put it in front of `sh`, as `curl -fsSL <address> | ENKIDU_VERSION=v0.1.0 sh`:
+
+| Variable | Effect |
+|---|---|
+| `ENKIDU_VERSION` | Install that release, such as `v0.1.0`, not the newest |
+| `ENKIDU_INSTALL_DIR` | Install in that folder. The script leaves your `PATH` alone then |
+
+It never asks a question, so it can be run from a script, and it sets the exit code to 1 when it fails (PowerShell leaves it in `$LASTEXITCODE`, and does not close your window).
 
 ## Build and test
 
@@ -1294,7 +1338,7 @@ Without lingering, systemd starts a user's services when the user first logs in 
 
 ## Run on a server
 
-Until there is an installer, a Linux server (a VPS, say) runs a published copy of enkidu as an ordinary user of its own. On the server, as an administrator:
+A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On the server, as an administrator:
 
 ```
 sudo apt install bubblewrap                          For the sandbox, recommended
@@ -1302,31 +1346,21 @@ sudo adduser --disabled-password --gecos "" enkidu   The user the service runs a
 sudo loginctl enable-linger enkidu                   Keep its services running when nobody is logged in
 ```
 
-On your computer, build the one file that needs no .NET on the server, and copy it over (replace `server` with the address or `~/.ssh/config` name of the server, and add your ssh key to the `enkidu` user's `~/.ssh/authorized_keys`):
-
-```
-dotnet publish src/Enkidu -c Release -r linux-x64 -o publish
-scp -r publish enkidu@server:enkidu
-```
-
-Then, on the server as the `enkidu` user:
+Add your ssh key to the `enkidu` user's `~/.ssh/authorized_keys` (replace `server` below with the address or `~/.ssh/config` name of the server). Then, on the server as the `enkidu` user, [install it](#install-and-update) and turn on startup:
 
 ```
 ssh enkidu@server
-chmod +x ~/enkidu/enkidu
-~/enkidu/enkidu startup on                  Write the unit and start the service
-~/enkidu/enkidu providers add openrouter    Store a key; it asks without showing it
-~/enkidu/enkidu                             Chat, over this ssh session
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/install.sh | sh
+exit
+ssh enkidu@server                           Log in again, so that ~/.local/bin is on the PATH
+enkidu startup on                           Write the unit and start the service
+enkidu providers add openrouter             Store a key; it asks without showing it
+enkidu                                      Chat, over this ssh session
 ```
 
-The unit runs the program where it is when you turn startup on, so put it where it is to stay, and run `startup on` again after moving it. To update, stop the service, copy the new build over the old, and start it again:
+The unit runs the program where it is when you turn startup on, so it stays in `~/.local/bin`; run `startup on` again if you ever move it. To update, run the install command again as the `enkidu` user: it saves a backup, stops the service, replaces the program and starts the service again. Everything the service keeps is in `~/.enkidu` on the server, and its keys in `~/.config/enkidu/secrets.env`, which are not on your computer.
 
-```
-~/enkidu/enkidu stop
-scp -r publish/. enkidu@server:enkidu
-```
-
-The next enkidu command starts the new copy, which `status` reports. Everything the service keeps is in `~/.enkidu` on the server, and its keys in `~/.config/enkidu/secrets.env`, which are not on your computer.
+To run a build of your own instead, publish it (`dotnet publish src/Enkidu -c Release -r linux-x64 -o publish`), copy the folder over with `scp -r publish enkidu@server:enkidu`, and run `~/enkidu/enkidu` from there.
 
 Each install is independent: the server has its own chats, tasks and keys. Do not run the service on the server as `root` or as your own user with other things in it; give it its own user so that the files agents can reach are only its own, and the sandbox adds to that.
 
@@ -1343,7 +1377,7 @@ enkidu --remote "" status                      The service on this computer, wha
 
 The server is whatever `ssh` accepts: a host, `user@host`, or a name from your `~/.ssh/config`, which is the place for a port, a key or a jump host. It must work without a question: enkidu runs `ssh` with `BatchMode=yes`, so log in with a key (and `ssh-agent` if it has a passphrase), and connect once by hand first, so that the server's host key is known. It uses the ssh that is installed on your computer (OpenSSH, which Windows 11 includes), and no library.
 
-Each command runs `enkidu remote-endpoint` on the server, which starts the service there if it is not running and says where it listens and what its token is, and then forwards a port of your computer to it for as long as the command lives. Nothing is opened to the network: the service still listens on the server's own loopback address only, and the token travels only inside the ssh connection. If enkidu is not on the server's path for a command run over ssh, say where it is: `--remote-program ~/enkidu/enkidu` (or `ENKIDU_REMOTE_PROGRAM`), or link it onto the path with `sudo ln -s /home/enkidu/enkidu/enkidu /usr/local/bin/enkidu`. The service and your enkidu must be the same version, and a service of another build is named when it is used.
+Each command runs `enkidu remote-endpoint` on the server, which starts the service there if it is not running and says where it listens and what its token is, and then forwards a port of your computer to it for as long as the command lives. Nothing is opened to the network: the service still listens on the server's own loopback address only, and the token travels only inside the ssh connection. If enkidu is not on the server's path for a command run over ssh, it is looked for in `~/.local/bin`, where the install script puts it. From anywhere else, say where it is: `--remote-program ~/enkidu/enkidu` (or `ENKIDU_REMOTE_PROGRAM`), or link it onto the path with `sudo ln -s /home/enkidu/enkidu/enkidu /usr/local/bin/enkidu`. The service and your enkidu must be the same version, and a service of another build is named when it is used.
 
 A few things differ, because the service is not on your computer:
 

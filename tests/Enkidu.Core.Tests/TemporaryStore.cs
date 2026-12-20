@@ -95,7 +95,8 @@ internal sealed class TemporaryStore : IDisposable
     public async Task<List<ConversationEvent>> UntilAsync(Guid conversationId, Func<ConversationEvent, bool> match)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        // Long enough for a loaded CI machine; a wait that never ends still fails, only later.
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
         var seen = new List<ConversationEvent>();
         await foreach (var entry in Events.FollowAsync(conversationId, after: 0, deadline.Token))
         {

@@ -30,6 +30,9 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
 
     protected abstract string ProgramFile { get; }
 
+    /// <summary>A program of this system that starts and then ends with an error, whatever it is asked.</summary>
+    protected abstract string FailingProgram { get; }
+
     protected abstract ProcessStartInfo Command();
 
     protected string Bin => Path.Combine(_root, "bin");
@@ -187,6 +190,19 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
     {
         Assert.SkipUnless(Runs, "This script runs on another system.");
         Release("this is not a program"u8.ToArray());
+
+        var run = await RunScriptAsync();
+
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Contains("does not run here", run.Errors);
+        Assert.Empty(Directory.GetFileSystemEntries(Bin));
+    }
+
+    [Fact]
+    public async Task A_download_that_starts_and_then_fails_is_not_installed()
+    {
+        Assert.SkipUnless(Runs, "This script runs on another system.");
+        Release(await File.ReadAllBytesAsync(FailingProgram, _deadline.Token));
 
         var run = await RunScriptAsync();
 
@@ -431,6 +447,8 @@ public sealed class ShellInstallScriptTests : InstallScriptTests
 
     protected override string ProgramFile => "enkidu";
 
+    protected override string FailingProgram => File.Exists("/bin/false") ? "/bin/false" : "/usr/bin/false";
+
     protected override ProcessStartInfo Command() => new("sh")
     {
         ArgumentList = { "-c", "curl -fsSL \"$ENKIDU_RELEASE_URL/install.sh\" | sh" },
@@ -484,6 +502,9 @@ public sealed class PowerShellInstallScriptTests : InstallScriptTests
     protected override string Asset => "enkidu-win-x64.exe";
 
     protected override string ProgramFile => "enkidu.exe";
+
+    // Asked for a version it ends at once with a message about its parameters.
+    protected override string FailingProgram => Path.Combine(Environment.SystemDirectory, "find.exe");
 
     protected override ProcessStartInfo Command()
     {

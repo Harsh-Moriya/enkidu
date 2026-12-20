@@ -1,6 +1,6 @@
 # Installs enkidu, or updates it when it is already installed. Run it as:
 #
-#   irm https://raw.githubusercontent.com/Harsh-Moriya/enkidu/main/install/install.ps1 | iex
+#   irm https://github.com/Harsh-Moriya/enkidu/releases/latest/download/install.ps1 | iex
 #
 #   $env:ENKIDU_VERSION = 'v0.1.0'         install that release, not the latest
 #   $env:ENKIDU_INSTALL_DIR = 'C:\tools'   install there, not in %LOCALAPPDATA%\Programs\enkidu

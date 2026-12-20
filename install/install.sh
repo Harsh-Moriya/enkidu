@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs enkidu, or updates it when it is already installed. Run it as:
 #
-#   curl -fsSL https://raw.githubusercontent.com/Harsh-Moriya/enkidu/main/install/install.sh | sh
+#   curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/install.sh | sh
 #
 #   ENKIDU_VERSION=v0.1.0         install that release, not the latest
 #   ENKIDU_INSTALL_DIR=/some/dir  install there, not in ~/.local/bin

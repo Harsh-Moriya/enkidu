@@ -509,6 +509,7 @@ public sealed class PowerShellInstallScriptTests : InstallScriptTests
     [Fact]
     public async Task The_script_runs_in_the_session_of_the_person_and_leaves_its_variables_as_they_were()
     {
+        Assert.SkipUnless(Runs, "This script runs on another system.");
         Release(await PublishedProgram.ReadAsync());
 
         var run = await RunScriptAsync();

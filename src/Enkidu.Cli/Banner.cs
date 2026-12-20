@@ -20,8 +20,8 @@ internal static class Banner
         ["#   #", "#   #", "#   #", "#   #", "#   #", " ### "],
     ];
 
-    // The sign DINGIR as the character looks in Noto Sans Cuneiform (SIL Open Font License), in 6 by 3 braille cells, for a terminal that
-    // shows no pictures: a terminal cannot draw a character any larger than one cell.
+    // The sign DINGIR as the character looks in Noto Sans Cuneiform (SIL Open Font License), in 6 by 3 braille cells, for a
+    // terminal that shows no pictures: a terminal cannot draw a character any larger than one cell.
     private static readonly string[] Sign = ["⠠⣶⣻⣇⡠⠀", "⠿⣿⣿⢟⠒⠒", "⠘⠟⢹⠀⠑⠀"];
 
     private static readonly string[] SignAscii = ["\\ | /", "--*--", "/ | \\"];

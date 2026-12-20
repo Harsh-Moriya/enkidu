@@ -4,8 +4,8 @@ namespace Enkidu.Cli.Live;
 
 /// <summary>
 /// The sign DINGIR as a picture that a terminal with Sixel graphics can show at any size. The shape is a 192 by 192
-/// bitmap of the character U+1202D as Noto Sans Cuneiform (SIL Open Font License) draws it, made from the outline in the font file, kept here because a terminal font cannot be asked
-/// for a character larger than a cell.
+/// bitmap of the character U+1202D as Noto Sans Cuneiform (SIL Open Font License) draws it, made from the outline in
+/// the font file, and kept here because a terminal font cannot be asked for a character larger than a cell.
 /// </summary>
 internal static class SignImage
 {

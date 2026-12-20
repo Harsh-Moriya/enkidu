@@ -33,6 +33,15 @@ public sealed class SystemPromptTests : IDisposable
     }
 
     [Fact]
+    public void The_model_is_told_how_approvals_work_so_that_it_can_say_how_to_be_asked_less()
+    {
+        var prompt = Build(folder: null);
+
+        Assert.Contains("yes for the rest of the chat", prompt);
+        Assert.Contains(Path.Combine("policies", "default.yaml").Replace('\\', '/'), prompt);
+    }
+
+    [Fact]
     public void An_agents_instructions_follow_the_users_and_come_before_where_the_conversation_is()
     {
         Directory.CreateDirectory(_home.Paths.Home);

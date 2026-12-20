@@ -302,6 +302,29 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public void A_call_in_the_chat_being_written_to_has_no_line_saying_where_it_is_from()
+    {
+        var text = TelegramBot.AskText(
+            new PendingApproval(Guid.NewGuid(), Guid.NewGuid(), "web_fetch", "Fetch https://example.com/news", DateTimeOffset.UtcNow, null, null),
+            null);
+
+        Assert.Equal("<b>web_fetch</b> waits for your approval.\n\nFetch https://example.com/news", text);
+    }
+
+    [Fact]
+    public async Task A_call_in_a_chat_started_elsewhere_still_says_which_chat_it_is_from()
+    {
+        await StartReadingAsync();
+        await PairAsync();
+        var chat = await _host.CreateConversationAsync();
+
+        await _host.PostAsync(chat, "read my notes");
+        await WaitForSentAsync(2);
+
+        Assert.StartsWith("<b>read_file</b> waits for your approval.\nChat: ", _telegram.Sent(Me)[1]);
+    }
+
+    [Fact]
     public async Task A_chat_the_bot_starts_has_a_folder_to_work_in_so_that_the_shell_can_run()
     {
         await StartAsync();
@@ -428,8 +451,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.Tap(Me, question.Id, ButtonsOf(question)[0].Data);
         await WaitForSentAsync(3);
 
-        Assert.StartsWith("<b>read_file</b> waits for your approval.\nChat: ", question.Text);
-        Assert.Contains($"Read {_notes}", question.Text);
+        Assert.StartsWith($"<b>read_file</b> waits for your approval.\n\nRead {_notes}", question.Text);
         Assert.Equal(["Yes", "Yes, for this chat", "No"], ButtonsOf(question).Select(button => button.Text));
         Assert.Equal("Written.", _telegram.Sent(Me)[2]);
         Assert.Equal(["Approved"], await EditedToAsync(question.Id));

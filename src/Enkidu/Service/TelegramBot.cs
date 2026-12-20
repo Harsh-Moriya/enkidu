@@ -655,10 +655,15 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             return;
         }
 
-        string where;
+        string? where;
         if (question.Task is { } task)
         {
             where = $"Task {task}";
+        }
+        else if (question.Kind == PendingKinds.Approval && _store.IsDriven(question.ConversationId))
+        {
+            // The chat is the one being written to here, and its title is the user's own first message, which reads as the request sent again.
+            where = null;
         }
         else
         {
@@ -678,14 +683,14 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
     }
 
-    // A question in words, or a call that needs approval with what it will do set apart as code.
-    internal static string AskText(PendingApproval question, string where)
+    // A question in words, or a call that needs approval with what it will do set apart as code. A call in the chat being written to has no line saying where.
+    internal static string AskText(PendingApproval question, string? where)
     {
         var asking = question.Kind == PendingKinds.Question;
         var summary = Shorten(question.Summary, ShownLength);
         var text = asking
-            ? $"<b>{TelegramText.Escape(where)}</b> asks you:\n\n{TelegramText.Format(summary)}\n\nReply to this message to answer."
-            : $"<b>{TelegramText.Escape(question.Tool)}</b> waits for your approval.\n{TelegramText.Escape(where)}\n\n{Described(summary)}";
+            ? $"<b>{TelegramText.Escape(where ?? "A chat")}</b> asks you:\n\n{TelegramText.Format(summary)}\n\nReply to this message to answer."
+            : $"<b>{TelegramText.Escape(question.Tool)}</b> waits for your approval.\n{(where is null ? "" : $"{TelegramText.Escape(where)}\n")}\n{Described(summary)}";
         return question.ExpiresAt is { } expires
             ? $"{text}\n\n<i>{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.</i>"
             : text;

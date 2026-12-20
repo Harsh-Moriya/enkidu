@@ -1,4 +1,5 @@
-// Writes the licences of everything inside a published enkidu: its NuGet packages and the .NET runtime.
+// Writes the licences of everything inside a published enkidu: its NuGet packages, the .NET runtime and the font that the
+// sign in the banner comes from.
 // Run it after `dotnet publish src/Enkidu -r <platform>`, which records what went in:
 //   dotnet run build/ThirdPartyNotices.cs THIRD-PARTY-NOTICES.txt
 
@@ -60,6 +61,10 @@ foreach (var (name, version) in runtimes)
         text.Append(Clean(File.ReadAllText(path))).Append('\n');
     }
 }
+
+// Not a package: the banner shows the shape of one character of this font, made from its outline.
+text.Append("\n##### Noto Sans Cuneiform #####\n\nThe sign in the banner is the character U+1202D as this font draws it.\n\n");
+text.Append(Clean(File.ReadAllText(Path.Combine(here, "licenses", "OFL-1.1-NotoSansCuneiform.txt"))));
 
 File.WriteAllText(output, text.ToString());
 Console.WriteLine($"Wrote {output}: {packages.Count} packages and {runtimes.Count} runtimes.");

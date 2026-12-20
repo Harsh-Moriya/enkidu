@@ -506,11 +506,23 @@ public sealed class PowerShellInstallScriptTests : InstallScriptTests
     // Asked for a version it ends at once with a message about its parameters.
     protected override string FailingProgram => Path.Combine(Environment.SystemDirectory, "find.exe");
 
+    [Fact]
+    public async Task The_script_runs_in_the_session_of_the_person_and_leaves_its_variables_as_they_were()
+    {
+        Release(await PublishedProgram.ReadAsync());
+
+        var run = await RunScriptAsync();
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("session ENKIDU_REMOTE=nobody@nowhere.invalid", run.Output);
+    }
+
     protected override ProcessStartInfo Command()
     {
         // The exit code is what a failed script leaves in $LASTEXITCODE, since the script has no exit of its own, and a script
         // that cannot be read at all stops this command through the preference.
-        const string command = "$ErrorActionPreference = 'Stop'; irm \"$env:ENKIDU_RELEASE_URL/install.ps1\" | iex; exit $LASTEXITCODE";
+        const string command = "$ErrorActionPreference = 'Stop'; irm \"$env:ENKIDU_RELEASE_URL/install.ps1\" | iex; $code = $LASTEXITCODE; "
+            + "Write-Host \"session ENKIDU_REMOTE=$env:ENKIDU_REMOTE\"; exit $code";
         return new("powershell.exe")
         {
             ArgumentList = { "-NoProfile", "-NonInteractive", "-EncodedCommand", Convert.ToBase64String(Encoding.Unicode.GetBytes(command)) },

@@ -16,6 +16,9 @@
     $ProgressPreference = 'SilentlyContinue'
     $global:LASTEXITCODE = 0
     # This is about the enkidu on this computer, and a server named here would also be what the service it starts is given.
+    # The script runs in the person's own session, so what it takes away is put back at the end.
+    $savedRemote = $env:ENKIDU_REMOTE
+    $savedRemoteProgram = $env:ENKIDU_REMOTE_PROGRAM
     Remove-Item Env:ENKIDU_REMOTE, Env:ENKIDU_REMOTE_PROGRAM -ErrorAction SilentlyContinue
 
     # Runs a program with nothing to read, and gives its exit code and what it wrote.
@@ -41,6 +44,24 @@
 
     function Get-Hash([string] $Path) {
         (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant()
+    }
+
+    # Puts a folder on the user's PATH, as the Environment page of System Properties would. The value is read and written as
+    # it is stored, because [Environment]::SetEnvironmentVariable would store the %NAME% entries of the list expanded.
+    function Add-ToUserPath([string] $Folder) {
+        $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+        try {
+            $user = [string] $key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+            $entries = @($user -split ';' | Where-Object { $_ })
+            if ($entries -contains $Folder) { return $false }
+            $key.SetValue('Path', (($entries + $Folder) -join ';'), [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        }
+        finally {
+            $key.Dispose()
+        }
+        # Deleting a value that is not there still tells running programs that the environment changed.
+        [Environment]::SetEnvironmentVariable('ENKIDU_PATH_CHANGED', $null, 'User')
+        return $true
     }
 
     function Save-Download([string] $Address, [string] $Path) {
@@ -115,13 +136,7 @@
                 $onPath = ($env:Path -split ';') -contains $dir
                 if ($isDefault) {
                     # Only the default folder is put on the PATH: a folder that was named is the person's own to arrange.
-                    $user = [Environment]::GetEnvironmentVariable('Path', 'User')
-                    $entries = @()
-                    if ($user) { $entries = @($user -split ';' | Where-Object { $_ }) }
-                    if ($entries -notcontains $dir) {
-                        [Environment]::SetEnvironmentVariable('Path', (($entries + $dir) -join ';'), 'User')
-                        Write-Host "Added $dir to your PATH."
-                    }
+                    if (Add-ToUserPath $dir) { Write-Host "Added $dir to your PATH." }
                     if (-not $onPath) { $env:Path = "$env:Path;$dir" }
                 }
                 elseif (-not $onPath) {
@@ -189,5 +204,9 @@
     catch {
         [Console]::Error.WriteLine("enkidu install: $($_.Exception.Message)")
         $global:LASTEXITCODE = 1
+    }
+    finally {
+        if ($null -ne $savedRemote) { $env:ENKIDU_REMOTE = $savedRemote }
+        if ($null -ne $savedRemoteProgram) { $env:ENKIDU_REMOTE_PROGRAM = $savedRemoteProgram }
     }
 }

@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <!-- Inside the assemblies, so that a published program is one file and its logs still name lines. -->
     <DebugType>embedded</DebugType>
   </PropertyGroup>

@@ -53,7 +53,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         _deadline.CancelAfter(TimeSpan.FromMinutes(4));
         // A port of its own, so that a service started here is not taken for one that runs on this computer.
         Directory.CreateDirectory(Home);
-        File.WriteAllText(Path.Combine(Home, "config.yaml"), $"service:\n  port: {ReleaseServer.FreePort()}\n");
+        File.WriteAllText(Path.Combine(Home, "config.yaml"), $"service:\n  port: {TestPorts.Next()}\n");
         Directory.CreateDirectory(User);
         return ValueTask.CompletedTask;
     }
@@ -358,7 +358,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
 
         public ReleaseServer()
         {
-            var port = FreePort();
+            var port = TestPorts.Next();
             Url = $"http://127.0.0.1:{port}";
             _listener.Prefixes.Add($"{Url}/");
             _listener.Start();
@@ -366,13 +366,6 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         }
 
         public string Url { get; }
-
-        public static int FreePort()
-        {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
-        }
 
         public void Serve(string name, byte[] content)
         {
@@ -431,6 +424,50 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
                 catch (HttpListenerException)
                 {
                 }
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Ports for tests that run at the same time. A port taken by binding to 0 and letting go can be handed to the next caller
+/// at once, or to the source side of a connection before a service gets to bind it, so these come from a range below the
+/// ones systems give out for that, and each is handed out only once.
+/// </summary>
+internal static class TestPorts
+{
+    private static readonly HashSet<int> Used = [];
+    private static int _next = Random.Shared.Next(20000, 28000);
+
+    public static int Next()
+    {
+        lock (Used)
+        {
+            while (true)
+            {
+                var port = _next++;
+                if (_next >= 30000)
+                {
+                    _next = 20000;
+                }
+
+                if (Used.Contains(port))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    using var probe = new TcpListener(IPAddress.Loopback, port);
+                    probe.Start();
+                }
+                catch (SocketException)
+                {
+                    continue;
+                }
+
+                Used.Add(port);
+                return port;
             }
         }
     }

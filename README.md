@@ -56,6 +56,19 @@ Two variables change what the script does. Set one before the command, as `$env:
 
 It never asks a question, so it can be run from a script, and it sets the exit code to 1 when it fails (PowerShell leaves it in `$LASTEXITCODE`, and does not close your window).
 
+### Remove enkidu
+
+Nothing is installed anywhere but the program and what it keeps. Stop the service and turn off [starting at login](#starting-at-login) first, so that no file is in use:
+
+```
+enkidu startup off
+enkidu stop
+```
+
+Then delete the program: `%LOCALAPPDATA%\Programs\enkidu` on Windows (and take that folder out of your `PATH` under Environment Variables in System Properties), or `~/.local/bin/enkidu` on Linux. The program also leaves a copy of the SQLite library it unpacked, in `%TEMP%\.net\enkidu` or `~/.net/enkidu`.
+
+What you made and what the service keeps is [elsewhere](#files), and removing the program does not touch it: `~/.enkidu` (chats, agents, tasks, files), your keys in `%APPDATA%\enkidu` or `~/.config/enkidu`, and the backups that updates saved in `enkidu-backups` in your user folder. Delete them too only when you no longer want them; a [backup](#backup-and-restore) is the way to keep the chats. On a server where you ran `sudo loginctl enable-linger`, `sudo loginctl disable-linger <user>` undoes that.
+
 ## Build and test
 
 ```

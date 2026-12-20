@@ -333,6 +333,15 @@ public sealed class TaskRuns(
             return;
         }
 
+        // Stopping also ends the runs that hold a place, and a place freed in the middle of that can be given to a waiting run
+        // before its own wait is cancelled.
+        if (_stopping.IsCancellationRequested)
+        {
+            _slots.Release();
+            End(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", AfterFailure(task));
+            return;
+        }
+
         try
         {
             await RunAsync(task, runId);

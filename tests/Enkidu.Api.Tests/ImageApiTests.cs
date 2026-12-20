@@ -44,7 +44,7 @@ public sealed class ImageApiTests : IAsyncLifetime
         Assert.Equal([TestImages.Png, TestImages.Jpeg], fetched);
         var given = Assert.Single(_model.Requests).Messages[0];
         Assert.Equal([TestImages.Png, TestImages.Jpeg], given.Images.Select(image => image.Read()));
-        Assert.Equal(["image/png", "image/jpeg"], TemporaryImageTypes(chat));
+        Assert.Equal(["image/jpeg", "image/png"], TemporaryImageTypes(chat));
     }
 
     [Fact]
@@ -283,8 +283,10 @@ public sealed class ImageApiTests : IAsyncLifetime
             ? Directory.GetFiles(_host.Paths.AttachmentsDirectory, "*", SearchOption.AllDirectories)
             : [];
 
+    // By type, not by file name: the names are version 7 ids, which are in the order they were made only when made in different
+    // milliseconds.
     private string[] TemporaryImageTypes(Guid chat) => [.. Directory
         .GetFiles(Path.Combine(_host.Paths.AttachmentsDirectory, chat.ToString()))
-        .OrderBy(file => file, StringComparer.Ordinal)
-        .Select(file => Path.GetExtension(file) == ".png" ? ImageRules.Png : ImageRules.Jpeg)];
+        .Select(file => Path.GetExtension(file) == ".png" ? ImageRules.Png : ImageRules.Jpeg)
+        .Order(StringComparer.Ordinal)];
 }

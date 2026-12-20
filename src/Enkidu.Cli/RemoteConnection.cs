@@ -78,10 +78,43 @@ internal static partial class RemoteConnection
         }
     }
 
+    // Where the install script puts enkidu. A command run over ssh gets a shorter path than a login does, and that often leaves it out.
+    private const string InstalledProgram = "~/.local/bin/enkidu";
+
     private static async Task<RemoteEndpoint?> FindEndpointAsync(
         RemoteTarget remote, TextWriter notices, bool start, CancellationToken cancellationToken)
     {
-        var arguments = new List<string>(Options) { remote.Destination, remote.Program, RemoteCommand.Name };
+        // Only a program nobody named is a guess, so only then is the install script's folder tried as well.
+        var guessed = remote.Program == "enkidu";
+        try
+        {
+            return await RunEndpointAsync(remote, remote.Program, notices, start, cancellationToken);
+        }
+        catch (ProgramNotFoundException) when (guessed)
+        {
+        }
+        catch (ProgramNotFoundException missing)
+        {
+            throw NotFound(remote, missing.Said, tried: "");
+        }
+
+        try
+        {
+            return await RunEndpointAsync(remote, InstalledProgram, notices, start, cancellationToken);
+        }
+        catch (ProgramNotFoundException missing)
+        {
+            throw NotFound(remote, missing.Said, tried: $", on the path or at {InstalledProgram}");
+        }
+    }
+
+    private static ServiceException NotFound(RemoteTarget remote, string said, string tried) =>
+        new($"enkidu was not found on {remote.Destination}{tried}. Put it on the path there, or say where it is with --remote-program. {said}".TrimEnd());
+
+    private static async Task<RemoteEndpoint?> RunEndpointAsync(
+        RemoteTarget remote, string program, TextWriter notices, bool start, CancellationToken cancellationToken)
+    {
+        var arguments = new List<string>(Options) { remote.Destination, program, RemoteCommand.Name };
         if (!start)
         {
             arguments.Add(RemoteCommand.NoStart);
@@ -105,9 +138,9 @@ internal static partial class RemoteConnection
         var said = (await errors).Trim();
         if (process.ExitCode != 0)
         {
-            throw new ServiceException(process.ExitCode == 127
-                ? $"enkidu was not found on {remote.Destination}. Put it on the path there, or say where it is with --remote-program. {said}".TrimEnd()
-                : $"ssh to {remote.Destination} failed with exit code {process.ExitCode}. {said}".TrimEnd());
+            throw process.ExitCode == 127
+                ? new ProgramNotFoundException(said)
+                : new ServiceException($"ssh to {remote.Destination} failed with exit code {process.ExitCode}. {said}".TrimEnd());
         }
 
         // What the service said while it started over there, such as that it was starting.
@@ -181,6 +214,11 @@ internal static partial class RemoteConnection
 
     [GeneratedRegex(@"^[A-Za-z0-9_./~+-]+$")]
     private static partial Regex Program();
+
+    private sealed class ProgramNotFoundException(string said) : Exception
+    {
+        public string Said { get; } = said;
+    }
 
     // An ssh that forwards a port and runs nothing, and ends with this program.
     private sealed class Tunnel : IDisposable

@@ -159,6 +159,29 @@ public sealed class RemoteTests : IAsyncLifetime
             new Dictionary<string, string> { ["STUB_SSH_PROGRAM"] = "~/enkidu/enkidu" })).ExitCode);
     }
 
+    [Fact]
+    public async Task A_program_nobody_named_is_looked_for_where_the_install_script_puts_it()
+    {
+        var installed = await RunAsync(
+            ["--remote", "box", "status"], new Dictionary<string, string> { ["STUB_SSH_PROGRAM"] = "~/.local/bin/enkidu" });
+        var nowhere = await RunAsync(["--remote", "box", "status"], new Dictionary<string, string> { ["STUB_SSH_PROGRAM"] = "~/elsewhere/enkidu" });
+        var named = await RunAsync(
+            ["--remote", "box", "--remote-program", "~/nowhere/enkidu", "status"],
+            new Dictionary<string, string> { ["STUB_SSH_PROGRAM"] = "~/.local/bin/enkidu" });
+
+        Assert.Equal(0, installed.ExitCode);
+        Assert.Equal(0, (await RunAsync(["--remote", "box", "stop"], new Dictionary<string, string> { ["STUB_SSH_PROGRAM"] = "~/.local/bin/enkidu" })).ExitCode);
+        Assert.Equal(1, nowhere.ExitCode);
+        Assert.Contains("enkidu was not found on box, on the path or at ~/.local/bin/enkidu.", nowhere.Errors);
+        // A program that was named is the one asked for, with no guess made for it.
+        Assert.Equal(1, named.ExitCode);
+        Assert.DoesNotContain(".local", named.Errors);
+        var calls = File.ReadAllLines(_log);
+        Assert.Contains(calls, call => call.Contains(" box enkidu remote-endpoint", StringComparison.Ordinal));
+        Assert.Contains(calls, call => call.Contains(" box ~/.local/bin/enkidu remote-endpoint", StringComparison.Ordinal));
+        Assert.DoesNotContain(calls, call => call.Contains(" box ~/nowhere/enkidu remote-endpoint", StringComparison.Ordinal) && call.Contains(".local", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData("--remote=-oProxyCommand=calc", "is not something ssh can reach")]
     [InlineData("--remote=two words", "is not something ssh can reach")]

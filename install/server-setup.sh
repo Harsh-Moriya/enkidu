@@ -1,0 +1,93 @@
+#!/bin/sh
+# Prepares a Linux server to run enkidu as a user of its own. Run it as an administrator, once, before install.sh:
+#
+#   curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/server-setup.sh | sudo sh
+#
+# It installs bubblewrap (the sandbox) where apt is there, creates the user enkidu without a password, turns on lingering for it so
+# its services run from boot and when nobody is logged in, and adds the ssh keys of the administrator who ran it to the user's
+# authorized_keys. It can be run again: what is already done is left as it is, and a key is added only when it is not there.
+# It does not install enkidu. That is install.sh, run as the new user.
+#
+# All of it is one { } group, which the shell reads whole before it runs any of it, so a download that stops early is a
+# syntax error and does nothing.
+
+fail() {
+  printf 'enkidu server setup: %s\n' "$*" >&2
+  exit 1
+}
+
+say() {
+  printf '%s\n' "$*"
+}
+
+# The home folder of a user, as the system keeps it.
+home_of() {
+  getent passwd "$1" | cut -d: -f6
+}
+
+{
+  set -eu
+
+  user=enkidu
+  address=https://github.com/Harsh-Moriya/enkidu/releases/latest/download
+
+  [ "$(uname -s)" = Linux ] || fail "this script is for Linux, and this is $(uname -s)."
+  [ "$(id -u)" = 0 ] || fail "it needs administrator rights. Run: curl -fsSL $address/server-setup.sh | sudo sh"
+  command -v useradd > /dev/null 2>&1 || fail "useradd was not found."
+  command -v loginctl > /dev/null 2>&1 || fail "loginctl was not found. enkidu runs its service under systemd, which this server does not seem to have."
+
+  # The sandbox for shell commands and tools. Without it they run with the rights of the user, behind the approvals.
+  if command -v bwrap > /dev/null 2>&1; then
+    say "bubblewrap is already installed."
+  elif command -v apt-get > /dev/null 2>&1; then
+    say "Installing bubblewrap."
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get install -y bubblewrap > /dev/null < /dev/null || { apt-get update > /dev/null < /dev/null && apt-get install -y bubblewrap > /dev/null < /dev/null; } ||
+      fail "bubblewrap could not be installed."
+  else
+    say "bubblewrap was not installed, since this is not a system with apt. Install it with your package manager, or the sandbox stays off."
+  fi
+
+  if id "$user" > /dev/null 2>&1; then
+    say "The user $user is there already."
+  else
+    useradd --create-home --shell /bin/bash "$user"
+    # A password that cannot be used, and not a locked account, so that logging in with a key is allowed.
+    usermod -p '*' "$user"
+    say "Created the user $user, who can log in only with a key."
+  fi
+  home=$(home_of "$user")
+  [ -n "$home" ] || fail "the home folder of $user was not found."
+
+  loginctl enable-linger "$user"
+  say "Turned on lingering for $user, so that its service runs from boot."
+
+  # The keys of the person who ran sudo, or of root when it was run as root.
+  admin=${SUDO_USER:-root}
+  keys=$(home_of "$admin")/.ssh/authorized_keys
+  target=$home/.ssh/authorized_keys
+  mkdir -p "$home/.ssh"
+  if [ -s "$keys" ]; then
+    [ -e "$target" ] || : > "$target"
+    added=0
+    while IFS= read -r key || [ -n "$key" ]; do
+      case $key in '' | '#'*) continue ;; esac
+      if ! grep -qxF -- "$key" "$target"; then
+        printf '%s\n' "$key" >> "$target"
+        added=$((added + 1))
+      fi
+    done < "$keys"
+    say "Added $added of the ssh keys of $admin to $target."
+  else
+    say "$admin has no ssh keys to copy. Add yours to $target to log in as $user."
+  fi
+  chmod 700 "$home/.ssh"
+  [ ! -e "$target" ] || chmod 600 "$target"
+  chown -R "$user": "$home/.ssh"
+
+  say ""
+  say "Done. From your own computer, log in as $user and install enkidu:"
+  say "  ssh $user@<this server>"
+  say "  curl -fsSL $address/install.sh | sh"
+  say "Then log out and in once, so that ~/.local/bin is on the PATH, and run: enkidu startup on"
+}

@@ -6,6 +6,7 @@ using Enkidu.Client;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Telegram;
+using Enkidu.Core.Tools;
 using Serilog.Core;
 
 namespace Enkidu.Service;
@@ -345,7 +346,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     private const string Help =
-        "Send a message to talk to Enkidu in the current chat, or reply to one of my messages to carry on with its chat. A photo goes with its caption.\n\n"
+        "Send a message to talk to Enkidu in the current chat, or reply to one of my messages to carry on with its chat. A photo or a file goes with its caption.\n\n"
         + "/new starts a new chat\n/chats lists recent chats to switch to\n/stop stops the reply being written\n"
         + "/tasks lists the tasks\n/run <task> runs a task now\n/pending asks again what is waiting for your answer\n\n"
         + "A call that needs your approval, and how each task run went, arrive here as their own messages.";
@@ -394,14 +395,15 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     private async Task RelayAsync(TelegramMessage message, CancellationToken stopping)
     {
         var text = message.Text ?? message.Caption ?? "";
-        if (text.Length == 0 && message.Photos.Count == 0)
+        var carries = message.Photos.Count > 0 || message.File is not null;
+        if (text.Length == 0 && !carries)
         {
-            await SendAsync(message.ChatId, "I can read text and photos only.", stopping);
+            await SendAsync(message.ChatId, "I can read text, photos and files.", stopping);
             return;
         }
 
         // A reply to a question that is waiting for words is its answer, and goes no further.
-        if (message.Photos.Count == 0 && message.ReplyTo is { } asked && _store.ApprovalOf(message.ChatId, asked) is { } approvalId
+        if (!carries && message.ReplyTo is { } asked && _store.ApprovalOf(message.ChatId, asked) is { } approvalId
             && await AnswerQuestionAsync(message.ChatId, approvalId, text, stopping))
         {
             return;
@@ -421,16 +423,62 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             images.Add(new ImageInput("image/jpeg", Convert.ToBase64String(bytes)));
         }
 
+        byte[]? file = null;
+        if (message.File is { } sent)
+        {
+            // Telegram refuses a download over the limit with an error, so the size it gave is looked at first.
+            file = sent.Bytes > TelegramApi.FileLimit ? null : await _api.DownloadAsync(sent.FileId, stopping);
+            if (file is null)
+            {
+                await SendAsync(message.ChatId, "That file is too big for me to download: the most is 20 MB.", stopping);
+                return;
+            }
+        }
+
         var client = Client();
         // A reply carries on with the chat of the message it answers, which then becomes the current one.
         var conversationId = message.ReplyTo is { } replied && _store.ConversationOf(message.ChatId, replied) is { } known
             ? known
             : await CurrentAsync(client, stopping);
         _store.Set(TelegramStore.CurrentKey, conversationId.ToString());
-        var after = (await client.GetConversationAsync(conversationId, stopping)).LastEventSeq;
+        var conversation = await client.GetConversationAsync(conversationId, stopping);
+        var after = conversation.LastEventSeq;
+        if (file is not null)
+        {
+            if (await SaveAsync(message.ChatId, conversation.Summary.WorkingDirectory, message.File!.Name, file, stopping) is not { } path)
+            {
+                return;
+            }
+
+            var note = $"[Received file: {path} ({(file.Length + 1023) / 1024} KB)]";
+            text = text.Length > 0 ? $"{text}\n\n{note}" : $"{note}\nNo message came with it, so ask the user what to do with it.";
+        }
+
         var posted = await client.PostMessageAsync(conversationId, text, stopping, images.Count > 0 ? images : null);
         _store.Remember(message.ChatId, message.Id, conversationId, "sent");
         Follow(AnswerAsync(message.ChatId, conversationId, posted.TurnId, after));
+    }
+
+    // Keeps a file that was sent in the chat's working folder. Says why when it cannot, and returns where it is when it can.
+    private async Task<string?> SaveAsync(long chat, string? folder, string name, byte[] content, CancellationToken stopping)
+    {
+        if (folder is null)
+        {
+            await SendAsync(chat, "This chat has no folder to keep files in. /new starts one that has.", stopping);
+            return null;
+        }
+
+        try
+        {
+            return await ReceivedFiles.SaveAsync(folder, ReceivedFiles.SafeName(name), content, stopping);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ToolException)
+        {
+            // Only the kind of failure, as its message holds the file's name.
+            _logger.Warning("A file received over Telegram could not be saved: {Problem}", exception.GetType().Name);
+            await SendAsync(chat, "I could not save that file.", stopping);
+            return null;
+        }
     }
 
     private async Task<Guid> CurrentAsync(ServiceClient client, CancellationToken stopping)

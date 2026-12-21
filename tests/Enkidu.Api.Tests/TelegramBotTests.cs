@@ -523,6 +523,52 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.StartsWith("[Received file: received/cv-2.pdf", messages[1]);
     }
 
+    [Fact]
+    public async Task A_file_asked_for_in_a_chat_arrives_on_the_phone()
+    {
+        await StartAsync(model: Sending("r\u00e9sum\u00e9.txt", "Here it is"));
+        await PairAsync();
+        WriteChatFile("r\u00e9sum\u00e9.txt", "the report");
+
+        _telegram.Say(Me, "send me the report");
+
+        await WaitForSentAsync(2);
+        var document = Assert.Single(_telegram.Documents);
+        Assert.Equal((Me, "r\u00e9sum\u00e9.txt", "Here it is"), (document.ChatId, document.Name, document.Caption));
+        Assert.Equal("the report"u8.ToArray(), document.Content);
+        Assert.Equal("Sent.", _telegram.Sent(Me)[1]);
+    }
+
+    [Fact]
+    public async Task Without_a_paired_chat_send_file_says_so()
+    {
+        var model = Sending("report.txt");
+        await StartAsync(model: model);
+        WriteChatFile("report.txt", "the report");
+        var chat = await _host.CreateConversationAsync();
+
+        await _host.PostAsync(chat, "send me the report");
+
+        Assert.True(await _telegram.UntilAsync(() => model.Requests.Count == 2));
+        Assert.Contains("No phone is paired with Enkidu, so the file cannot be sent.", model.Requests.Last().Messages[^1].Content);
+        Assert.Empty(_telegram.Documents);
+    }
+
+    [Fact]
+    public async Task A_file_Telegram_refuses_is_said_so_to_the_model()
+    {
+        var model = Sending("report.txt");
+        await StartAsync(model: model);
+        await PairAsync();
+        WriteChatFile("report.txt", "the report");
+        _telegram.RefusedDocument = "report.txt";
+
+        _telegram.Say(Me, "send me the report");
+
+        await WaitForSentAsync(2);
+        Assert.Contains("Telegram did not take the file: Bad Request: the file was refused", model.Requests.Last().Messages[^1].Content);
+    }
+
     // ##### Questions and reports #####
 
     [Fact]
@@ -952,6 +998,17 @@ public sealed class TelegramBotTests : IAsyncLifetime
 
     private async Task<bool> UntilPendingAsync(int count) => await _telegram.UntilAsync(
         () => _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation).GetAwaiter().GetResult()!.Items.Count >= count);
+
+    // A model that sends the file, and then says it has.
+    private ListedModel Sending(string path, string? caption = null) => new(
+        [ListedModel.Calls("1", "send_file", JsonSerializer.Serialize(new { path, caption })), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+        ListedModel.Says("Sent."));
+
+    private void WriteChatFile(string name, string content)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.FilesDirectory, "chat")).FullName;
+        File.WriteAllText(Path.Combine(folder, name), content);
+    }
 
     private string Received(string name) => Path.Combine(_host.Paths.FilesDirectory, "chat", "received", name);
 

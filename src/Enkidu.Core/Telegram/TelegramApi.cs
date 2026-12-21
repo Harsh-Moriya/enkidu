@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 
 namespace Enkidu.Core.Telegram;
@@ -59,7 +61,12 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
     /// <summary>Telegram refuses to send a file of more than this many bytes to a bot.</summary>
     public const long FileLimit = 20 * 1024 * 1024;
 
+    /// <summary>Telegram takes no file of more than this many bytes from a bot.</summary>
+    public const long UploadLimit = 50 * 1024 * 1024;
+
     private static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(30);
+
+    private static readonly TimeSpan UploadTime = TimeSpan.FromMinutes(5);
 
     public async Task<TelegramBotInfo> GetMeAsync(CancellationToken cancellationToken)
     {
@@ -175,6 +182,27 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
         return await response.Content.ReadAsByteArrayAsync(deadline.Token);
     }
 
+    /// <summary>Sends a file, of at most <see cref="UploadLimit"/> bytes, as a document.</summary>
+    /// <returns>The number of the message that was sent.</returns>
+    public async Task<long> SendDocumentAsync(
+        long chatId, string fileName, Stream content, string? caption, CancellationToken cancellationToken)
+    {
+        // Written by hand, as the header .NET makes encodes a name outside ASCII in a way Telegram shows as it is.
+        var safe = fileName.Replace('"', '_').Replace('\r', '_').Replace('\n', '_');
+        var file = new StreamContent(content);
+        file.Headers.TryAddWithoutValidation("Content-Disposition", $"form-data; name=\"document\"; filename=\"{safe}\"");
+        using var form = new MultipartFormDataContent { HeaderEncodingSelector = (_, _) => Encoding.UTF8 };
+        form.Add(new StringContent(chatId.ToString(CultureInfo.InvariantCulture)), "chat_id");
+        form.Add(file);
+        if (caption is not null)
+        {
+            form.Add(new StringContent(caption), "caption");
+        }
+
+        var result = await PostAsync("sendDocument", form, UploadTime, cancellationToken);
+        return result.GetProperty("message_id").GetInt64();
+    }
+
     private static void WriteKeyboard(Utf8JsonWriter writer, IReadOnlyList<IReadOnlyList<TelegramButton>> buttons)
     {
         writer.WriteStartObject("reply_markup");
@@ -213,10 +241,13 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
             writer.WriteEndObject();
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint($"bot{Token()}/{method}"))
-        {
-            Content = new ByteArrayContent(body.ToArray()) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } },
-        };
+        using var json = new ByteArrayContent(body.ToArray()) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
+        return await PostAsync(method, json, limit, cancellationToken);
+    }
+
+    private async Task<JsonElement> PostAsync(string method, HttpContent content, TimeSpan limit, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint($"bot{Token()}/{method}")) { Content = content };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(limit);
         using var response = await http.SendAsync(request, deadline.Token);

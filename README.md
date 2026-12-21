@@ -292,6 +292,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `use_server` | Starts one of your [MCP servers](#mcp-servers) if it is not running and gives the model its tools, named `<server>__<tool>`, for the rest of that reply |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
+| `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. Only the paired chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
 
@@ -315,6 +316,7 @@ tools:
   edit_file: ask
   shell: ask
   web_fetch: ask
+  send_file: allow
 ```
 
 `allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.

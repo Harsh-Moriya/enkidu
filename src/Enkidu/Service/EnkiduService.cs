@@ -123,6 +123,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 LoadSkillTool.Create(paths),
                 MemoryTool.Create(paths, changes),
                 ReadKnowledgeTool.Create(paths),
+                // The bot is made below, from parts that are made from these tools.
+                SendFileTool.Create(sandbox, paths, (path, caption, cancellationToken) => telegram is { } bot
+                    ? bot.SendFileAsync(path, caption, cancellationToken)
+                    : throw new ToolException("No phone is paired with Enkidu, so the file cannot be sent.")),
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];

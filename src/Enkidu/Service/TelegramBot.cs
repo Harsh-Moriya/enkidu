@@ -481,6 +481,54 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
     }
 
+    // ##### Sending files #####
+
+    /// <summary>Sends a file to the paired chat, for the <c>send_file</c> tool.</summary>
+    /// <exception cref="ToolException">Nothing is paired, or Telegram did not get the file.</exception>
+    public async Task SendFileAsync(string fullPath, string? caption, CancellationToken cancellationToken)
+    {
+        if (_secrets.Find(Secrets.TelegramTokenName) is null || !long.TryParse(_store.Get(TelegramStore.ChatKey), out var chat))
+        {
+            throw new ToolException("No phone is paired with Enkidu, so the file cannot be sent.");
+        }
+
+        try
+        {
+            await UploadAsync(chat, fullPath, Path.GetFileName(fullPath), caption, cancellationToken);
+        }
+        catch (TelegramException exception)
+        {
+            throw new ToolException($"Telegram did not take the file: {Describe(exception)}");
+        }
+        catch (Exception exception) when (exception is HttpRequestException
+            || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            throw new ToolException("Telegram could not be reached, so the file was not sent.");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new ToolException($"{fullPath} could not be read.");
+        }
+    }
+
+    // Waits once when Telegram says to, as several files in a row can be too many for it.
+    private async Task UploadAsync(long chat, string path, string name, string? caption, CancellationToken stopping)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await using var content = File.OpenRead(path);
+                await _api.SendDocumentAsync(chat, name, content, caption, stopping);
+                return;
+            }
+            catch (TelegramException exception) when (attempt == 1 && exception.RetryAfter is { } after && after <= LongestRetry.TotalSeconds)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(after), _time, stopping);
+            }
+        }
+    }
+
     private async Task<Guid> CurrentAsync(ServiceClient client, CancellationToken stopping)
     {
         if (Guid.TryParse(_store.Get(TelegramStore.CurrentKey), out var current))

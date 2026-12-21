@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Enkidu.Core.Models;
+using Enkidu.Core.Telegram;
 
 namespace Enkidu.Core.Tools;
 
@@ -13,9 +14,6 @@ public delegate Task SendToPhone(string fullPath, string? caption, CancellationT
 public static class SendFileTool
 {
     public const string Name = "send_file";
-
-    /// <summary>Telegram takes no file of more than this many bytes from a bot.</summary>
-    public const long LargestFile = 50 * 1024 * 1024;
 
     private const int LongestCaption = 1024;
 
@@ -58,9 +56,9 @@ public static class SendFileTool
                 throw new ToolException($"{file} is empty, and Telegram does not take an empty file.");
             }
 
-            if (found.Length > LargestFile)
+            if (found.Length > TelegramApi.UploadLimit)
             {
-                throw new ToolException($"{file} is larger than {LargestFile / (1024 * 1024)} MB, too large to send.");
+                throw new ToolException($"{file} is larger than {TelegramApi.UploadLimit / (1024 * 1024)} MB, too large to send.");
             }
 
             await send(target, caption, cancellationToken);

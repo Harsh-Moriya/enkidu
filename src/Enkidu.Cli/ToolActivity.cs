@@ -27,6 +27,7 @@ internal sealed record ToolActivity(string Kind, string Active, string Done, str
             "shell" => new("shell", "Running a command", "Ran a command", "Ran {0} commands"),
             "web_search" => Make("search", "Searching the web", "Searched the web", "Searched the web {0} times", Text(args, "query") is { Length: > 0 } query ? $"for “{query}”" : ""),
             "web_fetch" => Make("fetch", "Reading", "Read", "Read {0} web pages", Host(args)),
+            "send_file" => Make("send", "Sending", "Sent", "Sent {0} files", File(args)),
             "memory" => new("memory", "Updating memory", "Updated memory", "Updated memory {0} times"),
             "read_knowledge" => new("knowledge", "Reading the knowledge notes", "Read the knowledge notes", "Read the knowledge notes {0} times"),
             "knowledge" => new("knowledge-edit", "Updating the knowledge notes", "Updated the knowledge notes", "Updated the knowledge notes {0} times"),

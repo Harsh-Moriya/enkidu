@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,6 +32,9 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     // The most of a question's summary or a run's reply that one message carries.
     private const int ShownLength = 1500;
 
+    // Documents sent after one report; more would bury the chat.
+    private const int MostAttached = 10;
+
     private static readonly TimeSpan PairingLife = TimeSpan.FromMinutes(10);
 
     private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(1);
@@ -43,6 +47,8 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     private readonly Logger _logger;
     private readonly TimeSpan _retry;
     private readonly Lock _gate = new();
+    // The files send_file got to the phone, as they were then, so that a run's report does not send them a second time.
+    private readonly ConcurrentDictionary<(string Path, long Length, DateTime Written), bool> _sentFiles = new();
     private readonly List<Task> _followers = [];
     private (string Code, DateTimeOffset Expires, int Failures)? _pairing;
     private CancellationTokenSource? _running;
@@ -494,7 +500,9 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
         try
         {
+            var sent = Stamp(fullPath);
             await UploadAsync(chat, fullPath, Path.GetFileName(fullPath), caption, cancellationToken);
+            _sentFiles.TryAdd(sent, true);
         }
         catch (TelegramException exception)
         {
@@ -512,20 +520,114 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // Waits once when Telegram says to, as several files in a row can be too many for it.
-    private async Task UploadAsync(long chat, string path, string name, string? caption, CancellationToken stopping)
+    private async Task<long> UploadAsync(long chat, string path, string name, string? caption, CancellationToken stopping)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 await using var content = File.OpenRead(path);
-                await _api.SendDocumentAsync(chat, name, content, caption, stopping);
-                return;
+                return await _api.SendDocumentAsync(chat, name, content, caption, stopping);
             }
             catch (TelegramException exception) when (attempt == 1 && exception.RetryAfter is { } after && after <= LongestRetry.TotalSeconds)
             {
                 await Task.Delay(TimeSpan.FromSeconds(after), _time, stopping);
             }
+        }
+    }
+
+    // What tells one state of a file from another, without reading it.
+    private static (string Path, long Length, DateTime Written) Stamp(string fullPath)
+    {
+        var file = new FileInfo(Sandbox.Real(fullPath));
+        return (file.FullName, file.Exists ? file.Length : 0, file.LastWriteTimeUtc);
+    }
+
+    // The run's files, as documents after its report. Each is fetched from the service, which refuses one that a link now
+    // leads astray.
+    private async Task AttachAsync(long chat, TaskRunInfo run, CancellationToken stopping)
+    {
+        var client = Client();
+        var attached = new List<AgentFile>();
+        var leftOut = new List<string>();
+        var more = 0;
+        foreach (var file in (await client.ListFilesAsync(stopping, $"?runId={run.Id}")).Items
+            .Where(file => file.State == FileStates.Present).OrderBy(file => file.Path, StringComparer.Ordinal))
+        {
+            if (file.SizeBytes == 0)
+            {
+                leftOut.Add($"{file.Name} (empty)");
+            }
+            else if (file.SizeBytes > TelegramApi.UploadLimit)
+            {
+                leftOut.Add($"{file.Name} (over {TelegramApi.UploadLimit / (1024 * 1024)} MB)");
+            }
+            else if (file.FullPath is { } path && _sentFiles.ContainsKey(Stamp(path)))
+            {
+                continue;
+            }
+            else if (attached.Count == MostAttached)
+            {
+                more++;
+            }
+            else
+            {
+                attached.Add(file);
+            }
+        }
+
+        if (more > 0)
+        {
+            leftOut.Add(more == 1 ? "1 more file" : $"{more} more files");
+        }
+
+        var failed = new List<string>();
+        var folder = Directory.CreateTempSubdirectory("enkidu-report-");
+        try
+        {
+            var copy = Path.Combine(folder.FullName, "file");
+            foreach (var file in attached)
+            {
+                try
+                {
+                    await client.DownloadFileAsync(file.Id, copy, stopping);
+                    var sent = await UploadAsync(chat, copy, file.Name, caption: null, stopping);
+                    if (run.ConversationId is { } conversation)
+                    {
+                        _store.Remember(chat, sent, conversation, "report");
+                    }
+                }
+                catch (Exception exception) when (exception is TelegramException { IsRejectedToken: false }
+                    or HttpRequestException or IOException or UnauthorizedAccessException or ServiceException
+                    || (exception is OperationCanceledException && !stopping.IsCancellationRequested))
+                {
+                    failed.Add(file.Name);
+                    // Only the kind, as the message of a file's failure can name it.
+                    _logger.Warning(
+                        "A file of task run {RunId} could not be sent: {Reason}",
+                        run.Id, exception is TelegramException ? Describe(exception) : exception.GetType().Name);
+                }
+            }
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+
+        var notes = new List<string>();
+        if (leftOut.Count > 0)
+        {
+            notes.Add($"Not attached: {string.Join(", ", leftOut)}.");
+        }
+
+        if (failed.Count > 0)
+        {
+            notes.Add($"Could not send {string.Join(", ", failed)}.");
+        }
+
+        if (notes.Count > 0)
+        {
+            await SendAsync(chat, string.Join('\n', notes), stopping, run.ConversationId, "report");
         }
     }
 
@@ -926,6 +1028,12 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
         await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report", markdown: true);
         _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+
+        // After the run is noted as told, so that a file that fails cannot have the report sent again.
+        if (run.Files is { Count: > 0 })
+        {
+            await AttachAsync(chat, run, stopping);
+        }
     }
 
     internal static string ReportText(TaskRunReport report, string? reply)

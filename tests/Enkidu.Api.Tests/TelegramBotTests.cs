@@ -857,6 +857,83 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Equal(_telegram.Sent(Me)[1], _telegram.Sent(Me)[2]);
     }
 
+    // ##### Files with reports #####
+
+    [Fact]
+    public async Task A_task_report_is_followed_by_the_files_the_run_made()
+    {
+        await RunTaskThatWritesAsync(("b.txt", "second"), ("a.txt", "first"));
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Documents.Count == 2));
+        Assert.Equal(["a.txt", "b.txt"], _telegram.Documents.Select(document => document.Name));
+        Assert.Equal("first"u8.ToArray(), _telegram.Documents.First().Content);
+        // The report came before them, and a reply to a file carries on in the run's chat.
+        Assert.True(_telegram.Documents.First().Id > _telegram.Outbox.Last().Id);
+        Assert.StartsWith("<b>Task plan is done.</b>", _telegram.Sent(Me)[1]);
+        var run = Assert.Single((await ConversationsAsync()).Items);
+        _telegram.Say(Me, "shorter next time", replyTo: _telegram.Documents.Last().Id);
+        Assert.True(await _telegram.UntilAsync(() => Said(run.Id, "shorter next time")));
+    }
+
+    [Fact]
+    public async Task A_report_names_what_it_leaves_out()
+    {
+        var big = Path.Combine(_host.Paths.FilesDirectory, "plan", "big.bin");
+        var writes = Enumerable.Range(10, 12).Select(number => ($"f{number}.txt", "text")).ToArray();
+        await RunTaskThatWritesAsync(writes, before: () => Sized(big, TelegramApi.UploadLimit + 1), edit: "big.bin");
+
+        await WaitForSentAsync(3);
+        Assert.Equal(10, _telegram.Documents.Count);
+        Assert.Equal("Not attached: big.bin (over 50 MB), 2 more files.", _telegram.Sent(Me)[2]);
+    }
+
+    [Fact]
+    public async Task A_file_the_run_already_sent_is_not_sent_again()
+    {
+        await RunTaskThatWritesAsync([("a.txt", "first"), ("b.txt", "second")], send: "a.txt");
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Documents.Count == 2));
+        await Task.Delay(500, Cancellation);
+        Assert.Equal(["a.txt", "b.txt"], _telegram.Documents.Select(document => document.Name));
+    }
+
+    [Fact]
+    public async Task One_file_telegram_refuses_does_not_stop_the_rest_or_repeat_the_report()
+    {
+        _telegram.RefusedDocument = "a.txt";
+
+        await RunTaskThatWritesAsync(("a.txt", "first"), ("b.txt", "second"));
+
+        await WaitForSentAsync(3);
+        Assert.Equal("Could not send a.txt.", _telegram.Sent(Me)[2]);
+        Assert.Equal("b.txt", Assert.Single(_telegram.Documents).Name);
+        (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
+        await Task.Delay(1500, Cancellation);
+        Assert.Equal(3, _telegram.Sent(Me).Count);
+        Assert.Single(_telegram.Documents);
+    }
+
+    [Fact]
+    public async Task A_link_among_the_run_files_that_leads_to_the_secrets_is_not_sent()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        await RunTaskThatWritesAsync(("a.txt", "first"));
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Documents.Count == 1));
+        var store = new Enkidu.Core.Telegram.TelegramStore(new Enkidu.Core.Storage.Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        var file = Path.Combine(_host.Paths.FilesDirectory, "plan", "a.txt");
+        File.Delete(file);
+        File.CreateSymbolicLink(file, _host.Paths.SecretsFile);
+
+        // The run is reported again, as if the bot had not been told.
+        await Task.Delay(500, Cancellation);
+        store.Set(Enkidu.Core.Telegram.TelegramStore.RunsKey, DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O"));
+        (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
+        await WaitForSentAsync(3);
+        await Task.Delay(1500, Cancellation);
+
+        Assert.Single(_telegram.Documents);
+    }
+
     [Fact]
     public async Task A_question_that_was_put_already_is_not_put_again_when_the_bot_listens_again()
     {
@@ -998,6 +1075,43 @@ public sealed class TelegramBotTests : IAsyncLifetime
 
     private async Task<bool> UntilPendingAsync(int count) => await _telegram.UntilAsync(
         () => _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation).GetAwaiter().GetResult()!.Items.Count >= count);
+
+    private Task RunTaskThatWritesAsync(params (string Name, string Content)[] files) => RunTaskThatWritesAsync(files, send: null);
+
+    // Releases a task whose run writes the files into the task's folder, may send one of them, and ends.
+    private async Task RunTaskThatWritesAsync(
+        (string Name, string Content)[] files, string? send = null, Action? before = null, string? edit = null)
+    {
+        var folder = Path.Combine(_host.Paths.FilesDirectory, "plan");
+        var calls = files.Select((file, number) =>
+            ListedModel.Calls($"w{number}", "write_file", JsonSerializer.Serialize(new { path = Path.Combine(folder, file.Name), content = file.Content }))).ToList();
+        if (edit is not null)
+        {
+            // A change by the run makes a file that was there one of the run's.
+            calls.Add(ListedModel.Calls("e", "shell", JsonSerializer.Serialize(new { command = $"echo . >> \"{Path.Combine(folder, edit)}\"" })));
+        }
+
+        if (send is not null)
+        {
+            calls.Add(ListedModel.Calls("s", "send_file", JsonSerializer.Serialize(new { path = Path.Combine(folder, send) })));
+        }
+
+        await StartAsync(model: new ListedModel(
+            [.. calls, new Enkidu.Core.Models.ReplyEnd("tool_calls", null)], ListedModel.Says("All done.")));
+        File.WriteAllText(_host.Paths.PolicyFile, "tools:\n  write_file: allow\n  shell: allow\n  send_file: allow\n");
+        await PairAsync();
+        Directory.CreateDirectory(folder);
+        before?.Invoke();
+        WriteTask("plan", "title: Plan");
+        using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("plan"), content: null, Cancellation);
+        released.EnsureSuccessStatusCode();
+    }
+
+    private static void Sized(string path, long length)
+    {
+        using var file = File.Create(path);
+        file.SetLength(length);
+    }
 
     // A model that sends the file, and then says it has.
     private ListedModel Sending(string path, string? caption = null) => new(

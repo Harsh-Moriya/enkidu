@@ -32,8 +32,14 @@ public sealed record TelegramUpdate(long Id, TelegramMessage? Message, TelegramC
 /// <param name="Private">Whether the chat is one with a single person.</param>
 /// <param name="ReplyTo">The message this one answers, when it is a reply.</param>
 /// <param name="Photos">The sizes of a photo that was sent, smallest first; empty when none.</param>
+/// <param name="File">A file that was sent, such as a document or a voice message; a photo is not one.</param>
 public sealed record TelegramMessage(
-    long Id, long ChatId, bool Private, string? Text, string? Caption, long? ReplyTo, IReadOnlyList<TelegramPhoto> Photos);
+    long Id, long ChatId, bool Private, string? Text, string? Caption, long? ReplyTo, IReadOnlyList<TelegramPhoto> Photos,
+    TelegramFile? File = null);
+
+/// <param name="Name">The name its sender's device gave it, or one that says what kind it is.</param>
+/// <param name="Bytes">Its size, where Telegram says it.</param>
+public sealed record TelegramFile(string FileId, string Name, long? Bytes);
 
 public sealed record TelegramPhoto(string FileId, int Width, int Height, long? Bytes);
 
@@ -256,7 +262,8 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
                     Text(message, "text"),
                     Text(message, "caption"),
                     message.TryGetProperty("reply_to_message", out var reply) ? reply.GetProperty("message_id").GetInt64() : null,
-                    message.TryGetProperty("photo", out var photos) ? [.. photos.EnumerateArray().Select(ReadPhoto)] : []),
+                    message.TryGetProperty("photo", out var photos) ? [.. photos.EnumerateArray().Select(ReadPhoto)] : [],
+                    ReadFile(message)),
                 null);
         }
 
@@ -279,6 +286,30 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
 
     private static string? Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    // The kinds of message that carry a file, each with the name it goes by when the sender gave it none. An animation
+    // is also sent as a document, which comes first.
+    private static readonly (string Kind, string Name)[] FileKinds =
+    [
+        ("document", "file"), ("audio", "audio.mp3"), ("voice", "voice.ogg"), ("video", "video.mp4"),
+        ("video_note", "video.mp4"), ("animation", "animation.mp4"),
+    ];
+
+    private static TelegramFile? ReadFile(JsonElement message)
+    {
+        foreach (var (kind, name) in FileKinds)
+        {
+            if (message.TryGetProperty(kind, out var file))
+            {
+                return new TelegramFile(
+                    file.GetProperty("file_id").GetString()!,
+                    Text(file, "file_name") ?? name,
+                    file.TryGetProperty("file_size", out var size) ? size.GetInt64() : null);
+            }
+        }
+
+        return null;
+    }
 
     private static TelegramPhoto ReadPhoto(JsonElement photo) => new(
         photo.GetProperty("file_id").GetString()!,

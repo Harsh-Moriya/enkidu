@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Telegram;
 using Enkidu.Core.Tests;
 using Enkidu.Service;
 
@@ -372,7 +373,7 @@ public sealed class TelegramBotTests : IAsyncLifetime
         _telegram.SendSticker(Me);
 
         Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 2));
-        Assert.Equal("I can read text and photos only.", _telegram.Sent(Me)[1]);
+        Assert.Equal("I can read text, photos and files.", _telegram.Sent(Me)[1]);
         Assert.Empty((await ConversationsAsync()).Items);
     }
 
@@ -436,6 +437,90 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Equal("Which task? /tasks lists them.", sent[3]);
         Assert.StartsWith("I do not know that command", sent[4]);
         Assert.Contains("/new starts a new chat", sent[5]);
+    }
+
+    // ##### Files #####
+
+    [Fact]
+    public async Task A_file_is_saved_in_the_chats_folder_and_the_model_is_told_where()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        _model.Answer("read it\n\n[Received file: received/cv.pdf (1 KB)]", "Done.");
+
+        _telegram.SendFile(Me, "document", "cv.pdf", [1, 2, 3], caption: "read it");
+        await WaitForSentAsync(2);
+
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(Received("cv.pdf")));
+        Assert.Equal(["read it\n\n[Received file: received/cv.pdf (1 KB)]"], await UserMessagesAsync());
+    }
+
+    [Fact]
+    public async Task A_file_without_a_caption_asks_what_to_do_with_it()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        _model.Answer("[Received file: received/voice.ogg (2 KB)]\nNo message came with it, so ask the user what to do with it.", "What now?");
+
+        _telegram.SendFile(Me, "voice", null, new byte[2000]);
+        await WaitForSentAsync(2);
+
+        Assert.True(File.Exists(Received("voice.ogg")));
+        Assert.Equal(
+            ["[Received file: received/voice.ogg (2 KB)]\nNo message came with it, so ask the user what to do with it."],
+            await UserMessagesAsync());
+    }
+
+    [Fact]
+    public async Task A_file_too_large_to_download_is_refused()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        _telegram.SendFile(Me, "document", "big.zip", [1], size: TelegramApi.FileLimit + 1);
+        await WaitForSentAsync(2);
+
+        Assert.Equal("That file is too big for me to download: the most is 20 MB.", _telegram.Sent(Me)[1]);
+        Assert.Empty(_telegram.Of("getFile"));
+        Assert.Empty((await ConversationsAsync()).Items);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_saved_is_said_to_be_and_no_message_is_posted()
+    {
+        await StartAsync();
+        await PairAsync();
+        // A file stands where the folder for received files would go.
+        Directory.CreateDirectory(Path.Combine(_host.Paths.FilesDirectory, "chat"));
+        File.WriteAllText(Path.Combine(_host.Paths.FilesDirectory, "chat", "received"), "");
+
+        _telegram.SendFile(Me, "document", "cv.pdf", [1]);
+        await WaitForSentAsync(2);
+
+        Assert.Equal("I could not save that file.", _telegram.Sent(Me)[1]);
+        Assert.Empty(await UserMessagesAsync());
+    }
+
+    [Fact]
+    public async Task Files_sent_together_are_all_saved_and_handed_over()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        _model.Answer("[Received file: received/cv.pdf (1 KB)]\nNo message came with it, so ask the user what to do with it.", "First.");
+        _model.Answer("[Received file: received/cv-2.pdf (1 KB)]\nNo message came with it, so ask the user what to do with it.", "Second.");
+
+        _telegram.SendFile(Me, "document", "cv.pdf", [1]);
+        _telegram.SendFile(Me, "document", "cv.pdf", [2]);
+        await WaitForSentAsync(3);
+
+        Assert.Equal([1], File.ReadAllBytes(Received("cv.pdf")));
+        Assert.Equal([2], File.ReadAllBytes(Received("cv-2.pdf")));
+        var messages = await UserMessagesAsync();
+        Assert.Equal(2, messages.Count);
+        Assert.StartsWith("[Received file: received/cv-2.pdf", messages[1]);
     }
 
     // ##### Questions and reports #####
@@ -664,6 +749,22 @@ public sealed class TelegramBotTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_file_sent_in_reply_to_a_question_is_not_its_answer()
+    {
+        await StartAsync(model: Asking());
+        await PairAsync();
+        WriteTask("plan", "title: Plan");
+        _telegram.Say(Me, "/run plan");
+        var question = await AskedAsync();
+        var waiting = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Single();
+
+        _telegram.SendFile(Me, "document", "day.txt", [1], caption: "Friday", replyTo: question.Id);
+
+        Assert.True(await _telegram.UntilAsync(() => Said(waiting.ConversationId, "Friday\n\n[Received file: received/day.txt (1 KB)]")));
+        Assert.Equal(waiting.ApprovalId, Assert.Single((await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items).ApprovalId);
+    }
+
+    [Fact]
     public async Task A_reply_that_is_too_long_is_refused_and_one_to_a_question_that_is_over_goes_to_its_chat()
     {
         var model = Asking();
@@ -851,6 +952,20 @@ public sealed class TelegramBotTests : IAsyncLifetime
 
     private async Task<bool> UntilPendingAsync(int count) => await _telegram.UntilAsync(
         () => _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation).GetAwaiter().GetResult()!.Items.Count >= count);
+
+    private string Received(string name) => Path.Combine(_host.Paths.FilesDirectory, "chat", "received", name);
+
+    private async Task<List<string>> UserMessagesAsync()
+    {
+        var said = new List<string>();
+        foreach (var chat in (await ConversationsAsync()).Items)
+        {
+            var detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat.Id), Cancellation))!;
+            said.AddRange(detail.Messages.Where(message => message.Role == MessageRoles.User).Select(message => message.Content));
+        }
+
+        return said;
+    }
 
     private async Task StartAsync(bool vision = false, Enkidu.Core.Models.IChatModel? model = null)
     {

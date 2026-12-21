@@ -91,6 +91,23 @@ internal sealed class StubTelegram : IAsyncDisposable
             replyTo));
     }
 
+    /// <summary>A person sends a file, as one of the kinds Telegram has, such as a document or a voice message.</summary>
+    /// <param name="size">The size Telegram says the file has, when that is not what it holds.</param>
+    public long SendFile(
+        long chatId, string kind, string? fileName, byte[] content, string? caption = null, long? replyTo = null, long? size = null)
+    {
+        var id = $"file-{Interlocked.Increment(ref _lastIncoming)}";
+        _files[$"photos/{id}.jpg"] = content;
+        var file = new Dictionary<string, object> { ["file_id"] = id, ["file_size"] = size ?? content.Length };
+        if (fileName is not null)
+        {
+            file["file_name"] = fileName;
+        }
+
+        var fields = new Dictionary<string, object?> { ["caption"] = caption, [kind] = file };
+        return Incoming(message => Message(message, chatId, "private", fields, replyTo));
+    }
+
     /// <summary>A person taps a button of a message.</summary>
     public void Tap(long chatId, long messageId, string data) => Update(id => new
     {

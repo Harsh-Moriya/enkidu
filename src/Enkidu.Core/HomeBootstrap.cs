@@ -49,6 +49,7 @@ public static class HomeBootstrap
           edit_file: ask
           shell: ask
           web_fetch: ask
+          send_file: allow
 
         """;
 

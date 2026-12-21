@@ -58,6 +58,12 @@ internal sealed class StubTelegram : IAsyncDisposable
     /// <summary>Every message the bot sent, in order.</summary>
     public ConcurrentQueue<Outgoing> Outbox { get; } = new();
 
+    /// <summary>Every file the bot sent, in order.</summary>
+    public ConcurrentQueue<Document> Documents { get; } = new();
+
+    /// <summary>The name of a file that is refused when the bot sends it.</summary>
+    public string? RefusedDocument { get; set; }
+
     /// <summary>What the bot sent to the chat, in order.</summary>
     public IReadOnlyList<string> Sent(long chatId) => [.. Outbox.Where(message => message.ChatId == chatId).Select(message => message.Text)];
 
@@ -184,6 +190,11 @@ internal sealed class StubTelegram : IAsyncDisposable
 
     private async Task<IResult> HandleAsync(string token, string method, HttpRequest request)
     {
+        if (request.HasFormContentType)
+        {
+            return await DocumentAsync(token, method, await request.ReadFormAsync());
+        }
+
         using var body = await JsonDocument.ParseAsync(request.Body);
         var call = new Call(method, token, body.RootElement.Clone());
         Calls.Enqueue(call);
@@ -217,6 +228,24 @@ internal sealed class StubTelegram : IAsyncDisposable
             default:
                 return Ok(true);
         }
+    }
+
+    // A file the bot uploads, which comes as a form and not as JSON.
+    private async Task<IResult> DocumentAsync(string token, string method, IFormCollection form)
+    {
+        var file = form.Files["document"]!;
+        using var content = new MemoryStream();
+        await file.CopyToAsync(content);
+        var chatId = long.Parse(form["chat_id"]!, System.Globalization.CultureInfo.InvariantCulture);
+        Calls.Enqueue(new Call(method, token, JsonSerializer.SerializeToElement(new { chat_id = chatId })));
+        if (RefusedDocument == file.FileName)
+        {
+            return Failed(400, "Bad Request: the file was refused");
+        }
+
+        var sent = Interlocked.Increment(ref _lastMessage);
+        Documents.Enqueue(new Document(chatId, sent, file.FileName, content.ToArray(), (string?)form["caption"]));
+        return Ok(new { message_id = sent });
     }
 
     private async Task<IResult> UpdatesAsync(JsonElement body)
@@ -253,6 +282,9 @@ internal sealed class StubTelegram : IAsyncDisposable
 
     /// <summary>A message the bot sent, with the keyboard that came with it.</summary>
     public sealed record Outgoing(long ChatId, long Id, string Text, JsonElement? Markup);
+
+    /// <summary>A file the bot sent.</summary>
+    public sealed record Document(long ChatId, long Id, string Name, byte[] Content, string? Caption);
 
     /// <summary>A call of the bot to the Bot API.</summary>
     public sealed record Call(string Method, string Token, JsonElement Body);

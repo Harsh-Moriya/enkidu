@@ -4,7 +4,7 @@ using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tools;
 
-/// <summary>The tool <c>read_file</c>: a text file, or a range of its lines, or an image for a model that can see.</summary>
+/// <summary>The tool <c>read_file</c>: a text or PDF file, or a range of its lines, or an image for a model that can see.</summary>
 public static class ReadFileTool
 {
     private const int LargestFile = 10 * 1024 * 1024;
@@ -13,7 +13,7 @@ public static class ReadFileTool
         "read_file",
         "Reads a text file. A relative path is taken from the conversation's working folder. Without offset and "
         + "limit the whole file is read, and a long one is cut in the middle. A PNG, JPEG, GIF or WebP file is shown "
-        + "to you as an image, when you can be shown images.",
+        + "to you as an image, when you can be shown images. A PDF is returned as its text.",
         JsonElement.Parse(
             """
             {
@@ -93,17 +93,25 @@ public static class ReadFileTool
             return Image(file, mediaType, content, context);
         }
 
-        // Takes the encoding from a byte order mark, as Windows tools often write UTF-16; otherwise UTF-8.
-        using var reader = new StreamReader(new MemoryStream(content));
-        var text = await reader.ReadToEndAsync(cancellationToken);
-        if (text.Contains('\0'))
+        string text;
+        if (PdfText.IsPdf(content))
         {
-            throw new ToolException($"{file} is not a text file.");
+            text = PdfText.Read(content, file, LargestFile, cancellationToken);
         }
-
-        if (text.Length == 0)
+        else
         {
-            return "(The file is empty.)";
+            // Takes the encoding from a byte order mark, as Windows tools often write UTF-16; otherwise UTF-8.
+            using var reader = new StreamReader(new MemoryStream(content));
+            text = await reader.ReadToEndAsync(cancellationToken);
+            if (text.Contains('\0'))
+            {
+                throw new ToolException($"{file} is not a text file.");
+            }
+
+            if (text.Length == 0)
+            {
+                return "(The file is empty.)";
+            }
         }
 
         if (offset is null && limit is null)

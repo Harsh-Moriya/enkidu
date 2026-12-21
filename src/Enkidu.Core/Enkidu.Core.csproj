@@ -9,6 +9,7 @@
     <PackageReference Include="Dapper" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="PdfPig" />
     <PackageReference Include="ReverseMarkdown" />
     <PackageReference Include="YamlDotNet" />
   </ItemGroup>

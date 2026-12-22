@@ -5,7 +5,8 @@
 #
 # It installs bubblewrap (the sandbox) where apt is there, creates the user enkidu without a password, turns on lingering for it so
 # its services run from boot and when nobody is logged in, and adds the ssh keys of the administrator who ran it to the user's
-# authorized_keys. It can be run again: what is already done is left as it is, and a key is added only when it is not there.
+# authorized_keys. Where Ubuntu lets bubblewrap make no sandbox (24.04 and later), it loads the AppArmor profile Ubuntu ships to
+# allow it. It can be run again: what is already done is left as it is, and a key is added only when it is not there.
 # It does not install enkidu. That is install.sh, run as the new user.
 #
 # All of it is one { } group, which the shell reads whole before it runs any of it, so a download that stops early is a
@@ -18,6 +19,17 @@ fail() {
 
 say() {
   printf '%s\n' "$*"
+}
+
+# Installs a package with apt, refreshing the list of packages first when that is what it takes.
+add_package() {
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get install -y "$1" > /dev/null < /dev/null || { apt-get update > /dev/null < /dev/null && apt-get install -y "$1" > /dev/null < /dev/null; }
+}
+
+# Whether the user can make a sandbox. It is tried as that user, since an administrator always can.
+sandbox_works() {
+  runuser -u "$1" -- bwrap --unshare-all --ro-bind / / true > /dev/null 2>&1 < /dev/null
 }
 
 # The home folder of a user, as the system keeps it.
@@ -41,9 +53,7 @@ home_of() {
     say "bubblewrap is already installed."
   elif command -v apt-get > /dev/null 2>&1; then
     say "Installing bubblewrap."
-    export DEBIAN_FRONTEND=noninteractive
-    apt-get install -y bubblewrap > /dev/null < /dev/null || { apt-get update > /dev/null < /dev/null && apt-get install -y bubblewrap > /dev/null < /dev/null; } ||
-      fail "bubblewrap could not be installed."
+    add_package bubblewrap || fail "bubblewrap could not be installed."
   else
     say "bubblewrap was not installed, since this is not a system with apt. Install it with your package manager, or the sandbox stays off."
   fi
@@ -84,6 +94,21 @@ home_of() {
   chmod 700 "$home/.ssh"
   [ ! -e "$target" ] || chmod 600 "$target"
   chown -R "$user": "$home/.ssh"
+
+  # Ubuntu 24.04 and later limit who may make a user namespace, which bubblewrap needs. Ubuntu ships a profile that allows
+  # bubblewrap, and not the programs it runs, without lifting the limit for anything else.
+  if command -v bwrap > /dev/null 2>&1 && ! sandbox_works "$user"; then
+    if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2> /dev/null)" = 1 ] && command -v apt-get > /dev/null 2>&1; then
+      say "Ubuntu stops bubblewrap from making a sandbox. Loading the AppArmor profile it ships to allow that."
+      add_package apparmor-profiles || fail "apparmor-profiles could not be installed, so the sandbox stays off."
+      install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict ||
+        fail "the profile bwrap-userns-restrict could not be copied, so the sandbox stays off."
+      apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict || fail "the profile bwrap-userns-restrict could not be loaded, so the sandbox stays off."
+    fi
+    if ! sandbox_works "$user"; then
+      say "bubblewrap cannot make a sandbox on this server, so commands run unconfined. After installing enkidu, run enkidu status to see why."
+    fi
+  fi
 
   say ""
   say "Done. From your own computer, log in as $user and install enkidu:"

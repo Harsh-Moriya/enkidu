@@ -410,7 +410,7 @@ Approvals decide what runs, and do not confine it. On Linux with bubblewrap inst
 
 ### Sandbox
 
-On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.com/containers/bubblewrap) when it is installed (`sudo apt install bubblewrap` on Debian and Ubuntu). A confined command:
+On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.com/containers/bubblewrap) when it is installed (`sudo apt install bubblewrap` on Debian and Ubuntu; Ubuntu 24.04 and later need [one more step](#ubuntu-2404-and-later)). A confined command:
 
 - can change files only in the chat's working folder, at the same path as outside;
 - sees the system's own folders (`/usr`, `/etc`, `/opt` and the `/bin` and `/lib` folders) read-only, and none of your other files: not your home folder, not Enkidu's home folder and not `secrets.env`, even when the working folder contains them. The one exception is a [files folder](#where-agents-keep-what-they-make) used as the working folder, which the command sees and changes like any other and which shows nothing else of the home folder;
@@ -445,6 +445,18 @@ sandbox:
 | `off` | Commands run with your rights |
 
 Work handed to another agent or space, and a sub-agent's job, keeps the stricter setting of the two chats, and the network only if both allow it. A chat whose space cannot be read uses the global mode without network. The settings are read when the service starts, so stop it after changing `config.yaml`; a space's settings apply from its next message.
+
+#### Ubuntu 24.04 and later
+
+Ubuntu limits who may make a user namespace, which bubblewrap needs, so installing it is not enough: `enkidu status` says `bwrap could not make a sandbox here`. Ubuntu ships an AppArmor profile that allows bubblewrap. [`server-setup.sh`](#run-on-a-server) loads it; by hand it is:
+
+```
+sudo apt install apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+Then run `enkidu stop`, so that the service looks again when it next starts. With this profile any user of the computer can use bubblewrap, which the limit otherwise prevents. A confined program still cannot use a user namespace to gain anything, so one that builds a sandbox of its own inside, such as a browser or a container tool, cannot.
 
 `enkidu status` shows whether the sandbox is on, and why not:
 
@@ -1362,7 +1374,7 @@ A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On the s
 curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/server-setup.sh | sudo sh
 ```
 
-It installs `bubblewrap` for the [sandbox](#sandbox) where `apt` is there, creates the user `enkidu` with no password (it can log in only with a key), turns on lingering for it so that its service runs from boot and when nobody is logged in, and adds the ssh keys of the administrator who ran it to the user's `~/.ssh/authorized_keys`. It does not install enkidu. It can be run again: what is done is left alone and only a key that is not there is added. By hand it is these three commands and a copy of your key:
+It installs `bubblewrap` for the [sandbox](#sandbox) where `apt` is there (on Ubuntu 24.04 and later it also loads the [AppArmor profile](#ubuntu-2404-and-later) that lets it work), creates the user `enkidu` with no password (it can log in only with a key), turns on lingering for it so that its service runs from boot and when nobody is logged in, and adds the ssh keys of the administrator who ran it to the user's `~/.ssh/authorized_keys`. It does not install enkidu. It can be run again: what is done is left alone and only a key that is not there is added. By hand it is these three commands and a copy of your key (plus, on Ubuntu 24.04 and later, [three for AppArmor](#ubuntu-2404-and-later)):
 
 ```
 sudo apt install bubblewrap                          For the sandbox, recommended

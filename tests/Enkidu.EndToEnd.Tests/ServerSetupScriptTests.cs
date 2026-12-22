@@ -77,6 +77,60 @@ public sealed class ServerSetupScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task Where_Ubuntu_stops_the_sandbox_the_profile_that_allows_it_is_loaded_once()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare(sandboxBlocked: true);
+
+        var run = await RunAsync(restricted: true);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(
+            [
+                "apt-get install -y apparmor-profiles",
+                "install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict",
+                "apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict",
+            ],
+            Calls.SkipWhile(call => call != "apt-get install -y apparmor-profiles"));
+        Assert.DoesNotContain("cannot make a sandbox", run.Output);
+        File.WriteAllText(Path.Combine(_root, "log"), "");
+
+        Assert.Equal(0, (await RunAsync(restricted: true)).ExitCode);
+        Assert.DoesNotContain(Calls, call => call.StartsWith("apt-get", StringComparison.Ordinal) || call.StartsWith("apparmor_parser", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "apparmor_parser")]
+    public async Task A_sandbox_that_stays_blocked_is_said_and_the_profile_is_left_alone_where_Ubuntu_is_not_the_cause(bool restricted, string? useless)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare(sandboxBlocked: true);
+
+        var run = await RunAsync(restricted: restricted, useless: useless);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("cannot make a sandbox on this server", run.Output);
+        Assert.Equal(restricted, Calls.Contains("apt-get install -y apparmor-profiles"));
+    }
+
+    [Theory]
+    [InlineData("install", "could not be copied")]
+    [InlineData("apparmor_parser", "could not be loaded")]
+    public async Task A_profile_that_cannot_be_put_in_place_fails_the_script_after_the_user_is_ready(string failing, string said)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare(sandboxBlocked: true);
+        WriteKeys(AdminKeys, "ssh-ed25519 AAAA1 one");
+
+        var run = await RunAsync(restricted: true, failing: failing);
+
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Contains(said, run.Errors);
+        Assert.True(File.Exists(NewKeys));
+    }
+
+    [Fact]
     public async Task Without_administrator_rights_nothing_is_done()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
@@ -216,16 +270,21 @@ public sealed class ServerSetupScriptTests : IDisposable
     /// The commands the script calls, as small scripts that note their call. The tools that only read or write files are the
     /// real ones, so that the script has nothing else on its path, bubblewrap included, unless a test puts it there.
     /// </summary>
-    private void Prepare(bool apt = true, bool systemd = true, string? system = null)
+    private void Prepare(bool apt = true, bool systemd = true, string? system = null, bool sandboxBlocked = false)
     {
         Directory.CreateDirectory(Stubs);
-        const string Header = "#!/bin/sh\n[ \"${0##*/}\" = id ] || [ \"${0##*/}\" = getent ] || printf '%s\\n' \"${0##*/} $*\" >> \"$STUB_LOG\"\n[ \"${STUB_FAIL:-}\" != \"${0##*/}\" ] || exit 1\n";
+        const string Header = "#!/bin/sh\ncase \"${0##*/}\" in id | getent | runuser | sysctl) ;; *) false ;; esac || printf '%s\\n' \"${0##*/} $*\" >> \"$STUB_LOG\"\n[ \"${STUB_FAIL:-}\" != \"${0##*/}\" ] || exit 1\n";
         Stub("id", Header + "if [ \"$1\" = -u ]; then echo \"${STUB_UID:-0}\"; exit 0; fi\n[ -e \"$STUB_STATE/user-exists\" ]\n");
         Stub(
             "getent",
             Header + "case \"$2\" in\n  enkidu) echo \"enkidu:x:1001:1001::$STUB_NEW_HOME:/bin/bash\" ;;\n  admin) echo \"admin:x:1000:1000::$STUB_ADMIN_HOME:/bin/bash\" ;;\n  root) echo \"root:x:0:0::$STUB_ROOT_HOME:/bin/bash\" ;;\nesac\n");
         Stub("useradd", Header + ": > \"$STUB_STATE/user-exists\"\nmkdir -p \"$STUB_NEW_HOME\"\n");
         Stub("usermod", Header);
+        // The sandbox is tried as the new user, and works once the profile is loaded, where it was blocked at all.
+        Stub("runuser", Header + "[ ! -e \"$STUB_STATE/sandbox-blocked\" ] || [ -e \"$STUB_STATE/loaded\" ]\n");
+        Stub("sysctl", Header + "echo \"${STUB_RESTRICTED:-0}\"\n");
+        Stub("install", Header);
+        Stub("apparmor_parser", Header + "[ \"${STUB_USELESS:-}\" = apparmor_parser ] || : > \"$STUB_STATE/loaded\"\n");
         if (systemd)
         {
             Stub("loginctl", Header);
@@ -243,6 +302,11 @@ public sealed class ServerSetupScriptTests : IDisposable
         }
 
         Directory.CreateDirectory(Path.Combine(_root, "state"));
+        if (sandboxBlocked)
+        {
+            File.WriteAllText(Path.Combine(_root, "state", "sandbox-blocked"), "");
+        }
+
         foreach (var tool in RealTools.Where(tool => tool != "uname" || system is null))
         {
             var real = new[] { "/usr/bin", "/bin" }.Select(folder => Path.Combine(folder, tool)).First(File.Exists);
@@ -258,7 +322,7 @@ public sealed class ServerSetupScriptTests : IDisposable
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string? script = null, int userId = 0, string? sudoUser = Admin, string? failing = null)
+        string? script = null, int userId = 0, string? sudoUser = Admin, string? failing = null, bool restricted = false, string? useless = null)
     {
         var start = new ProcessStartInfo("/bin/sh")
         {
@@ -280,6 +344,9 @@ public sealed class ServerSetupScriptTests : IDisposable
         {
             start.Environment["SUDO_USER"] = sudoUser;
         }
+
+        start.Environment["STUB_RESTRICTED"] = restricted ? "1" : "0";
+        start.Environment["STUB_USELESS"] = useless ?? "";
 
         if (failing is not null)
         {

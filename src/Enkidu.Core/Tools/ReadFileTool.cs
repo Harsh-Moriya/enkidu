@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
+using Enkidu.Core.Telegram;
 
 namespace Enkidu.Core.Tools;
 
@@ -8,6 +9,9 @@ namespace Enkidu.Core.Tools;
 public static class ReadFileTool
 {
     private const int LargestFile = 10 * 1024 * 1024;
+
+    // A PDF is mostly pictures and fonts, and one of this size can arrive over Telegram. Its text is held to the limit above.
+    private const int LargestPdf = (int)TelegramApi.FileLimit;
 
     private static readonly ToolDefinition Definition = new(
         "read_file",
@@ -167,9 +171,10 @@ public static class ReadFileTool
         while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
         {
             content.Write(buffer, 0, read);
-            if (content.Length > LargestFile)
+            var most = PdfText.IsPdf(content.GetBuffer().AsSpan(0, (int)content.Length)) ? LargestPdf : LargestFile;
+            if (content.Length > most)
             {
-                throw new ToolException($"{file} is larger than {LargestFile / (1024 * 1024)} MB, too large to read.");
+                throw new ToolException($"{file} is larger than {most / (1024 * 1024)} MB, too large to read.");
             }
         }
 

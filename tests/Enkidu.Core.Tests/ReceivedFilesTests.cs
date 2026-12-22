@@ -1,3 +1,4 @@
+using System.Text;
 using Enkidu.Core.Telegram;
 
 namespace Enkidu.Core.Tests;
@@ -28,6 +29,20 @@ public sealed class ReceivedFilesTests : IDisposable
 
         Assert.Equal(100, safe.Length);
         Assert.EndsWith(".pdf", safe);
+    }
+
+    [Fact]
+    public async Task A_long_name_in_another_script_is_short_enough_to_be_saved()
+    {
+        // Linux counts a name in bytes, at most 255, and this letter is three of them.
+        var safe = ReceivedFiles.SafeName(new string('\u0915', 150) + ".pdf");
+
+        Assert.True(Encoding.UTF8.GetByteCount(safe) <= 200, $"{Encoding.UTF8.GetByteCount(safe)} bytes");
+        Assert.EndsWith(".pdf", safe);
+        var folder = Folder("work");
+        await ReceivedFiles.SaveAsync(folder, safe, [1], TestContext.Current.CancellationToken);
+        await ReceivedFiles.SaveAsync(folder, safe, [2], TestContext.Current.CancellationToken);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(folder, "received")).Length);
     }
 
     [Fact]

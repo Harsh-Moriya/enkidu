@@ -66,6 +66,18 @@ public sealed class PdfTextTests : IDisposable
         Assert.Equal(new ToolResult($"{File("a.pdf")} is a PDF that needs a password.", Failed: true), result);
     }
 
+    // A file sent over Telegram can be 20 MB, and a PDF of that size is mostly pictures and fonts.
+    [Fact]
+    public async Task A_pdf_may_be_larger_than_a_text_file_up_to_20_MB()
+    {
+        var read = await ReadAsync(Padded(11));
+        var refused = await ReadAsync(Padded(21));
+
+        Assert.False(read.Failed, read.Output);
+        Assert.Contains("Apples are red", read.Output);
+        Assert.Equal(new ToolResult($"{File("a.pdf")} is larger than 20 MB, too large to read.", Failed: true), refused);
+    }
+
     [Fact]
     public void A_pdf_that_unpacks_to_too_much_text_is_refused()
     {
@@ -113,12 +125,34 @@ public sealed class PdfTextTests : IDisposable
     private static byte[] Locked()
     {
         var key = new string('A', 32);
-        string[] objects =
-        [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [] /Count 0 >>",
-            $"<< /Filter /Standard /V 1 /R 2 /P -4 /O ({key}) /U ({key}) >>",
-        ];
+        return ByHand(
+            [
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [] /Count 0 >>",
+                $"<< /Filter /Standard /V 1 /R 2 /P -4 /O ({key}) /U ({key}) >>",
+            ],
+            $"/Encrypt 3 0 R /ID [<{new string('1', 32)}> <{new string('1', 32)}>]");
+    }
+
+    // One page of words, and an object nothing uses that makes the file as large as asked.
+    private static byte[] Padded(int megabytes)
+    {
+        const string words = "BT /F1 12 Tf 25 700 Td (Apples are red) Tj ET";
+        var padding = new string('x', megabytes * 1024 * 1024);
+        return ByHand(
+            [
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+                $"<< /Length {words.Length} >>\nstream\n{words}\nendstream",
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                $"<< /Length {padding.Length} >>\nstream\n{padding}\nendstream",
+            ],
+            "");
+    }
+
+    private static byte[] ByHand(string[] objects, string trailer)
+    {
         var text = new StringBuilder("%PDF-1.4\n");
         var offsets = new List<int>();
         for (var number = 0; number < objects.Length; number++)
@@ -134,7 +168,7 @@ public sealed class PdfTextTests : IDisposable
             text.Append($"{offset:D10} 00000 n \n");
         }
 
-        text.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R /Encrypt 3 0 R /ID [<{new string('1', 32)}> <{new string('1', 32)}>] >>\n");
+        text.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R {trailer} >>\n");
         text.Append($"startxref\n{table}\n%%EOF\n");
         return Encoding.ASCII.GetBytes(text.ToString());
     }

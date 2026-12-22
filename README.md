@@ -275,7 +275,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 
 | Tool | What it does |
 |---|---|
-| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder. A PDF of up to 10 MB is returned as its text, with a line marking each page; a scanned one has no text, and one that needs a password is refused. A PNG, JPEG, GIF or WebP file of up to 5 MB is shown to the model as an image, if the model takes images, and is otherwise refused with a note saying so; see [Images](#images) |
+| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder. A PDF of up to 20 MB is returned as its text, with a line marking each page; a scanned one has no text, and one that needs a password is refused. A PNG, JPEG, GIF or WebP file of up to 5 MB is shown to the model as an image, if the model takes images, and is otherwise refused with a note saying so; see [Images](#images) |
 | `write_file` | Creates a text file, or replaces one, making the folders it needs. A file keeps the encoding it has, and a new one is UTF-8 |
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
@@ -309,6 +309,9 @@ tools:
   read_knowledge: allow
   delegate: allow
   spawn: allow
+  use_server: allow
+  suggest: allow
+  read_chats: allow
   memory: ask
   knowledge: ask
   web_search: allow
@@ -1463,7 +1466,7 @@ enkidu telegram off [--yes]      Remove the token and forget the paired chat
 
 What you can do in the paired chat:
 
-- Send a message to talk to Enkidu. It goes to the current chat, which is the lead agent's chat that the first message starts. A reply shows that Enkidu is typing, and the answer arrives when it is done, as plain text in pieces of at most 4,096 characters.
+- Send a message to talk to Enkidu. It goes to the current chat, which is the lead agent's chat that the first message starts. A reply shows that Enkidu is typing, and the answer arrives when it is done, in pieces of at most 4,096 characters.
 - Reply to one of the bot's messages to carry on with the chat that message came from. That chat becomes the current one.
 - A chat that Telegram starts, like one from the CLI on [another computer](#run-on-a-server) that sends no folder, works in `files/chat` in the home folder, so that its shell has somewhere to start. To use another folder, set `chats.working_folder` in `config.yaml` to its full path:
 
@@ -1479,7 +1482,7 @@ What you can do in the paired chat:
 - Ask for a file, such as "send me the report", and the agent sends it with [`send_file`](#approvals), of up to 50 MB (the most a bot may send).
 - `/new` starts a new chat, `/chats` lists recent ones as buttons to switch to, `/stop` stops the reply being written, `/tasks` lists the tasks, `/run <task>` runs one now, `/files` lists the ten files that changed last in the [files folders](#files) and sends the one you tap, `/pending` puts again what is waiting for your answer, and `/help` lists the commands. Typing `/` in the chat shows them as a menu.
 - A question from a [task run](#tasks) arrives as its own message too, naming the task and when it goes unanswered, with one button to leave it unanswered. Reply to the message to answer: your words go to the agent, and the message's button then says **Answered**. A reply that is too long, or to a question that is over, is not an answer and goes on to the chat as any reply does.
-- A call that needs your [approval](#approvals) arrives as its own message with **Yes**, **Yes, for this chat** and **No** buttons. It comes at once when it is a task run's, or a chat you have been writing to from Telegram. For any other chat it comes only when no client is following the chat, such as a terminal showing it, and when the last one leaves with the question still open. When the question is settled, here or anywhere else, or runs out of time, its buttons are replaced by one that says how. The message names the task or the chat, and when the call is declined if nobody answers.
+- A call that needs your [approval](#approvals) arrives as its own message with **Yes**, **Yes, for this chat** and **No** buttons. It comes at once when it is a task run's, or a chat you have been writing to from Telegram. For any other chat it comes only when no client is following the chat, such as a terminal showing it, and when the last one leaves with the question still open. When the question is settled, here or anywhere else, or runs out of time, its buttons are replaced by one that says how. The message names the task, or the chat unless it is one you have been writing to from Telegram, and says when the call is declined if nobody answers.
 - When a task's run ends, a message says how it went: the task, whether it is done, failed, stopped or skipped, why when there is a reason, what the agent last said (cut short) and the files it made. The files it wrote in a [files folder](#files) follow as documents, up to 10 of them; one over 50 MB, one that is empty and any past the tenth are named and left out, and one the run already sent with `send_file` is not sent again. So a scheduled task that writes a report gets it to your phone with nothing more said in its prompt. Reply to the message, or to one of the files, to carry on in the run's chat. Only runs that end while the bot is paired are reported, and one that ended while the bot could not reach the service is reported once it can.
 
 Only one program may receive a bot's messages. If another one does, or the bot has a webhook set, `enkidu telegram` says so and the bot goes on when it stops. Telegram can read the messages that go through it, so keep to what you are content for it to hold. Whoever controls the paired chat can use everything Enkidu is allowed to do, so keep that account safe.

@@ -495,8 +495,9 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             text = text.Length > 0 ? $"{text}\n\n{note}" : $"{note}\nNo message came with it, so ask the user what to do with it.";
         }
 
-        var posted = await client.PostMessageAsync(conversationId, text, stopping, images.Count > 0 ? images : null);
+        // Noted first, as the turn can ask for approval before the post returns, and the card has to know this chat is written to here.
         _store.Remember(message.ChatId, message.Id, conversationId, "sent");
+        var posted = await client.PostMessageAsync(conversationId, text, stopping, images.Count > 0 ? images : null);
         Follow(AnswerAsync(message.ChatId, conversationId, posted.TurnId, after));
     }
 

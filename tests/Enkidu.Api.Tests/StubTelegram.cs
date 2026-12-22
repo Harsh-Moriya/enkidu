@@ -61,6 +61,9 @@ internal sealed class StubTelegram : IAsyncDisposable
     /// <summary>Every file the bot sent, in order.</summary>
     public ConcurrentQueue<Document> Documents { get; } = new();
 
+    /// <summary>Whether the bot's list of commands is refused.</summary>
+    public bool RefuseCommands { get; set; }
+
     /// <summary>The name of a file that is refused when the bot sends it.</summary>
     public string? RefusedDocument { get; set; }
 
@@ -225,6 +228,8 @@ internal sealed class StubTelegram : IAsyncDisposable
             case "getFile":
                 var id = call.Body.GetProperty("file_id").GetString();
                 return Ok(new { file_id = id, file_path = $"photos/{id}.jpg", file_size = _files.GetValueOrDefault($"photos/{id}.jpg")?.Length ?? 0 });
+            case "setMyCommands" when RefuseCommands:
+                return Failed(400, "Bad Request: BOT_COMMAND_INVALID");
             default:
                 return Ok(true);
         }

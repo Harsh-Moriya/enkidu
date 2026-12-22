@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core;
@@ -855,6 +856,113 @@ public sealed class TelegramBotTests : IAsyncLifetime
 
         Assert.Equal(3, _telegram.Sent(Me).Count);
         Assert.Equal(_telegram.Sent(Me)[1], _telegram.Sent(Me)[2]);
+    }
+
+    // ##### Commands #####
+
+    [Fact]
+    public async Task The_commands_are_registered_each_time_the_bot_starts()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Of("setMyCommands").Any()));
+        var commands = Assert.Single(_telegram.Of("setMyCommands")).Body.GetProperty("commands").EnumerateArray()
+            .Select(command => (command.GetProperty("command").GetString(), command.GetProperty("description").GetString()));
+        Assert.Equal(
+            [
+                ("new", "Start a new chat"), ("chats", "Switch to a recent chat"), ("stop", "Stop the reply being written"),
+                ("tasks", "List the tasks"), ("run", "Run a task now"), ("files", "Get a recent file"),
+                ("pending", "Ask again what waits for you"), ("help", "What I can do"),
+            ],
+            commands);
+
+        (await PutTokenAsync(StubTelegram.Token)).EnsureSuccessStatusCode();
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Of("setMyCommands").Count() == 2));
+    }
+
+    [Fact]
+    public async Task A_refused_registration_does_not_stop_the_bot()
+    {
+        _telegram.RefuseCommands = true;
+        await StartAsync();
+
+        await PairAsync();
+
+        Assert.Single(_telegram.Of("setMyCommands"));
+    }
+
+    [Fact]
+    public async Task Files_lists_the_ten_newest_and_a_tap_sends_the_one_picked()
+    {
+        await StartAsync();
+        await PairAsync();
+        for (var number = 10; number <= 20; number++)
+        {
+            await CatalogAsync($"f{number}.txt", $"text {number}");
+        }
+
+        _telegram.Say(Me, "/files");
+
+        await WaitForSentAsync(2);
+        var list = _telegram.Outbox.Last();
+        var buttons = ButtonsOf(list);
+        Assert.Equal("Which file?", list.Text);
+        Assert.Equal(Enumerable.Range(11, 10).Reverse().Select(number => $"chat/f{number}.txt"), buttons.Select(button => button.Text));
+        Assert.All(buttons, button => Assert.StartsWith("f:", button.Data));
+
+        _telegram.Tap(Me, list.Id, buttons[1].Data);
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Documents.Count == 1));
+        var document = Assert.Single(_telegram.Documents);
+        Assert.Equal(("f19.txt", "text 19"), (document.Name, Encoding.UTF8.GetString(document.Content)));
+    }
+
+    [Fact]
+    public async Task Files_says_when_there_are_none()
+    {
+        await StartAsync();
+        await PairAsync();
+
+        _telegram.Say(Me, "/files");
+
+        await WaitForSentAsync(2);
+        Assert.Equal("There are no files yet.", _telegram.Sent(Me)[1]);
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_be_sent_from_the_list_is_said_to_be()
+    {
+        await StartAsync();
+        await PairAsync();
+        await CatalogAsync("gone.txt", "text");
+        await CatalogAsync("kept.txt", "text");
+        var big = Path.Combine(_host.Paths.FilesDirectory, "chat", "big.bin");
+        Sized(big, TelegramApi.UploadLimit + 1);
+        _telegram.Say(Me, "/files");
+        await WaitForSentAsync(2);
+        var list = _telegram.Outbox.Last();
+        var buttons = ButtonsOf(list);
+        File.Delete(Path.Combine(_host.Paths.FilesDirectory, "chat", "gone.txt"));
+
+        _telegram.Tap(Me, list.Id, buttons.Single(button => button.Text == "chat/gone.txt").Data);
+        await WaitForSentAsync(3);
+        _telegram.Tap(Me, list.Id, buttons.Single(button => button.Text == "chat/big.bin").Data);
+        await WaitForSentAsync(4);
+        // A tap from a chat that is not paired gets nothing, not even a file that is there.
+        _telegram.Tap(-77, list.Id, buttons.Single(button => button.Text == "chat/kept.txt").Data);
+        await Task.Delay(500, Cancellation);
+
+        Assert.Equal(["That file is not there any more.", "big.bin is over 50 MB, too large to send."], _telegram.Sent(Me).Skip(2));
+        Assert.Empty(_telegram.Documents);
+    }
+
+    // Puts a file in the chat's files folder and has the service list it, so that its place among the newest is settled.
+    private async Task CatalogAsync(string name, string content)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.FilesDirectory, "chat")).FullName;
+        File.WriteAllText(Path.Combine(folder, name), content);
+        (await _host.Client.GetAsync(ApiV1.Files, Cancellation)).EnsureSuccessStatusCode();
     }
 
     // ##### Files with reports #####

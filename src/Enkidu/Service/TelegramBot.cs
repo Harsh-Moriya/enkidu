@@ -35,6 +35,10 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     // Documents sent after one report; more would bury the chat.
     private const int MostAttached = 10;
 
+    private const int RecentFiles = 10;
+
+    private const string FilePrefix = "f:";
+
     private static readonly TimeSpan PairingLife = TimeSpan.FromMinutes(10);
 
     private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(1);
@@ -210,8 +214,16 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         _client?.Dispose();
     }
 
+    private static readonly IReadOnlyList<(string Command, string Description)> Commands =
+    [
+        ("new", "Start a new chat"), ("chats", "Switch to a recent chat"), ("stop", "Stop the reply being written"),
+        ("tasks", "List the tasks"), ("run", "Run a task now"), ("files", "Get a recent file"),
+        ("pending", "Ask again what waits for you"), ("help", "What I can do"),
+    ];
+
     private async Task PollAsync(CancellationToken stopping)
     {
+        var registered = false;
         var failures = 0;
         var offset = long.TryParse(_store.Get(TelegramStore.OffsetKey), out var saved) ? saved : 0;
         while (!stopping.IsCancellationRequested)
@@ -221,6 +233,12 @@ internal sealed partial class TelegramBot : IAsyncDisposable
                 if (_userName is null)
                 {
                     _userName = await CheckAsync(_api, stopping);
+                }
+
+                if (!registered)
+                {
+                    registered = true;
+                    await RegisterCommandsAsync(stopping);
                 }
 
                 foreach (var update in await _api.GetUpdatesAsync(offset, waitSeconds: 25, stopping))
@@ -261,6 +279,19 @@ internal sealed partial class TelegramBot : IAsyncDisposable
                     return;
                 }
             }
+        }
+    }
+
+    // The menu is a convenience: a bot without it still works, so a failure is only noted.
+    private async Task RegisterCommandsAsync(CancellationToken stopping)
+    {
+        try
+        {
+            await _api.SetCommandsAsync(Commands, stopping);
+        }
+        catch (Exception exception) when (!stopping.IsCancellationRequested)
+        {
+            _logger.Warning("Telegram did not take the list of commands: {Reason}", Describe(exception));
         }
     }
 
@@ -342,6 +373,9 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             case "run":
                 await RunTaskAsync(message.ChatId, argument, stopping);
                 break;
+            case "files":
+                await ListRecentFilesAsync(message.ChatId, stopping);
+                break;
             case "pending":
                 await ListPendingAsync(message.ChatId, stopping);
                 break;
@@ -354,7 +388,8 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     private const string Help =
         "Send a message to talk to Enkidu in the current chat, or reply to one of my messages to carry on with its chat. A photo or a file goes with its caption.\n\n"
         + "/new starts a new chat\n/chats lists recent chats to switch to\n/stop stops the reply being written\n"
-        + "/tasks lists the tasks\n/run <task> runs a task now\n/pending asks again what is waiting for your answer\n\n"
+        + "/tasks lists the tasks\n/run <task> runs a task now\n/files lists recent files to get one\n"
+        + "/pending asks again what is waiting for your answer\n\n"
         + "A call that needs your approval, and how each task run went, arrive here as their own messages.";
 
     // A command is text that starts with a slash: its name, without the bot's own name that a group adds, and what follows.
@@ -487,6 +522,73 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
     }
 
+    // ##### Recent files #####
+
+    private async Task ListRecentFilesAsync(long chatId, CancellationToken stopping)
+    {
+        var files = (await Client().ListFilesAsync(stopping, $"?state={FileStates.Present}")).Items.Take(RecentFiles).ToList();
+        if (files.Count == 0)
+        {
+            await SendAsync(chatId, "There are no files yet.", stopping);
+            return;
+        }
+
+        var buttons = files
+            .Select(file => (IReadOnlyList<TelegramButton>)[new TelegramButton(Label(file), FilePrefix + file.Id)])
+            .ToList();
+        await _api.SendMessageAsync(chatId, "Which file?", stopping, buttons);
+    }
+
+    // The path below the files folder tells apart files of one name. A long one keeps its end, which names the file.
+    private static string Label(AgentFile file)
+    {
+        var below = file.Path.StartsWith("files/", StringComparison.Ordinal) ? file.Path["files/".Length..] : file.Path.Split('/', 4)[^1];
+        var name = file.Space is null ? below : $"{file.Space}: {below}";
+        return name.Length > 40 ? "…" + name[^40..] : name;
+    }
+
+    private async Task SendListedFileAsync(long chatId, Guid id, CancellationToken stopping)
+    {
+        const string Gone = "That file is not there any more.";
+        var client = Client();
+        var file = (await client.ListFilesAsync(stopping, $"?state={FileStates.Present}")).Items.FirstOrDefault(file => file.Id == id);
+        if (file is null)
+        {
+            await SendAsync(chatId, Gone, stopping);
+        }
+        else if (file.SizeBytes == 0)
+        {
+            await SendAsync(chatId, $"{file.Name} is empty, and Telegram does not take an empty file.", stopping);
+        }
+        else if (file.SizeBytes > TelegramApi.UploadLimit)
+        {
+            await SendAsync(chatId, $"{file.Name} is over {TelegramApi.UploadLimit / (1024 * 1024)} MB, too large to send.", stopping);
+        }
+        else
+        {
+            var folder = Directory.CreateTempSubdirectory("enkidu-file-");
+            try
+            {
+                await SendCopyAsync(client, chatId, file, Path.Combine(folder.FullName, "file"), stopping);
+            }
+            catch (ServiceException)
+            {
+                await SendAsync(chatId, Gone, stopping);
+            }
+            finally
+            {
+                folder.Delete(recursive: true);
+            }
+        }
+    }
+
+    // Fetched from the service, which refuses a file that a link now leads astray, and then sent.
+    private async Task<long> SendCopyAsync(ServiceClient client, long chat, AgentFile file, string copy, CancellationToken stopping)
+    {
+        await client.DownloadFileAsync(file.Id, copy, stopping);
+        return await UploadAsync(chat, copy, file.Name, caption: null, stopping);
+    }
+
     // ##### Sending files #####
 
     /// <summary>Sends a file to the paired chat, for the <c>send_file</c> tool.</summary>
@@ -543,8 +645,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         return (file.FullName, file.Exists ? file.Length : 0, file.LastWriteTimeUtc);
     }
 
-    // The run's files, as documents after its report. Each is fetched from the service, which refuses one that a link now
-    // leads astray.
+    // The run's files, as documents after its report.
     private async Task AttachAsync(long chat, TaskRunInfo run, CancellationToken stopping)
     {
         var client = Client();
@@ -590,8 +691,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             {
                 try
                 {
-                    await client.DownloadFileAsync(file.Id, copy, stopping);
-                    var sent = await UploadAsync(chat, copy, file.Name, caption: null, stopping);
+                    var sent = await SendCopyAsync(client, chat, file, copy, stopping);
                     if (run.ConversationId is { } conversation)
                     {
                         _store.Remember(chat, sent, conversation, "report");
@@ -695,7 +795,11 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
         await _api.AnswerCallbackAsync(callback.Id, stopping);
 
-        if (callback.Data.StartsWith(SwitchPrefix, StringComparison.Ordinal) && Guid.TryParse(callback.Data[SwitchPrefix.Length..], out var id))
+        if (callback.Data.StartsWith(FilePrefix, StringComparison.Ordinal) && Guid.TryParse(callback.Data[FilePrefix.Length..], out var fileId))
+        {
+            await SendListedFileAsync(callback.ChatId, fileId, stopping);
+        }
+        else if (callback.Data.StartsWith(SwitchPrefix, StringComparison.Ordinal) && Guid.TryParse(callback.Data[SwitchPrefix.Length..], out var id))
         {
             try
             {

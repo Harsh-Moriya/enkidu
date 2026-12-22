@@ -148,6 +148,26 @@ public sealed class TelegramApi(HttpClient http, Uri address, Func<string?> toke
         CallLimit,
         cancellationToken);
 
+    /// <summary>Sets the commands Telegram lists when a person types a slash to the bot.</summary>
+    public async Task SetCommandsAsync(
+        IReadOnlyList<(string Command, string Description)> commands, CancellationToken cancellationToken) => await CallAsync(
+        "setMyCommands",
+        writer =>
+        {
+            writer.WriteStartArray("commands");
+            foreach (var (command, description) in commands)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("command", command);
+                writer.WriteString("description", description);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+        },
+        CallLimit,
+        cancellationToken);
+
     /// <summary>Puts other buttons under a message, or none, and leaves its text as it is.</summary>
     public async Task EditButtonsAsync(
         long chatId, long messageId, IReadOnlyList<IReadOnlyList<TelegramButton>> buttons, CancellationToken cancellationToken) => await CallAsync(

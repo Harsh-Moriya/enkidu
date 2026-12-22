@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Enkidu.Core.Tools;
 
@@ -9,6 +10,9 @@ public static partial class ReceivedFiles
     private const string Folder = "received";
 
     private const int LongestName = 100;
+
+    // Linux counts a name in bytes, at most 255, which letters outside ASCII reach well before the length above.
+    private const int LongestNameBytes = 200;
 
     // Names that Windows keeps for devices, whatever their extension.
     [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\.|$)", RegexOptions.IgnoreCase)]
@@ -32,14 +36,33 @@ public static partial class ReceivedFiles
             safe = $"_{safe}";
         }
 
-        if (safe.Length <= LongestName)
+        return Cut(safe);
+    }
+
+    // The name shortened to both limits, between letters, and with its extension kept.
+    private static string Cut(string name)
+    {
+        if (name.Length <= LongestName && Encoding.UTF8.GetByteCount(name) <= LongestNameBytes)
         {
-            return safe;
+            return name;
         }
 
-        var extension = Path.GetExtension(safe);
-        extension = extension.Length < LongestName / 2 ? extension : "";
-        return safe[..(LongestName - extension.Length)] + extension;
+        var extension = Path.GetExtension(name);
+        extension = extension.Length < LongestName / 4 ? extension : "";
+        var kept = new StringBuilder();
+        var bytes = Encoding.UTF8.GetByteCount(extension);
+        foreach (var letter in name[..^extension.Length].EnumerateRunes())
+        {
+            bytes += letter.Utf8SequenceLength;
+            if (bytes > LongestNameBytes || kept.Length + letter.Utf16SequenceLength > LongestName - extension.Length)
+            {
+                break;
+            }
+
+            kept.Append(letter.ToString());
+        }
+
+        return kept.Append(extension).ToString();
     }
 
     /// <summary>Saves the file in <c>received/</c> of the folder, beside any of the same name.</summary>

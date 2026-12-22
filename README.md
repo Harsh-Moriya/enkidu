@@ -275,7 +275,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 
 | Tool | What it does |
 |---|---|
-| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder. A PDF of up to 10 MB is returned as its text, with a line marking each page; a scanned one has no text, and one that needs a password is refused. A PNG, JPEG, GIF or WebP file of up to 5 MB is shown to the model as an image, if the model takes images, and is otherwise refused with a note saying so; see [Images](#images) |
+| `read_file` | Reads a text file of up to 10 MB, whole or a range of lines. A relative path starts in the working folder. A PDF of up to 20 MB is returned as its text, with a line marking each page; a scanned one has no text, and one that needs a password is refused. A PNG, JPEG, GIF or WebP file of up to 5 MB is shown to the model as an image, if the model takes images, and is otherwise refused with a note saying so; see [Images](#images) |
 | `write_file` | Creates a text file, or replaces one, making the folders it needs. A file keeps the encoding it has, and a new one is UTF-8 |
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |

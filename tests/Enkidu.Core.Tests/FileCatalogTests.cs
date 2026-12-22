@@ -128,6 +128,21 @@ public sealed class FileCatalogTests : IDisposable
         Assert.Equal("billing", files.Single(file => file.Name == "b.txt").Space);
     }
 
+    // The README has the browser keep its page captures and logs in such a folder, so that they stay out of the list.
+    [Fact]
+    public void On_Linux_what_is_in_a_folder_whose_name_starts_with_a_dot_is_left_out_of_the_list()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "A dot hides a folder on Linux only.");
+        var chat = _store.Conversations.Create(null, _store.Paths.FilesDirectory).Id;
+        _store.Conversations.PostMessage(chat, "Look it up.");
+        Put("files/.browser/page.png", "png");
+
+        _catalog.ReconcileChat(chat);
+        _catalog.Reconcile();
+
+        Assert.Empty(_catalog.List(new FileFilter()));
+    }
+
     [Fact]
     public void A_space_made_after_its_files_were_first_seen_takes_them_as_its_own()
     {

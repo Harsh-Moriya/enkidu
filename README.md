@@ -638,6 +638,64 @@ github  remote, not started. Issues and pull requests on GitHub
 
 OAuth sign-in is not supported, so a connector that needs it, such as Google's, cannot be used yet; a server that takes a key or token as a header can.
 
+## A browser
+
+`web_fetch` reads what a site sends before any script runs. For pages that need JavaScript, or that are to be clicked and filled in, give the model a browser: Playwright's MCP server, added like any other [MCP server](#mcp-servers). The steps below are tried on Ubuntu 24.04 (x86_64), where the [sandbox](#sandbox) confines the browser.
+
+**1. Install Node.js, Google Chrome and the server**, as an administrator:
+
+```
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/browser-setup.sh | sudo sh
+```
+
+It installs Node.js 24 into `/opt` unless Node.js 20 or newer with `npm` is there, Google Chrome (its package adds Google's apt source, so apt keeps it up to date) and `@playwright/mcp` 0.0.88. The Node.js it installs is linked into `/usr/local/bin`, so it is used before one from your distribution. Run again, it installs only what is missing.
+
+**2. Make the folder the browser writes into**, as the user the service runs as:
+
+```
+mkdir -p ~/.enkidu/files/.browser
+```
+
+**3. Add the server to `~/.enkidu/mcp.yaml`**, with your own home folder in place of `/home/enkidu`:
+
+```yaml
+servers:
+  browser:
+    description: A web browser. Read a page with browser_snapshot after opening or clicking. Saved files are in /home/enkidu/.enkidu/files/.browser
+    command: playwright-mcp
+    args: [--headless, --isolated, --browser, chrome, --no-sandbox, --snapshot-mode, none, --console-level, error,
+           --output-dir, /home/enkidu/.enkidu/files/.browser, --output-max-size, "104857600"]
+    network: true
+    folders: [/home/enkidu/.enkidu/files/.browser]
+```
+
+`--no-sandbox` turns off Chrome's own sandbox, which cannot work inside Enkidu's. Use it only where `enkidu status` says the sandbox is on, since Enkidu's is then what stands around the browser. `--snapshot-mode none` keeps the server from writing each page into a file the model cannot open; the model reads a page with `browser_snapshot`. The folder's name starts with a dot, so what the browser saves there stays out of [`enkidu files`](#the-list-of-files).
+
+**4. Say what may be done without asking**, under `tools:` in `~/.enkidu/policies/default.yaml`:
+
+```yaml
+  browser__browser_snapshot: allow
+  browser__browser_find: allow
+  browser__browser_take_screenshot: allow
+  browser__browser_wait_for: allow
+  browser__browser_run_code_unsafe: deny
+  browser__browser_evaluate: deny
+```
+
+The first four only look at the page that is open. The last two run code of the model's choosing, which a hostile page could talk it into. Everything else, opening a page, clicking and typing included, is asked about.
+
+Then ask in a chat for something from a page. Starting the server is asked about once while it runs. A screenshot taken without a file name is shown to the model, and [`send_file`](#telegram) sends a saved one to your phone.
+
+What to know before you rely on it:
+
+- **It reaches what the computer reaches.** With `network: true` the browser can open addresses on the computer itself and on its private networks, which `web_fetch` refuses. Your check is the question before each page is opened, so allowing `browser__browser_navigate` gives that up.
+- **A task that runs unattended** waits for your yes at every call that is not allowed.
+- **One browser serves all the chats** of a space: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile.
+- **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
+- **Signing in is not covered.** Do not give the model a password to type.
+
+On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These Windows steps have not been tried.
+
 ## Agents
 
 An agent is a named helper with its own instructions and, if you like, its own model, reasoning level and tools. Each is a folder in your home folder, `agents/<name>/AGENT.md`, written like a skill: a block of front matter, then what the agent should do.
@@ -1397,6 +1455,8 @@ enkidu                                      Chat, over this ssh session
 The unit runs the program where it is when you turn startup on, so it stays in `~/.local/bin`; run `startup on` again if you ever move it. To update, run the install command again as the `enkidu` user: it saves a backup, stops the service, replaces the program and starts the service again. Everything the service keeps is in `~/.enkidu` on the server, and its keys in `~/.config/enkidu/secrets.env`, which are not on your computer.
 
 To run a build of your own instead, publish it (`dotnet publish src/Enkidu -c Release -r linux-x64 -o publish`), copy the folder over with `scp -r publish enkidu@server:enkidu`, and run `~/enkidu/enkidu` from there.
+
+To give the agent a browser there, see [A browser](#a-browser).
 
 Each install is independent: the server has its own chats, tasks and keys. Do not run the service on the server as `root` or as your own user with other things in it; give it its own user so that the files agents can reach are only its own, and the sandbox adds to that.
 

@@ -690,7 +690,7 @@ What to know before you rely on it:
 
 - **It reaches what the computer reaches.** With `network: true` the browser can open addresses on the computer itself and on its private networks, which `web_fetch` refuses. Your check is the question before each page is opened, so allowing `browser__browser_navigate` gives that up.
 - **A task that runs unattended** waits for your yes at every call that is not allowed.
-- **One browser serves all the chats** of a space: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile.
+- **One browser serves every chat** that uses the entry, which for the `mcp.yaml` above is all of them, task runs included: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile.
 - **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
 - **Signing in is not covered.** Do not give the model a password to type.
 

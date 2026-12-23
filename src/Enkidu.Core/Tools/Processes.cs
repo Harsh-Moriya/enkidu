@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
@@ -14,6 +15,49 @@ internal static class Processes
     private static readonly TimeSpan OutputGrace = TimeSpan.FromSeconds(1);
 
     private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(10);
+
+    private static readonly BlockingCollection<Action> Starting = StartingThread();
+
+    /// <summary>
+    /// Runs what starts a program on a thread that lasts as long as Enkidu. Linux ties bubblewrap's
+    /// <c>--die-with-parent</c> to the thread that started the program, and the thread pool ends threads that have been idle
+    /// for a while, which would kill what they started. Only what <paramref name="start"/> does before it first waits
+    /// runs there.
+    /// </summary>
+    public static Task<T> StartAsync<T>(Func<T> start)
+    {
+        var started = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Starting.Add(() =>
+        {
+            try
+            {
+                started.SetResult(start());
+            }
+            catch (Exception exception)
+            {
+                started.SetException(exception);
+            }
+        });
+
+        return started.Task;
+    }
+
+    private static BlockingCollection<Action> StartingThread()
+    {
+        var waiting = new BlockingCollection<Action>();
+        new Thread(() =>
+        {
+            foreach (var start in waiting.GetConsumingEnumerable())
+            {
+                start();
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "program starter",
+        }.Start();
+        return waiting;
+    }
 
     /// <summary>Starts a program in the given folder, gives it the input, and waits for it to end or to be stopped.</summary>
     /// <param name="info">The program, its arguments, folder and environment. The streams are set up here.</param>
@@ -38,7 +82,7 @@ internal static class Processes
         using var process = new Process { StartInfo = info };
         try
         {
-            process.Start();
+            await StartAsync(process.Start);
         }
         catch (Exception exception) when (exception is Win32Exception or IOException)
         {

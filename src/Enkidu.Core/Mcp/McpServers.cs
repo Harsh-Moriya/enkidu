@@ -244,10 +244,11 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
                     Name = server.Name,
                     AdditionalHeaders = headers,
                 });
-            client = await McpClient.CreateAsync(
+            // A program is started before the client first waits, so it is started from the thread that Processes keeps.
+            client = await await Processes.StartAsync(() => McpClient.CreateAsync(
                 transport,
                 new McpClientOptions { ClientInfo = new Implementation { Name = "enkidu", Version = ProductVersion.Current } },
-                cancellationToken: limit.Token);
+                cancellationToken: limit.Token));
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
             return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null);
         }

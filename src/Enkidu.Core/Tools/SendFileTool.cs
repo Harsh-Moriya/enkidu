@@ -20,8 +20,10 @@ public static class SendFileTool
     private static readonly ToolDefinition Definition = new(
         Name,
         "Sends a file to the user's phone, through Telegram. A relative path is taken from the conversation's working "
-        + "folder. Use it when the user asks to be sent a file. The files a task run writes in a files folder go with "
-        + "its report already, so send those only if asked to.",
+        + "folder. Use it when the user asks to be sent a file. A file in a files folder, such as one an MCP server "
+        + "saved there, is sent by its full path, even when the shell and the file tools cannot reach it: there is no "
+        + "need to copy it first. The files a task run writes in a files folder go with its report already, so send "
+        + "those only if asked to.",
         JsonElement.Parse(
             """
             {

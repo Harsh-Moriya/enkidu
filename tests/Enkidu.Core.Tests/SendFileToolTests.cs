@@ -27,7 +27,7 @@ public sealed class SendFileToolTests : IDisposable
         var kept = Write(Path.Combine(_home.Paths.FilesDirectoryOf("hunt"), "cv.pdf"));
 
         var first = await SendAsync(new { path = "report.txt", caption = "Today's" });
-        var second = await SendAsync(new { path = kept });
+        var second = await SendAsync(new { path = kept }, SandboxMode.Required);
 
         Assert.Equal(new ToolResult("Sent report.txt to the user's phone.", Failed: false), first);
         Assert.False(second.Failed, second.Output);

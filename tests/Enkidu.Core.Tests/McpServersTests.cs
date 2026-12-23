@@ -329,6 +329,26 @@ public sealed class McpServersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task On_Linux_a_server_outlives_the_thread_that_started_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux ties a program to a thread.");
+        // As bwrap's --die-with-parent does, setpriv has the system kill the program when the thread that started it ends.
+        var server = Define($"servers:\n  stub:\n    command: setpriv\n    args: [--pdeathsig, KILL, '{StubMcp.Program}']\n");
+        Task? start = null;
+        var thread = new Thread(() =>
+        {
+            start = _servers.StartAsync(server, null, Cancellation);
+            Thread.Sleep(TimeSpan.FromSeconds(1));
+        });
+
+        thread.Start();
+        thread.Join();
+        await start!;
+
+        Assert.Equal("echo: hello", await TextAsync(server, "echo", new { text = "hello" }));
+    }
+
+    [Fact]
     public async Task A_changed_secret_starts_the_program_afresh_too()
     {
         var server = Define(StubMcp.Entry("stub", "    env:\n      KEY: ${STUB_KEY}\n"));

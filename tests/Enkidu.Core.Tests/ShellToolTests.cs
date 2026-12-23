@@ -27,6 +27,26 @@ public sealed class ShellToolTests : IDisposable
     }
 
     [Fact]
+    public async Task On_Linux_a_program_outlives_the_thread_that_asked_for_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux ties a program to a thread.");
+        // As bwrap's --die-with-parent does, setpriv has the system kill the program when the thread that started it ends.
+        var info = new ProcessStartInfo("setpriv", ["--pdeathsig", "KILL", "sh", "-c", "sleep 2; echo done"]);
+        Task<(string Output, string Errors, int ExitCode)>? run = null;
+        var thread = new Thread(() =>
+        {
+            run = Processes.RunAsync(info, input: null, seconds: 30, "command", Cancellation);
+            Thread.Sleep(TimeSpan.FromSeconds(1));
+        });
+
+        thread.Start();
+        thread.Join();
+        var (output, _, exitCode) = await run!;
+
+        Assert.Equal((0, "done\n"), (exitCode, output));
+    }
+
+    [Fact]
     public async Task A_command_runs_in_the_working_folder_and_the_model_is_told_what_it_wrote_and_how_it_ended()
     {
         var result = await RunAsync("echo hello; pwd");

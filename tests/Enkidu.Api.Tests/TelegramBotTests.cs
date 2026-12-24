@@ -1287,7 +1287,11 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count > before));
     }
 
-    private async Task WaitForSentAsync(int count) => Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count >= count));
+    // Longer than the usual wait, as a task's run comes first in some of these, and on a busy machine that alone has taken
+    // more than it. What did arrive is said, so that a failure shows where it stopped.
+    private async Task WaitForSentAsync(int count) => Assert.True(
+        await _telegram.UntilAsync(() => _telegram.Sent(Me).Count >= count, seconds: 60),
+        $"Waited for {count} messages and got: {string.Join(" | ", _telegram.Sent(Me))}. Documents: {_telegram.Documents.Count}.");
 
     private async Task<ConversationList> ConversationsAsync() =>
         (await _host.Client.GetFromJsonAsync<ConversationList>(ApiV1.Conversations, Cancellation))!;

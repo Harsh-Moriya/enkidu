@@ -4,4 +4,8 @@
     <ProjectReference Include="../Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
     <ProjectReference Include="../Enkidu.StubMcp/Enkidu.StubMcp.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="SignInHarness.js" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

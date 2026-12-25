@@ -106,6 +106,8 @@ public sealed class VaultTests : IDisposable
     [InlineData("p%40ss%20w%2ard~%27x%22%5c")]
     [InlineData("p@ss w*rd~'x\\\"\\\\")]
     [InlineData("p@ss w*rd~''x\"\\")]
+    // JSON as .NET writes it unless told otherwise.
+    [InlineData("p@ss w*rd~\\u0027x\\u0022\\\\")]
     public void A_vault_password_is_blanked_in_the_forms_a_page_or_a_server_would_give_it(string form)
     {
         Vault.Set("site", "https://example.com", "alice", "p@ss w*rd~'x\"\\");

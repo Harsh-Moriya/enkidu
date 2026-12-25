@@ -661,6 +661,20 @@ public sealed class McpServersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_a_server_that_does_not_sign_in_wrote_is_left_as_it_is()
+    {
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--output-dir, '{Output}']\n");
+        await _servers.StartAsync(server, null, Cancellation);
+        var log = Path.Combine(Directory.CreateDirectory(Output).FullName, "console-1.log");
+        File.WriteAllText(log, Typed);
+
+        await _servers.DisposeAsync();
+
+        Assert.Equal(Typed, File.ReadAllText(log));
+    }
+
+    [Fact]
     public async Task Stopping_the_service_blanks_what_a_browser_wrote_as_well()
     {
         new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);

@@ -78,7 +78,10 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     ];
 
     /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
-    /// <remarks>Values on commented lines count too, as an old key left there is a secret still.</remarks>
+    /// <remarks>
+    /// Values on commented lines count too, as an old key left there is a secret still. The passwords of the
+    /// <see cref="Vault"/> are replaced in each form a page or a server would give them.
+    /// </remarks>
     public string Redact(string text)
     {
         var values = FileEntries().Select(entry => entry.Value)
@@ -92,6 +95,11 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
             {
                 text = text.Replace(secret, "[secret removed]", StringComparison.Ordinal);
             }
+        }
+
+        foreach (var (form, comparison) in new Vault(paths).Entries().SelectMany(entry => Vault.Forms(entry.Password)))
+        {
+            text = text.Replace(form, "[secret removed]", comparison);
         }
 
         return text;
@@ -180,33 +188,5 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         Write($"{content}{name}={value}\n");
     }
 
-    private void Write(string content)
-    {
-        OwnerOnlyDirectory.Create(paths.ConfigDirectory);
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            // Set at creation, so the token is never readable by others, even briefly.
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        // Written beside the target and moved over it, so a reader never sees a partial file.
-        var temporary = paths.SecretsFile + ".tmp";
-        File.Delete(temporary);
-        using (var writer = new StreamWriter(temporary, options))
-        {
-            writer.Write(content);
-        }
-
-        try
-        {
-            File.Move(temporary, paths.SecretsFile, overwrite: true);
-        }
-        // A copy of every secret is not left lying beside the file because something held it open.
-        catch
-        {
-            File.Delete(temporary);
-            throw;
-        }
-    }
+    private void Write(string content) => OwnerOnlyFile.Write(paths.SecretsFile, content);
 }

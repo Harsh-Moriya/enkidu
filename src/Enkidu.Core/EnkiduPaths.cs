@@ -116,6 +116,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
+    /// <summary>The sign-ins the user stored, apart from the home folder as the secrets are.</summary>
+    public string VaultFile => Path.Combine(ConfigDirectory, "vault.yaml");
+
     public static EnkiduPaths Resolve(Func<string, string?> environment) => new(
         ResolveDirectory(environment(HomeVariable), Environment.SpecialFolder.UserProfile, ".enkidu"),
         ResolveDirectory(environment(ConfigDirectoryVariable), Environment.SpecialFolder.ApplicationData, "enkidu"));

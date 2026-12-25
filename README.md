@@ -716,7 +716,7 @@ Add `sign_in: true` to the browser's entry, keeping `--isolated` and `--output-d
 
 ### Signing in
 
-With a browser for each chat and a sign-in in the [password vault](#password-vault), the model can sign in for you. It opens the sign-in page, reads it with `browser_snapshot` and calls `sign_in` with the entry's name and the refs of the fields. **It is never given the password.** This has been tested against stand-ins for the browser, and not yet against a live site.
+With a browser for each chat and a sign-in in the [password vault](#password-vault), the model can sign in for you. It opens the sign-in page, reads it with `browser_snapshot` and calls `sign_in` with the entry's name and the refs of the fields. **It is never given the password.** This has been tested with the real browser server on test pages, and not yet on a public site.
 
 - **What you are asked.** `sign_in` is asked about with the site, the username and the entry. `sign_in: allow` under `tools:` in a policy covers every entry, so a scheduled task can then sign in unattended.
 - **What is checked**, after your yes and before anything is typed: the page's address has exactly the entry's scheme, host and port; both fields are on the page itself, not in an embedded frame; and the password goes only into a password field. Enkidu asks the browser these things from outside the page, so a page cannot answer for itself. It then types and presses Enter in the same step. A sign-in over two pages takes two calls.

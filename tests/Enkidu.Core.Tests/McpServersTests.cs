@@ -689,6 +689,48 @@ public sealed class McpServersTests : IAsyncLifetime
     }
 
     [Fact]
+    public void A_file_that_cannot_be_read_does_not_keep_the_others_from_being_blanked()
+    {
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var browser = Define(Both, "browser");
+        Directory.CreateDirectory(Output);
+        var others = Enumerable.Range(1, 8).Select(number => Path.Combine(Output, $"console-{number}.log")).ToList();
+        others.ForEach(file => File.WriteAllText(file, Typed));
+        // Named to be come upon first, and held by another so that it cannot be opened.
+        using var held = new FileStream(Path.Combine(Output, "a.log"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
+
+        _servers.BlankOutput(browser);
+
+        Assert.All(others, file => Assert.Equal("[secret removed]", File.ReadAllText(file)));
+        Assert.Equal("left files that could not be blanked", Assert.Single(_runs).Outcome);
+    }
+
+    [Fact]
+    public async Task The_browsers_of_two_chats_ending_at_once_blank_the_folder_they_share()
+    {
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var browser = Define(Both, "browser");
+        Directory.CreateDirectory(Output);
+        var files = Enumerable.Range(1, 100).Select(number => Path.Combine(Output, $"console-{number}.log")).ToList();
+        files.ForEach(file => File.WriteAllText(file, Typed));
+        using var together = new Barrier(4);
+
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                together.SignalAndWait(Cancellation);
+                _servers.BlankOutput(browser);
+            },
+            Cancellation,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)));
+
+        Assert.Empty(_runs);
+        Assert.All(files, file => Assert.Equal("[secret removed]", File.ReadAllText(file)));
+        Assert.Equal(files.Count, Directory.GetFiles(Output).Length);
+    }
+
+    [Fact]
     public async Task A_link_the_browser_left_is_not_followed_when_its_files_are_blanked()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs a privilege on Windows.");

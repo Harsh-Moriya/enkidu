@@ -162,5 +162,7 @@ public sealed class SignInScriptTests : IDisposable
         var seen = await RunAsync([Username, Password], new { keeps = true, leaves = true, address = "https://example.com/home" });
 
         Assert.Equal("""{"address":"https://example.com/home","cleared":false}""", Text(seen, "result"));
+        // The page may put it back, so it is emptied all the same.
+        Assert.DoesNotContain("e6", Text(seen, "held"));
     }
 }

@@ -40,8 +40,9 @@ async (page, { origin, username, password, usernameRef, passwordRef }) => {
       for (const frame of page.frames())
         for (const field of await frame.locator('input[type=password]').all())
           if (await field.inputValue({ timeout: 1000 })) found.push(field);
-      // The field typed into may show its text by now. One that has left the page has nothing to show.
-      if (secret && await secret.inputValue({ timeout: 1000 }).catch(() => '')) found.push(secret);
+      // The field typed into may show its text by now. One that has left the page can still be read, and shows nothing.
+      if (secret && await secret.evaluate(element => element.isConnected).catch(() => false)
+          && await secret.inputValue({ timeout: 1000 }).catch(() => '')) found.push(secret);
       return found;
     };
 
@@ -58,6 +59,8 @@ async (page, { origin, username, password, usernameRef, passwordRef }) => {
       catch { await field.evaluate(element => { element.value = ''; }).catch(() => {}); }
     }
     if ((await filled()).length) return { unsure: true };
+    // A field the page has taken away is emptied too, in case the page puts it back.
+    if (secret) await secret.evaluate(element => { if (!element.isConnected) element.value = ''; }).catch(() => {});
 
     const now = new URL(page.url());
     return { address: now.origin + now.pathname, cleared: left.length > 0 };

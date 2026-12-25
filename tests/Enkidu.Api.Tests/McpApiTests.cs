@@ -157,7 +157,7 @@ public sealed class McpApiTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(
-            _host.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated]\n    sign_in: true\n");
+            _host.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{_host.Paths.Home}']\n    sign_in: true\n");
     }
 
     private async Task<IReadOnlyList<PendingApproval>> PendingAsync() =>

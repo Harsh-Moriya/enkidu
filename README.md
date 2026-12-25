@@ -290,6 +290,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `manage` | Creates, changes, renames and removes spaces, agents, skills and tasks, asking you every time; see [Creating and changing spaces and agents](#creating-and-changing-spaces-and-agents) |
 | your own | Programs you wrote, each a folder with a `TOOL.md`, asked about before they first run and whenever they change; see [Custom tools](#custom-tools) |
 | `use_server` | Starts one of your [MCP servers](#mcp-servers) if it is not running and gives the model its tools, named `<server>__<tool>`, for the rest of that reply |
+| `sign_in` | Signs in on the page open in a [browser for signing in](#signing-in) with a sign-in of your [vault](#password-vault), without the model seeing the password. It is offered only when there is such a browser and a stored sign-in, and never to sub-agents. An agent limited to some tools has it only if it lists `sign_in` |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 | `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. Only the paired chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
@@ -600,7 +601,7 @@ servers:
 | `timeout_seconds` | How long one call may take: 1 to 600, and 60 if not given |
 | `folders` | For a program, the folders it may change when it runs in the [sandbox](#sandbox), as full paths. It starts in the first. Optional; without it, it can change nothing outside its empty temporary home |
 | `network` | For a program, `true` or `false`: whether it may reach the network in the sandbox. `false` if not given. A program started with `npx` or `uvx` downloads its package, so it needs `true` |
-| `sign_in` | For a Playwright browser, `true` gives each chat and task run [a browser of its own](#a-browser-for-each-chat). It needs `--isolated` in `args`. `false` if not given |
+| `sign_in` | For a Playwright browser, `true` gives each chat and task run [a browser of its own](#a-browser-for-each-chat). It needs `--isolated` and `--output-dir` in `args`, and is the browser that [signs in](#signing-in). `false` if not given |
 
 A server has either `command` or `url`. Secrets are named only in `env` and `headers`, never in `args`, since anyone on the computer can read the arguments of a running program. A secret that is not set stops the server from starting and says which line to add to `secrets.env`. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be named. A program is started with your rights and your environment, or in the [sandbox](#sandbox), but without any of the keys in `secrets.env` except the ones its `env` names. Confined, its start question says what it can reach, such as `Start the MCP server files? It runs confined: it can change files only in /home/you/notes, can reach the network, as long as Enkidu does.`
 
@@ -693,13 +694,13 @@ What to know before you rely on it:
 - **A task that runs unattended** waits for your yes at every call that is not allowed.
 - **One browser serves every chat** that uses the entry, which for the `mcp.yaml` above is all of them, task runs included: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile. To keep chats apart, give [each a browser of its own](#a-browser-for-each-chat).
 - **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
-- **Signing in is not covered.** Do not give the model a password to type; the [vault](#password-vault) stores sign-ins but does not use them yet.
+- **Signing in** takes a sign-in stored in the [vault](#password-vault) and a browser for each chat: see [Signing in](#signing-in). Do not give the model a password to type.
 
 On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These Windows steps have not been tried.
 
 ### A browser for each chat
 
-Add `sign_in: true` to the browser's entry, keeping `--isolated` in its `args`, and each chat and task run gets a browser of its own, with its own pages, tabs and cookies:
+Add `sign_in: true` to the browser's entry, keeping `--isolated` and `--output-dir` in its `args`, and each chat and task run gets a browser of its own, with its own pages, tabs and cookies:
 
 ```yaml
     folders: [/home/enkidu/.enkidu/files/.browser]
@@ -713,9 +714,27 @@ Add `sign_in: true` to the browser's entry, keeping `--isolated` in its `args`, 
 
 `enkidu mcp` shows the server as running while any chat has its browser.
 
+### Signing in
+
+With a browser for each chat and a sign-in in the [password vault](#password-vault), the model can sign in for you. It opens the sign-in page, reads it with `browser_snapshot` and calls `sign_in` with the entry's name and the refs of the fields. **It is never given the password.** This has been tested against stand-ins for the browser, and not yet against a live site.
+
+- **What you are asked.** `sign_in` is asked about with the site, the username and the entry. `sign_in: allow` under `tools:` in a policy covers every entry, so a scheduled task can then sign in unattended.
+- **What is checked**, after your yes and before anything is typed: the page's address has exactly the entry's scheme, host and port; both fields are on the page itself, not in an embedded frame; and the password goes only into a password field. Enkidu asks the browser these things from outside the page, so a page cannot answer for itself. It then types and presses Enter in the same step. A sign-in over two pages takes two calls.
+- **Afterwards.** The model gets a short reply of Enkidu's own and the new address. A password field still filled is emptied. If Enkidu cannot tell what happened, it closes the browser.
+- **What the model cannot do with this browser**, whatever the policy says: run code, read the console or read the requests sent. It opens only `http` and `https` addresses. For those things, add a second browser without `sign_in`.
+- **What the browser writes.** A page may log what is typed into it, so vault passwords are blanked in the text files of `--output-dir` after a sign-in and when the browser ends. A picture cannot be blanked.
+
+Know the limits before you store a sign-in:
+
+- **A signed-in chat can do what you can do on that site.** Visits and clicks are asked about unless your policy allows them. A sub-agent cannot sign in, but uses the browser its chat has signed in.
+- **The site is trusted with its own password.** These checks do not protect you from a site that is itself compromised.
+- **It submits with Enter.** A form that takes only a click on its button is not submitted; the field is emptied and the model is told.
+- **It needs the server's `browser_run_code_unsafe` tool**, which Enkidu calls with its own code. A later version of the server could change that tool; `sign_in` then stops working.
+- **No CAPTCHAs or bot checks.** For a one-time code, give it to the model in the chat, which keeps it in the history.
+
 ## Password vault
 
-The vault keeps sign-ins for sites: a name, the site's address, a username and a password. The password is not given to a model or returned by the service, and it is blanked from what tools return. **Nothing signs in with an entry yet**: the vault only stores them for now.
+The vault keeps sign-ins for sites: a name, the site's address, a username and a password. The password is not given to a model or returned by the service, and it is blanked from what tools return. The model signs in with one through [`sign_in`](#signing-in), in a browser marked for it.
 
 ```
 enkidu vault                 List the entries: name, site and username
@@ -728,7 +747,7 @@ enkidu vault remove github   Take one out
 - A site is `https://` with a host and, if it is not the usual one, a port; a path typed after it is dropped. `http://` is taken only for this computer.
 - A password has 8 to 1000 characters, since a shorter one could not be blanked without garbling ordinary words.
 - Entries are kept in `vault.yaml` in the config folder, beside `secrets.env`, which only you can read on Linux. **The file is not encrypted**, and it is never in a [backup](#backup-and-restore). Where nothing [confines](#sandbox) programs, as on Windows, a shell command you allow can read it.
-- Blanking covers the password as written and as it appears in an address, a posted form, JSON and YAML. It misses other encodings.
+- Blanking covers the password as written and as it appears in an address, a posted form, JSON, YAML, JavaScript and a page snapshot. It misses other encodings.
 
 ## Agents
 

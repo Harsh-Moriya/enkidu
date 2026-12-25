@@ -129,6 +129,54 @@ public sealed class McpToolTests : IAsyncLifetime
         Assert.False(plain.MustAsk);
     }
 
+    private McpServerDefinition SignInBrowser() => Define(
+        $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{_home.Paths.Home}']\n    sign_in: true\n",
+        "browser");
+
+    [Fact]
+    public void The_browser_for_signing_in_gives_no_tool_that_runs_code_or_reads_what_was_sent()
+    {
+        string[] given =
+        [
+            "browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_find", "browser_click", "browser_type",
+            "browser_fill_form", "browser_select_option", "browser_press_key", "browser_hover", "browser_wait_for",
+            "browser_take_screenshot", "browser_tabs", "browser_handle_dialog", "browser_close",
+        ];
+        string[] kept =
+        [
+            "browser_run_code_unsafe", "browser_evaluate", "browser_console_messages", "browser_network_requests",
+            "browser_network_request", "browser_file_upload", "browser_drop", "browser_something_new",
+        ];
+
+        var tools = McpTool.Create(SignInBrowser(), [.. kept.Concat(given).Select(name => Described(name))], _servers);
+
+        Assert.Equal(given.Select(name => $"browser__{name}"), tools.Select(tool => tool.Definition.Name));
+        // Any other server gives what it has.
+        Assert.Single(McpTool.Create(Define(StubMcp.Entry("stub")), [Described("browser_evaluate")], _servers));
+    }
+
+    [Theory]
+    [InlineData("browser_navigate", """{"url":"https://example.com/a"}""", true)]
+    [InlineData("browser_navigate", """{"url":"HTTP://localhost:5000"}""", true)]
+    [InlineData("browser_navigate", """{"url":"javascript:alert(1)"}""", false)]
+    [InlineData("browser_navigate", """{"url":"file:///etc/passwd"}""", false)]
+    [InlineData("browser_navigate", """{"url":"data:text/html,<script></script>"}""", false)]
+    [InlineData("browser_navigate", """{"url":" javascript:alert(1)"}""", false)]
+    [InlineData("browser_navigate", """{"url":"example.com"}""", false)]
+    [InlineData("browser_navigate", """{"url":["https://example.com"]}""", false)]
+    [InlineData("browser_tabs", """{"action":"list"}""", true)]
+    [InlineData("browser_tabs", """{"action":"new","url":"https://example.com"}""", true)]
+    [InlineData("browser_tabs", """{"action":"new","url":"javascript:alert(1)"}""", false)]
+    public void The_browser_for_signing_in_opens_only_web_addresses(string name, string arguments, bool allowed)
+    {
+        var tool = McpTool.Create(SignInBrowser(), [Described(name)], _servers).Single();
+
+        var refused = Record.Exception(() => tool.Examine(JsonElement.Parse(arguments), new ToolContext(null)));
+
+        Assert.Equal(allowed, refused is null);
+        Assert.Equal(allowed ? null : typeof(ToolException), refused?.GetType());
+    }
+
     [Fact]
     public async Task A_tool_runs_a_call_on_its_server_by_the_name_the_server_gave()
     {

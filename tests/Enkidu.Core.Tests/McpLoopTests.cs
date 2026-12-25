@@ -165,11 +165,11 @@ public sealed class McpLoopTests : IAsyncLifetime
     public async Task A_browser_for_signing_in_is_asked_about_once_and_each_chat_has_one_of_its_own()
     {
         File.WriteAllText(
-            _store.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated]\n    sign_in: true\n");
+            _store.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{_store.Paths.Home}', --browser-tools]\n    sign_in: true\n");
         ModelOutput[][] browses =
         [
             [Calls("1", "use_server", """{"name":"browser"}"""), new ReplyEnd("tool_calls", null)],
-            [Calls("2", "browser__process_id", "{}"), new ReplyEnd("tool_calls", null)],
+            [Calls("2", "browser__browser_snapshot", "{}"), new ReplyEnd("tool_calls", null)],
             Says("Done."),
         ];
         var first = _store.Conversations.Create(spaceId: null, workingDirectory: _store.Paths.Home).Id;

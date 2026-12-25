@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Storage/Migrations/*.sql" LogicalName="Migrations/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Mcp/SignIn.js" LogicalName="Mcp/SignIn.js" />
   </ItemGroup>
 
   <ItemGroup>

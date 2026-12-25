@@ -32,6 +32,9 @@ public sealed record McpServerDefinition(
     bool SignIn = false)
 {
     public bool IsLocal => Command is not null;
+
+    /// <summary>The folder a program is told by --output-dir to write its own files in; null when it is told none.</summary>
+    public string? OutputDirectory => McpConfig.OutputOf(Arguments);
 }
 
 /// <param name="Source">The file, from the home folder, and the server's name when it is one server that is wrong.</param>
@@ -98,6 +101,26 @@ public static partial class McpConfig
 
     /// <summary>Says whether a server may have the name: lowercase letters, digits and hyphens, starting with a letter.</summary>
     internal static bool IsName(string name) => name.Length <= LongestName && ServerName().IsMatch(name);
+
+    /// <summary>What the last <c>--output-dir</c> says, given as the next argument or after an equals sign.</summary>
+    internal static string? OutputOf(IReadOnlyList<string> arguments)
+    {
+        const string Flag = "--output-dir";
+        for (var i = arguments.Count - 1; i >= 0; i--)
+        {
+            if (arguments[i] == Flag)
+            {
+                return i + 1 < arguments.Count ? arguments[i + 1] : null;
+            }
+
+            if (arguments[i].StartsWith($"{Flag}=", StringComparison.Ordinal))
+            {
+                return arguments[i][(Flag.Length + 1)..];
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>The value with each <c>${NAME}</c> replaced by the secret of that name.</summary>
     /// <exception cref="ToolException">A secret is not set.</exception>
@@ -215,6 +238,12 @@ public static partial class McpConfig
         if (entry.SignIn == true && entry.Args?.Contains("--isolated") != true)
         {
             return "A server with sign_in needs --isolated in args, so that each chat has a browser of its own and no sign-in is saved to disk.";
+        }
+
+        // What the browser logs may repeat a password, which is blanked in the folder it writes to.
+        if (entry.SignIn == true && (OutputOf(entry.Args ?? []) is not { } output || !Path.IsPathFullyQualified(output)))
+        {
+            return "A server with sign_in needs --output-dir with a full path in args, so that a password the browser logs can be blanked.";
         }
 
         // A secret in an argument would show in the list of running programs.

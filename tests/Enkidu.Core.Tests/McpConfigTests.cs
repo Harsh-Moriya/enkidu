@@ -117,6 +117,8 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("a limit that is too long", "  broken:\n    command: a\n    timeout_seconds: 601\n", "from 1 to 600")]
     [InlineData("sign_in on a server at an address", "  broken:\n    url: https://example.com/mcp\n    sign_in: true\n", "belong to a server with a command")]
     [InlineData("sign_in with a browser that keeps a profile", "  broken:\n    command: a\n    args: [--headless]\n    sign_in: true\n", "needs --isolated in args")]
+    [InlineData("sign_in with no folder named for what it writes", "  broken:\n    command: a\n    args: [--isolated]\n    sign_in: true\n", "needs --output-dir with a full path")]
+    [InlineData("sign_in with an output folder that is not a full path", "  broken:\n    command: a\n    args: [--isolated, --output-dir, out]\n    sign_in: true\n", "needs --output-dir with a full path")]
     public void A_server_that_is_wrong_is_left_out_with_the_reason_and_the_others_are_kept(string _, string entry, string reason)
     {
         Put($"servers:\n  fine:\n    command: ok\n{entry}");
@@ -133,14 +135,18 @@ public sealed class McpConfigTests : IDisposable
     public void A_server_marked_for_sign_in_is_read_as_such_and_any_other_is_not()
     {
         Directory.CreateDirectory(_home.Paths.Home);
+        var output = Path.Combine(_home.Paths.Home, "files", ".browser");
         File.WriteAllText(
             _home.Paths.McpFile,
-            "servers:\n  browser:\n    command: a\n    args: [--headless, --isolated]\n    sign_in: true\n  other:\n    command: a\n");
+            $"servers:\n  browser:\n    command: a\n    args: [--headless, --isolated, --output-dir, '{output}']\n    sign_in: true\n"
+            + $"  joined:\n    command: a\n    args: [--isolated, '--output-dir={output}']\n    sign_in: true\n  other:\n    command: a\n");
 
         var scan = McpConfig.Scan(_home.Paths, null);
 
         Assert.Empty(scan.Problems);
-        Assert.Equal([("browser", true), ("other", false)], scan.Servers.Select(server => (server.Name, server.SignIn)).Order());
+        Assert.Equal(
+            [("browser", true, output), ("joined", true, output), ("other", false, null)],
+            scan.Servers.Select(server => (server.Name, server.SignIn, server.OutputDirectory)).Order());
     }
 
     [Fact]

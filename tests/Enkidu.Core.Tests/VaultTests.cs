@@ -115,6 +115,19 @@ public sealed class VaultTests : IDisposable
         Assert.Equal("before [secret removed] after", Secrets.Redact($"before {form} after"));
     }
 
+    [Theory]
+    // A page snapshot makes one space of a run of them and drops those at the ends, and may quote what is left.
+    [InlineData("  Trial-two  spaces ", "Trial-two spaces")]
+    [InlineData("Trial-\"a\"  \u00a0b\u00adc\u200bd", "Trial-\\\"a\\\" bcd")]
+    // The browser server writes its own code as JavaScript, between single quotes.
+    [InlineData("Trial-a'b\"c\\d", "Trial-a\\'b\"c\\\\d")]
+    public void A_vault_password_is_blanked_as_a_snapshot_and_the_browser_servers_code_write_it(string password, string shown)
+    {
+        Vault.Set("site", "https://example.com", "alice", password);
+
+        Assert.Equal("before [secret removed] after", Secrets.Redact($"before {shown} after"));
+    }
+
     [Fact]
     public void A_password_that_begins_another_leaves_none_of_the_longer_one_showing()
     {

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Enkidu.Core.Models;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
@@ -84,9 +85,17 @@ public sealed class Vault(EnkiduPaths paths)
 
     /// <summary>
     /// Each way a password may be written by a page or a server that was given it: as it is, in an address or a posted
-    /// form, and between the quotes of JSON or YAML.
+    /// form, between the quotes of JSON, YAML or JavaScript, and as a page snapshot shows it.
     /// </summary>
     internal static IEnumerable<(string Text, StringComparison Comparison)> Forms(string password)
+    {
+        // A snapshot drops zero-width spaces and soft hyphens, makes one space of a run and trims the ends.
+        var shown = Regex.Replace(password.Replace("\u200b", "", StringComparison.Ordinal).Replace("\u00ad", "", StringComparison.Ordinal), @"\s+", " ").Trim();
+        // What is left of one made mostly of spaces is too short to blank.
+        return shown != password && shown.Length >= ProviderTable.ShortestKey ? [.. Written(password), .. Written(shown)] : Written(password);
+    }
+
+    private static IEnumerable<(string Text, StringComparison Comparison)> Written(string password)
     {
         yield return (password, StringComparison.Ordinal);
         // The hex digits of an encoded character come in either case.
@@ -96,6 +105,8 @@ public sealed class Vault(EnkiduPaths paths)
         yield return (JsonSerializer.Serialize(password, Relaxed)[1..^1], StringComparison.Ordinal);
         yield return (JsonSerializer.Serialize(password)[1..^1], StringComparison.Ordinal);
         yield return (password.Replace("'", "''", StringComparison.Ordinal), StringComparison.Ordinal);
+        var json = JsonSerializer.Serialize(password, Relaxed)[1..^1];
+        yield return (json.Replace("\\\"", "\"", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
     private static string Encoded(string text, string kept, bool spaceAsPlus)

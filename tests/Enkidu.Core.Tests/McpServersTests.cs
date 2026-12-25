@@ -42,8 +42,11 @@ public sealed class McpServersTests : IAsyncLifetime
     private static readonly Guid HandedOn = Guid.Parse("01900000-0000-7000-8000-000000000003");
 
     // A browser for signing in, and a server that is not one.
-    private static string Both =>
-        $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated]\n    sign_in: true\n  stub:\n    command: '{StubMcp.Program}'\n";
+    private string Both =>
+        $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{Output}']\n    sign_in: true\n"
+        + $"  stub:\n    command: '{StubMcp.Program}'\n";
+
+    private string Output => Path.Combine(_home.Paths.Home, "files", ".browser");
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -524,7 +527,7 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.True(_servers.IsAllowed(browser, null));
         // Any other server is asked about again once it is not running.
         Assert.False(_servers.IsAllowed(stub, null));
-        var changed = Define(Both.Replace("[--isolated]", "[--isolated, --headless]"), "browser");
+        var changed = Define(Both.Replace("[--isolated,", "[--isolated, --headless,"), "browser");
         Assert.False(_servers.IsAllowed(changed, null));
 
         await _servers.StartAsync(browser, null, Cancellation, Chat);
@@ -532,7 +535,7 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.False(_servers.IsAllowed(browser, null));
 
         var flag = Path.Combine(_home.Paths.Home, "broken");
-        var fragile = Define(Both.Replace("[--isolated]", $"[--isolated, --fail-when, '{flag}']"), "browser");
+        var fragile = Define(Both.Replace("[--isolated,", $"[--isolated, --fail-when, '{flag}',"), "browser");
         await _servers.StartAsync(fragile, null, Cancellation, Chat);
         await _servers.EndChatAsync(Chat);
         Assert.True(_servers.IsAllowed(fragile, null));
@@ -625,5 +628,86 @@ public sealed class McpServersTests : IAsyncLifetime
         public override long GetTimestamp() => _passed;
 
         public void Advance(TimeSpan by) => _passed += by.Ticks;
+    }
+
+    private const string Typed = "Trial-Secret-Q7x9";
+
+    [Fact]
+    public async Task What_a_browser_for_signing_in_wrote_is_blanked_of_vault_passwords_when_it_ends()
+    {
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var browser = Define(Both, "browser");
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        var deeper = Directory.CreateDirectory(Path.Combine(Output, ".deeper")).FullName;
+        var log = Path.Combine(Output, "console-1.log");
+        var page = Path.Combine(deeper, ".page.yml");
+        var picture = Path.Combine(Output, "page.png");
+        var untouched = Path.Combine(Output, "other.log");
+        File.WriteAllText(log, $"[ERROR] typed {Typed}\n");
+        File.WriteAllText(page, $"- textbox: {Typed}\n");
+        File.WriteAllText(picture, Typed);
+        File.WriteAllText(untouched, "nothing of note\n");
+        var written = File.GetLastWriteTimeUtc(untouched);
+
+        await _servers.EndChatAsync(Chat);
+
+        Assert.Equal("[ERROR] typed [secret removed]\n", File.ReadAllText(log));
+        Assert.Equal("- textbox: [secret removed]\n", File.ReadAllText(page));
+        // A picture is not text, and a file with nothing to blank is left as it was.
+        Assert.Equal(Typed, File.ReadAllText(picture));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(untouched));
+        // No copy is left beside what was rewritten.
+        Assert.Equal(4, Directory.GetFiles(Output, "*", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public async Task What_a_server_that_does_not_sign_in_wrote_is_left_as_it_is()
+    {
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--output-dir, '{Output}']\n");
+        await _servers.StartAsync(server, null, Cancellation);
+        var log = Path.Combine(Directory.CreateDirectory(Output).FullName, "console-1.log");
+        File.WriteAllText(log, Typed);
+
+        await _servers.DisposeAsync();
+
+        Assert.Equal(Typed, File.ReadAllText(log));
+    }
+
+    [Fact]
+    public async Task Stopping_the_service_blanks_what_a_browser_wrote_as_well()
+    {
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var browser = Define(Both, "browser");
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        var log = Path.Combine(Directory.CreateDirectory(Output).FullName, "console-1.log");
+        File.WriteAllText(log, Typed);
+
+        await _servers.DisposeAsync();
+
+        Assert.Equal("[secret removed]", File.ReadAllText(log));
+    }
+
+    [Fact]
+    public async Task A_link_the_browser_left_is_not_followed_when_its_files_are_blanked()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs a privilege on Windows.");
+        new Vault(_home.Paths).Set("site", "https://example.com", "alice", Typed);
+        var browser = Define(Both, "browser");
+        var elsewhere = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "elsewhere")).FullName;
+        var kept = Path.Combine(elsewhere, "kept.txt");
+        File.WriteAllText(kept, Typed);
+        Directory.CreateDirectory(Output);
+        File.CreateSymbolicLink(Path.Combine(Output, "file.log"), kept);
+        Directory.CreateSymbolicLink(Path.Combine(Output, "folder"), elsewhere);
+        // One where the blanked copy would be written first.
+        File.CreateSymbolicLink(Path.Combine(Output, "real.log.tmp"), kept);
+        File.WriteAllText(Path.Combine(Output, "real.log"), Typed);
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+
+        _servers.BlankOutput(browser);
+
+        Assert.Equal(Typed, File.ReadAllText(kept));
+        Assert.Equal("[secret removed]", File.ReadAllText(Path.Combine(Output, "real.log")));
     }
 }

@@ -41,6 +41,9 @@ public sealed class McpServers(
 
     private static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(1);
 
+    // The files of a browser's output that can hold text.
+    private static readonly string[] TextFiles = [".json", ".log", ".md", ".txt", ".yaml", ".yml"];
+
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
     private readonly ConcurrentDictionary<Copy, Running> _running = new();
@@ -216,6 +219,17 @@ public sealed class McpServers(
         }
     }
 
+    /// <summary>Says whether the running server this chat uses has a tool of the name.</summary>
+    public bool Offers(McpServerDefinition server, Guid? conversationId, string tool) =>
+        _running.TryGetValue(CopyOf(server, conversationId), out var running) && running.Tools.Any(offered => offered.Name == tool);
+
+    /// <summary>Ends this chat's browser for signing in, as when what its page holds cannot be vouched for.</summary>
+    public Task CloseAsync(McpServerDefinition server, Guid? conversationId)
+    {
+        var copy = CopyOf(server, conversationId);
+        return EndEarlyAsync((other, _) => other == copy, "closed after a sign-in that could not be checked");
+    }
+
     /// <summary>Ends the browsers of a chat, as when the task run it belongs to is over.</summary>
     public Task EndChatAsync(Guid chat) => EndEarlyAsync((copy, _) => copy.Chat == chat, "ended with its task run");
 
@@ -389,7 +403,7 @@ public sealed class McpServers(
                 new McpClientOptions { ClientInfo = new Implementation { Name = "enkidu", Version = ProductVersion.Current } },
                 cancellationToken: limit.Token));
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
-            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null, server.SignIn);
+            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null, server);
         }
         catch (Exception exception)
         {
@@ -481,7 +495,47 @@ public sealed class McpServers(
         }
     }
 
-    private static Task EndAsync(Running running) => EndAsync(running.Client);
+    private async Task EndAsync(Running running)
+    {
+        await EndAsync(running.Client);
+        // Once the program is gone, so that nothing it was still writing is missed.
+        BlankOutput(running.Server);
+    }
+
+    /// <summary>
+    /// Blanks vault passwords in the text files a browser for signing in has written, since a page may log what is typed
+    /// into it. A link is left alone: the browser can write to the folder, and must not steer this to a file elsewhere.
+    /// </summary>
+    public void BlankOutput(McpServerDefinition server)
+    {
+        if (!server.SignIn || server.OutputDirectory is not { } folder || !Directory.Exists(folder))
+        {
+            return;
+        }
+
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*", options).ToList())
+            {
+                if (!TextFiles.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var text = SharedFile.ReadAllText(file);
+                var blanked = secrets.Redact(text);
+                if (blanked != text)
+                {
+                    OwnerOnlyFile.Write(file, blanked);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            report?.Invoke(new ProgramRun("MCP server", server.Name, server.Space, "left files that could not be blanked", TimeSpan.Zero));
+        }
+    }
 
     private static async Task EndAsync(McpClient client)
     {
@@ -499,7 +553,7 @@ public sealed class McpServers(
     private sealed record Copy(string? Space, string Name, Guid? Chat);
 
     private sealed class Running(
-        McpClient client, string print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> tools, bool confined, bool signIn)
+        McpClient client, string print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> tools, bool confined, McpServerDefinition server)
     {
         public McpClient Client => client;
 
@@ -507,7 +561,9 @@ public sealed class McpServers(
 
         public bool Confined => confined;
 
-        public bool SignIn => signIn;
+        public McpServerDefinition Server => server;
+
+        public bool SignIn => server.SignIn;
 
         public IReadOnlyList<ModelContextProtocol.Protocol.Tool> Tools { get; set; } = tools;
 

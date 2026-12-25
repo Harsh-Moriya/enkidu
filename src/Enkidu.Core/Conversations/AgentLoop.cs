@@ -86,6 +86,7 @@ public sealed class AgentLoop(
             offered.Remove(SpawnTool.Name);
             offered.Remove(MemoryTool.Name);
             offered.Remove(KnowledgeTool.Name);
+            offered.Remove(SignInTool.Name);
         }
 
         // What is noticed waits for a person to read it, so only a chat with one suggests: a run or a sub-agent has no one to show.

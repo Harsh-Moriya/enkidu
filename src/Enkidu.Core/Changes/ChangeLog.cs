@@ -119,7 +119,7 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
             : null;
     }
 
-    /// <summary>The changes, newest first.</summary>
+    /// <summary>The changes, newest first: in the order they were made, which their dates do not keep when the clock is set back.</summary>
     /// <param name="kind">One of <see cref="ChangeKinds"/>; null for every kind.</param>
     /// <param name="spaceId">Only the changes to this space's files; null for all.</param>
     public IReadOnlyList<ChangeInfo> List(string? kind, Guid? spaceId, int limit)
@@ -129,7 +129,7 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
             $"""
             SELECT {Columns} FROM {From}
             WHERE (@kind IS NULL OR c.kind = @kind) AND (@spaceId IS NULL OR c.space_id = @spaceId)
-            ORDER BY c.created_at DESC, c.rowid DESC LIMIT @limit
+            ORDER BY c.rowid DESC LIMIT @limit
             """,
             new { kind, spaceId, limit }).ToList();
         return Describe(rows);

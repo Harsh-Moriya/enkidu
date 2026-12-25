@@ -54,7 +54,8 @@ internal sealed class LiveScreen : IAsyncDisposable
     private bool _suggestionsHidden;
     private string _pending = "";
     private string? _activity;
-    private DateTimeOffset _activityStart;
+    // A timestamp, not a time: the clock can be set back, and what has passed must not go below nothing.
+    private long _activityStart;
     private string _status = "";
     private string _title = "";
     private bool _dirty = true;
@@ -131,7 +132,7 @@ internal sealed class LiveScreen : IAsyncDisposable
         {
             if (label is not null && _activity is null)
             {
-                _activityStart = _time.GetUtcNow();
+                _activityStart = _time.GetTimestamp();
             }
 
             _activity = label;
@@ -695,7 +696,7 @@ internal sealed class LiveScreen : IAsyncDisposable
     // ##### Drawing #####
 
     // The tenths of a second the activity has gone on for, which is what turns the spinner and the clock.
-    private long Tick() => (long)((_time.GetUtcNow() - _activityStart).TotalMilliseconds / 100);
+    private long Tick() => (long)(_time.GetElapsedTime(_activityStart).TotalMilliseconds / 100);
 
     private int Frame() => (int)(Tick() % Palette.Spinner.Length);
 
@@ -830,7 +831,7 @@ internal sealed class LiveScreen : IAsyncDisposable
         if (_activity is { } label)
         {
             var spinner = Palette.Apply(Palette.Accent, Palette.Spinner[Frame()]);
-            var text = $"{label}… ({Elapsed(_time.GetUtcNow() - _activityStart)} {Palette.Dot} Esc to stop)";
+            var text = $"{label}… ({Elapsed(_time.GetElapsedTime(_activityStart))} {Palette.Dot} Esc to stop)";
             above.Add(" " + spinner + " " + Palette.Apply(Palette.Faint, Cells.Truncate(text, width - 4)));
         }
 

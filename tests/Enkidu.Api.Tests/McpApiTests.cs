@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
 
@@ -105,6 +107,151 @@ public sealed class McpApiTests : IAsyncLifetime
             ],
             McpListing.Lines(servers));
         Assert.StartsWith("(There are no MCP servers.", Assert.Single(McpListing.Lines(new McpServerList([], []))));
+    }
+
+    [Fact]
+    public async Task The_browser_of_a_task_run_ends_with_it_and_that_of_a_chat_stays()
+    {
+        WriteBrowser();
+        await _host.StartAsync(new ListedModel(Loads, ListedModel.Says("Done."), Loads, ListedModel.Says("Done.")));
+        var tasks = Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null)).FullName;
+        File.WriteAllText(Path.Combine(tasks, "look.md"), "---\nname: look\ntitle: Look\n---\nLook at the page.");
+
+        using var run = await _host.Client.PostAsync(ApiV1.RunTask("look"), content: null, Cancellation);
+        var question = await WaitingAsync();
+        await YesAsync(question);
+        await UntilRunCompletedAsync("look");
+        await UntilStateAsync(McpStates.NotStarted);
+        var chat = await _host.CreateConversationAsync();
+        var asked = await YesUntilEndOfAsync(chat, "browse");
+
+        // The yes given in the run holds, and the copy of a chat is left running.
+        Assert.Empty(asked);
+        Assert.Equal(McpStates.Running, Assert.Single((await ListAsync(ApiV1.Mcp)).Items).State);
+    }
+
+    [Fact]
+    public async Task A_sub_agent_uses_the_browser_of_the_chat_that_started_it()
+    {
+        WriteBrowser();
+        await _host.StartAsync(new ListedModel(
+            Call("spawn", """{"task":"Look at the page."}"""),
+            Loads, Call("browser__process_id", "{}"), ListedModel.Says("Looked."),
+            Loads, Call("browser__process_id", "{}"), ListedModel.Says("Done.")));
+        var chat = await _host.CreateConversationAsync();
+
+        var asked = await YesUntilEndOfAsync(chat, "browse");
+
+        // Asked once, for the sub-agent, and the chat found the browser running.
+        Assert.Single(asked, question => question.Tool == "use_server");
+        var child = ApiTestHost.Data<HandOffStartedData>((await EventsAsync(chat)).Single(entry => entry.Type == EventTypes.HandOffStarted)).ConversationId;
+        Assert.Equal(await ProcessSeenAsync(child), await ProcessSeenAsync(chat));
+    }
+
+    private static ModelOutput[] Loads => Call("use_server", """{"name":"browser"}""");
+
+    private static ModelOutput[] Call(string tool, string arguments) =>
+        [ListedModel.Calls(Guid.NewGuid().ToString("N"), tool, arguments), new ReplyEnd("tool_calls", null)];
+
+    private void WriteBrowser()
+    {
+        Directory.CreateDirectory(_host.Paths.Home);
+        File.WriteAllText(
+            _host.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated]\n    sign_in: true\n");
+    }
+
+    private async Task<IReadOnlyList<PendingApproval>> PendingAsync() =>
+        (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items;
+
+    private async Task<PendingApproval> WaitingAsync()
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            if (await PendingAsync() is [var first, ..])
+            {
+                return first;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException("No question was asked.");
+    }
+
+    private async Task YesAsync(PendingApproval question)
+    {
+        using var answered = await _host.Client.PostAsJsonAsync(
+            ApiV1.Approval(question.ConversationId, question.ApprovalId), new AnswerApprovalRequest(ApprovalAnswers.Yes), Cancellation);
+        answered.EnsureSuccessStatusCode();
+    }
+
+    // Says yes to whatever is asked until the chat's turn has ended, and says what was asked.
+    private async Task<List<PendingApproval>> YesUntilEndOfAsync(Guid chat, string message)
+    {
+        var asked = new List<PendingApproval>();
+        await _host.PostAsync(chat, message);
+        using var events = await _host.FollowAsync(chat);
+        var ended = events.UntilAsync(EventTypes.TurnCompleted);
+        while (!ended.IsCompleted)
+        {
+            foreach (var question in await PendingAsync())
+            {
+                if (asked.All(earlier => earlier.ApprovalId != question.ApprovalId))
+                {
+                    asked.Add(question);
+                    await YesAsync(question);
+                }
+            }
+
+            await Task.WhenAny(ended, Task.Delay(50, Cancellation));
+        }
+
+        await ended;
+        return asked;
+    }
+
+    private async Task<List<ConversationEvent>> EventsAsync(Guid conversation)
+    {
+        using var events = await _host.FollowAsync(conversation);
+        return await events.UntilAsync(EventTypes.TurnCompleted);
+    }
+
+    // What the server's process_id tool told the conversation.
+    private async Task<string> ProcessSeenAsync(Guid conversation) =>
+        (await EventsAsync(conversation)).Where(entry => entry.Type == EventTypes.ToolCompleted)
+            .Select(ApiTestHost.Data<ToolCompletedData>)
+            .Single(result => result.Name == "browser__process_id")
+            .Content;
+
+    private async Task UntilRunCompletedAsync(string task)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            var runs = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns(task), Cancellation))!;
+            if (runs.Items is [{ Status: TaskRunStatuses.Completed }])
+            {
+                return;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException("The run did not complete.");
+    }
+
+    private async Task UntilStateAsync(string state)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            if ((await ListAsync(ApiV1.Mcp)).Items.Single().State == state)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException($"The server did not become {state}.");
     }
 
     private async Task<McpServerList> ListAsync(string address) => (await _host.Client.GetFromJsonAsync<McpServerList>(address, Cancellation))!;

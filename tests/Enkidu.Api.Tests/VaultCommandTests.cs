@@ -1,5 +1,6 @@
 using System.CommandLine;
 using Enkidu.Cli;
+using Enkidu.Core;
 
 namespace Enkidu.Api.Tests;
 
@@ -39,7 +40,7 @@ public sealed class VaultCommandTests : IAsyncLifetime
             Piping("  spaced out password  \r\n"));
 
         Assert.Equal(0, added.ExitCode);
-        Assert.Contains("\"  spaced out password  \"", VaultText);
+        Assert.Equal("  spaced out password  ", Assert.Single(new Vault(_host.Paths).Entries()).Password);
     }
 
     [Theory]

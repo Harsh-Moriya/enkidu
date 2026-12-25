@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Enkidu.Core.Models;
-using YamlDotNet.Core;
 using YamlDotNet.Serialization;
 using YamlDotNet.Serialization.NamingConventions;
 
@@ -149,11 +148,7 @@ public sealed class Vault(EnkiduPaths paths)
 
     private void Write(Dictionary<string, Stored> entries)
     {
-        // Every value is quoted, so that one such as null or a number is read back as the text it is.
-        var serializer = new SerializerBuilder()
-            .WithNamingConvention(UnderscoredNamingConvention.Instance)
-            .WithDefaultScalarStyle(ScalarStyle.DoubleQuoted)
-            .Build();
+        var serializer = new SerializerBuilder().WithNamingConvention(UnderscoredNamingConvention.Instance).Build();
         OwnerOnlyFile.Write(paths.VaultFile, serializer.Serialize(new Document { Entries = entries! }));
     }
 

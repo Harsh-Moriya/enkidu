@@ -25,7 +25,8 @@ public sealed class UsageApiTests : IAsyncLifetime
         _titler.Answer("First message:\none\n\nFirst reply:\nreply one", "Chat one");
         var leadChat = await _host.CreateConversationAsync();
         await ExchangeAsync(leadChat, "one", "reply one");
-        await UntilAsync(() => ReportAsync("?by=purpose"), report => report.Total.Calls == 2);
+        // The title's call is counted before the title is saved, so both are waited for.
+        await UntilAsync(() => ReportAsync("?by=chat"), report => report.Total.Calls == 2 && report.Groups.Any(group => group.Label is not null));
         var writerChat = await CreateForAsync(writer);
         await ExchangeAsync(writerChat, "two", "reply two");
 

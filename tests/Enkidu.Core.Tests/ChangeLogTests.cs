@@ -223,6 +223,20 @@ public sealed class ChangeLogTests : IDisposable
         Assert.Single(_store.Changes.List(null, null, 1));
     }
 
+    // A clock is set back now and then, under WSL by a second or two every half minute.
+    [Fact]
+    public void A_change_made_after_the_clock_was_set_back_is_still_the_newest()
+    {
+        var time = new SettableTime { Now = new(2026, 12, 25, 12, 0, 2, TimeSpan.Zero) };
+        var team = new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System, new ChangeLog(_store.Paths, _store.Database, time));
+        team.Make(editor => editor.Create(TeamKind.Space, "work", new(Description: "Work.")));
+        time.Now = time.Now.AddSeconds(-2);
+
+        team.Make(editor => editor.Create(TeamKind.Agent, "writer", new(Description: "Writes.")));
+
+        Assert.Equal(["Created the agent writer", "Created the space work"], _store.Changes.List(null, null, 10).Select(change => change.Summary));
+    }
+
     [Fact]
     public void One_change_is_shown_with_what_it_did_to_the_files_and_an_unknown_one_is_not_found()
     {
@@ -381,4 +395,11 @@ public sealed class ChangeLogTests : IDisposable
     }
 
     private sealed record Stored(string Kind, Guid? SpaceId, string Summary, ChangeDetail Detail);
+
+    private sealed class SettableTime : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 }

@@ -81,6 +81,22 @@ public sealed class RemoteTests : IAsyncLifetime
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(service.ProcessId));
     }
 
+    // A request still being answered keeps a stopping service alive after it has stopped listening.
+    [Fact]
+    public async Task Stop_over_there_waits_for_the_service_to_be_gone_not_only_for_it_to_stop_listening()
+    {
+        Assert.Equal(0, (await RunAsync(["--remote", "box", "status"])).ExitCode);
+        var service = await FindServiceAsync(_other, _otherPort);
+        Assert.NotNull(service);
+        using var request = await StartARequestAsync(_other, _otherPort);
+
+        var stop = await RunAsync(["--remote", "box", "stop"]);
+
+        Assert.Equal(0, stop.ExitCode);
+        Assert.StartsWith("The enkidu service on box has stopped.", stop.Output);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(service.ProcessId));
+    }
+
     [Fact]
     public async Task Stop_does_not_start_a_service_over_there_to_stop_it()
     {
@@ -341,6 +357,21 @@ public sealed class RemoteTests : IAsyncLifetime
         {
             return null;
         }
+    }
+
+    // A request whose body never comes, which the service is reading once it says to go on. It gives up on it after some seconds.
+    private async Task<TcpClient> StartARequestAsync(TemporaryHome home, int port)
+    {
+        var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port, _deadline.Token);
+        var stream = client.GetStream();
+        var token = new Secrets(home.Paths, _ => null).Find(Secrets.ApiTokenName);
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(
+            $"POST {ApiV1.Conversations} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n" +
+            "Content-Type: application/json\r\nContent-Length: 2\r\nExpect: 100-continue\r\n\r\n"), _deadline.Token);
+        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
+        Assert.Equal("HTTP/1.1 100 Continue", await reader.ReadLineAsync(_deadline.Token));
+        return client;
     }
 
     private static async Task<bool> Listens(int port)

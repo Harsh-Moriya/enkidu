@@ -55,6 +55,10 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
     private const string From = "files f LEFT JOIN conversations c ON c.id = f.conversation_id";
 
+    // A file system dates a file by a clock that moves in steps, of up to 16 ms on Windows, so a file written just after a
+    // moment can be dated before it. More than a step is allowed, since a busy machine can be late to move that clock.
+    private static readonly TimeSpan FileClockLag = TimeSpan.FromMilliseconds(100);
+
     // Two writers could both find a path free, and a move must not meet a look at the folder half way.
     private readonly Lock _gate = new();
 
@@ -93,6 +97,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
     // What is new or changed is credited to the chat, and so is a file a look at the folders found while the chat was working
     // and could credit to no one: any file in the chat's folder that was written since its latest turn began.
+    // Since is the earliest write time, by the file system's clock, that counts.
     private sealed record Credit(Guid ConversationId, DateTimeOffset Since);
 
     private void Look(string? folder, Credit? credit)
@@ -185,7 +190,8 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
         if (folder is not null && began is not null)
         {
-            Look(folder, new Credit(conversationId, DateTimeOffset.Parse(began, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)));
+            var since = DateTimeOffset.Parse(began, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) - FileClockLag;
+            Look(folder, new Credit(conversationId, since));
         }
     }
 

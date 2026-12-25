@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using Dapper;
 using Enkidu.Contracts;
@@ -208,6 +209,32 @@ public sealed class FileCatalogTests : IDisposable
         var byName = _catalog.List(new FileFilter()).ToDictionary(file => file.Name);
         Assert.Equal(chat, byName["made.txt"].ConversationId);
         Assert.Null(byName["old.txt"].ConversationId);
+    }
+
+    // A file system dates a file by a clock that moves in steps, so a file made as a turn begins can read as older than the turn.
+    [Fact]
+    public void A_file_dated_a_step_of_the_file_systems_clock_before_the_turn_is_still_credited_to_it()
+    {
+        var folder = Folder("job");
+        var chat = _store.Conversations.Create(null, folder).Id;
+        _store.Conversations.PostMessage(chat, "Make it.");
+        var began = TurnBegan(chat);
+        File.SetLastWriteTimeUtc(Put("files/job/made.txt", "made as the turn began"), began.AddMilliseconds(-20));
+        File.SetLastWriteTimeUtc(Put("files/job/older.txt", "put here before it"), began.AddSeconds(-1));
+        _catalog.Reconcile();
+
+        _catalog.ReconcileChat(chat);
+
+        var byName = _catalog.List(new FileFilter()).ToDictionary(file => file.Name);
+        Assert.Equal(chat, byName["made.txt"].ConversationId);
+        Assert.Null(byName["older.txt"].ConversationId);
+    }
+
+    private DateTime TurnBegan(Guid chat)
+    {
+        using var connection = _store.Database.Open();
+        var began = connection.ExecuteScalar<string>("SELECT created_at FROM turns WHERE conversation_id = @chat", new { chat });
+        return DateTimeOffset.Parse(began!, CultureInfo.InvariantCulture).UtcDateTime;
     }
 
     [Fact]

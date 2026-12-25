@@ -988,7 +988,9 @@ public sealed class TelegramBotTests : IAsyncLifetime
     {
         var big = Path.Combine(_host.Paths.FilesDirectory, "plan", "big.bin");
         var writes = Enumerable.Range(10, 12).Select(number => ($"f{number}.txt", "text")).ToArray();
-        await RunTaskThatWritesAsync(writes, before: () => Sized(big, TelegramApi.UploadLimit + 1), edit: "big.bin");
+        // Too big to be hashed, and so to attach as well. Hashing a file just short of that took over a minute on the slow disk
+        // of a build machine, and the run does not end until its files have been looked at.
+        await RunTaskThatWritesAsync(writes, before: () => Sized(big, Enkidu.Core.Files.FileCatalog.LargestHashedBytes + 1), edit: "big.bin");
 
         await WaitForSentAsync(3);
         Assert.Equal(10, _telegram.Documents.Count);

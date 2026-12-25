@@ -14,6 +14,8 @@ public sealed class McpServersTests : IAsyncLifetime
     private readonly TemporaryHome _home = new();
     private readonly List<Process> _processes = [];
     private readonly McpServers _servers;
+    private readonly PassingTime _time = new();
+    private readonly List<ProgramRun> _runs = [];
 
     public McpServersTests()
     {
@@ -22,10 +24,26 @@ public sealed class McpServersTests : IAsyncLifetime
         File.WriteAllText(file, $"STUB_KEY=stub-value-123\nSTUB_TOKEN=token-value-456\n{OtherName}=other-value-789\n");
         // A secret Enkidu was given may also be in its own environment, and the server must not see it there.
         Environment.SetEnvironmentVariable(OtherName, "other-value-789");
-        _servers = new McpServers(new Secrets(_home.Paths, Environment.GetEnvironmentVariable), Sandbox.ForTests(new SandboxSettings(), [], []));
+        _servers = new McpServers(
+            new Secrets(_home.Paths, Environment.GetEnvironmentVariable),
+            Sandbox.ForTests(new SandboxSettings(), [], []),
+            _runs.Add,
+            // A chat stands for itself, except the one named here, which stands for work handed on by another.
+            conversation => conversation == HandedOn ? Chat : conversation,
+            _time);
     }
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
+
+    private static readonly Guid Chat = Guid.Parse("01900000-0000-7000-8000-000000000001");
+
+    private static readonly Guid OtherChat = Guid.Parse("01900000-0000-7000-8000-000000000002");
+
+    private static readonly Guid HandedOn = Guid.Parse("01900000-0000-7000-8000-000000000003");
+
+    // A browser for signing in, and a server that is not one.
+    private static string Both =>
+        $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated]\n    sign_in: true\n  stub:\n    command: '{StubMcp.Program}'\n";
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -408,6 +426,138 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.DoesNotContain(runs, run => run.Outcome.Contains("private", StringComparison.Ordinal));
     }
 
+    private async Task<Process> ProcessOfAsync(McpServerDefinition server, Guid chat)
+    {
+        var id = (await _servers.CallAsync(server, null, "process_id", Args(new { }), Cancellation, chat)).Text;
+        return Process.GetProcessById(int.Parse(id, System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public async Task A_browser_for_signing_in_runs_once_for_each_chat_and_any_other_server_once_for_all()
+    {
+        var browser = Define(Both, "browser");
+        var stub = Define(Both);
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        await _servers.StartAsync(stub, null, Cancellation, Chat);
+
+        Assert.False(_servers.IsRunning(browser, null, OtherChat));
+        Assert.True(_servers.IsRunning(stub, null, OtherChat));
+        var other = await Assert.ThrowsAsync<ToolException>(
+            () => _servers.CallAsync(browser, null, "process_id", Args(new { }), Cancellation, OtherChat));
+        Assert.Contains("is not running", other.Message);
+        await _servers.StartAsync(browser, null, Cancellation, OtherChat);
+
+        Assert.NotEqual((await ProcessOfAsync(browser, Chat)).Id, (await ProcessOfAsync(browser, OtherChat)).Id);
+        Assert.Equal((await ProcessOfAsync(stub, Chat)).Id, (await ProcessOfAsync(stub, OtherChat)).Id);
+    }
+
+    [Fact]
+    public async Task Work_handed_on_by_a_chat_uses_the_chats_browser()
+    {
+        var browser = Define(Both, "browser");
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+
+        Assert.True(_servers.IsRunning(browser, null, HandedOn));
+        Assert.Equal((await ProcessOfAsync(browser, Chat)).Id, (await ProcessOfAsync(browser, HandedOn)).Id);
+    }
+
+    [Fact]
+    public async Task A_browser_unused_for_half_an_hour_is_ended_and_nothing_else_is()
+    {
+        var browser = Define(Both, "browser");
+        var stub = Define(Both);
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        await _servers.StartAsync(stub, null, Cancellation, Chat);
+        var process = await ProcessOfAsync(browser, Chat);
+
+        _time.Advance(TimeSpan.FromMinutes(29));
+        await _servers.EndIdleAsync();
+        // A call counts as use, from when it ends, so the half hour starts over.
+        var call = _servers.CallAsync(browser, null, "slow", Args(new { seconds = 1 }), Cancellation, Chat);
+        _time.Advance(TimeSpan.FromMinutes(29));
+        await call;
+        _time.Advance(TimeSpan.FromMinutes(29));
+        await _servers.EndIdleAsync();
+        Assert.True(_servers.IsRunning(browser, null, Chat));
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await _servers.EndIdleAsync();
+
+        Assert.False(_servers.IsRunning(browser, null, Chat));
+        Assert.True(process.WaitForExit(10_000));
+        Assert.True(_servers.IsRunning(stub, null, Chat));
+        Assert.Equal(McpState.NotStarted, _servers.StateOf(browser).State);
+        Assert.Contains(_runs, run => run.Name == "browser" && run.Outcome == "ended after 30 minutes unused");
+    }
+
+    [Fact]
+    public async Task The_browser_of_a_chat_can_be_ended_and_those_of_others_stay()
+    {
+        var browser = Define(Both, "browser");
+        var stub = Define(Both);
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        await _servers.StartAsync(browser, null, Cancellation, OtherChat);
+        await _servers.StartAsync(stub, null, Cancellation, Chat);
+        var process = await ProcessOfAsync(browser, Chat);
+
+        await _servers.EndChatAsync(Chat);
+
+        Assert.True(process.WaitForExit(10_000));
+        Assert.False(_servers.IsRunning(browser, null, Chat));
+        Assert.True(_servers.IsRunning(browser, null, OtherChat));
+        Assert.True(_servers.IsRunning(stub, null, Chat));
+        Assert.Equal(McpState.Running, _servers.StateOf(browser).State);
+        Assert.Contains(_runs, run => run.Name == "browser" && run.Outcome == "ended with its task run");
+    }
+
+    [Fact]
+    public async Task A_yes_to_starting_a_browser_holds_for_every_chat_until_its_entry_changes_or_it_fails()
+    {
+        var browser = Define(Both, "browser");
+        var stub = Define(Both);
+        Assert.False(_servers.IsAllowed(browser, null));
+
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        await _servers.StartAsync(stub, null, Cancellation, Chat);
+        await _servers.EndChatAsync(Chat);
+
+        Assert.True(_servers.IsAllowed(browser, null));
+        // Any other server is asked about again once it is not running.
+        Assert.False(_servers.IsAllowed(stub, null));
+        var changed = Define(Both.Replace("[--isolated]", "[--isolated, --headless]"), "browser");
+        Assert.False(_servers.IsAllowed(changed, null));
+
+        await _servers.StartAsync(browser, null, Cancellation, Chat);
+        await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(browser, null, "crash", Args(new { }), Cancellation, Chat));
+        Assert.False(_servers.IsAllowed(browser, null));
+
+        var flag = Path.Combine(_home.Paths.Home, "broken");
+        var fragile = Define(Both.Replace("[--isolated]", $"[--isolated, --fail-when, '{flag}']"), "browser");
+        await _servers.StartAsync(fragile, null, Cancellation, Chat);
+        await _servers.EndChatAsync(Chat);
+        Assert.True(_servers.IsAllowed(fragile, null));
+        File.WriteAllText(flag, "");
+        await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(fragile, null, Cancellation, Chat));
+        Assert.False(_servers.IsAllowed(fragile, null));
+    }
+
+    [Fact]
+    public async Task On_Linux_a_yes_to_a_confined_browser_does_not_start_one_that_is_not_confined()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Programs are confined on Linux only.");
+        var sandbox = Sandbox.Detect(
+            new SandboxSettings(ReadOnly: [Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)]),
+            [_home.Paths.Home, _home.Paths.ConfigDirectory]);
+        Assert.True(sandbox.Unavailable is null, sandbox.Unavailable);
+        await using var servers = new McpServers(new Secrets(_home.Paths, _ => null), sandbox);
+        var browser = Define(Both, "browser");
+
+        await servers.StartAsync(browser, SandboxMode.Required, Cancellation, Chat);
+
+        Assert.True(servers.IsAllowed(browser, SandboxMode.Required));
+        Assert.False(servers.IsAllowed(browser, SandboxMode.Off));
+    }
+
     [Fact]
     public async Task Stopping_the_servers_ends_the_programs()
     {
@@ -463,5 +613,17 @@ public sealed class McpServersTests : IAsyncLifetime
 
         Assert.Equal("everywhere", await TextAsync(everywhere, "environment", new { name = "WHERE" }));
         Assert.Equal("billing", await TextAsync(inSpace, "environment", new { name = "WHERE" }));
+    }
+
+    // Only the time that passes, which is what being unused is measured by.
+    private sealed class PassingTime : TimeProvider
+    {
+        private long _passed;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _passed;
+
+        public void Advance(TimeSpan by) => _passed += by.Ticks;
     }
 }

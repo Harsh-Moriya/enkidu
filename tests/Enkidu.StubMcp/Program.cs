@@ -22,6 +22,12 @@ if (args.Contains("--hang"))
     await Task.Delay(Timeout.Infinite);
 }
 
+// A program that started before and no longer does, once the file named after --fail-when is there.
+if (args.SkipWhile(argument => argument != "--fail-when").Skip(1).FirstOrDefault() is { } flag && File.Exists(flag))
+{
+    return 1;
+}
+
 var bearer = args.SkipWhile(argument => argument != "--bearer").Skip(1).FirstOrDefault();
 if (args.Contains("--http"))
 {

@@ -356,7 +356,7 @@ At a terminal the question is a panel: a heading naming the tool, and under it, 
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database, `secrets.env` and `vault.yaml`, but not the [files folders](#where-agents-keep-what-they-make) inside the home folder), reading anything in the config folder, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database, `secrets.env` and `vault.yaml`, but not the [files folders](#where-agents-keep-what-they-make) inside the home folder), reading anything in the config folder, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running (for a [browser of each chat's own](#a-browser-for-each-chat), only the first time). The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
 
 #### Rules for a space or an agent
 
@@ -600,10 +600,11 @@ servers:
 | `timeout_seconds` | How long one call may take: 1 to 600, and 60 if not given |
 | `folders` | For a program, the folders it may change when it runs in the [sandbox](#sandbox), as full paths. It starts in the first. Optional; without it, it can change nothing outside its empty temporary home |
 | `network` | For a program, `true` or `false`: whether it may reach the network in the sandbox. `false` if not given. A program started with `npx` or `uvx` downloads its package, so it needs `true` |
+| `sign_in` | For a Playwright browser, `true` gives each chat and task run [a browser of its own](#a-browser-for-each-chat). It needs `--isolated` in `args`. `false` if not given |
 
 A server has either `command` or `url`. Secrets are named only in `env` and `headers`, never in `args`, since anyone on the computer can read the arguments of a running program. A secret that is not set stops the server from starting and says which line to add to `secrets.env`. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be named. A program is started with your rights and your environment, or in the [sandbox](#sandbox), but without any of the keys in `secrets.env` except the ones its `env` names. Confined, its start question says what it can reach, such as `Start the MCP server files? It runs confined: it can change files only in /home/you/notes, can reach the network, as long as Enkidu does.`
 
-**The model is told only the names of the servers, not their tools**, so a server you do not use costs one line of the prompt. When a request needs one, the model calls `use_server`, which starts the server if it is not running and gives the model its tools for the rest of that reply. A later reply that needs them calls `use_server` again, which costs no question while the server is still running. Starting a program, or sending a key to an address, is **asked about once for as long as the service keeps the server running**, whatever your policy says; `a` stops the question for the rest of that chat. A server is kept running until the service stops, and is started again, with a new question, when its entry or one of its secrets changes or it stops by itself.
+**The model is told only the names of the servers, not their tools**, so a server you do not use costs one line of the prompt. When a request needs one, the model calls `use_server`, which starts the server if it is not running and gives the model its tools for the rest of that reply. A later reply that needs them calls `use_server` again, which costs no question while the server is still running. Starting a program, or sending a key to an address, is **asked about once for as long as the service keeps the server running**, whatever your policy says; `a` stops the question for the rest of that chat. A server is kept running until the service stops, and is started again, with a new question, when its entry or one of its secrets changes or it stops by itself. A server with `sign_in: true` is different: see [a browser for each chat](#a-browser-for-each-chat).
 
 ```
 > Read notes.txt in the work folder.
@@ -690,11 +691,27 @@ What to know before you rely on it:
 
 - **It reaches what the computer reaches.** With `network: true` the browser can open addresses on the computer itself and on its private networks, which `web_fetch` refuses. Your check is the question before each page is opened, so allowing `browser__browser_navigate` gives that up.
 - **A task that runs unattended** waits for your yes at every call that is not allowed.
-- **One browser serves every chat** that uses the entry, which for the `mcp.yaml` above is all of them, task runs included: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile.
+- **One browser serves every chat** that uses the entry, which for the `mcp.yaml` above is all of them, task runs included: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile. To keep chats apart, give [each a browser of its own](#a-browser-for-each-chat).
 - **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
 - **Signing in is not covered.** Do not give the model a password to type; the [vault](#password-vault) stores sign-ins but does not use them yet.
 
 On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These Windows steps have not been tried.
+
+### A browser for each chat
+
+Add `sign_in: true` to the browser's entry, keeping `--isolated` in its `args`, and each chat and task run gets a browser of its own, with its own pages, tabs and cookies:
+
+```yaml
+    folders: [/home/enkidu/.enkidu/files/.browser]
+    sign_in: true
+```
+
+- **What shares one.** Work a chat hands to another agent or to a sub-agent uses the chat's browser.
+- **When it ends.** After 30 minutes without a call, when its task run ends, or when Enkidu stops. Whatever it was signed in to is gone with it. A later call needs `use_server` again, and opens a blank browser.
+- **What is asked.** Starting it is asked about once while Enkidu runs, not once per chat, so that a scheduled task is not held at every run. It is asked again after the entry changes, for a chat that confines it differently, or after it fails to start or stops during a call.
+- **What it costs.** Each is a whole Chrome, with the [sandbox](#sandbox)'s memory and process limits to itself. Nothing limits how many chats have one at a time.
+
+`enkidu mcp` shows the server as running while any chat has its browser.
 
 ## Password vault
 

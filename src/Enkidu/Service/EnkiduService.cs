@@ -219,7 +219,7 @@ public sealed class EnkiduService : IAsyncDisposable
             toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, TimeProvider.System);
-            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run));
+            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, TimeProvider.System);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
@@ -283,7 +283,15 @@ public sealed class EnkiduService : IAsyncDisposable
                 claudeJob,
                 ProviderTable.KnowsPrice,
                 files,
-                ended: runId => notices?.RunEnded(runId));
+                ended: runId =>
+                {
+                    notices?.RunEnded(runId);
+                    // A run's sign-ins end with it.
+                    if (taskStates.Run(runId)?.Run.ConversationId is { } chat)
+                    {
+                        _ = mcp.EndChatAsync(chat);
+                    }
+                });
             var taskSchedule = new TaskSchedule(
                 paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.

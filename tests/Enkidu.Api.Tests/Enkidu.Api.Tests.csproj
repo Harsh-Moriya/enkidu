@@ -2,11 +2,13 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Enkidu/Enkidu.csproj" />
     <ProjectReference Include="../Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
+    <ProjectReference Include="../Enkidu.StubMcp/Enkidu.StubMcp.csproj" />
     <Compile Include="../Enkidu.Core.Tests/TemporaryHome.cs" Link="TemporaryHome.cs" />
     <Compile Include="../Enkidu.Core.Tests/ScriptedModel.cs" Link="ScriptedModel.cs" />
     <Compile Include="../Enkidu.Core.Tests/ListedModel.cs" Link="ListedModel.cs" />
     <Compile Include="../Enkidu.Core.Tests/CatalogModels.cs" Link="CatalogModels.cs" />
     <Compile Include="../Enkidu.Core.Tests/TestImages.cs" Link="TestImages.cs" />
+    <Compile Include="../Enkidu.Core.Tests/StubMcp.cs" Link="StubMcp.cs" />
   </ItemGroup>
 
   <ItemGroup>

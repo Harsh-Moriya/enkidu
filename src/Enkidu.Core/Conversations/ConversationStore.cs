@@ -60,6 +60,25 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
+    /// <summary>
+    /// The chat that a conversation belongs to: the one whose work was handed to it, through any number of hands, and itself
+    /// when it was not handed any.
+    /// </summary>
+    public Guid ChatOf(Guid conversationId)
+    {
+        using var connection = database.Open();
+        return connection.QuerySingleOrDefault<Guid?>(
+            """
+            WITH RECURSIVE up(id, parent_id) AS (
+              SELECT id, parent_id FROM conversations WHERE id = @conversationId
+              UNION ALL
+              SELECT c.id, c.parent_id FROM conversations c JOIN up ON c.id = up.parent_id
+            )
+            SELECT id FROM up WHERE parent_id IS NULL
+            """,
+            new { conversationId }) ?? conversationId;
+    }
+
     /// <param name="title">The conversation's title; null leaves it to be named like any other.</param>
     public Conversation Create(Guid? spaceId, string? workingDirectory = null, Guid? agentId = null, string? title = null)
     {

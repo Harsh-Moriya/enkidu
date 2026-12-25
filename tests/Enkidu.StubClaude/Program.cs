@@ -10,25 +10,16 @@ using System.Text.Json.Nodes;
 var job = args.Contains("--permission-prompt-tool");
 var prompt = job ? "" : File.ReadAllText(args[Array.IndexOf(args, "--system-prompt-file") + 1]);
 
-var frames = new List<JsonNode>();
-var jobPrompt = "";
-if (job)
-{
-    jobPrompt = Console.In.ReadToEnd();
-}
-else
-{
-    while (Console.In.ReadLine() is { } line)
-    {
-        frames.Add(JsonNode.Parse(line)!);
-    }
-}
+// A job is given its prompt on its input. A reply is given the conversation as a session file to resume, and nothing there.
+var input = Console.In.ReadToEnd();
+var jobPrompt = job ? input : "";
+var history = job ? [] : File.ReadLines(args[Array.IndexOf(args, "--resume") + 1]).Select(line => JsonNode.Parse(line)!).ToList();
 
 // The words of the first user message that start with "script:", if any.
 var asked = job
     ? jobPrompt.Split('\n')[0].Trim() is ['s', 'c', 'r', 'i', 'p', 't', ':', ..] first ? first["script:".Length..].Trim() : null
-    : frames
-        .SelectMany(frame => frame["message"]?["content"]?.AsArray() ?? [])
+    : history
+        .SelectMany(turn => turn["message"]?["content"]?.AsArray() ?? [])
         .Select(block => block?["text"]?.GetValue<string>())
         .FirstOrDefault(text => text?.StartsWith("script:", StringComparison.Ordinal) == true)?["script:".Length..].Trim();
 var scriptWords = (asked ?? prompt.Split('\n')[0].Trim()).Split(' ', 2);
@@ -55,9 +46,10 @@ File.WriteAllText(
         ["pid"] = Environment.ProcessId,
         ["args"] = new JsonArray(args.Select(argument => (JsonNode?)argument).ToArray()),
         ["prompt"] = prompt,
+        ["input"] = input,
         ["jobPrompt"] = jobPrompt,
         ["folder"] = Directory.GetCurrentDirectory(),
-        ["frames"] = new JsonArray(frames.Select(frame => (JsonNode?)frame.DeepClone()).ToArray()),
+        ["history"] = new JsonArray(history.Select(turn => (JsonNode?)turn.DeepClone()).ToArray()),
         ["environment"] = environment,
         ["mcpConfig"] = mcpConfig?.DeepClone(),
     }.ToJsonString());
@@ -304,7 +296,7 @@ switch (script)
         break;
     case "toolloop":
         // The first run asks for the file named after the script; the run that follows its result says what it was.
-        var result = frames[^1]["message"]?["content"]?.AsArray().FirstOrDefault(block => block?["type"]?.GetValue<string>() == "tool_result");
+        var result = history[^1]["message"]?["content"]?.AsArray().FirstOrDefault(block => block?["type"]?.GetValue<string>() == "tool_result");
         if (result is null)
         {
             Send("""{"type":"system","subtype":"init","model":"stub"}""");

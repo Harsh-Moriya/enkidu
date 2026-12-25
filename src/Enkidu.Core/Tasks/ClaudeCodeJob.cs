@@ -107,14 +107,20 @@ public sealed class ClaudeCodeJob(
         }
     }
 
-    /// <summary>Removes the files of jobs that a service which died left. Call at start, when no job is going.</summary>
+    /// <summary>
+    /// Removes the files that a service which died left, of jobs and of replies: a reply's hold the system prompt and the
+    /// conversation. Call at start, when no job or reply is going.
+    /// </summary>
     public void RemoveLeftFiles()
     {
         if (Directory.Exists(stateFolder))
         {
-            foreach (var file in Directory.GetFiles(stateFolder, "job-*.json"))
+            foreach (var pattern in new[] { "job-*.json", "prompt-*.txt", "tools-*.json", "*.jsonl" })
             {
-                File.Delete(file);
+                foreach (var file in Directory.GetFiles(stateFolder, pattern))
+                {
+                    File.Delete(file);
+                }
             }
         }
     }

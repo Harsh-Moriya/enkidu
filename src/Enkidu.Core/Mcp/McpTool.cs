@@ -15,12 +15,21 @@ public static class McpTool
 
     private const int LongestDescription = 2000;
 
+    // What the model may do with a browser that signs in: look at pages and use them as a person would. Running code, or
+    // reading the console or what was sent, could show it what was typed, so those are not given whatever the policy says.
+    private static readonly string[] SignInBrowserTools =
+    [
+        "browser_navigate", "browser_navigate_back", "browser_snapshot", "browser_find", "browser_click", "browser_type",
+        "browser_fill_form", "browser_select_option", "browser_press_key", "browser_hover", "browser_wait_for",
+        "browser_take_screenshot", "browser_tabs", "browser_handle_dialog", "browser_close",
+    ];
+
     /// <summary>Makes the tools; one whose name another has already taken is left out.</summary>
     public static IReadOnlyList<Tool> Create(
         McpServerDefinition server, IReadOnlyList<ModelContextProtocol.Protocol.Tool> described, McpServers servers)
     {
         var made = new Dictionary<string, Tool>(StringComparer.Ordinal);
-        foreach (var protocol in described)
+        foreach (var protocol in described.Where(tool => !server.SignIn || SignInBrowserTools.Contains(tool.Name, StringComparer.Ordinal)))
         {
             var name = NameOf(server.Name, protocol.Name);
             if (made.ContainsKey(name))
@@ -31,13 +40,38 @@ public static class McpTool
             var definition = new ToolDefinition(name, Description(server, protocol), protocol.InputSchema.Clone());
             made[name] = new Tool(
                 definition,
-                (arguments, _) => new ToolIntent(
-                    $"Call {protocol.Name} of the MCP server {server.Name}{(server.Space is null ? "" : $" (space: {server.Space})")} with:\n{CustomTool.Shown(arguments)}"),
+                (arguments, _) =>
+                {
+                    if (server.SignIn)
+                    {
+                        CheckAddress(protocol.Name, arguments);
+                    }
+
+                    return new ToolIntent(
+                        $"Call {protocol.Name} of the MCP server {server.Name}{(server.Space is null ? "" : $" (space: {server.Space})")} with:\n{CustomTool.Shown(arguments)}");
+                },
                 (arguments, context, cancellationToken) =>
                     servers.CallAsync(server, context.Sandbox?.Mode, protocol.Name, arguments, cancellationToken, context.ConversationId));
         }
 
         return [.. made.Values];
+    }
+
+    // A javascript: or data: address would run code of the model's writing, and file: would read this computer.
+    private static void CheckAddress(string tool, JsonElement arguments)
+    {
+        var given = arguments.TryGetProperty("url", out var url);
+        if (tool is not ("browser_navigate" or "browser_tabs") || (!given && tool == "browser_tabs"))
+        {
+            return;
+        }
+
+        if (!given || url.ValueKind != JsonValueKind.String
+            || url.GetString() is not { } address
+            || !(address.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new ToolException("This browser signs in to sites, so it opens only an address beginning with https:// or http://.");
+        }
     }
 
     /// <summary>The words that begin every description, so the model knows whose tool it is.</summary>

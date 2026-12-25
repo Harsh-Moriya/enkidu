@@ -4,7 +4,8 @@ using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 // A small MCP server for tests. It speaks over standard input and output, or with --http over a loopback address it
-// prints as its first line. With --bearer <token> it refuses requests that do not carry that token.
+// prints as its first line. With --bearer <token> it refuses requests that do not carry that token. With --browser-tools
+// it also has tools named as a browser's are, which keep what they are sent in the folder of --output-dir.
 if (args.Contains("--fail"))
 {
     // A program that cannot start says why, at length, and ends.
@@ -55,7 +56,13 @@ else
 {
     var host = Host.CreateApplicationBuilder();
     host.Logging.ClearProviders();
-    host.Services.AddMcpServer().WithStdioServerTransport().WithTools<StubTools>();
+    var server = host.Services.AddMcpServer().WithStdioServerTransport().WithTools<StubTools>();
+    if (args.Contains("--browser-tools"))
+    {
+        StubBrowserTools.Folder = args.SkipWhile(argument => argument != "--output-dir").Skip(1).First();
+        server.WithTools<StubBrowserTools>();
+    }
+
     await host.Build().RunAsync();
 }
 
@@ -152,5 +159,46 @@ internal sealed class StubTools
         {
             return "refused";
         }
+    }
+}
+
+[McpServerToolType]
+internal sealed class StubBrowserTools
+{
+    public static string Folder { get; set; } = "";
+
+    [McpServerTool(Name = "browser_snapshot"), Description("What the page holds, and whose it is.")]
+    public static string Snapshot() => $"page of process {System.Environment.ProcessId}";
+
+    [McpServerTool(Name = "browser_navigate"), Description("Opens an address.")]
+    public static string Navigate(string url) => $"opened {url}";
+
+    [McpServerTool(Name = "browser_evaluate"), Description("Runs a function in the page.")]
+    public static string Evaluate(string function) => "ran";
+
+    // Keeps the code it was sent in code.js, and answers as reply.txt says, with the code where {code} stands: a sign-in
+    // that worked if there is none. A reply beginning "error:" is reported as an error, "hang" never answers and
+    // "crash" ends the server.
+    [McpServerTool(Name = "browser_run_code_unsafe"), Description("Runs code against the browser.")]
+    public static async Task<CallToolResult> RunCode(string code, CancellationToken cancellationToken)
+    {
+        File.WriteAllText(Path.Combine(Folder, "code.js"), code);
+        var file = Path.Combine(Folder, "reply.txt");
+        var reply = File.Exists(file)
+            ? File.ReadAllText(file)
+            : "### Result\n{\"address\":\"https://example.com/home\",\"cleared\":0}\n### Ran Playwright code\n```js\n{code}\n```";
+        if (reply == "hang")
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
+        if (reply == "crash")
+        {
+            System.Environment.Exit(3);
+        }
+
+        var error = reply.StartsWith("error:", StringComparison.Ordinal);
+        var words = (error ? reply["error:".Length..] : reply).Replace("{code}", code, StringComparison.Ordinal);
+        return new CallToolResult { IsError = error, Content = [new TextContentBlock { Text = words }] };
     }
 }

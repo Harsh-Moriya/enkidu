@@ -136,8 +136,8 @@ public sealed class McpApiTests : IAsyncLifetime
         WriteBrowser();
         await _host.StartAsync(new ListedModel(
             Call("spawn", """{"task":"Look at the page."}"""),
-            Loads, Call("browser__process_id", "{}"), ListedModel.Says("Looked."),
-            Loads, Call("browser__process_id", "{}"), ListedModel.Says("Done.")));
+            Loads, Call("browser__browser_snapshot", "{}"), ListedModel.Says("Looked."),
+            Loads, Call("browser__browser_snapshot", "{}"), ListedModel.Says("Done.")));
         var chat = await _host.CreateConversationAsync();
 
         var asked = await YesUntilEndOfAsync(chat, "browse");
@@ -157,7 +157,7 @@ public sealed class McpApiTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(
-            _host.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{_host.Paths.Home}']\n    sign_in: true\n");
+            _host.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{_host.Paths.Home}', --browser-tools]\n    sign_in: true\n");
     }
 
     private async Task<IReadOnlyList<PendingApproval>> PendingAsync() =>
@@ -216,11 +216,11 @@ public sealed class McpApiTests : IAsyncLifetime
         return await events.UntilAsync(EventTypes.TurnCompleted);
     }
 
-    // What the server's process_id tool told the conversation.
+    // What the browser's snapshot told the conversation of its process.
     private async Task<string> ProcessSeenAsync(Guid conversation) =>
         (await EventsAsync(conversation)).Where(entry => entry.Type == EventTypes.ToolCompleted)
             .Select(ApiTestHost.Data<ToolCompletedData>)
-            .Single(result => result.Name == "browser__process_id")
+            .Single(result => result.Name == "browser__browser_snapshot")
             .Content;
 
     private async Task UntilRunCompletedAsync(string task)

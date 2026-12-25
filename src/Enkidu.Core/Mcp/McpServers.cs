@@ -219,6 +219,17 @@ public sealed class McpServers(
         }
     }
 
+    /// <summary>Says whether the running server this chat uses has a tool of the name.</summary>
+    public bool Offers(McpServerDefinition server, Guid? conversationId, string tool) =>
+        _running.TryGetValue(CopyOf(server, conversationId), out var running) && running.Tools.Any(offered => offered.Name == tool);
+
+    /// <summary>Ends this chat's browser for signing in, as when what its page holds cannot be vouched for.</summary>
+    public Task CloseAsync(McpServerDefinition server, Guid? conversationId)
+    {
+        var copy = CopyOf(server, conversationId);
+        return EndEarlyAsync((other, _) => other == copy, "closed after a sign-in that could not be checked");
+    }
+
     /// <summary>Ends the browsers of a chat, as when the task run it belongs to is over.</summary>
     public Task EndChatAsync(Guid chat) => EndEarlyAsync((copy, _) => copy.Chat == chat, "ended with its task run");
 

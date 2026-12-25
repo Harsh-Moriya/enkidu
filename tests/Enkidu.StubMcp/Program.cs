@@ -186,7 +186,7 @@ internal sealed class StubBrowserTools
         var file = Path.Combine(Folder, "reply.txt");
         var reply = File.Exists(file)
             ? File.ReadAllText(file)
-            : "### Result\n{\"address\":\"https://example.com/home\",\"cleared\":0}\n### Ran Playwright code\n```js\n{code}\n```";
+            : "### Result\n{\"address\":\"https://example.com/home\",\"cleared\":false}\n### Ran Playwright code\n```js\n{code}\n```";
         if (reply == "hang")
         {
             await Task.Delay(Timeout.Infinite, cancellationToken);

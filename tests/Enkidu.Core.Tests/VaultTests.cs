@@ -108,6 +108,8 @@ public sealed class VaultTests : IDisposable
     [InlineData("p@ss w*rd~''x\"\\")]
     // JSON as .NET writes it unless told otherwise.
     [InlineData("p@ss w*rd~\\u0027x\\u0022\\\\")]
+    // The same, written as JSON once more, as a server that records its calls writes the code it was sent.
+    [InlineData(@"p@ss w*rd~\\u0027x\\u0022\\\\")]
     public void A_vault_password_is_blanked_in_the_forms_a_page_or_a_server_would_give_it(string form)
     {
         Vault.Set("site", "https://example.com", "alice", "p@ss w*rd~'x\"\\");

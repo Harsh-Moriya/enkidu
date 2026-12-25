@@ -25,10 +25,11 @@ function handleOf(field) {
       return frames[field.frame];
     },
     getAttribute: async name => (name === 'type' ? field.type : null),
+    // As in the browser, an element that has left the page can still be read and written through a handle to it.
     evaluate: async run => {
-      attached();
       return run({
         tagName: field.tag,
+        get isConnected() { return !field.gone; },
         get value() { return field.value; },
         set value(v) { if (!field.stuck) field.value = v; },
       });
@@ -52,7 +53,7 @@ function handleOf(field) {
         if (after.shows && f.type === 'password') f.type = 'text';
       }
     },
-    inputValue: async () => { attached(); return field.value; },
+    inputValue: async () => field.value,
   };
 }
 
@@ -73,4 +74,5 @@ const page = {
 
 script(page, given.values).then(result => console.log(JSON.stringify({
   result, typed, pressed, left: fields.filter(f => !f.gone && f.value).map(f => f.ref),
+  held: fields.filter(f => f.value).map(f => f.ref),
 })));

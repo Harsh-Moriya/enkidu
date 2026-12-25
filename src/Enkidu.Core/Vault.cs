@@ -104,6 +104,8 @@ public sealed class Vault(EnkiduPaths paths)
         yield return (Encoded(password, "-_.!~*'()", spaceAsPlus: false), StringComparison.OrdinalIgnoreCase);
         yield return (JsonSerializer.Serialize(password, Relaxed)[1..^1], StringComparison.Ordinal);
         yield return (JsonSerializer.Serialize(password)[1..^1], StringComparison.Ordinal);
+        // The code that types it holds it as JSON, and a server that records its calls writes that code as JSON again.
+        yield return (JsonSerializer.Serialize(JsonSerializer.Serialize(password)[1..^1], Relaxed)[1..^1], StringComparison.Ordinal);
         yield return (password.Replace("'", "''", StringComparison.Ordinal), StringComparison.Ordinal);
         var json = JsonSerializer.Serialize(password, Relaxed)[1..^1];
         yield return (json.Replace("\\\"", "\"", StringComparison.Ordinal).Replace("'", "\\'", StringComparison.Ordinal), StringComparison.Ordinal);

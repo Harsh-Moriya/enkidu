@@ -58,6 +58,9 @@ public sealed class McpServers(
     // Held while a copy is taken for use or for ending, so that one about to be called is not ended as unused.
     private readonly Lock _use = new();
 
+    // The browsers of all chats write to one folder, where two blankings at once would trip over each other's copies.
+    private readonly Lock _blanking = new();
+
     private Task _ending = Task.CompletedTask;
 
     private ITimer? _sweep;
@@ -514,26 +517,49 @@ public sealed class McpServers(
         }
 
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        try
+        var missed = false;
+        lock (_blanking)
         {
-            foreach (var file in Directory.EnumerateFiles(folder, "*", options).ToList())
+            try
             {
-                if (!TextFiles.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                // Listed first, since rewriting a file changes the folder being listed.
+                foreach (var file in Directory.EnumerateFiles(folder, "*", options).ToList())
                 {
-                    continue;
-                }
-
-                var text = SharedFile.ReadAllText(file);
-                var blanked = secrets.Redact(text);
-                if (blanked != text)
-                {
-                    OwnerOnlyFile.Write(file, blanked);
+                    if (TextFiles.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase))
+                    {
+                        missed |= !Blanked(file);
+                    }
                 }
             }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                missed = true;
+            }
+        }
+
+        if (missed)
+        {
+            report?.Invoke(new ProgramRun("MCP server", server.Name, server.Space, "left files that could not be blanked", TimeSpan.Zero));
+        }
+    }
+
+    // One file that will not be read or written is left, and the others are still blanked.
+    private bool Blanked(string file)
+    {
+        try
+        {
+            var text = SharedFile.ReadAllText(file);
+            var blanked = secrets.Redact(text);
+            if (blanked != text)
+            {
+                OwnerOnlyFile.Write(file, blanked);
+            }
+
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            report?.Invoke(new ProgramRun("MCP server", server.Name, server.Space, "left files that could not be blanked", TimeSpan.Zero));
+            return false;
         }
     }
 

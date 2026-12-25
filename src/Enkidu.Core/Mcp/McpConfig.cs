@@ -16,6 +16,7 @@ namespace Enkidu.Core.Mcp;
 /// <param name="Space">The name of the space whose file it is; null for one that works everywhere.</param>
 /// <param name="Network">Whether the program, confined, may reach the network.</param>
 /// <param name="Folders">The folders the program, confined, may change, as full paths; it starts in the first.</param>
+/// <param name="SignIn">Whether it is a browser for signing in to sites: each chat and task run has a copy of its own.</param>
 public sealed record McpServerDefinition(
     string Name,
     string Description,
@@ -27,7 +28,8 @@ public sealed record McpServerDefinition(
     int TimeoutSeconds,
     string? Space = null,
     bool Network = false,
-    IReadOnlyList<string>? Folders = null)
+    IReadOnlyList<string>? Folders = null,
+    bool SignIn = false)
 {
     public bool IsLocal => Command is not null;
 }
@@ -42,7 +44,7 @@ public sealed record McpScan(IReadOnlyList<McpServerDefinition> Servers, IReadOn
 
 /// <summary>
 /// The MCP servers in <c>mcp.yaml</c> of the home folder and its spaces:
-/// <c>servers:</c>, then a name for each, with either <c>command</c> (and <c>args</c>, <c>env</c>, <c>folders</c>, <c>network</c>)
+/// <c>servers:</c>, then a name for each, with either <c>command</c> (and <c>args</c>, <c>env</c>, <c>folders</c>, <c>network</c>, <c>sign_in</c>)
 /// or <c>url</c> (and <c>headers</c>),
 /// and optionally <c>description</c> and <c>timeout_seconds</c>.
 /// </summary>
@@ -183,7 +185,8 @@ public static partial class McpConfig
                 seconds,
                 space,
                 entry.Network == true,
-                entry.Folders ?? []), null);
+                entry.Folders ?? [],
+                entry.SignIn == true), null);
     }
 
     private static string? LocalProblem(McpEntry entry)
@@ -206,6 +209,12 @@ public static partial class McpConfig
         if (entry.Folders?.Any(folder => folder.Contains('\0') || !Path.IsPathFullyQualified(folder)) == true)
         {
             return "folders must be full paths.";
+        }
+
+        // Playwright otherwise keeps one profile on disk, which holds its sign-ins and which only one copy can use.
+        if (entry.SignIn == true && entry.Args?.Contains("--isolated") != true)
+        {
+            return "A server with sign_in needs --isolated in args, so that each chat has a browser of its own and no sign-in is saved to disk.";
         }
 
         // A secret in an argument would show in the list of running programs.
@@ -235,9 +244,9 @@ public static partial class McpConfig
             return "args and env belong to a server with a command. A server at an address is given headers.";
         }
 
-        if (entry.Folders is not null || entry.Network is not null)
+        if (entry.Folders is not null || entry.Network is not null || entry.SignIn is not null)
         {
-            return "folders and network belong to a server with a command, which they confine. A server at an address is not run here.";
+            return "folders, network and sign_in belong to a server with a command, which they confine. A server at an address is not run here.";
         }
 
         return Values(entry.Headers, "headers", HeaderName());
@@ -305,5 +314,7 @@ public static partial class McpConfig
         public List<string>? Folders { get; set; }
 
         public bool? Network { get; set; }
+
+        public bool? SignIn { get; set; }
     }
 }

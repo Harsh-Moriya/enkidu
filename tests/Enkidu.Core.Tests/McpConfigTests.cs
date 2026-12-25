@@ -115,6 +115,8 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("network on a server at an address", "  broken:\n    url: https://example.com/mcp\n    network: true\n", "belong to a server with a command, which they confine")]
     [InlineData("a limit of zero", "  broken:\n    command: a\n    timeout_seconds: 0\n", "from 1 to 600")]
     [InlineData("a limit that is too long", "  broken:\n    command: a\n    timeout_seconds: 601\n", "from 1 to 600")]
+    [InlineData("sign_in on a server at an address", "  broken:\n    url: https://example.com/mcp\n    sign_in: true\n", "belong to a server with a command")]
+    [InlineData("sign_in with a browser that keeps a profile", "  broken:\n    command: a\n    sign_in: true\n", "needs --isolated in args")]
     public void A_server_that_is_wrong_is_left_out_with_the_reason_and_the_others_are_kept(string _, string entry, string reason)
     {
         Put($"servers:\n  fine:\n    command: ok\n{entry}");
@@ -125,6 +127,20 @@ public sealed class McpConfigTests : IDisposable
         var problem = Assert.Single(scan.Problems);
         Assert.StartsWith("mcp.yaml: ", problem.Source);
         Assert.Contains(reason, problem.Reason);
+    }
+
+    [Fact]
+    public void A_server_marked_for_sign_in_is_read_as_such_and_any_other_is_not()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(
+            _home.Paths.McpFile,
+            "servers:\n  browser:\n    command: a\n    args: [--headless, --isolated]\n    sign_in: true\n  other:\n    command: a\n");
+
+        var scan = McpConfig.Scan(_home.Paths, null);
+
+        Assert.Empty(scan.Problems);
+        Assert.Equal([("browser", true), ("other", false)], scan.Servers.Select(server => (server.Name, server.SignIn)).Order());
     }
 
     [Fact]

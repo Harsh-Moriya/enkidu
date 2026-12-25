@@ -510,6 +510,38 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.ProviderInfo, cancellationToken))!;
     }
 
+    public async Task<VaultList> ListVaultAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Vault, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.VaultList, cancellationToken))!;
+    }
+
+    /// <exception cref="ServiceException">A part of the entry will not do.</exception>
+    public async Task<VaultEntryInfo> SetVaultEntryAsync(string name, SetVaultEntryRequest entry, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PutAsJsonAsync(ApiV1.VaultEntry(name), entry, Json.SetVaultEntryRequest, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.VaultEntryInfo, cancellationToken))!;
+    }
+
+    /// <exception cref="ServiceException">There is no entry of the name.</exception>
+    public async Task RemoveVaultEntryAsync(string name, CancellationToken cancellationToken)
+    {
+        using var response = await _http.DeleteAsync(ApiV1.VaultEntry(name), cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+    }
+
     /// <exception cref="ServiceException">The service would not take the token, or could not reach the bot with it.</exception>
     public Task<TelegramStatus> GetTelegramAsync(CancellationToken cancellationToken) =>
         TelegramAsync(HttpMethod.Get, ApiV1.Telegram, content: null, cancellationToken);

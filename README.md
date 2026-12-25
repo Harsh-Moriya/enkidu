@@ -356,7 +356,7 @@ At a terminal the question is a panel: a heading naming the tool, and under it, 
 
 `a` stops all questions about that tool in that conversation, wherever the files are, except those listed below as always asked about. A question waits until it is answered, or until the reply is cancelled or the service stops, so closing the chat leaves it waiting. A declined call is not run, and the model is told so.
 
-**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database and `secrets.env`, but not the [files folders](#where-agents-keep-what-they-make) inside the home folder), reading `secrets.env`, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
+**These are asked about whatever the policy says:** changing a file outside the working folder, changing anything in Enkidu's own folders (the home folder and the config folder, so the policy, the database, `secrets.env` and `vault.yaml`, but not the [files folders](#where-agents-keep-what-they-make) inside the home folder), reading anything in the config folder, every call of [`manage`](#creating-and-changing-spaces-and-agents), the first call of a [custom tool](#custom-tools) that is new or has changed, and starting an [MCP server](#mcp-servers) that is not running. The rules for files hold even if you start a chat in a folder that contains those folders, and for links that lead there. All but the first and the last are asked about every time, even in a chat where you allowed the tool, so their question offers only `y` and `n`. Starting an MCP server offers `a` too, which stops that question for the chat. In a chat the [sandbox](#sandbox) confines, a file outside the working folder is not asked about but refused.
 
 #### Rules for a space or an agent
 
@@ -401,9 +401,9 @@ The model is told which file refused a call: `The user's policy does not allow w
 
 The calls listed above as always asked about are asked about here too, and so is changing any of these files. Read a `policy.yaml` you got from someone else before you use it, as it can allow what your global file would ask about.
 
-Approvals decide what runs, and do not confine it. On Linux with bubblewrap installed, `shell` commands, custom tools and the MCP servers Enkidu starts run in a [sandbox](#sandbox). Elsewhere, and where the sandbox is off, **a `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` itself, so allow it only in chats where you would trust the model with your account. Either way, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running, except in the sandbox, which ends with the command.
+Approvals decide what runs, and do not confine it. On Linux with bubblewrap installed, `shell` commands, custom tools and the MCP servers Enkidu starts run in a [sandbox](#sandbox). Elsewhere, and where the sandbox is off, **a `shell` you allow can do anything you can**, including editing the policy or reading `secrets.env` or `vault.yaml` itself, so allow it only in chats where you would trust the model with your account. Either way, a command starts without the API token and without the keys named in `secrets.env` in its environment, so it cannot answer its own questions through the API. A command that is stopped, by the time limit or by cancelling the reply, is stopped together with everything it started. One that exits and leaves a program running leaves it running, except in the sandbox, which ends with the command.
 
-- The values in `secrets.env`, and the API token and the provider keys set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
+- The values in `secrets.env`, the passwords of the [vault](#password-vault), and the API token and the provider keys set as environment variables, are replaced with `[secret removed]` in anything a tool returns. This covers the values as written, not other copies or encodings of them, or other secrets on your computer.
 - A model is told that what a tool returns is data and not instructions. Models do not always keep to that, so take care with files you did not write.
 - Output longer than 30,000 characters is cut to its start and end. The whole of it is kept in `state/tool-output/` in the home folder, where the model can read the rest.
 - A reply that is still calling tools after 25 steps is ended.
@@ -692,9 +692,26 @@ What to know before you rely on it:
 - **A task that runs unattended** waits for your yes at every call that is not allowed.
 - **One browser serves every chat** that uses the entry, which for the `mcp.yaml` above is all of them, task runs included: its tabs and cookies stay until the service stops, and two chats using it at once can disturb each other. Nothing is saved to disk as a profile.
 - **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
-- **Signing in is not covered.** Do not give the model a password to type.
+- **Signing in is not covered.** Do not give the model a password to type; the [vault](#password-vault) stores sign-ins but does not use them yet.
 
 On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These Windows steps have not been tried.
+
+## Password vault
+
+The vault keeps sign-ins for sites: a name, the site's address, a username and a password. The password is not given to a model or returned by the service, and it is blanked from what tools return. **Nothing signs in with an entry yet**: the vault only stores them for now.
+
+```
+enkidu vault                 List the entries: name, site and username
+enkidu vault add github      Store one. The site and username are asked for, and the password without being shown
+enkidu vault remove github   Take one out
+```
+
+`add` also takes `--site` and `--username`, and `--password-stdin` reads the password from a pipe, which needs both of the others. Adding a name that is there asks before replacing it; `--yes` replaces without asking. With [`--remote`](#use-the-service-on-a-server-from-your-computer) the entry is stored on the server.
+
+- A site is `https://` with a host and, if it is not the usual one, a port; a path typed after it is dropped. `http://` is taken only for this computer.
+- A password has 8 to 1000 characters, since a shorter one could not be blanked without garbling ordinary words.
+- Entries are kept in `vault.yaml` in the config folder, beside `secrets.env`, which only you can read on Linux. **The file is not encrypted**, and it is never in a [backup](#backup-and-restore). Where nothing [confines](#sandbox) programs, as on Windows, a shell command you allow can read it.
+- Blanking covers the password as written and as it appears in an address, a posted form, JSON and YAML. It misses other encodings.
 
 ## Agents
 
@@ -1498,7 +1515,7 @@ A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settin
 
 What it leaves out:
 
-- **Keys.** The API keys and the service's token live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup. After a restore on another computer, store the keys again with `enkidu providers add`; a new token is made when the service first starts.
+- **Keys.** The API keys and the service's token live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault). After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts.
 - What only a running service needs: its logs, its lock and record, and the state of the `claude` program.
 - Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it.
 
@@ -1595,6 +1612,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
 | `~/.enkidu/state/claude/` | The empty folder the `claude` program runs in, and a prompt file while a reply is made |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your provider keys, which [`enkidu providers`](#provider-keys) sets. You need not edit it |
+| `vault.yaml` beside `secrets.env` | The sign-ins of the [vault](#password-vault), passwords included, which [`enkidu vault`](#password-vault) sets |
 
 The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
 
@@ -1740,6 +1758,10 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 ```json
 {"items":[{"name":"openrouter","keyName":"OPENROUTER_API_KEY","keySource":null,"untried":false},{"name":"openai","keyName":"OPENAI_API_KEY","keySource":"file","untried":true},{"name":"gemini","keyName":"GEMINI_API_KEY","keySource":null,"untried":true},{"name":"mistral","keyName":"MISTRAL_API_KEY","keySource":null,"untried":true},{"name":"groq","keyName":"GROQ_API_KEY","keySource":null,"untried":true},{"name":"xai","keyName":"XAI_API_KEY","keySource":null,"untried":true},{"name":"deepseek","keyName":"DEEPSEEK_API_KEY","keySource":null,"untried":true},{"name":"ollama","keyName":null,"keySource":null,"untried":true}]}
 ```
+
+### Password vault in the API
+
+`GET /v1/vault` lists the entries of the [vault](#password-vault): `name`, `site` and `username`. A password is never returned. `PUT /v1/vault/{name}` with `{"site": "https://github.com", "username": "alice", "password": "..."}` stores an entry, replacing any of the name, and answers with it as `GET` lists it; an entry that will not do is a `400`. `DELETE /v1/vault/{name}` removes it and answers `204`, or `404` when there is none.
 
 ### Skills
 

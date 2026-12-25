@@ -108,8 +108,9 @@ internal static class ProviderCommands
 
     private static Argument<string> Provider(string description) => new("provider") { Description = description };
 
+    /// <summary>Asks a yes or no question, which only a yes answers with true.</summary>
     /// <exception cref="ServiceException">Nobody can be asked.</exception>
-    private static async Task<bool> ConfirmAsync(string question, bool inputRedirected, Func<string?> readLine, TextWriter output)
+    internal static async Task<bool> ConfirmAsync(string question, bool inputRedirected, Func<string?> readLine, TextWriter output)
     {
         if (inputRedirected)
         {

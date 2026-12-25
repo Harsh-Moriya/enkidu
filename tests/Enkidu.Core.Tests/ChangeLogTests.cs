@@ -395,11 +395,4 @@ public sealed class ChangeLogTests : IDisposable
     }
 
     private sealed record Stored(string Kind, Guid? SpaceId, string Summary, ChangeDetail Detail);
-
-    private sealed class SettableTime : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; }
-
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 }

@@ -130,7 +130,10 @@ public sealed class Suggestions(
         }
     }
 
-    /// <summary>The suggestions, the waiting ones oldest first and the others newest first.</summary>
+    /// <summary>
+    /// The suggestions, the waiting ones oldest first and the others newest first: in the order they were made, which their
+    /// dates do not keep when the clock is set back.
+    /// </summary>
     /// <param name="status">One of <see cref="SuggestionStatuses"/>.</param>
     public IReadOnlyList<SuggestionInfo> List(string status, Guid? spaceId)
     {
@@ -139,7 +142,7 @@ public sealed class Suggestions(
             $"""
             SELECT {Columns} FROM {From}
             WHERE s.status = @status AND (@spaceId IS NULL OR s.space_id = @spaceId)
-            ORDER BY s.created_at {(status == SuggestionStatuses.Waiting ? "ASC" : "DESC")}, s.rowid {(status == SuggestionStatuses.Waiting ? "ASC" : "DESC")}
+            ORDER BY s.rowid {(status == SuggestionStatuses.Waiting ? "ASC" : "DESC")}
             """,
             new { status, spaceId });
         return [.. rows.Select(Info)];
@@ -156,7 +159,7 @@ public sealed class Suggestions(
             """
             SELECT subject, status, note FROM suggestions
             WHERE status IN ('waiting', 'rejected') AND (space_id IS NULL OR space_id = @spaceId)
-            ORDER BY created_at DESC, rowid DESC LIMIT @MostRemembered
+            ORDER BY rowid DESC LIMIT @MostRemembered
             """,
             new { spaceId, MostRemembered })
             .Select(row => row.Status == SuggestionStatuses.Waiting

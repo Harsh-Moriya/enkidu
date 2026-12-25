@@ -89,8 +89,8 @@ The file contains other people's software. After publishing, `dotnet run build/T
 To make a release, set `<Version>` in `Directory.Build.props`, commit and push that, then push a tag of the same number:
 
 ```
-git tag v0.2.0
-git push origin v0.2.0
+git tag v0.3.0
+git push origin v0.3.0
 ```
 
 [A workflow](.github/workflows/release.yml) builds the file for each platform with the newest .NET 10 patch, runs the tests against it on a machine of that kind, and makes a draft release with the three programs, their checksums, the licences and the scripts. Nobody sees the draft until you publish it on GitHub. A tag that differs from the version is refused. Started by hand from the Actions page, the workflow does the same without making a release.
@@ -716,7 +716,7 @@ Add `sign_in: true` to the browser's entry, keeping `--isolated` and `--output-d
 
 ### Signing in
 
-With a browser for each chat and a sign-in in the [password vault](#password-vault), the model can sign in for you. It opens the sign-in page, reads it with `browser_snapshot` and calls `sign_in` with the entry's name and the refs of the fields. **It is never given the password.** This has been tested with the real browser server on test pages, and not yet on a public site.
+With a browser for each chat and a sign-in in the [password vault](#password-vault), the model can sign in for you. It opens the sign-in page, reads it with `browser_snapshot` and calls `sign_in` with the entry's name and the refs of the fields. **It is never given the password.** This has been tried with the real browser server on test pages and on a public practice login page, and not yet on an everyday site.
 
 - **What you are asked.** `sign_in` is asked about with the site, the username and the entry. `sign_in: allow` under `tools:` in a policy covers every entry, so a scheduled task can then sign in unattended.
 - **What is checked**, after your yes and before anything is typed: the page's address has exactly the entry's scheme, host and port; both fields are on the page itself, not in an embedded frame; and the password goes only into a password field. Enkidu asks the browser these things from outside the page, so a page cannot answer for itself. It then types and presses Enter in the same step. A sign-in over two pages takes two calls.

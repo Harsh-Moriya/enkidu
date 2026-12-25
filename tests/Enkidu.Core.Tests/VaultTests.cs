@@ -116,6 +116,15 @@ public sealed class VaultTests : IDisposable
     }
 
     [Fact]
+    public void A_password_that_begins_another_leaves_none_of_the_longer_one_showing()
+    {
+        Vault.Set("a-short", "https://example.com", "alice", "summer-2026");
+        Vault.Set("b-long", "https://example.org", "alice", "summer-2026-extra");
+
+        Assert.Equal("[secret removed] [secret removed]", Secrets.Redact("summer-2026-extra summer-2026"));
+    }
+
+    [Fact]
     public void Without_a_vault_file_and_with_an_empty_one_there_are_no_entries()
     {
         var missing = Vault.Entries();

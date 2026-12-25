@@ -97,7 +97,9 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
             }
         }
 
-        foreach (var (form, comparison) in new Vault(paths).Entries().SelectMany(entry => Vault.Forms(entry.Password)))
+        // The longest first, so that a password that begins another does not leave the rest of that one showing.
+        var forms = new Vault(paths).Entries().SelectMany(entry => Vault.Forms(entry.Password)).OrderByDescending(form => form.Text.Length);
+        foreach (var (form, comparison) in forms)
         {
             text = text.Replace(form, "[secret removed]", comparison);
         }

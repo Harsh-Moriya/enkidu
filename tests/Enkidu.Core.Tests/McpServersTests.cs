@@ -528,6 +528,32 @@ public sealed class McpServersTests : IAsyncLifetime
         await _servers.StartAsync(browser, null, Cancellation, Chat);
         await Assert.ThrowsAsync<ToolException>(() => _servers.CallAsync(browser, null, "crash", Args(new { }), Cancellation, Chat));
         Assert.False(_servers.IsAllowed(browser, null));
+
+        var flag = Path.Combine(_home.Paths.Home, "broken");
+        var fragile = Define(Both.Replace("[--isolated]", $"[--isolated, --fail-when, '{flag}']"), "browser");
+        await _servers.StartAsync(fragile, null, Cancellation, Chat);
+        await _servers.EndChatAsync(Chat);
+        Assert.True(_servers.IsAllowed(fragile, null));
+        File.WriteAllText(flag, "");
+        await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(fragile, null, Cancellation, Chat));
+        Assert.False(_servers.IsAllowed(fragile, null));
+    }
+
+    [Fact]
+    public async Task On_Linux_a_yes_to_a_confined_browser_does_not_start_one_that_is_not_confined()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Programs are confined on Linux only.");
+        var sandbox = Sandbox.Detect(
+            new SandboxSettings(ReadOnly: [Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)]),
+            [_home.Paths.Home, _home.Paths.ConfigDirectory]);
+        Assert.True(sandbox.Unavailable is null, sandbox.Unavailable);
+        await using var servers = new McpServers(new Secrets(_home.Paths, _ => null), sandbox);
+        var browser = Define(Both, "browser");
+
+        await servers.StartAsync(browser, SandboxMode.Required, Cancellation, Chat);
+
+        Assert.True(servers.IsAllowed(browser, SandboxMode.Required));
+        Assert.False(servers.IsAllowed(browser, SandboxMode.Off));
     }
 
     [Fact]

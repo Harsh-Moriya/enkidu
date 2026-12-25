@@ -34,7 +34,7 @@ public static class McpTool
                 (arguments, _) => new ToolIntent(
                     $"Call {protocol.Name} of the MCP server {server.Name}{(server.Space is null ? "" : $" (space: {server.Space})")} with:\n{CustomTool.Shown(arguments)}"),
                 (arguments, context, cancellationToken) =>
-                    servers.CallAsync(server, context.Sandbox?.Mode, protocol.Name, arguments, cancellationToken));
+                    servers.CallAsync(server, context.Sandbox?.Mode, protocol.Name, arguments, cancellationToken, context.ConversationId));
         }
 
         return [.. made.Values];

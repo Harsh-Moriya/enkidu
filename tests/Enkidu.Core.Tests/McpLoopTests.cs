@@ -161,6 +161,34 @@ public sealed class McpLoopTests : IAsyncLifetime
         Assert.DoesNotContain("# MCP servers", SystemPrompt.Build(_store.Paths, TimeProvider.System, null, servers: []));
     }
 
+    [Fact]
+    public async Task A_browser_for_signing_in_is_asked_about_once_and_each_chat_has_one_of_its_own()
+    {
+        File.WriteAllText(
+            _store.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated]\n    sign_in: true\n");
+        ModelOutput[][] browses =
+        [
+            [Calls("1", "use_server", """{"name":"browser"}"""), new ReplyEnd("tool_calls", null)],
+            [Calls("2", "browser__process_id", "{}"), new ReplyEnd("tool_calls", null)],
+            Says("Done."),
+        ];
+        var first = _store.Conversations.Create(spaceId: null, workingDirectory: _store.Paths.Home).Id;
+        var turn = Start(new ListedModel(browses), first);
+        var asked = TemporaryStore.Data<ApprovalRequestedData>((await _store.UntilAsync(first, e => e.Type == EventTypes.ApprovalRequested))[^1]);
+        _store.Approvals.Answer(first, asked.ApprovalId, ApprovalAnswers.Yes);
+        var events = await _store.UntilEndOfAsync(first, turn);
+        await _runner!.StopAsync();
+
+        var second = _store.Conversations.Create(spaceId: null, workingDirectory: _store.Paths.Home).Id;
+        var later = await AnswerAsync(new ListedModel(browses), second);
+
+        Assert.Contains("one for each chat and task run, until it has gone 30 minutes without a call", asked.Summary);
+        Assert.DoesNotContain(later, e => e.Type == EventTypes.ApprovalRequested);
+        var processes = new[] { events, later }.Select(
+            entries => TemporaryStore.Data<ToolCompletedData>(entries.Last(e => e.Type == EventTypes.ToolCompleted)).Content);
+        Assert.Equal(2, processes.Distinct().Count());
+    }
+
     private Guid Start(ListedModel model, Guid id)
     {
         Tool[] tools = [ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _store.Paths.ConfigDirectory, _store.Paths.SkillsDirectoryOf)];

@@ -51,7 +51,7 @@ public static class UseServerTool
         var asked = new HashSet<string>(StringComparer.Ordinal);
         return new Tool(
             definition,
-            (arguments, context) => Examine(Find(visible, arguments), servers, asked, context.Sandbox?.Mode),
+            (arguments, context) => Examine(Find(visible, arguments), servers, asked, context),
             (arguments, context, cancellationToken) => RunAsync(Find(visible, arguments), servers, asked, context, cancellationToken));
     }
 
@@ -62,20 +62,27 @@ public static class UseServerTool
             ?? throw new ToolException($"There is no MCP server named {name}. The servers are {string.Join(", ", visible.Select(server => server.Name))}.");
     }
 
-    private static ToolIntent Examine(McpServerDefinition server, McpServers servers, HashSet<string> asked, SandboxMode? mode)
+    private static ToolIntent Examine(McpServerDefinition server, McpServers servers, HashSet<string> asked, ToolContext context)
     {
+        var mode = context.Sandbox?.Mode;
         var where = server.Space is null ? "" : $" (space: {server.Space})";
-        if (servers.IsRunning(server, mode))
+        var running = servers.IsRunning(server, mode, context.ConversationId);
+        if (running || servers.IsAllowed(server, mode))
         {
             asked.Remove(server.Name);
-            return new ToolIntent($"Load the tools of the MCP server {server.Name}{where}");
+            return new ToolIntent(
+                running ? $"Load the tools of the MCP server {server.Name}{where}" : $"Start the MCP server {server.Name}{where} for this chat");
         }
 
         asked.Add(server.Name);
 
-        // Starting a program, or sending a key to an address, is asked about once for as long as the server runs.
+        // Starting a program, or sending a key to an address, is asked about once for as long as the server runs, and a browser
+        // for signing in, which comes and goes with the chats, once while Enkidu runs.
+        var lasts = server.SignIn
+            ? ". There is one for each chat and task run, until it has gone 30 minutes without a call or its run is over, and this is asked once while Enkidu runs"
+            : ", as long as Enkidu does";
         var text = server.IsLocal
-            ? new StringBuilder($"Start the MCP server {server.Name}{where}? {Rights(server, servers, mode)}, as long as Enkidu does.\n")
+            ? new StringBuilder($"Start the MCP server {server.Name}{where}? {Rights(server, servers, mode)}{lasts}.\n")
                 .Append($"  command: {string.Join(' ', [server.Command!, .. server.Arguments])}\n")
                 .Append(server.Environment.Count == 0 ? "" : $"  given these variables: {string.Join(", ", server.Environment.Keys)}\n")
             : new StringBuilder($"Connect to the MCP server {server.Name}{where}?\n")
@@ -88,13 +95,13 @@ public static class UseServerTool
         McpServerDefinition server, McpServers servers, HashSet<string> asked, ToolContext context, CancellationToken cancellationToken)
     {
         var mode = context.Sandbox?.Mode;
-        if (!asked.Contains(server.Name) && !servers.IsRunning(server, mode))
+        if (!asked.Contains(server.Name) && !servers.IsRunning(server, mode, context.ConversationId) && !servers.IsAllowed(server, mode))
         {
             throw new ToolException(
                 $"The MCP server {server.Name} stopped while the user was being asked. Call {Name} with {server.Name} again to start it.");
         }
 
-        var described = await servers.StartAsync(server, mode, cancellationToken);
+        var described = await servers.StartAsync(server, mode, cancellationToken, context.ConversationId);
         var tools = McpTool.Create(server, described, servers);
         context.AddTools?.Invoke(tools);
         return Describe(server, tools);

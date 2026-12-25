@@ -20,29 +20,75 @@ public enum McpState
     Failed,
 }
 
-/// <summary>The MCP servers that are running: each is started when first needed and kept until the service stops or its entry changes.</summary>
+/// <summary>
+/// The MCP servers that are running: each is started when first needed and kept until the service stops or its entry changes.
+/// A browser for signing in runs once for each chat and task run, and is ended as well when it is not used or its run is over.
+/// </summary>
 /// <param name="secrets">Whose values the entries name, and whose names a started program is not given.</param>
 /// <param name="sandbox">Confines a started program where the turn's mode says so.</param>
-/// <param name="report">Told of each start and each call, for the service log.</param>
-public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null) : IAsyncDisposable
+/// <param name="report">Told of each start, call and early end, for the service log.</param>
+/// <param name="chatOf">Gives the chat that handed on a conversation's work, whose browser it uses; null takes each conversation as a chat of its own.</param>
+/// <param name="time">The clock that a browser's being unused is measured by.</param>
+public sealed class McpServers(
+    Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null, Func<Guid, Guid>? chatOf = null, TimeProvider? time = null) : IAsyncDisposable
 {
     private const int ConnectSeconds = 60;
 
     private const int StandardErrorLines = 20;
 
-    private readonly ConcurrentDictionary<(string? Space, string Name), Running> _running = new();
+    // How long a chat's browser, with whatever it is signed in to, is kept without a call.
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(30);
+
+    private static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(1);
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
+    private readonly ConcurrentDictionary<Copy, Running> _running = new();
 
     private readonly ConcurrentDictionary<(string? Space, string Name), SemaphoreSlim> _gates = new();
 
     private readonly ConcurrentDictionary<(string? Space, string Name), string> _failed = new();
+
+    // The browsers the user has said yes to, as their entries and confinement were, so that another chat starts one unasked.
+    private readonly ConcurrentDictionary<(string? Space, string Name, string Print, bool Confined), bool> _allowed = new();
+
+    // Held while a copy is taken for use or for ending, so that one about to be called is not ended as unused.
+    private readonly Lock _use = new();
+
+    private Task _ending = Task.CompletedTask;
+
+    private ITimer? _sweep;
 
     /// <summary>
     /// Says whether the server is running as its entry and the turn's mode say now, so that using it starts nothing. A
     /// server started confined by one chat is not running for a chat that would run it as it is, nor the other way round.
     /// </summary>
     /// <exception cref="ToolException">The mode requires a sandbox there is not.</exception>
-    public bool IsRunning(McpServerDefinition server, SandboxMode? mode) =>
-        _running.TryGetValue(Key(server), out var running) && IsCurrent(running, server, Confines(server, mode));
+    public bool IsRunning(McpServerDefinition server, SandboxMode? mode, Guid? conversationId = null) =>
+        _running.TryGetValue(CopyOf(server, conversationId), out var running) && IsCurrent(running, server, Confines(server, mode));
+
+    /// <summary>
+    /// Says whether the user has already said yes to starting this server as it is now, which holds for a browser for signing
+    /// in while the service runs: a task that uses one is not held at every run for the same question.
+    /// </summary>
+    /// <exception cref="ToolException">The mode requires a sandbox there is not.</exception>
+    public bool IsAllowed(McpServerDefinition server, SandboxMode? mode)
+    {
+        var confined = Confines(server, mode);
+        if (!server.SignIn)
+        {
+            return false;
+        }
+
+        try
+        {
+            return _allowed.ContainsKey((server.Space, server.Name, Print(server, out _, out _), confined));
+        }
+        catch (ToolException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Says whether the server would be started confined under the mode.</summary>
     /// <exception cref="ToolException">The mode requires a sandbox there is not.</exception>
@@ -50,30 +96,36 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
 
     public (McpState State, string? Error, int? Tools) StateOf(McpServerDefinition server)
     {
-        if (_running.TryGetValue(Key(server), out var running) && IsCurrent(running, server))
+        var running = _running
+            .Where(pair => pair.Key.Space == server.Space && pair.Key.Name == server.Name)
+            .Select(pair => pair.Value)
+            .FirstOrDefault(copy => IsCurrent(copy, server));
+        if (running is not null)
         {
             return (McpState.Running, null, running.Tools.Count);
         }
 
-        return _failed.TryGetValue(Key(server), out var error) ? (McpState.Failed, error, null) : (McpState.NotStarted, null, null);
+        return _failed.TryGetValue(Named(server), out var error) ? (McpState.Failed, error, null) : (McpState.NotStarted, null, null);
     }
 
     /// <summary>Starts the server unless it is running, and says what tools it has.</summary>
     /// <exception cref="ToolException">It could not be started, or did not answer in time.</exception>
     public async Task<IReadOnlyList<ModelContextProtocol.Protocol.Tool>> StartAsync(
-        McpServerDefinition server, SandboxMode? mode, CancellationToken cancellationToken)
+        McpServerDefinition server, SandboxMode? mode, CancellationToken cancellationToken, Guid? conversationId = null)
     {
         var confined = Confines(server, mode);
-        var key = Key(server);
-        var gate = _gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        var key = CopyOf(server, conversationId);
+        var gate = _gates.GetOrAdd(Named(server), _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken);
         try
         {
-            if (_running.TryGetValue(key, out var running))
+            if (Take(key) is { } running)
             {
                 if (IsCurrent(running, server, confined))
                 {
-                    return await ListAsync(server, running, cancellationToken);
+                    var listed = await ListAsync(server, key, running, cancellationToken);
+                    Allow(server, running);
+                    return listed;
                 }
 
                 // Its entry or confinement changed, or it stopped: the program is ended and started as they now say.
@@ -94,8 +146,10 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
             }
 
             Report("MCP server", server, $"started with {started.Tools.Count} tools", clock);
+            started.StartedAt = started.UsedAt = _time.GetTimestamp();
             _running[key] = started;
-            _failed.TryRemove(key, out _);
+            _failed.TryRemove(Named(server), out _);
+            Allow(server, started);
             return started.Tools;
         }
         finally
@@ -107,9 +161,11 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
     /// <summary>Calls a tool of a running server.</summary>
     /// <exception cref="ToolException">The server is not running, or the call failed.</exception>
     public async Task<ToolOutput> CallAsync(
-        McpServerDefinition server, SandboxMode? mode, string tool, JsonElement arguments, CancellationToken cancellationToken)
+        McpServerDefinition server, SandboxMode? mode, string tool, JsonElement arguments, CancellationToken cancellationToken,
+        Guid? conversationId = null)
     {
-        if (!_running.TryGetValue(Key(server), out var running) || !IsCurrent(running, server, Confines(server, mode)))
+        var key = CopyOf(server, conversationId);
+        if (Take(key) is not { } running || !IsCurrent(running, server, Confines(server, mode)))
         {
             throw new ToolException(
                 $"The MCP server {server.Name} is not running. Call {UseServerTool.Name} with {server.Name} to start it.");
@@ -149,24 +205,106 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
             outcome = "stopped";
             throw await DropAsync(
                 server,
+                key,
                 running,
                 $"The MCP server {server.Name} stopped: {exception.Message}. Call {UseServerTool.Name} with {server.Name} to start it again.");
         }
         finally
         {
+            running.UsedAt = _time.GetTimestamp();
             Report("MCP tool", server, outcome, clock, tool);
+        }
+    }
+
+    /// <summary>Ends the browsers of a chat, as when the task run it belongs to is over.</summary>
+    public Task EndChatAsync(Guid chat) => EndEarlyAsync((copy, _) => copy.Chat == chat, "ended with its task run");
+
+    /// <summary>Ends every browser that has gone unused for too long.</summary>
+    internal Task EndIdleAsync() => EndEarlyAsync(
+        (_, running) => running.SignIn && _time.GetElapsedTime(running.UsedAt) >= IdleLimit,
+        $"ended after {IdleLimit.TotalMinutes:0} minutes unused");
+
+    private Task EndEarlyAsync(Func<Copy, Running, bool> which, string outcome)
+    {
+        lock (_use)
+        {
+            var removed = _running.Where(pair => which(pair.Key, pair.Value)).Where(_running.TryRemove).ToList();
+            foreach (var (copy, running) in removed)
+            {
+                report?.Invoke(new ProgramRun("MCP server", copy.Name, copy.Space, outcome, _time.GetElapsedTime(running.StartedAt)));
+            }
+
+            // Ended away from the lock, and kept so that a stopping service waits for it.
+            var ended = Task.Run(() => Task.WhenAll(removed.Select(pair => EndAsync(pair.Value))));
+            _ending = Task.WhenAll(_ending, ended);
+            return ended;
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        var all = _running.Values.ToArray();
-        _running.Clear();
-        await Task.WhenAll(all.Select(EndAsync));
+        Running[] all;
+        Task ending;
+        lock (_use)
+        {
+            _sweep?.Dispose();
+            all = [.. _running.Values];
+            _running.Clear();
+            ending = _ending;
+        }
+
+        await Task.WhenAll(all.Select(EndAsync).Append(ending));
+    }
+
+    private static (string? Space, string Name) Named(McpServerDefinition server) => (server.Space, server.Name);
+
+    // A browser for signing in has a copy for each chat; every other server has the one.
+    private Copy CopyOf(McpServerDefinition server, Guid? conversationId) => new(
+        server.Space,
+        server.Name,
+        server.SignIn && conversationId is { } conversation ? chatOf?.Invoke(conversation) ?? conversation : null);
+
+    // Taking a copy to use it counts as use in the same step, so that the two cannot come apart.
+    private Running? Take(Copy copy)
+    {
+        lock (_use)
+        {
+            if (!_running.TryGetValue(copy, out var running))
+            {
+                return null;
+            }
+
+            running.UsedAt = _time.GetTimestamp();
+            return running;
+        }
+    }
+
+    // Remembers the user's yes to a browser for signing in, and sees to it that those unused are ended.
+    private void Allow(McpServerDefinition server, Running running)
+    {
+        if (!server.SignIn)
+        {
+            return;
+        }
+
+        _allowed[(server.Space, server.Name, running.Print, running.Confined)] = true;
+        lock (_use)
+        {
+            _sweep ??= _time.CreateTimer(_ => _ = EndIdleAsync(), null, SweepEvery, SweepEvery);
+        }
+    }
+
+    // One that failed is asked about again, as any server is.
+    private void Forget(McpServerDefinition server)
+    {
+        foreach (var allowed in _allowed.Keys.Where(key => key.Space == server.Space && key.Name == server.Name))
+        {
+            _allowed.TryRemove(allowed, out _);
+        }
     }
 
     private async Task<IReadOnlyList<ModelContextProtocol.Protocol.Tool>> ListAsync(
-        McpServerDefinition server, Running running, CancellationToken cancellationToken)
+        McpServerDefinition server, Copy copy, Running running, CancellationToken cancellationToken)
     {
         try
         {
@@ -175,7 +313,7 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
             var tools = await running.Client.ListToolsAsync(cancellationToken: limit.Token);
             IReadOnlyList<ModelContextProtocol.Protocol.Tool> listed = [.. tools.Select(tool => tool.ProtocolTool)];
             // The listing says how many it has now.
-            _running.TryUpdate(Key(server), running with { Tools = listed }, running);
+            running.Tools = listed;
             return listed;
         }
         catch (Exception exception) when (exception is OperationCanceledException or McpException || IsGone(exception))
@@ -185,16 +323,17 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
                 throw;
             }
 
-            throw await DropAsync(server, running, $"The MCP server {server.Name} stopped answering: {exception.Message}");
+            throw await DropAsync(server, copy, running, $"The MCP server {server.Name} stopped answering: {exception.Message}");
         }
     }
 
     // What stopped answering is not kept, so that the next use asks the user before it is started again.
-    private async Task<ToolException> DropAsync(McpServerDefinition server, Running running, string message)
+    private async Task<ToolException> DropAsync(McpServerDefinition server, Copy copy, Running running, string message)
     {
         message = secrets.Redact(message);
-        _running.TryRemove(new KeyValuePair<(string?, string), Running>(Key(server), running));
-        _failed[Key(server)] = message;
+        _running.TryRemove(new KeyValuePair<Copy, Running>(copy, running));
+        _failed[Named(server)] = message;
+        Forget(server);
         await EndAsync(running);
         return new ToolException(message);
     }
@@ -250,7 +389,7 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
                 new McpClientOptions { ClientInfo = new Implementation { Name = "enkidu", Version = ProductVersion.Current } },
                 cancellationToken: limit.Token));
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
-            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null);
+            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null, server.SignIn);
         }
         catch (Exception exception)
         {
@@ -267,7 +406,8 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
 
             if (exception is ToolException missing)
             {
-                _failed[Key(server)] = missing.Message;
+                _failed[Named(server)] = missing.Message;
+                Forget(server);
                 throw;
             }
 
@@ -281,7 +421,8 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
                 ? $"did not answer within {Processes.Seconds(ConnectSeconds)}"
                 : exception.InnerException?.Message is { Length: > 0 } inner ? $"{exception.Message} ({inner})" : exception.Message;
             var message = secrets.Redact($"The MCP server {server.Name} could not be started: {reason}.{tail}");
-            _failed[Key(server)] = message;
+            _failed[Named(server)] = message;
+            Forget(server);
             throw new ToolException(message);
         }
     }
@@ -354,7 +495,24 @@ public sealed class McpServers(Secrets secrets, Sandbox sandbox, Action<ProgramR
         }
     }
 
-    private static (string?, string) Key(McpServerDefinition server) => (server.Space, server.Name);
+    /// <param name="Chat">The chat whose own browser this is; null for a server that everyone uses.</param>
+    private sealed record Copy(string? Space, string Name, Guid? Chat);
 
-    private sealed record Running(McpClient Client, string Print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> Tools, bool Confined);
+    private sealed class Running(
+        McpClient client, string print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> tools, bool confined, bool signIn)
+    {
+        public McpClient Client => client;
+
+        public string Print => print;
+
+        public bool Confined => confined;
+
+        public bool SignIn => signIn;
+
+        public IReadOnlyList<ModelContextProtocol.Protocol.Tool> Tools { get; set; } = tools;
+
+        public long StartedAt { get; set; }
+
+        public long UsedAt { get; set; }
+    }
 }

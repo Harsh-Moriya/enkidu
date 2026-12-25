@@ -181,11 +181,15 @@ public sealed class ClaudeCodeModelTests : IDisposable
     }
 
     [Fact]
-    public async Task The_system_prompt_is_sent_as_it_is_when_there_are_no_tools()
+    public async Task The_system_prompt_is_followed_only_by_what_to_make_of_the_programs_own_note()
     {
         await ReplyAsync(Model(), Request("reply"));
 
-        Assert.Equal("reply", Record()["prompt"]!.GetValue<string>());
+        var prompt = Record()["prompt"]!.GetValue<string>();
+        Assert.StartsWith("reply\n\n", prompt);
+        // The program names its own empty folder and its own shell, which are not where the tools run.
+        Assert.Contains("# Environment", prompt);
+        Assert.Contains("working folder and shell", prompt);
     }
 
     [Fact]

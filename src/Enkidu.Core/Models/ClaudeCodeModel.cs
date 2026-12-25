@@ -31,6 +31,10 @@ public sealed class ClaudeCodeModel(
     // Added by the program after a tool result that ends the conversation, or a message that follows one.
     private const string GoOn = "[Go on from what is above.]";
 
+    // The program adds a note of its own folder and shell after the messages, and no setting of its takes it out.
+    private const string AboutItsNote = "\n\nA note headed \"# Environment\" may be added to the messages. The working folder and shell it "
+        + "names are those of the program that carries your replies, not of your tools. For those, go by these instructions.";
+
     // Generous, because a model may think for minutes before its first word.
     private readonly TimeSpan _silenceLimit = silenceLimit ?? TimeSpan.FromMinutes(5);
 
@@ -43,7 +47,7 @@ public sealed class ClaudeCodeModel(
         OwnerOnlyDirectory.Create(work);
         var promptFile = Path.Combine(stateFolder, $"prompt-{Guid.NewGuid():N}.txt");
         // The prompt may quote the user's notes, so only the owner may read the file.
-        await File.WriteAllTextAsync(promptFile, request.SystemPrompt ?? "", new UTF8Encoding(false), cancellationToken);
+        await File.WriteAllTextAsync(promptFile, request.SystemPrompt + AboutItsNote, new UTF8Encoding(false), cancellationToken);
         // The tools are offered under a token that only this reply knows, and the program is told where to ask for them.
         using var offered = request.Tools.Count > 0 ? schemas.Offer(request.Tools) : null;
         var toolsFile = offered is null ? null : Path.Combine(stateFolder, $"tools-{Guid.NewGuid():N}.json");

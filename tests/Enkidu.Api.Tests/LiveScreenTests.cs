@@ -333,6 +333,19 @@ public sealed class LiveScreenTests : IAsyncLifetime
         Assert.NotEqual(before, _terminal.Rows[0]);
     }
 
+    // A clock is set back now and then, under WSL by a second or two every half minute.
+    [Fact]
+    public void A_clock_set_back_while_something_goes_on_does_not_disturb_the_spinner_or_its_time()
+    {
+        _screen.SetActivity("Thinking");
+        _time.Advance(TimeSpan.FromSeconds(1.5));
+        _time.SetBack(TimeSpan.FromSeconds(2.3));
+
+        Show();
+
+        Assert.Matches(@"^ . Thinking… \(1s · Esc to stop\)$", _terminal.Rows[0]);
+    }
+
     [Fact]
     public void The_end_of_a_reply_being_written_shows_above_the_box_and_goes_when_it_is_finished()
     {
@@ -396,10 +409,22 @@ public sealed class LiveScreenTests : IAsyncLifetime
     private sealed class ManualTime : TimeProvider
     {
         private DateTimeOffset _now = new(2026, 12, 19, 8, 0, 0, TimeSpan.Zero);
+        private long _passed;
 
         public override DateTimeOffset GetUtcNow() => _now;
 
-        public void Advance(TimeSpan by) => _now += by;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _passed;
+
+        public void Advance(TimeSpan by)
+        {
+            _now += by;
+            _passed += by.Ticks;
+        }
+
+        // The wall clock only: the time that has passed never goes back.
+        public void SetBack(TimeSpan by) => _now -= by;
     }
 
     private static readonly Suggestion[] Commands =

@@ -133,6 +133,17 @@ public sealed class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_service_on_Windows_leaves_room_in_the_thread_pool_for_the_programs_it_runs()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows holds a thread to read what a program writes.");
+
+        await using var service = await StartAsync();
+
+        ThreadPool.GetMinThreads(out var workers, out _);
+        Assert.True(workers >= ThreadFloor.Windows, $"The floor is {workers} threads.");
+    }
+
+    [Fact]
     public async Task A_token_from_the_environment_is_the_one_required()
     {
         await using var service = await EnkiduService.StartAsync(

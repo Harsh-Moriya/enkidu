@@ -217,6 +217,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 usage);
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
             toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
+            // Made for each turn, but an agent can be given it by name, and no custom tool can take the name.
+            toolNames.Add(SignInTool.Name);
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, TimeProvider.System);
             var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, TimeProvider.System);
@@ -243,6 +245,11 @@ public sealed class EnkiduService : IAsyncDisposable
                     if (UseServerTool.Create(UseServerTool.Visible(paths, scope), mcp) is { } useServer)
                     {
                         own.Add(useServer);
+                    }
+
+                    if (SignInTool.Create(new Vault(paths), UseServerTool.Visible(paths, scope), mcp) is { } signIn)
+                    {
+                        own.Add(signIn);
                     }
 
                     return own;

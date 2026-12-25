@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tests;
 
@@ -131,6 +132,54 @@ public sealed class McpApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_signs_in_with_a_stored_sign_in_and_nothing_the_service_keeps_holds_the_password()
+    {
+        const string Password = "Trial-Secret-Q7x9";
+        // Where the stand-in browser keeps the code it was sent, which holds the password as the real server's memory does.
+        var output = Path.Combine(_host.Paths.ConfigDirectory, "browser-output");
+        Directory.CreateDirectory(output);
+        WriteBrowser(output);
+        new Vault(_host.Paths).Set("site", "https://example.com", "alice", Password);
+        var model = new ListedModel(
+            Loads, Call("sign_in", """{"entry":"site","username_ref":"e4","password_ref":"e6"}"""),
+            Call("spawn", """{"task":"Look at the page."}"""), ListedModel.Says("Looked."), ListedModel.Says("Done."));
+        await _host.StartAsync(model);
+        var chat = await _host.CreateConversationAsync();
+
+        var asked = await YesUntilEndOfAsync(chat, "sign in");
+
+        Assert.Equal(
+            "Sign in to https://example.com as alice with the stored sign-in site, in the browser of the MCP server browser",
+            Assert.Single(asked, question => question.Tool == "sign_in").Summary);
+        var events = await EventsAsync(chat);
+        var result = events.Where(entry => entry.Type == EventTypes.ToolCompleted).Select(ApiTestHost.Data<ToolCompletedData>)
+            .Single(completed => completed.Name == "sign_in");
+        Assert.Equal((false, true), (result.Failed, result.Content.StartsWith("Typed the stored sign-in site", StringComparison.Ordinal)));
+        Assert.Contains(Password, File.ReadAllText(Path.Combine(output, "code.js")));
+        var requests = model.Requests.ToArray();
+        Assert.Contains("sign_in", requests[0].Tools.Select(tool => tool.Name));
+        // The fourth is the sub-agent's, which is not given it.
+        Assert.DoesNotContain("sign_in", requests[3].Tools.Select(tool => tool.Name));
+        Assert.DoesNotContain(Password, System.Text.Json.JsonSerializer.Serialize(requests));
+        await _host.StopAsync();
+        var kept = Directory.EnumerateFiles(_host.Paths.Home, "*", SearchOption.AllDirectories).ToList();
+        Assert.Contains(kept, file => file == _host.Paths.DatabaseFile);
+        Assert.Contains(kept, file => file.StartsWith(_host.Paths.LogDirectory, StringComparison.Ordinal));
+        Assert.All(kept, file => Assert.Equal(-1, File.ReadAllBytes(file).AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(Password))));
+    }
+
+    [Fact]
+    public async Task An_agent_can_be_given_sign_in_by_name()
+    {
+        File.WriteAllText(_host.Paths.McpFile, "servers:\n  files:\n    command: a\n");
+
+        var made = await _host.Client.PostAsJsonAsync(
+            ApiV1.Agents, new DefinitionChange("signer", "Signs in.", Tools: ["files__*", "sign_in"]), Cancellation);
+
+        Assert.Equal(HttpStatusCode.Created, made.StatusCode);
+    }
+
+    [Fact]
     public async Task A_sub_agent_uses_the_browser_of_the_chat_that_started_it()
     {
         WriteBrowser();
@@ -153,11 +202,12 @@ public sealed class McpApiTests : IAsyncLifetime
     private static ModelOutput[] Call(string tool, string arguments) =>
         [ListedModel.Calls(Guid.NewGuid().ToString("N"), tool, arguments), new ReplyEnd("tool_calls", null)];
 
-    private void WriteBrowser()
+    private void WriteBrowser(string? output = null)
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(
-            _host.Paths.McpFile, $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{_host.Paths.Home}', --browser-tools]\n    sign_in: true\n");
+            _host.Paths.McpFile,
+            $"servers:\n  browser:\n    command: '{StubMcp.Program}'\n    args: [--isolated, --output-dir, '{output ?? _host.Paths.Home}', --browser-tools]\n    sign_in: true\n");
     }
 
     private async Task<IReadOnlyList<PendingApproval>> PendingAsync() =>

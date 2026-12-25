@@ -25,6 +25,14 @@ public static class ApiV1
 
     public static string ProviderKey(string name) => $"{Providers}/{Uri.EscapeDataString(name)}/key";
 
+    /// <summary>GET lists the sign-ins of the vault. The passwords are never returned.</summary>
+    public const string Vault = "/v1/vault";
+
+    /// <summary>PUT stores an entry from a <see cref="SetVaultEntryRequest"/>, replacing any of the name. DELETE removes it.</summary>
+    public const string VaultEntryRoute = Vault + "/{name}";
+
+    public static string VaultEntry(string name) => $"{Vault}/{Uri.EscapeDataString(name)}";
+
     /// <summary>
     /// GET says whether the Telegram bot has a token and a paired chat. DELETE takes the token out of <c>secrets.env</c> and forgets the
     /// pairing. The token is never returned.

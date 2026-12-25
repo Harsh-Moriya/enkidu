@@ -75,11 +75,15 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
     }
 
     [Fact]
-    public void Files_a_service_that_died_left_for_its_jobs_are_removed_and_nothing_else()
+    public void Files_a_service_that_died_left_for_jobs_and_replies_are_removed_and_nothing_else()
     {
         var state = Path.Combine(_store.Paths.StateDirectory, "claude");
         Directory.CreateDirectory(state);
         File.WriteAllText(Path.Combine(state, "job-0123.json"), "{}");
+        // A reply's files hold the system prompt and the conversation.
+        File.WriteAllText(Path.Combine(state, "prompt-0123.txt"), "notes");
+        File.WriteAllText(Path.Combine(state, "tools-0123.json"), "{}");
+        File.WriteAllText(Path.Combine(state, $"{Guid.NewGuid()}.jsonl"), "{}");
         File.WriteAllText(Path.Combine(state, "keep.txt"), "kept");
         var job = new ClaudeCodeJob(() => Stub, state, new ToolSchemas(), () => new Uri("http://127.0.0.1:1/"), _store.Conversations, _store.Approvals, new UsageLog(_store.Database, TimeProvider.System));
 

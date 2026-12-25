@@ -8,8 +8,9 @@ using Enkidu.Contracts;
 namespace Enkidu.Core.Models;
 
 /// <summary>
-/// Models served by the installed <c>claude</c> program, which is started for each reply and talked to in its stream-json
-/// format. The program does the signing in; Enkidu never sees the user's credentials.
+/// Models served by the installed <c>claude</c> program, which is started for each reply: it is given the conversation as
+/// a session file to resume, and answers in its stream-json format. The program does the signing in; Enkidu never sees
+/// the user's credentials.
 /// </summary>
 /// <param name="executable">Gives the program's path, as it is now.</param>
 /// <param name="stateFolder">Holds the files made for a reply; the program runs in an empty folder inside it.</param>
@@ -27,6 +28,13 @@ public sealed class ClaudeCodeModel(
 
     private const int ProviderMessageLength = 300;
 
+    // Added by the program after a tool result that ends the conversation, or a message that follows one.
+    private const string GoOn = "[Go on from what is above.]";
+
+    // The program adds a note of its own folder and shell after the messages, and no setting of its takes it out.
+    private const string AboutItsNote = "\n\nA note headed \"# Environment\" may be added to the messages. The working folder and shell it "
+        + "names are those of the program that carries your replies, not of your tools. For those, go by these instructions.";
+
     // Generous, because a model may think for minutes before its first word.
     private readonly TimeSpan _silenceLimit = silenceLimit ?? TimeSpan.FromMinutes(5);
 
@@ -39,7 +47,7 @@ public sealed class ClaudeCodeModel(
         OwnerOnlyDirectory.Create(work);
         var promptFile = Path.Combine(stateFolder, $"prompt-{Guid.NewGuid():N}.txt");
         // The prompt may quote the user's notes, so only the owner may read the file.
-        await File.WriteAllTextAsync(promptFile, request.SystemPrompt ?? "", new UTF8Encoding(false), cancellationToken);
+        await File.WriteAllTextAsync(promptFile, request.SystemPrompt + AboutItsNote, new UTF8Encoding(false), cancellationToken);
         // The tools are offered under a token that only this reply knows, and the program is told where to ask for them.
         using var offered = request.Tools.Count > 0 ? schemas.Offer(request.Tools) : null;
         var toolsFile = offered is null ? null : Path.Combine(stateFolder, $"tools-{Guid.NewGuid():N}.json");
@@ -48,7 +56,9 @@ public sealed class ClaudeCodeModel(
             await File.WriteAllTextAsync(toolsFile, ToolsConfig(toolsAddress(), offered!.Token), new UTF8Encoding(false), cancellationToken);
         }
 
-        using var process = new Process { StartInfo = StartInfo(program, work, promptFile, request.Model, toolsFile) };
+        var session = Guid.NewGuid();
+        var sessionFile = Path.Combine(stateFolder, $"{session}.jsonl");
+        using var process = new Process { StartInfo = StartInfo(program, work, promptFile, sessionFile, request.Model, toolsFile) };
         var errors = new StringBuilder();
         process.ErrorDataReceived += (_, line) =>
         {
@@ -64,10 +74,17 @@ public sealed class ClaudeCodeModel(
         var started = false;
         try
         {
+            // The conversation, so only the owner may read it, like the prompt.
+            await File.WriteAllLinesAsync(
+                sessionFile,
+                ClaudeSession.Build(request.Messages, withTools: toolsFile is not null, session, request.Model),
+                new UTF8Encoding(false),
+                cancellationToken);
             Start(process, program);
             started = true;
             process.BeginErrorReadLine();
-            var writing = WriteFramesAsync(process, ClaudeFrames.Build(request.Messages, withTools: toolsFile is not null));
+            // Anything put on the input would be taken for a further message.
+            process.StandardInput.Close();
             using var silence = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             string? stopReason = null;
             ModelUsage? usage = null;
@@ -118,7 +135,7 @@ public sealed class ClaudeCodeModel(
                         {
                             if (Str(block["id"]) is { } id && Str(block["name"]) is { } name && calls.TrueForAll(call => call.Id != id))
                             {
-                                calls.Add(new ToolCall(id, name.StartsWith(ClaudeFrames.ToolPrefix, StringComparison.Ordinal) ? name[ClaudeFrames.ToolPrefix.Length..] : name, (block["input"] ?? new JsonObject()).ToJsonString()));
+                                calls.Add(new ToolCall(id, name.StartsWith(ClaudeSession.ToolPrefix, StringComparison.Ordinal) ? name[ClaudeSession.ToolPrefix.Length..] : name, (block["input"] ?? new JsonObject()).ToJsonString()));
                             }
                         }
 
@@ -143,7 +160,6 @@ public sealed class ClaudeCodeModel(
                     : Failure(null, failureText);
             }
 
-            await writing;
             foreach (var call in calls)
             {
                 yield return new ReplyToolCall(call);
@@ -161,6 +177,7 @@ public sealed class ClaudeCodeModel(
             }
 
             File.Delete(promptFile);
+            File.Delete(sessionFile);
             if (toolsFile is not null)
             {
                 File.Delete(toolsFile);
@@ -200,7 +217,7 @@ public sealed class ClaudeCodeModel(
         },
     }.ToJsonString();
 
-    private static ProcessStartInfo StartInfo(string program, string work, string promptFile, string model, string? toolsFile)
+    private static ProcessStartInfo StartInfo(string program, string work, string promptFile, string sessionFile, string model, string? toolsFile)
     {
         var info = new ProcessStartInfo(program)
         {
@@ -219,7 +236,7 @@ public sealed class ClaudeCodeModel(
             "-p", "--model", model, "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--tools", "", "--system-prompt-file", promptFile, "--setting-sources", "",
             "--strict-mcp-config", "--disable-slash-commands", "--max-turns", "1", "--permission-mode", "dontAsk",
-            "--no-session-persistence",
+            "--no-session-persistence", "--resume", sessionFile,
         })
         {
             info.ArgumentList.Add(argument);
@@ -235,6 +252,9 @@ public sealed class ClaudeCodeModel(
         // Enkidu compacts and retries by itself.
         info.Environment["DISABLE_AUTO_COMPACT"] = "1";
         info.Environment["CLAUDE_CODE_MAX_RETRIES"] = "0";
+        // Answer the resumed session as it stands, with nothing put on the input.
+        info.Environment["CLAUDE_CODE_RESUME_INTERRUPTED_TURN"] = "1";
+        info.Environment["CLAUDE_CODE_RESUME_PROMPT"] = GoOn;
         return info;
     }
 
@@ -267,23 +287,6 @@ public sealed class ClaudeCodeModel(
         {
             throw new ModelException(
                 TurnErrorCodes.ProviderNotInstalled, $"The claude program at {program} could not be started.", innerException: exception);
-        }
-    }
-
-    private static async Task WriteFramesAsync(Process process, IReadOnlyList<string> frames)
-    {
-        try
-        {
-            foreach (var frame in frames)
-            {
-                await process.StandardInput.WriteLineAsync(frame);
-            }
-
-            process.StandardInput.Close();
-        }
-        catch (IOException)
-        {
-            // The program ended first, and what it said then is what is reported.
         }
     }
 

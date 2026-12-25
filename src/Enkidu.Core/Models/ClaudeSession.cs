@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -6,21 +7,24 @@ using Enkidu.Contracts;
 
 namespace Enkidu.Core.Models;
 
-/// <summary>The conversation as the CLI reads it on its standard input: one JSON line for each message.</summary>
-internal static partial class ClaudeFrames
+/// <summary>
+/// The conversation as a session file of the CLI, which it is told to resume: one JSON line for each turn, each naming
+/// the one before. Frames on its standard input are not used, as it moves earlier user turns behind the replies, and
+/// puts "[Tool result missing due to internal error]" in place of their tool results.
+/// </summary>
+internal static partial class ClaudeSession
 {
     /// <summary>How the program names the tools of the MCP server Enkidu offers it, which is called <c>enkidu</c>.</summary>
     public const string ToolPrefix = "mcp__enkidu__";
 
-    /// <summary>
-    /// Earlier user messages are marked not to be answered, so only the last one is. Messages of one role that follow
-    /// each other become one frame, as the API takes them as one turn anyway.
-    /// </summary>
+    /// <summary>Messages of one role that follow each other become one turn, as the API takes them as one anyway.</summary>
     /// <param name="withTools">
     /// Whether the request offers tools. Tool calls and their results then go as the program's own blocks, which the API
     /// accepts only when tools are defined; without tools they are told as text.
     /// </param>
-    public static IReadOnlyList<string> Build(IReadOnlyList<ModelMessage> messages, bool withTools)
+    /// <param name="session">The session's id, which the file is also named after.</param>
+    /// <param name="model">Named as the writer of the earlier replies.</param>
+    public static IReadOnlyList<string> Build(IReadOnlyList<ModelMessage> messages, bool withTools, Guid session, string model)
     {
         var turns = new List<(bool User, JsonArray Blocks)>();
         var called = new HashSet<string>();
@@ -46,26 +50,40 @@ internal static partial class ClaudeFrames
             }
         }
 
-        // The CLI answers the last frame, which must be the user's.
+        // The CLI answers the last turn, which must be the user's.
         while (turns.Count > 0 && !turns[^1].User)
         {
             turns.RemoveAt(turns.Count - 1);
         }
 
-        var lastUser = turns.Count - 1;
-        return [.. turns.Select((turn, index) => Frame(turn.User, turn.Blocks, answered: index == lastUser))];
-    }
-
-    private static string Frame(bool user, JsonArray blocks, bool answered)
-    {
-        var frame = new JsonObject { ["type"] = user ? "user" : "assistant" };
-        if (user && !answered)
+        var now = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+        var lines = new List<string>(turns.Count);
+        string? parent = null;
+        foreach (var (user, blocks) in turns)
         {
-            frame["shouldQuery"] = false;
+            var id = Guid.NewGuid().ToString();
+            var role = user ? "user" : "assistant";
+            var message = new JsonObject { ["role"] = role, ["content"] = blocks };
+            if (!user)
+            {
+                message["id"] = $"msg_{id}";
+                message["type"] = "message";
+                message["model"] = model;
+            }
+
+            lines.Add(new JsonObject
+            {
+                ["type"] = role,
+                ["uuid"] = id,
+                ["parentUuid"] = parent,
+                ["sessionId"] = session.ToString(),
+                ["timestamp"] = now,
+                ["message"] = message,
+            }.ToJsonString());
+            parent = id;
         }
 
-        frame["message"] = new JsonObject { ["role"] = user ? "user" : "assistant", ["content"] = blocks };
-        return frame.ToJsonString();
+        return lines;
     }
 
     private static List<JsonNode> NativeBlocks(ModelMessage message, HashSet<string> called)

@@ -48,12 +48,14 @@ public sealed class ClaudeCodeModelTests : IDisposable
         Assert.Contains("--no-session-persistence", arguments);
         Assert.Equal("1", record["environment"]!["DISABLE_AUTO_COMPACT"]!.GetValue<string>());
         Assert.Equal("0", record["environment"]!["CLAUDE_CODE_MAX_RETRIES"]!.GetValue<string>());
+        Assert.Equal("1", record["environment"]!["CLAUDE_CODE_RESUME_INTERRUPTED_TURN"]!.GetValue<string>());
+        Assert.Equal("[Go on from what is above.]", record["environment"]!["CLAUDE_CODE_RESUME_PROMPT"]!.GetValue<string>());
         // The prompt may quote the user's notes, so it is gone once the reply is.
         Assert.Empty(Directory.GetFiles(_state, "prompt-*"));
     }
 
     [Fact]
-    public async Task The_conversation_is_sent_as_frames()
+    public async Task The_conversation_is_a_session_file_the_program_resumes_and_nothing_is_put_on_its_input()
     {
         var request = Request("reply") with
         {
@@ -63,8 +65,14 @@ public sealed class ClaudeCodeModelTests : IDisposable
         await ReplyAsync(Model(), request);
 
         var record = Record();
-        Assert.Equal(3, record["frames"]!.AsArray().Count);
-        Assert.Equal("three", record["frames"]![2]!["message"]!["content"]![0]!["text"]!.GetValue<string>());
+        Assert.Equal(["one", "two", "three"], record["history"]!.AsArray().Select(line => line!["message"]!["content"]![0]!["text"]!.GetValue<string>()));
+        Assert.Equal("", record["input"]!.GetValue<string>());
+        string[] arguments = [.. record["args"]!.AsArray().Select(argument => argument!.GetValue<string>())];
+        var file = arguments[Array.IndexOf(arguments, "--resume") + 1];
+        Assert.Equal(_state, Path.GetDirectoryName(file));
+        Assert.Equal($"{record["history"]![0]!["sessionId"]}.jsonl", Path.GetFileName(file));
+        // It holds the conversation, so it is gone once the reply is.
+        Assert.False(File.Exists(file));
     }
 
     [Fact]
@@ -164,7 +172,7 @@ public sealed class ClaudeCodeModelTests : IDisposable
 
         await ReplyAsync(Model(), request);
 
-        var frames = Record()["frames"]!.AsArray();
+        var frames = Record()["history"]!.AsArray();
         var use = frames[1]!["message"]!["content"]![0]!;
         Assert.Equal(("tool_use", "call_1", "mcp__enkidu__read_file"), (use["type"]!.GetValue<string>(), use["id"]!.GetValue<string>(), use["name"]!.GetValue<string>()));
         Assert.Equal("a", use["input"]!["path"]!.GetValue<string>());
@@ -173,11 +181,15 @@ public sealed class ClaudeCodeModelTests : IDisposable
     }
 
     [Fact]
-    public async Task The_system_prompt_is_sent_as_it_is_when_there_are_no_tools()
+    public async Task The_system_prompt_is_followed_only_by_what_to_make_of_the_programs_own_note()
     {
         await ReplyAsync(Model(), Request("reply"));
 
-        Assert.Equal("reply", Record()["prompt"]!.GetValue<string>());
+        var prompt = Record()["prompt"]!.GetValue<string>();
+        Assert.StartsWith("reply\n\n", prompt);
+        // The program names its own empty folder and its own shell, which are not where the tools run.
+        Assert.Contains("# Environment", prompt);
+        Assert.Contains("working folder and shell", prompt);
     }
 
     [Fact]
@@ -265,6 +277,7 @@ public sealed class ClaudeCodeModelTests : IDisposable
         });
 
         await AssertStoppedAsync(Record()["pid"]!.GetValue<int>());
+        Assert.Empty(Directory.GetFiles(_state, "*.jsonl"));
     }
 
     [Fact]

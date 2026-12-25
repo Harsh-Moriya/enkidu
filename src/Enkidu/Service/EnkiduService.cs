@@ -79,6 +79,9 @@ public sealed class EnkiduService : IAsyncDisposable
         ModelCatalog? catalog = null,
         CancellationToken cancellationToken = default)
     {
+        // The programs the service runs would otherwise keep its requests and time limits waiting.
+        ThreadFloor.Raise();
+
         // The lock comes first: only its holder may create the token, migrate the database or write the log.
         var instanceLock = ServiceLock.TryAcquire(paths)
             ?? throw new IOException($"Another enkidu service is already using {paths.Home}.");

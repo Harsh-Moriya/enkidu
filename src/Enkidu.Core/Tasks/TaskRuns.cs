@@ -39,7 +39,10 @@ public sealed class TaskRuns(
     FileCatalog? files = null,
     Action<Guid>? ended = null)
 {
-    /// <summary>How many runs go at once, so that releasing every task does not start every chat together.</summary>
+    /// <summary>
+    /// How many runs go at once, so that releasing every task does not start every chat together. A run that waits for an
+    /// answer is not counted, and one that is answered goes on without queueing, so more than this can briefly go.
+    /// </summary>
     internal const int MostAtOnce = 2;
 
     /// <summary>The hours a run waits for an answer about a call that needs approval, when its task does not say.</summary>
@@ -49,6 +52,12 @@ public sealed class TaskRuns(
     private readonly CancellationTokenSource _stopping = new();
     private readonly Lock _gate = new();
     private readonly HashSet<Task> _following = [];
+
+    // The places of the runs that are going, by their chats, so that a question in one can be told apart.
+    private readonly Dictionary<Guid, Place> _places = [];
+
+    // Places taken back when none was free: as many of the next to be freed only make up for them.
+    private int _over;
 
     // Runs that a limit stopped, with the reason, until their turn is seen to have ended.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, string> _limited = new();
@@ -177,6 +186,78 @@ public sealed class TaskRuns(
         store.TaskOfChat(conversationId) is { } taskId
             ? TimeSpan.FromHours(TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId)?.HoldHours ?? DefaultHoldHours)
             : null;
+
+    /// <summary>
+    /// A question starts waiting for an answer. A run with nobody to answer it gives up its place, so that others go on, and
+    /// takes it back when none of its questions waits any more.
+    /// </summary>
+    /// <param name="conversationId">The chat a person started that the question belongs to.</param>
+    /// <returns>To dispose when the question is settled; null when the chat is not that of a run that is going.</returns>
+    public IDisposable? Waiting(Guid conversationId)
+    {
+        lock (_gate)
+        {
+            if (!_places.TryGetValue(conversationId, out var place))
+            {
+                return null;
+            }
+
+            if (place.Questions++ == 0)
+            {
+                FreePlace();
+            }
+
+            return new Settled(() =>
+            {
+                lock (_gate)
+                {
+                    if (--place.Questions == 0 && !place.Left)
+                    {
+                        TakePlaceBack();
+                    }
+                }
+            });
+        }
+    }
+
+    // Both under the gate.
+    private void FreePlace()
+    {
+        if (_over > 0)
+        {
+            _over--;
+        }
+        else
+        {
+            _slots.Release();
+        }
+    }
+
+    private void TakePlaceBack()
+    {
+        if (!_slots.Wait(0))
+        {
+            _over++;
+        }
+    }
+
+    // A run that ends while a question of it still waits gave its place up already, and must not free another.
+    private void Leave(Place place)
+    {
+        lock (_gate)
+        {
+            if (place.Chat is { } chat)
+            {
+                _places.Remove(chat);
+            }
+
+            place.Left = true;
+            if (place.Questions == 0)
+            {
+                FreePlace();
+            }
+        }
+    }
 
     /// <summary>Whether a chat is the very chat of a run of the weekly learning review that is going, and not work handed on from it.</summary>
     public bool InReview(Guid conversationId) =>
@@ -335,16 +416,17 @@ public sealed class TaskRuns(
 
         // Stopping also ends the runs that hold a place, and a place freed in the middle of that can be given to a waiting run
         // before its own wait is cancelled.
+        var place = new Place();
         if (_stopping.IsCancellationRequested)
         {
-            _slots.Release();
+            Leave(place);
             End(runId, task.Id, TaskRunStatuses.Stopped, "The service stopped before it started.", AfterFailure(task));
             return;
         }
 
         try
         {
-            await RunAsync(task, runId);
+            await RunAsync(task, runId, place);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -353,11 +435,11 @@ public sealed class TaskRuns(
         }
         finally
         {
-            _slots.Release();
+            Leave(place);
         }
     }
 
-    private async Task RunAsync(TaskDefinition task, Guid runId)
+    private async Task RunAsync(TaskDefinition task, Guid runId, Place place)
     {
         // A limit reached today leaves the run unmade, and a one-off task goes back to held to be released when the day is new.
         if (DayLimit("so this run was not started") is { } reached)
@@ -371,6 +453,12 @@ public sealed class TaskRuns(
         {
             End(runId, task.Id, TaskRunStatuses.Failed, begun, AfterFailure(task));
             return;
+        }
+
+        lock (_gate)
+        {
+            place.Chat = conversationId;
+            _places[conversationId] = place;
         }
 
         store.StartRun(runId, conversationId);
@@ -552,4 +640,19 @@ public sealed class TaskRuns(
         + (handOn
             ? "\n\nHand this to the agent in your team that is best suited to it, with the delegate tool, and report what it did. Do it yourself if there is none. Do not create or change agents or settings unless the task asks for that."
             : "");
+
+    // A run's place among those going. It is given up while any question of the run waits.
+    private sealed class Place
+    {
+        public Guid? Chat { get; set; }
+
+        public int Questions { get; set; }
+
+        public bool Left { get; set; }
+    }
+
+    private sealed class Settled(Action settled) : IDisposable
+    {
+        public void Dispose() => settled();
+    }
 }

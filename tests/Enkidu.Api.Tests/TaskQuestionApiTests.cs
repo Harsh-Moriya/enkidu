@@ -45,6 +45,25 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         Assert.Contains("use the ask_user tool: the run waits up to 2 hours", model.Requests.First().Messages.First(message => message.Role == MessageRoles.User).Content);
     }
 
+    [Fact]
+    public async Task Two_runs_that_wait_for_an_answer_do_not_keep_a_third_from_running()
+    {
+        await _host.StartAsync(Asks(times: 2));
+        foreach (var name in new[] { "first", "second", "third" })
+        {
+            Write(name, $"title: {name}");
+        }
+
+        using var first = await _host.Client.PostAsync(ApiV1.ReleaseTask("first"), content: null, Cancellation);
+        await WaitingAsync();
+        using var second = await _host.Client.PostAsync(ApiV1.ReleaseTask("second"), content: null, Cancellation);
+        await WaitingAsync(2);
+        using var third = await _host.Client.PostAsync(ApiV1.ReleaseTask("third"), content: null, Cancellation);
+        var run = await EndedRunAsync("third");
+
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+    }
+
     [Theory]
     [InlineData("hold_hours: 1", "up to 1 hour for")]
     [InlineData("hold_hours: 0.5", "up to 0.5 hours for")]
@@ -319,12 +338,12 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
     private Task<HttpResponseMessage> Answer(PendingApproval waiting, string answer, string? text = null) =>
         _host.Client.PostAsJsonAsync(ApiV1.Approval(waiting.ConversationId, waiting.ApprovalId), new AnswerApprovalRequest(answer, text), Cancellation);
 
-    private async Task<PendingApproval> WaitingAsync()
+    private async Task<PendingApproval> WaitingAsync(int count = 1)
     {
         for (var attempt = 0; attempt < 600; attempt++)
         {
             var list = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!;
-            if (list.Items.Count > 0)
+            if (list.Items.Count >= count)
             {
                 return list.Items[0];
             }

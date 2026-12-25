@@ -25,8 +25,10 @@ public enum ApprovalOutcome
 /// <param name="policy">What the user's policy says about a tool for a turn's agent and space, as it stands now.</param>
 /// <param name="time">The clock the wait limit is measured on.</param>
 /// <param name="limit">How long a question may wait, given the chat a person started that it belongs to; null waits as long as it takes.</param>
+/// <param name="waiting">Told of each question that starts waiting, given the same chat; what it gives is disposed when the question is settled.</param>
 public sealed class ApprovalBroker(
-    ConversationStore conversations, Func<string, TurnScope, Ruling> policy, TimeProvider time, Func<Guid, TimeSpan?> limit)
+    ConversationStore conversations, Func<string, TurnScope, Ruling> policy, TimeProvider time, Func<Guid, TimeSpan?> limit,
+    Func<Guid, IDisposable?>? waiting = null)
 {
     /// <summary>What the model is told when a call was not answered in time.</summary>
     internal const string NobodyAnswered = "Nobody answered in time, so this call was declined.";
@@ -87,7 +89,8 @@ public sealed class ApprovalBroker(
         bool canGrant,
         CancellationToken cancellationToken)
     {
-        var wait = limit(conversations.RootOf(conversationId, turnId));
+        var root = conversations.RootOf(conversationId, turnId);
+        var wait = limit(root);
         var approvalId = Guid.CreateVersion7();
         var answer = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Listed before anyone can hear of it, so that even the quickest answer finds it.
@@ -101,6 +104,7 @@ public sealed class ApprovalBroker(
                 {
                     CanGrant = canGrant,
                 });
+            using var aside = waiting?.Invoke(root);
             if (wait is null)
             {
                 return await answer.Task.WaitAsync(cancellationToken);

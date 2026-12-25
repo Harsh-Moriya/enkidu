@@ -57,6 +57,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
             ended: _ended.Add);
         _store.SpendStop = (conversationId, modelId) => _runs.SpendStop(conversationId, modelId);
         _store.ApprovalLimit = root => _runs.WaitLimit(root);
+        _store.Waiting = root => _runs.Waiting(root);
         _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs, _store.Events);
     }
 
@@ -773,11 +774,151 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Equal(("plain", null), (_runs.TaskOfChat(plainChat)?.Name, _runs.TaskOfChat(Guid.CreateVersion7())?.Name));
     }
 
-    private async Task<PendingApproval> WaitingAsync()
+    [Fact]
+    public async Task Runs_that_wait_for_an_answer_do_not_keep_another_from_running()
+    {
+        var first = Write("first", "First", "ASK", holdHours: "1");
+        var second = Write("second", "Second", "ASK", holdHours: "1");
+        var third = Write("third", "Third", "Do it.");
+        _runs.Run(_runs.Find("first"));
+        _runs.Run(_runs.Find("second"));
+        await WaitingAsync(2);
+
+        _runs.Run(_runs.Find("third"));
+        var run = await EndedAsync(third);
+
+        Assert.Equal(TaskRunStatuses.Completed, run.Status);
+        Assert.Equal(2, _waiting.List().Count);
+        Assert.All(new[] { first, second }, id => Assert.Equal(TaskRunStatuses.Running, _states.Runs(id, 1).Single().Status));
+    }
+
+    [Fact]
+    public async Task A_run_that_is_answered_goes_on_at_once_and_its_end_frees_no_place_that_was_not_free()
+    {
+        var asking = Write("asking", "Asking", "ASK", holdHours: "1");
+        var holding = new[] { "one", "two" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        var next = Write("next", "Next", "Do it.");
+        _model.Close();
+        _runs.Run(_runs.Find("asking"));
+        var question = await WaitingAsync();
+        _runs.Run(_runs.Find("one"));
+        _runs.Run(_runs.Find("two"));
+        await _model.EnteredAsync(2);
+
+        // Both places are taken, and the answered run does not queue for one.
+        _store.Approvals.Answer(question.ConversationId, question.ApprovalId, ApprovalAnswers.Yes);
+        Assert.Equal(TaskRunStatuses.Completed, (await EndedAsync(asking)).Status);
+        _runs.Run(_runs.Find("next"));
+        await Task.Delay(300, Cancellation);
+
+        Assert.Equal(TaskRunStatuses.Queued, _states.Runs(next, 1).Single().Status);
+        _model.Open();
+        foreach (var id in holding.Append(next))
+        {
+            Assert.Equal(TaskRunStatuses.Completed, (await EndedAsync(id)).Status);
+        }
+    }
+
+    [Theory]
+    [InlineData("answered")]
+    [InlineData("declined")]
+    [InlineData("expired")]
+    [InlineData("cancelled")]
+    public async Task However_a_runs_question_ends_no_more_than_two_runs_go_at_once_afterwards(string end)
+    {
+        var asking = Write("asking", "Asking", "ASK", holdHours: end == "expired" ? "0.00003" : "1");
+        _runs.Run(_runs.Find("asking"));
+        if (end != "expired")
+        {
+            var question = await WaitingAsync();
+            if (end == "cancelled")
+            {
+                var asked = _store.EventsOf(question.ConversationId, EventTypes.ApprovalRequested).Single();
+                await _turns.CancelAsync(question.ConversationId, TemporaryStore.Data<ApprovalRequestedData>(asked).TurnId);
+            }
+            else
+            {
+                _store.Approvals.Answer(question.ConversationId, question.ApprovalId, end == "answered" ? ApprovalAnswers.Yes : ApprovalAnswers.No);
+            }
+        }
+
+        await EndedAsync(asking);
+        _model.Close();
+        var holding = new[] { "one", "two", "three" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        foreach (var name in new[] { "one", "two", "three" })
+        {
+            _runs.Run(_runs.Find(name));
+        }
+
+        await _model.EnteredAsync(2);
+        await Task.Delay(300, Cancellation);
+
+        Assert.Equal(2, _model.InFlight);
+        _model.Open();
+        foreach (var id in holding)
+        {
+            await EndedAsync(id);
+        }
+    }
+
+    [Fact]
+    public async Task A_run_with_two_questions_waiting_takes_its_place_back_only_when_both_are_settled()
+    {
+        var parent = Write("parent", "Parent", "HOLD");
+        var other = Write("other", "Other", "HOLD");
+        var quick = Write("quick", "Quick", "Do it.");
+        var last = Write("last", "Last", "Do it.");
+        _model.Close();
+        _runs.Run(_runs.Find("parent"));
+        await _model.EnteredAsync(1);
+        var chat = _states.Runs(parent, 1).Single().ConversationId!.Value;
+        var turn = TemporaryStore.Data<TurnData>(_store.EventsOf(chat, EventTypes.TurnStarted).Single()).TurnId;
+        // As work handed on by the run could, while the run itself is still being answered.
+        var first = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", Cancellation);
+        var second = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "b", "Two?", Cancellation);
+        await WaitingAsync(2);
+        var questions = _waiting.List().OrderBy(question => question.Summary).ToList();
+        _runs.Run(_runs.Find("other"));
+        await _model.EnteredAsync(2);
+
+        _store.Approvals.Answer(chat, questions[0].ApprovalId, ApprovalAnswers.Reply, "yes");
+        await first;
+        _runs.Run(_runs.Find("quick"));
+        Assert.Equal(TaskRunStatuses.Completed, (await EndedAsync(quick)).Status);
+        _store.Approvals.Answer(chat, questions[1].ApprovalId, ApprovalAnswers.Reply, "yes");
+        await second;
+        _runs.Run(_runs.Find("last"));
+        await Task.Delay(300, Cancellation);
+
+        Assert.Equal(TaskRunStatuses.Queued, _states.Runs(last, 1).Single().Status);
+        _model.Open();
+        await EndedAsync(parent);
+        await EndedAsync(other);
+        await EndedAsync(last);
+    }
+
+    [Fact]
+    public async Task A_run_waiting_for_an_answer_is_stopped_with_the_service()
+    {
+        var task = Write("asking", "Asking", "ASK", holdHours: "1");
+        _states.SetStatus(task, TaskStatuses.Released);
+        _runs.Run(_runs.Find("asking"));
+        await WaitingAsync();
+
+        _runs.StopStarting();
+        await _turns.StopAsync();
+        await _runs.StopAsync();
+
+        var run = _states.Runs(task, 1).Single();
+        Assert.Equal((TaskRunStatuses.Stopped, TaskStatuses.Held), (run.Status, Status(task)));
+        Assert.Empty(_broken);
+    }
+
+    private async Task<PendingApproval> WaitingAsync(int count = 1)
     {
         for (var attempt = 0; attempt < 600; attempt++)
         {
-            if (_waiting.List() is [var question, ..])
+            if (_waiting.List() is [var question, ..] list && list.Count >= count)
             {
                 return question;
             }

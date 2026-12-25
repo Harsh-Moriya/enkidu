@@ -62,11 +62,14 @@ internal sealed class TemporaryStore : IDisposable
     /// <summary>How long a question may wait, given the chat a person started; null waits as long as it takes.</summary>
     public Func<Guid, TimeSpan?> ApprovalLimit { get; set; } = _ => null;
 
+    /// <summary>Told that a question starts waiting, given the chat a person started; what it gives is disposed when the question is settled.</summary>
+    public Func<Guid, IDisposable?> Waiting { get; set; } = _ => null;
+
     /// <summary>Says why a chat may not be answered any more; null lets every chat be.</summary>
     public Func<Guid, string, string?>? SpendStop { get; set; }
 
     public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(
-        Conversations, (tool, _) => new Ruling(Rule(tool), "policies/default.yaml"), TimeProvider.System, root => ApprovalLimit(root));
+        Conversations, (tool, _) => new Ruling(Rule(tool), "policies/default.yaml"), TimeProvider.System, root => ApprovalLimit(root), root => Waiting(root));
 
     /// <summary>A loop over this store whose system prompt names the working folder.</summary>
     public AgentLoop Agent(IChatModel model, params Tool[] tools) => Agent(model, null, tools);

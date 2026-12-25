@@ -801,39 +801,11 @@ public static class CliApp
         return 0;
     }
 
-    // Its process is not here to wait for, so the wait is for it to stop answering.
     private static async Task<int> StopRemoteAsync(RemoteTarget remote)
     {
-        using var service = await RemoteConnection.ConnectAsync(remote, Console.Error, start: false, CancellationToken.None);
-        if (service is null)
-        {
-            Console.WriteLine($"The enkidu service on {remote.Destination} is not running.");
-            return 0;
-        }
-
-        try
-        {
-            await service.StopServiceAsync(CancellationToken.None);
-        }
-        catch (Exception exception) when (exception is HttpRequestException
-            or OperationCanceledException { InnerException: TimeoutException })
-        {
-        }
-
-        using var deadline = new CancellationTokenSource(StopTimeout);
-        try
-        {
-            while (await service.FindStatusAsync(deadline.Token) is not null)
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(200), deadline.Token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw new ServiceException($"The service on {remote.Destination} did not stop.");
-        }
-
-        Console.WriteLine($"The enkidu service on {remote.Destination} has stopped.");
+        Console.WriteLine(await RemoteConnection.StopAsync(remote, Console.Error, CancellationToken.None)
+            ? $"The enkidu service on {remote.Destination} has stopped."
+            : $"The enkidu service on {remote.Destination} is not running.");
         return 0;
     }
 

@@ -15,7 +15,8 @@ namespace Enkidu.Cli;
 /// </summary>
 internal static partial class RemoteConnection
 {
-    private static readonly TimeSpan EndpointTimeout = TimeSpan.FromSeconds(60);
+    // Longer than a command over there may take, such as the wait of its stop for the service to end.
+    private static readonly TimeSpan CommandTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan ForwardTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(100);
 
@@ -29,7 +30,7 @@ internal static partial class RemoteConnection
         RemoteTarget remote, TextWriter notices, bool start, CancellationToken cancellationToken)
     {
         Check(remote);
-        if (await FindEndpointAsync(remote, notices, start, cancellationToken) is not { } endpoint)
+        if ((await FindEndpointAsync(remote, notices, start, cancellationToken)).Endpoint is not { } endpoint)
         {
             return null;
         }
@@ -62,6 +63,25 @@ internal static partial class RemoteConnection
         }
     }
 
+    /// <summary>
+    /// Stops the service over there with that computer's own <c>stop</c>, which returns once the service's process is gone.
+    /// Through a forwarded port the service can only be seen to stop listening, and it still has its database to close then.
+    /// </summary>
+    /// <returns>False when no service was running.</returns>
+    /// <exception cref="ServiceException">ssh failed, or the service over there did not stop.</exception>
+    public static async Task<bool> StopAsync(RemoteTarget remote, TextWriter notices, CancellationToken cancellationToken)
+    {
+        Check(remote);
+        var (endpoint, program) = await FindEndpointAsync(remote, notices, start: false, cancellationToken);
+        if (endpoint is null)
+        {
+            return false;
+        }
+
+        await RunAsync(remote, program, ["stop"], notices, cancellationToken);
+        return true;
+    }
+
     /// <summary>Whether the destination and the program are safe to hand to ssh, which gives the program to a shell over there.</summary>
     private static void Check(RemoteTarget remote)
     {
@@ -81,14 +101,15 @@ internal static partial class RemoteConnection
     // Where the install script puts enkidu. A command run over ssh gets a shorter path than a login does, and that often leaves it out.
     private const string InstalledProgram = "~/.local/bin/enkidu";
 
-    private static async Task<RemoteEndpoint?> FindEndpointAsync(
+    /// <returns>Where the service listens, null when it is not running, and the program that said so.</returns>
+    private static async Task<(RemoteEndpoint? Endpoint, string Program)> FindEndpointAsync(
         RemoteTarget remote, TextWriter notices, bool start, CancellationToken cancellationToken)
     {
         // Only a program nobody named is a guess, so only then is the install script's folder tried as well.
         var guessed = remote.Program == "enkidu";
         try
         {
-            return await RunEndpointAsync(remote, remote.Program, notices, start, cancellationToken);
+            return (await RunEndpointAsync(remote, remote.Program, notices, start, cancellationToken), remote.Program);
         }
         catch (ProgramNotFoundException) when (guessed)
         {
@@ -100,7 +121,7 @@ internal static partial class RemoteConnection
 
         try
         {
-            return await RunEndpointAsync(remote, InstalledProgram, notices, start, cancellationToken);
+            return (await RunEndpointAsync(remote, InstalledProgram, notices, start, cancellationToken), InstalledProgram);
         }
         catch (ProgramNotFoundException missing)
         {
@@ -114,43 +135,11 @@ internal static partial class RemoteConnection
     private static async Task<RemoteEndpoint?> RunEndpointAsync(
         RemoteTarget remote, string program, TextWriter notices, bool start, CancellationToken cancellationToken)
     {
-        var arguments = new List<string>(Options) { remote.Destination, program, RemoteCommand.Name };
-        if (!start)
-        {
-            arguments.Add(RemoteCommand.NoStart);
-        }
-
-        using var process = Start(arguments);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(EndpointTimeout);
-        var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
-        var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
-        try
-        {
-            await process.WaitForExitAsync(deadline.Token);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            process.Kill();
-            throw new ServiceException($"{remote.Destination} did not answer within {EndpointTimeout.TotalSeconds:0} seconds.");
-        }
-
-        var said = (await errors).Trim();
-        if (process.ExitCode != 0)
-        {
-            throw process.ExitCode == 127
-                ? new ProgramNotFoundException(said)
-                : new ServiceException($"ssh to {remote.Destination} failed with exit code {process.ExitCode}. {said}".TrimEnd());
-        }
-
-        // What the service said while it started over there, such as that it was starting.
-        if (said.Length > 0)
-        {
-            await notices.WriteLineAsync(said);
-        }
+        string[] command = start ? [RemoteCommand.Name] : [RemoteCommand.Name, RemoteCommand.NoStart];
+        var output = await RunAsync(remote, program, command, notices, cancellationToken);
 
         // A login script may have printed before, so the answer is the last line that looks like one.
-        var line = (await output).Split('\n', StringSplitOptions.TrimEntries).LastOrDefault(text => text.StartsWith('{'));
+        var line = output.Split('\n', StringSplitOptions.TrimEntries).LastOrDefault(text => text.StartsWith('{'));
         if (line is null)
         {
             return start
@@ -167,6 +156,43 @@ internal static partial class RemoteConnection
         {
             throw new ServiceException($"{remote.Destination} did not say where its service is. Is enkidu there the same version as this?");
         }
+    }
+
+    /// <summary>Runs one enkidu command over there to its end.</summary>
+    /// <returns>What it wrote; what it said beside that has gone to <paramref name="notices"/>.</returns>
+    private static async Task<string> RunAsync(
+        RemoteTarget remote, string program, string[] command, TextWriter notices, CancellationToken cancellationToken)
+    {
+        using var process = Start([.. Options, remote.Destination, program, .. command]);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(CommandTimeout);
+        var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
+        try
+        {
+            await process.WaitForExitAsync(deadline.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            process.Kill();
+            throw new ServiceException($"{remote.Destination} did not answer within {CommandTimeout.TotalSeconds:0} seconds.");
+        }
+
+        var said = (await errors).Trim();
+        if (process.ExitCode != 0)
+        {
+            throw process.ExitCode == 127
+                ? new ProgramNotFoundException(said)
+                : new ServiceException($"ssh to {remote.Destination} failed with exit code {process.ExitCode}. {said}".TrimEnd());
+        }
+
+        // What the service said while it started over there, such as that it was starting.
+        if (said.Length > 0)
+        {
+            await notices.WriteLineAsync(said);
+        }
+
+        return await output;
     }
 
     private static Process Start(IEnumerable<string> arguments)

@@ -898,6 +898,42 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_question_still_waiting_when_its_run_ends_neither_frees_nor_takes_a_place()
+    {
+        var parent = Write("parent", "Parent", "HOLD");
+        _model.Close();
+        _runs.Run(_runs.Find("parent"));
+        await _model.EnteredAsync(1);
+        var chat = _states.Runs(parent, 1).Single().ConversationId!.Value;
+        var turn = TemporaryStore.Data<TurnData>(_store.EventsOf(chat, EventTypes.TurnStarted).Single()).TurnId;
+        using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        // As the question of a claude-code job can, whose program ends before its request for an answer is dropped.
+        var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", abandoned.Token);
+        await WaitingAsync();
+        _model.Open();
+        await EndedAsync(parent);
+        await abandoned.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => question);
+
+        _model.Close();
+        var holding = new[] { "one", "two", "three" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        foreach (var name in new[] { "one", "two", "three" })
+        {
+            _runs.Run(_runs.Find(name));
+        }
+
+        await _model.EnteredAsync(3);
+        await Task.Delay(300, Cancellation);
+
+        Assert.Equal(2, _model.InFlight);
+        _model.Open();
+        foreach (var id in holding)
+        {
+            await EndedAsync(id);
+        }
+    }
+
+    [Fact]
     public async Task A_run_waiting_for_an_answer_is_stopped_with_the_service()
     {
         var task = Write("asking", "Asking", "ASK", holdHours: "1");

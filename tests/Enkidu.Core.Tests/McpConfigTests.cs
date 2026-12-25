@@ -116,7 +116,7 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("a limit of zero", "  broken:\n    command: a\n    timeout_seconds: 0\n", "from 1 to 600")]
     [InlineData("a limit that is too long", "  broken:\n    command: a\n    timeout_seconds: 601\n", "from 1 to 600")]
     [InlineData("sign_in on a server at an address", "  broken:\n    url: https://example.com/mcp\n    sign_in: true\n", "belong to a server with a command")]
-    [InlineData("sign_in with a browser that keeps a profile", "  broken:\n    command: a\n    sign_in: true\n", "needs --isolated in args")]
+    [InlineData("sign_in with a browser that keeps a profile", "  broken:\n    command: a\n    args: [--headless]\n    sign_in: true\n", "needs --isolated in args")]
     public void A_server_that_is_wrong_is_left_out_with_the_reason_and_the_others_are_kept(string _, string entry, string reason)
     {
         Put($"servers:\n  fine:\n    command: ok\n{entry}");

@@ -472,8 +472,10 @@ public sealed class McpServersTests : IAsyncLifetime
 
         _time.Advance(TimeSpan.FromMinutes(29));
         await _servers.EndIdleAsync();
-        // A call counts as use, so the half hour starts over.
-        await ProcessOfAsync(browser, Chat);
+        // A call counts as use, from when it ends, so the half hour starts over.
+        var call = _servers.CallAsync(browser, null, "slow", Args(new { seconds = 1 }), Cancellation, Chat);
+        _time.Advance(TimeSpan.FromMinutes(29));
+        await call;
         _time.Advance(TimeSpan.FromMinutes(29));
         await _servers.EndIdleAsync();
         Assert.True(_servers.IsRunning(browser, null, Chat));

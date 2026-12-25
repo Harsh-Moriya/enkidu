@@ -184,9 +184,11 @@ public sealed class McpLoopTests : IAsyncLifetime
 
         Assert.Contains("one for each chat and task run, until it has gone 30 minutes without a call", asked.Summary);
         Assert.DoesNotContain(later, e => e.Type == EventTypes.ApprovalRequested);
-        var processes = new[] { events, later }.Select(
-            entries => TemporaryStore.Data<ToolCompletedData>(entries.Last(e => e.Type == EventTypes.ToolCompleted)).Content);
-        Assert.Equal(2, processes.Distinct().Count());
+        var results = new[] { events, later }
+            .Select(entries => entries.Where(e => e.Type == EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).ToArray())
+            .ToArray();
+        Assert.All(results.SelectMany(of => of), result => Assert.False(result.Failed, result.Content));
+        Assert.NotEqual(results[0][^1].Content, results[1][^1].Content);
     }
 
     private Guid Start(ListedModel model, Guid id)

@@ -120,6 +120,21 @@ public sealed class RemoteTests : IAsyncLifetime
         Assert.Equal(0, (await RunAsync(["--remote", "box", "stop"])).ExitCode);
     }
 
+    [Fact]
+    public async Task A_sign_in_added_from_here_is_kept_in_the_vault_of_the_other_computer()
+    {
+        var added = await RunAsync(
+            ["--remote", "box", "vault", "add", "github", "--site", "https://github.com", "--username", "alice", "--password-stdin"],
+            input: "correct-horse-battery\n");
+        var listed = await RunAsync(["--remote", "box", "vault"]);
+
+        Assert.Equal(0, added.ExitCode);
+        Assert.Contains("github  https://github.com  alice", listed.Output);
+        Assert.Contains("correct-horse-battery", File.ReadAllText(_other.Paths.VaultFile));
+        Assert.False(File.Exists(_local.Paths.VaultFile));
+        Assert.Equal(0, (await RunAsync(["--remote", "box", "stop"])).ExitCode);
+    }
+
     [Theory]
     [InlineData("startup", "status")]
     [InlineData("serve")]
@@ -267,7 +282,7 @@ public sealed class RemoteTests : IAsyncLifetime
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string[] arguments, IReadOnlyDictionary<string, string>? environment = null)
+        string[] arguments, IReadOnlyDictionary<string, string>? environment = null, string input = "")
     {
         var start = EnkiduExecutable.StartInfo(arguments);
         start.WorkingDirectory = Path.GetDirectoryName(_local.Paths.Home)!;
@@ -292,6 +307,7 @@ public sealed class RemoteTests : IAsyncLifetime
         using var process = Process.Start(start)!;
         try
         {
+            await process.StandardInput.WriteAsync(input);
             process.StandardInput.Close();
             // Reading to the end also shows that nothing left running holds a pipe open.
             var output = process.StandardOutput.ReadToEndAsync(_deadline.Token);

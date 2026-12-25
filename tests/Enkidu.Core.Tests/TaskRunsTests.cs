@@ -453,8 +453,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await _model.EnteredAsync(1);
         Assert.Null(_states.Runs(task, 1).Single().EndedAt);
         _states.SetStatus(task, TaskStatuses.Held);
+        // Runs are listed by when they were made, and this clock only moves when told to.
+        _time.Now = _time.Now.AddSeconds(1);
         var whileGoing = _runs.Release(_runs.Find("tidy"));
         var again = _runs.Release(_runs.Find("tidy"));
+        _time.Now = _time.Now.AddSeconds(1);
         var (skippedSaid, skipped) = _runs.Run(_runs.Find("tidy"));
         _model.Open();
         await EndedAsync(task);

@@ -49,6 +49,24 @@ public sealed class SuggestionTests : IDisposable
         return AgentLibrary.ScanAll(_store.Paths).Agents.Single(agent => agent.Name == name).Id;
     }
 
+    // A clock is set back now and then, under WSL by a second or two every half minute.
+    [Fact]
+    public void Suggestions_are_listed_in_the_order_they_were_made_when_the_clock_was_set_back_between_them()
+    {
+        var time = new SettableTime { Now = new(2026, 12, 25, 12, 0, 2, TimeSpan.Zero) };
+        var suggestions = new Suggestions(
+            _store.Database, _store.Paths, _store.Changes, _team, new KnowledgeEditor(_store.Paths, time, _store.Changes), time);
+        var first = suggestions.Add(new("memory", "add", "user", Text: "Likes tea."), "Tea", "Said so.", null, default).Id;
+        time.Now = time.Now.AddSeconds(-2);
+        var second = suggestions.Add(new("memory", "add", "user", Text: "Likes tabs."), "Tabs", "Said so.", null, default).Id;
+
+        Assert.Equal([first, second], suggestions.List("waiting", null).Select(info => info.Id));
+        Assert.Equal(["Tabs", "Tea"], suggestions.Remembered(null));
+        suggestions.Reject(first, null);
+        suggestions.Reject(second, null);
+        Assert.Equal([second, first], suggestions.List("rejected", null).Select(info => info.Id));
+    }
+
     [Fact]
     public void A_memory_line_is_added_replaced_and_removed_when_approved_and_each_is_undone()
     {

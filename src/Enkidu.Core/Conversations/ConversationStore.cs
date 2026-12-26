@@ -271,9 +271,9 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     {
         using var connection = database.Open();
         var summary = LatestSummary(connection, conversationId);
-        var stored = connection.Query<(string TurnId, string Id, string Role, string Content, string? Data)>(
+        var stored = connection.Query<(string TurnId, string Status, string Id, string Role, string Content, string? Data)>(
             """
-            SELECT t.id AS turn_id, m.id, m.role, m.content, m.data
+            SELECT t.id AS turn_id, t.status, m.id, m.role, m.content, m.data
             FROM messages m
             JOIN turns t ON t.id = m.turn_id
             WHERE m.conversation_id = @conversationId
@@ -289,8 +289,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             .GroupBy(message => message.TurnId)
             .Select(group => (
                 Guid.Parse(group.Key),
-                (IReadOnlyList<ModelMessage>)Convert(
-                    conversationId, group.Select(message => (message.Id, message.Role, message.Content, message.Data)), closeOpenCalls: true)))
+                (IReadOnlyList<ModelMessage>)Convert(conversationId, Closed(group), closeOpenCalls: true)))
             .ToList();
         return (summary?.Content, turns);
     }
@@ -333,9 +332,9 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         Convert(
             conversationId,
             // By turn, because a message queued behind a reply is stored before that reply is.
-            connection.Query<(string Id, string Role, string Content, string? Data)>(
+            Closed(connection.Query<(string TurnId, string Status, string Id, string Role, string Content, string? Data)>(
                 """
-                SELECT m.id, m.role, m.content, m.data
+                SELECT t.id AS turn_id, t.status, m.id, m.role, m.content, m.data
                 FROM messages m
                 JOIN turns t ON t.id = m.turn_id
                 WHERE m.conversation_id = @conversationId
@@ -343,8 +342,33 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
                   AND t.rowid <= (SELECT rowid FROM turns WHERE id = @turnId)
                 ORDER BY t.rowid, m.rowid
                 """,
-                new { conversationId, turnId, afterRow }),
+                new { conversationId, turnId, afterRow })),
             closeOpenCalls: false);
+
+    // A turn that did not finish is closed by a reply that says so. Left as an unanswered message, a model takes the request
+    // as still wanted and does it beside the next one.
+    private static IEnumerable<(string Id, string Role, string Content, string? Data)> Closed(
+        IEnumerable<(string TurnId, string Status, string Id, string Role, string Content, string? Data)> stored)
+    {
+        foreach (var turn in stored.GroupBy(message => (message.TurnId, message.Status)))
+        {
+            foreach (var message in turn)
+            {
+                yield return (message.Id, message.Role, message.Content, message.Data);
+            }
+
+            var ending = turn.Key.Status switch
+            {
+                TurnStatuses.Interrupted => "[Stopped before it was finished. Do not carry it on unless asked.]",
+                TurnStatuses.Failed => "[This request failed and got no answer.]",
+                _ => null,
+            };
+            if (ending is not null)
+            {
+                yield return ("", MessageRoles.Assistant, ending, null);
+            }
+        }
+    }
 
     /// <param name="closeOpenCalls">Whether calls that have no result by the end are given one; true for a turn that is over.</param>
     private List<ModelMessage> Convert(

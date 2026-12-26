@@ -324,6 +324,7 @@ public sealed class EnkiduService : IAsyncDisposable
             telegram = new TelegramBot(
                 new TelegramApi(ProviderHttp, telegramAddress, () => secrets.Find(Secrets.TelegramTokenName)),
                 new TelegramStore(database, TimeProvider.System),
+                taskStates,
                 secrets,
                 () => listening!,
                 TimeProvider.System,

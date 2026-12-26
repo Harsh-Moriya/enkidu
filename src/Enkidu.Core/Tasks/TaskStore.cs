@@ -170,6 +170,30 @@ public sealed class TaskStore(Database database, TimeProvider time)
         ];
     }
 
+    /// <summary>Records that the run's report reached the phone.</summary>
+    public void ReportSent(Guid runId)
+    {
+        using var connection = database.Open();
+        connection.Execute(
+            "UPDATE task_runs SET reported_at = @now, report_problem = NULL WHERE id = @runId", new { runId, now = time.GetUtcNow() });
+    }
+
+    /// <summary>Records why the run's report has not reached the phone. A report that arrived stays arrived.</summary>
+    public void ReportFailed(Guid runId, string problem)
+    {
+        using var connection = database.Open();
+        connection.Execute(
+            "UPDATE task_runs SET report_problem = @problem WHERE id = @runId AND reported_at IS NULL", new { runId, problem });
+    }
+
+    /// <summary>When the run's report reached the phone, or why it has not; neither when none was tried.</summary>
+    public (DateTimeOffset? ReportedAt, string? Problem) ReportOf(Guid runId)
+    {
+        using var connection = database.Open();
+        return connection.QuerySingleOrDefault<(DateTimeOffset?, string?)>(
+            "SELECT reported_at, report_problem FROM task_runs WHERE id = @runId", new { runId });
+    }
+
     /// <summary>The status of each task that has one. A task with none is held.</summary>
     public IReadOnlyDictionary<Guid, string> Statuses()
     {

@@ -26,8 +26,8 @@ public static partial class CheckTool
 
     private static readonly ToolDefinition Definition = new(
         Name,
-        "Looks at how you, Enkidu, are doing: whether the phone is reached, every task with its state and how its last run "
-        + "went, questions waiting or never answered, replies that failed, and the warnings in your log. It only reads. Call "
+        "Looks at how you, Enkidu, are doing: whether the phone is reached, every task with its state, how its last run "
+        + "went and whether its report reached the phone, questions waiting or never answered, replies that failed, and the warnings in your log. It only reads. Call "
         + "it when something of yours did not work or the user asks why.",
         JsonElement.Parse("""{ "type": "object", "properties": {} }"""));
 
@@ -38,8 +38,12 @@ public static partial class CheckTool
         Func<TelegramStatus> phone, Func<IReadOnlyList<PendingApproval>> waiting) => new(
         Definition,
         (_, _) => new ToolIntent("Check how Enkidu is doing"),
-        (_, context, _) => Task.FromResult<ToolOutput>(
-            Report(paths, tasks, conversations, time, Service(secrets, sandbox, phone()), waiting(), context.Space)));
+        (_, context, _) =>
+        {
+            var reached = phone();
+            return Task.FromResult<ToolOutput>(Report(
+                paths, tasks, conversations, time, Service(secrets, sandbox, reached), reached.Paired, waiting(), context.Space));
+        });
 
     // Names only: a key, a token and a pairing code are never given.
     private static IEnumerable<string> Service(Secrets secrets, Sandbox sandbox, TelegramStatus phone)
@@ -61,7 +65,7 @@ public static partial class CheckTool
 
     private static string Report(
         EnkiduPaths paths, TaskStore tasks, ConversationStore conversations, TimeProvider time,
-        IEnumerable<string> service, IReadOnlyList<PendingApproval> waiting, string? space)
+        IEnumerable<string> service, bool paired, IReadOnlyList<PendingApproval> waiting, string? space)
     {
         var now = time.GetUtcNow();
         var since = now.AddHours(-HoursLookedBack);
@@ -71,7 +75,7 @@ public static partial class CheckTool
         var report = new StringBuilder($"It is {Shown(now, zone)}. Times are in {zone.Id} unless a zone is named.");
 
         Section(report, "The service", service);
-        Tasks(report, paths, tasks, space, now, zone);
+        Tasks(report, paths, tasks, space, paired, now, zone);
         Section(report, "Waiting for an answer", waiting
             .Where(question => spaceId is not { } wanted || conversations.InSpace(question.ConversationId, wanted))
             .Select(question =>
@@ -92,7 +96,8 @@ public static partial class CheckTool
         return report.ToString();
     }
 
-    private static void Tasks(StringBuilder report, EnkiduPaths paths, TaskStore store, string? space, DateTimeOffset now, TimeZoneInfo zone)
+    private static void Tasks(
+        StringBuilder report, EnkiduPaths paths, TaskStore store, string? space, bool paired, DateTimeOffset now, TimeZoneInfo zone)
     {
         var scan = space is null ? TaskLibrary.ScanAll(paths) : TaskLibrary.Scan(paths, space);
         var lastRuns = store.LastRuns();
@@ -125,6 +130,15 @@ public static partial class CheckTool
                     if (last.Reason is { } reason)
                     {
                         line.Append($": {reason}");
+                    }
+
+                    if (last.EndedAt is not null)
+                    {
+                        var (reportedAt, problem) = store.ReportOf(last.Id);
+                        line.Append(reportedAt is { } sent ? $" [its report reached the phone {Shown(sent, zone)}]"
+                            : problem is not null ? $" [its report did not reach the phone: {problem}]"
+                            : paired ? " [there is no record that its report reached the phone]"
+                            : "");
                     }
                 }
 

@@ -68,6 +68,37 @@ public sealed class CheckToolTests : IDisposable
     }
 
     [Fact]
+    public async Task It_tells_whether_the_report_of_a_last_run_reached_the_phone()
+    {
+        foreach (var name in new[] { "sent", "lost", "quiet" })
+        {
+            Write(_store.Paths.TasksDirectory, name, $"title: {name}");
+        }
+
+        var runs = TaskLibrary.ScanAll(_store.Paths).Tasks.ToDictionary(task => task.Name, task =>
+        {
+            var run = _tasks.QueueRun(task.Id, dueAt: null).Id;
+            _tasks.EndRun(run, task.Id, TaskRunStatuses.Completed, null, taskStatus: null);
+            return run;
+        });
+        _tasks.ReportFailed(runs["sent"], "No route.");
+        _tasks.ReportSent(runs["sent"]);
+        // A send that fails after one that arrived does not undo it.
+        _tasks.ReportFailed(runs["sent"], "No route.");
+        _tasks.ReportFailed(runs["lost"], "Bad Request: the message was refused");
+
+        var unpaired = await CheckAsync();
+        _phone = new(true, KeySources.File, "enkidu_bot", true, null, null);
+        var paired = await CheckAsync();
+
+        Assert.Matches(@"- sent: .*, last run completed [-\d :]+ \[its report reached the phone \d{4}-\d\d-\d\d \d\d:\d\d\]", paired);
+        Assert.Matches(@"- lost: .* \[its report did not reach the phone: Bad Request: the message was refused\]", paired);
+        Assert.Matches(@"- quiet: .* \[there is no record that its report reached the phone\]", paired);
+        // With no phone there is nothing for a report to reach.
+        Assert.DoesNotContain("there is no record", unpaired);
+    }
+
+    [Fact]
     public async Task It_tells_what_waits_for_an_answer_what_nobody_answered_and_which_replies_failed()
     {
         var chat = _store.Conversations.Create(spaceId: null).Id;

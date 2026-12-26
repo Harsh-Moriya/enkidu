@@ -651,6 +651,51 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             new { conversationId, denied = ApprovalStatuses.Denied, expired = ApprovalStatuses.Expired, question = ApprovalTools.AskUser });
     }
 
+    /// <summary>The questions nobody answered in time since then, newest first; of one space's chats when it is given.</summary>
+    public IReadOnlyList<(DateTimeOffset At, string Tool, string Summary)> ExpiredApprovals(DateTimeOffset since, Guid? spaceId, int most)
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection.Query<(DateTimeOffset At, string Tool, string Summary)>(
+                """
+                SELECT a.decided_at, a.tool, a.summary FROM approvals a
+                JOIN conversations c ON c.id = a.conversation_id
+                WHERE a.status = @expired AND a.decided_at > @since AND (@spaceId IS NULL OR c.space_id = @spaceId)
+                ORDER BY a.decided_at DESC LIMIT @most
+                """,
+                new { expired = ApprovalStatuses.Expired, since, spaceId, most }),
+        ];
+    }
+
+    /// <summary>The replies that failed since then, newest first, and why; of one space's chats when it is given.</summary>
+    public IReadOnlyList<(DateTimeOffset At, TurnError? Error)> FailedTurns(DateTimeOffset since, Guid? spaceId, int most)
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection
+                .Query<(DateTimeOffset At, string? Data)>(
+                    """
+                    SELECT t.ended_at, e.data FROM turns t
+                    JOIN conversations c ON c.id = t.conversation_id
+                    LEFT JOIN events e ON e.conversation_id = t.conversation_id AND e.type = @completed AND e.data ->> 'turnId' = t.id
+                    WHERE t.status = @failed AND t.ended_at > @since AND (@spaceId IS NULL OR c.space_id = @spaceId)
+                    ORDER BY t.ended_at DESC LIMIT @most
+                    """,
+                    new { completed = EventTypes.TurnCompleted, failed = TurnStatuses.Failed, since, spaceId, most })
+                .Select(row => (row.At, row.Data is null ? null : JsonSerializer.Deserialize(row.Data, Json.TurnCompletedData)!.Error)),
+        ];
+    }
+
+    /// <summary>Whether the chat is one of the space's.</summary>
+    public bool InSpace(Guid conversationId, Guid spaceId)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM conversations WHERE id = @conversationId AND space_id = @spaceId)", new { conversationId, spaceId });
+    }
+
     /// <summary>The questions still waiting for an answer, oldest first.</summary>
     public IReadOnlyList<AskedApproval> PendingApprovals()
     {

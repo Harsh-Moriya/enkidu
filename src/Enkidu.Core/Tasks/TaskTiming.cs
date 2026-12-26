@@ -1,4 +1,5 @@
 using Cronos;
+using Enkidu.Contracts;
 
 namespace Enkidu.Core.Tasks;
 
@@ -20,6 +21,13 @@ public static class TaskTiming
 
         return AtTime(task, local) is { } due && due > after ? due : null;
     }
+
+    /// <summary>
+    /// Whether a released one-off task had a time that had passed when it was released, so that the schedule never runs it,
+    /// and no run of it is going.
+    /// </summary>
+    public static bool Missed(TaskDefinition task, DateTimeOffset releasedAt, TaskRunInfo? last, TimeZoneInfo local) =>
+        AtTime(task, local) < releasedAt && last?.Status is not (TaskRunStatuses.Queued or TaskRunStatuses.Running);
 
     /// <summary>The first occurrence of a recurring task after a moment; null for a task with no <c>cron</c>.</summary>
     public static DateTimeOffset? NextOccurrence(TaskDefinition task, DateTimeOffset after, TimeZoneInfo local) =>

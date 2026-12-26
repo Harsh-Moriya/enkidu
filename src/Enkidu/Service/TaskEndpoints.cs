@@ -84,8 +84,7 @@ internal static class TaskEndpoints
             // The schedule never runs a time that had passed at the release, so only a run asked for can.
             bool Missed(TaskDefinition task) =>
                 released.TryGetValue(task.Id, out var state)
-                && TaskTiming.AtTime(task, time.LocalTimeZone) < state.ReleasedAt
-                && lastRuns.GetValueOrDefault(task.Id)?.Status is not (TaskRunStatuses.Queued or TaskRunStatuses.Running);
+                && TaskTiming.Missed(task, state.ReleasedAt, lastRuns.GetValueOrDefault(task.Id), time.LocalTimeZone);
             var asking = waiting.List().Where(question => question.Task is not null).GroupBy(question => question.Task!).ToDictionary(group => group.Key, group => group.Count());
             var items = scan.Tasks
                 .Select(task =>

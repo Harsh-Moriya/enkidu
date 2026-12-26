@@ -6,6 +6,8 @@ namespace Enkidu.Contracts;
 /// <summary>How the API's bodies are written and read, shared by the service and its clients.</summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(ServiceStatus))]
+[JsonSerializable(typeof(SetTimeZoneRequest))]
+[JsonSerializable(typeof(TimeZoneSetting))]
 [JsonSerializable(typeof(CreateConversationRequest))]
 [JsonSerializable(typeof(Conversation))]
 [JsonSerializable(typeof(PostMessageRequest))]

@@ -45,7 +45,7 @@ public sealed class SystemPromptTests : IDisposable
     [Fact]
     public void The_model_is_told_that_the_time_on_a_message_is_in_the_computers_own_zone()
     {
-        Assert.Contains("this computer's clock, in this computer's time zone, so there is no need to check either", Build(folder: null));
+        Assert.Contains("in the time zone Enkidu keeps, which the line names, so there is no need to check either", Build(folder: null));
     }
 
     [Fact]

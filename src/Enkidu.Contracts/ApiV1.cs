@@ -9,6 +9,9 @@ public static class ApiV1
 
     public const string StopService = "/v1/service/stop";
 
+    /// <summary>PUT sets or unsets the time zone from a <see cref="SetTimeZoneRequest"/>. <see cref="Status"/> says which it is.</summary>
+    public const string TimeZone = "/v1/timezone";
+
     /// <summary>GET streams a zip of the home folder and a consistent copy of the database. The secrets are not in it.</summary>
     public const string Backup = "/v1/backup";
 

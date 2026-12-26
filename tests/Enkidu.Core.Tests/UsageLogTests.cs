@@ -68,6 +68,26 @@ public sealed class UsageLogTests : IDisposable
             (Log.RunsSpendOnDayOf(_time.GetUtcNow()), Log.RunsSpendOnDayOf(_time.GetUtcNow().AddDays(-1))));
     }
 
+    [Fact]
+    public void A_day_is_that_of_the_time_zone_set()
+    {
+        // Far enough from any computer's own zone that the day differs.
+        _time.Zone = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Kiritimati");
+        var chat = _store.Conversations.Create(spaceId: null);
+        LinkRun(chat.Id);
+        _time.Set(new DateTimeOffset(2026, 3, 1, 11, 0, 0, TimeSpan.Zero));
+        Log.Record(chat.Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(1, 1, 1.5));
+
+        var days = Log.Summarize(UsageDimensions.Day, new DateOnly(2026, 3, 2), new DateOnly(2026, 3, 2)).Groups;
+
+        Assert.Equal("2026-03-02", Assert.Single(days).Key);
+        // Noon UTC is already the next day there.
+        Assert.Equal(
+            (1.5, 0.0),
+            (Log.RunsSpendOnDayOf(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero)),
+             Log.RunsSpendOnDayOf(new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero))));
+    }
+
     private Guid LinkRun(Guid conversationId)
     {
         var run = Guid.CreateVersion7();
@@ -198,6 +218,10 @@ public sealed class UsageLogTests : IDisposable
     private sealed class ManualTime(DateTimeOffset now) : TimeProvider
     {
         private DateTimeOffset _now = now;
+
+        public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
+
+        public override TimeZoneInfo LocalTimeZone => Zone;
 
         public void Set(DateTimeOffset value) => _now = value;
 

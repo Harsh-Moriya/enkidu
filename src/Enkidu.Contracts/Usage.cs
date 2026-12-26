@@ -34,7 +34,7 @@ public sealed record UsageGroup(
     string Key, string? Label, long Calls, long InputTokens, long OutputTokens, long CachedTokens, double? CostUsd, long UnpricedCalls);
 
 /// <param name="By">One of <see cref="UsageDimensions"/>.</param>
-/// <param name="From">The first day counted, as <c>yyyy-MM-dd</c>, in the computer's local time.</param>
+/// <param name="From">The first day counted, as <c>yyyy-MM-dd</c>, in the time zone the service keeps.</param>
 /// <param name="To">The last day counted.</param>
 /// <param name="Groups">The days in order, and the rest with the most tokens first.</param>
 public sealed record UsageReport(string By, string From, string To, IReadOnlyList<UsageGroup> Groups, UsageGroup Total);

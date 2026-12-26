@@ -74,7 +74,7 @@ internal static class StartMenu
             };
             if (recent.Count > 0)
             {
-                entries.Add(("Continue a chat  Pick up where you left off", () => ContinueAsync(recent, choose, cancellationToken)));
+                entries.Add(("Continue a chat  Pick up where you left off", () => ContinueAsync(recent, service.Zone, choose, cancellationToken)));
             }
 
             if (spaces.Count > 0)
@@ -103,9 +103,9 @@ internal static class StartMenu
         }
     }
 
-    private static async Task<StartChoice?> ContinueAsync(IReadOnlyList<ConversationSummary> recent, ChooseEntry choose, CancellationToken cancellationToken)
+    private static async Task<StartChoice?> ContinueAsync(IReadOnlyList<ConversationSummary> recent, TimeZoneInfo zone, ChooseEntry choose, CancellationToken cancellationToken)
     {
-        var picked = await choose("Carry on with which chat?", [.. recent.Select(chat => ChatListing.Lines([chat]).First())], cancellationToken);
+        var picked = await choose("Carry on with which chat?", [.. recent.Select(chat => ChatListing.Lines([chat], zone).First())], cancellationToken);
         return picked < 0 ? null : new StartChoice.Resume(recent[picked].Id);
     }
 

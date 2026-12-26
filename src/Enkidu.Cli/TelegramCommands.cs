@@ -12,7 +12,7 @@ internal static class TelegramCommands
         group.SetAction(async (_, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
-            await SayAsync(Lines(await service.GetTelegramAsync(CancellationToken.None)), openOutput());
+            await SayAsync(Lines(await service.GetTelegramAsync(CancellationToken.None), service.Zone), openOutput());
             return 0;
         });
 
@@ -50,7 +50,7 @@ internal static class TelegramCommands
                 return 0;
             }
 
-            await SayAsync(Lines(await service.StartTelegramPairingAsync(CancellationToken.None)), output);
+            await SayAsync(Lines(await service.StartTelegramPairingAsync(CancellationToken.None), service.Zone), output);
             return 0;
         });
 
@@ -58,7 +58,7 @@ internal static class TelegramCommands
         pair.SetAction(async (_, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
-            await SayAsync(Lines(await service.StartTelegramPairingAsync(CancellationToken.None)), openOutput());
+            await SayAsync(Lines(await service.StartTelegramPairingAsync(CancellationToken.None), service.Zone), openOutput());
             return 0;
         });
 
@@ -95,7 +95,7 @@ internal static class TelegramCommands
     }
 
     /// <summary>What to tell the user of the bot: whether it is set up and paired, how to pair, and what is wrong.</summary>
-    public static IEnumerable<string> Lines(TelegramStatus status)
+    public static IEnumerable<string> Lines(TelegramStatus status, TimeZoneInfo? zone = null)
     {
         if (!status.Configured)
         {
@@ -113,7 +113,7 @@ internal static class TelegramCommands
         if (status.Pairing is { } pairing)
         {
             yield return
-                $"To pair, send /pair {pairing.Code} to the bot from a private chat before {pairing.ExpiresAt.ToLocalTime():HH:mm}. "
+                $"To pair, send /pair {pairing.Code} to the bot from a private chat before {TimeZoneInfo.ConvertTime(pairing.ExpiresAt, zone ?? TimeZoneInfo.Local):HH:mm}. "
                 + "The chat that sends it is the only one the bot will answer.";
         }
 

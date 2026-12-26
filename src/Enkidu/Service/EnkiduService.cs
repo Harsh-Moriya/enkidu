@@ -96,26 +96,27 @@ public sealed class EnkiduService : IAsyncDisposable
             ServiceRecord.Delete(paths);
             HomeBootstrap.Run(paths);
             var config = EnkiduConfig.Load(paths);
+            var time = new ZonedTime(config.TimeZone);
             var secrets = new Secrets(paths, environment);
             var token = secrets.GetOrCreateApiToken();
             var sandbox = Sandbox.Detect(config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory], paths.IsInFiles);
             LogSandbox(logger, sandbox);
             database.Migrate();
             var files = new FileCatalog(
-                paths, database, TimeProvider.System, error => logger.Warning(error, "Could not bring the file catalog in step with the files folders"));
+                paths, database, time, error => logger.Warning(error, "Could not bring the file catalog in step with the files folders"));
             // Files put in or taken from the folders while the service was off.
             files.Reconcile();
-            var events = new EventLog(database, TimeProvider.System);
+            var events = new EventLog(database, time);
             var images = new ImageFiles(paths.AttachmentsDirectory);
-            var conversations = new ConversationStore(database, events, TimeProvider.System, images);
+            var conversations = new ConversationStore(database, events, time, images);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
             // Task runs are built after the turns they start, which in turn ask the broker.
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
-                conversations, (tool, scope, ownFiles) => Policy.RuleFor(paths, tool, scope, ownFiles), TimeProvider.System, root => taskRuns?.WaitLimit(root),
+                conversations, (tool, scope, ownFiles) => Policy.RuleFor(paths, tool, scope, ownFiles), time, root => taskRuns?.WaitLimit(root),
                 root => taskRuns?.Waiting(root));
-            var changes = new ChangeLog(paths, database, TimeProvider.System);
+            var changes = new ChangeLog(paths, database, time);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
             List<Tool> tools =
             [
@@ -136,18 +137,18 @@ public sealed class EnkiduService : IAsyncDisposable
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
             var knownTools = new KnownTools(paths, toolNames);
-            var editor = new TeamEditor(paths, knownTools, TimeProvider.System, changes);
-            var taskStates = new TaskStore(database, TimeProvider.System);
+            var editor = new TeamEditor(paths, knownTools, time, changes);
+            var taskStates = new TaskStore(database, time);
             // Who waits for an answer is known to a part made below, as the phone is.
             WaitingApprovals? waiting = null;
             tools.Add(CheckTool.Create(
-                paths, taskStates, conversations, TimeProvider.System, secrets, sandbox, () => telegram!.Status(), () => waiting!.List()));
-            var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
-            var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System, changes);
-            var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, TimeProvider.System);
+                paths, taskStates, conversations, time, secrets, sandbox, () => telegram!.Status(), () => waiting!.List()));
+            var taskEditor = new TaskEditor(paths, taskStates, time);
+            var knowledgeEditor = new KnowledgeEditor(paths, time, changes);
+            var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, time);
             tools.Add(ManageTool.Create(editor, taskEditor));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
-            var chatReader = new ChatReader(database, paths, TimeProvider.System);
+            var chatReader = new ChatReader(database, paths, time);
             tools.Add(SuggestTool.Create(suggestions, paths, chatReader));
             tools.Add(ReadChatsTool.Create(chatReader));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
@@ -199,15 +200,15 @@ public sealed class EnkiduService : IAsyncDisposable
             catalog ??= new ModelCatalog(
                 sources,
                 available,
-                TimeProvider.System,
+                time,
                 // The reason alone: a provider that is not there is no fault of the program, and its stack says nothing more.
                 (provider, error) => logger.Warning(
                     "Could not fetch the {Provider} models: {Reason}", provider,
                     error is OperationCanceledException ? "it did not answer in time." : error.Message),
                 provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
             var sideModel = new SideModel(config.CheapModel, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
-            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);
-            var usage = new UsageLog(database, TimeProvider.System);
+            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, time, images);
+            var usage = new UsageLog(database, time);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
             var namer = titleModel ?? providers;
             var titles = namer is null
@@ -231,15 +232,15 @@ public sealed class EnkiduService : IAsyncDisposable
             // Made for each turn, but an agent can be given it by name, and no custom tool can take the name.
             toolNames.Add(SignInTool.Name);
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
-            var trusted = new TrustedTools(database, TimeProvider.System);
-            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, TimeProvider.System);
+            var trusted = new TrustedTools(database, time);
+            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
                 registry,
                 approvals,
                 (folder, scope, answering) => SystemPrompt.Build(
-                    paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
+                    paths, time, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
                     UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope)), scope.Interactive,
                     scope.Review, answering),
                 compactor,
@@ -297,7 +298,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns,
                 usage,
                 config.DailyCapUsd,
-                TimeProvider.System,
+                time,
                 (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
                 claudeJob,
                 ProviderTable.KnowsPrice,
@@ -312,22 +313,22 @@ public sealed class EnkiduService : IAsyncDisposable
                     }
                 });
             var taskSchedule = new TaskSchedule(
-                paths, taskStates, taskRuns, TimeProvider.System, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
+                paths, taskStates, taskRuns, time, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.
             taskRuns.InterruptLeftRuns();
             claudeJob.RemoveLeftFiles();
             taskEditor.Released = taskRuns.StartReleased;
             waiting = new WaitingApprovals(conversations, approvals, taskRuns, events);
             notices = new NoticeFeed(
-                conversations, events, waiting, taskRuns, TimeProvider.System, error => logger.Warning(error, "A notice could not be made"));
+                conversations, events, waiting, taskRuns, time, error => logger.Warning(error, "A notice could not be made"));
             var telegramAddress = TelegramAddressOf(environment);
             telegram = new TelegramBot(
                 new TelegramApi(ProviderHttp, telegramAddress, () => secrets.Find(Secrets.TelegramTokenName)),
-                new TelegramStore(database, TimeProvider.System),
+                new TelegramStore(database, time),
                 taskStates,
                 secrets,
                 () => listening!,
-                TimeProvider.System,
+                time,
                 logger,
                 TimeSpan.FromSeconds(2));
             app = BuildApp(
@@ -366,6 +367,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 waiting,
                 notices,
                 database,
+                time,
                 telegram,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token));
             await app.StartAsync(cancellationToken);
@@ -590,6 +592,7 @@ public sealed class EnkiduService : IAsyncDisposable
         WaitingApprovals waiting,
         NoticeFeed notices,
         Database database,
+        ZonedTime time,
         TelegramBot telegram,
         Func<string, TelegramApi> telegramProbe)
     {
@@ -617,7 +620,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.RequireBearerToken(token, schemas);
 
         app.MapGet(ApiV1.Status, () => new ServiceStatus(
-            ProductVersion.Current, ApiV1.Version, Environment.ProcessId, StatusOf(sandbox), paths.RealHome));
+            ProductVersion.Current, ApiV1.Version, Environment.ProcessId, StatusOf(sandbox), paths.RealHome, TimeZoneEndpoints.Of(time)));
         app.MapPost(ApiV1.StopService, (HttpResponse response, IHostApplicationLifetime lifetime) =>
         {
             logger.Information("Stop requested through the API");
@@ -638,15 +641,16 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapChanges(changes);
         app.MapSuggestions(suggestions, paths, taskEditor);
         app.MapFiles(files);
-        app.MapBackup(paths, database, TimeProvider.System);
+        app.MapBackup(paths, database, time);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);
         app.MapCustomTools(paths, builtInTools, trusted);
         app.MapMcp(paths, mcp, secrets);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);
-        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, notices, TimeProvider.System);
-        app.MapUsage(usage, paths, TimeProvider.System);
+        app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, notices, time);
+        app.MapUsage(usage, paths, time);
+        app.MapTimeZone(paths, time, logger);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths, chatFolder);
         return app;
     }

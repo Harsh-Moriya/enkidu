@@ -22,7 +22,7 @@ internal static class ChangeCommands
             var spaceId = await KnowledgeCommands.SpaceIdAsync(service, result.GetValue(space));
             var listed = await service.ListChangesAsync(CancellationToken.None, result.GetValue(kind), spaceId, result.GetValue(limit));
             var output = openOutput();
-            foreach (var line in ChangeListing.Lines(listed, TimeZoneInfo.Local))
+            foreach (var line in ChangeListing.Lines(listed, service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -37,7 +37,7 @@ internal static class ChangeCommands
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var found = await ChangeListing.FindAsync(service, result.GetValue(shown)!, CancellationToken.None);
             var output = openOutput();
-            foreach (var line in ChangeListing.Details(await service.GetChangeAsync(found.Id, CancellationToken.None), TimeZoneInfo.Local))
+            foreach (var line in ChangeListing.Details(await service.GetChangeAsync(found.Id, CancellationToken.None), service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -70,7 +70,7 @@ internal static class ChangeCommands
                     throw new ServiceException("Undoing asks first, and there is no one to ask. Add --yes to undo anyway.");
                 }
 
-                foreach (var line in ChangeListing.Details(await service.GetChangeAsync(found.Id, CancellationToken.None), TimeZoneInfo.Local))
+                foreach (var line in ChangeListing.Details(await service.GetChangeAsync(found.Id, CancellationToken.None), service.Zone))
                 {
                     await output.WriteLineAsync(line);
                 }

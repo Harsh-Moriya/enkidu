@@ -147,7 +147,7 @@
             }
 
             if ((Get-Hash $target) -eq $actual) {
-                Write-Host "enkidu is already up to date: $newVersion, in $target."
+                Write-Host "$newVersion is already up to date, in $target."
                 return
             }
 
@@ -195,7 +195,7 @@
                 $started.WaitForExit()
                 if ($started.ExitCode -ne 0) { Write-Host 'The service did not start. Run enkidu status to see why.' }
             }
-            Write-Host "Updated enkidu to $newVersion."
+            Write-Host "Updated to $newVersion."
         }
         finally {
             Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

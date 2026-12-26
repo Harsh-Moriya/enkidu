@@ -97,7 +97,7 @@ hash_of() {
   fi
 
   if [ "$(hash_of "$target")" = "$actual" ]; then
-    say "enkidu is already up to date: $new_version, in $target."
+    say "$new_version is already up to date, in $target."
     exit 0
   fi
 
@@ -128,5 +128,5 @@ hash_of() {
     say "Starting the service again."
     enkidu_here "$target" status || say "The service did not start. Run enkidu status to see why."
   fi
-  say "Updated enkidu to $new_version."
+  say "Updated to $new_version."
 }

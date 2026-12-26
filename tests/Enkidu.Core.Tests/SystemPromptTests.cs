@@ -1,3 +1,4 @@
+using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Spaces;
@@ -45,6 +46,20 @@ public sealed class SystemPromptTests : IDisposable
     public void The_model_is_told_that_the_time_on_a_message_is_in_the_computers_own_zone()
     {
         Assert.Contains("this computer's clock, in this computer's time zone, so there is no need to check either", Build(folder: null));
+    }
+
+    [Fact]
+    public void The_model_is_told_what_it_is_and_to_read_its_guide_before_it_speaks_of_itself()
+    {
+        var prompt = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, model: "openrouter:some/model");
+        var review = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, model: "openrouter:some/model", review: true);
+
+        Assert.Contains($"You are Enkidu {ProductVersion.Current}, and the model answering is openrouter:some/model.", prompt);
+        Assert.Contains("read the topic it concerns with about_enkidu", prompt);
+        Assert.Contains("Tasks, Releasing and running tasks, ", prompt);
+        Assert.Contains("do not change your own program, settings, policy or secrets", prompt);
+        // The review is not given the guide, so it is not told of it.
+        Assert.DoesNotContain("about_enkidu", review);
     }
 
     [Fact]
@@ -110,7 +125,7 @@ public sealed class SystemPromptTests : IDisposable
             inside);
         Assert.Contains("This conversation is in the space other: The billing service.\n\n# Your role", bare);
         Assert.DoesNotContain("oncall", outside);
-        Assert.DoesNotContain("space", outside);
+        Assert.DoesNotContain("# The space", outside);
     }
 
     [Fact]

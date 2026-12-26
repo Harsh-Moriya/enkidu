@@ -11,7 +11,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="model">Writes the replies.</param>
 /// <param name="tools">What the model may call.</param>
 /// <param name="approvals">Decides whether each call may go ahead.</param>
-/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder, the agent answering and its space.</param>
+/// <param name="instructions">Gives the system prompt as it is now, for a conversation's working folder, the agent answering, its space and the model.</param>
 /// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
 /// <param name="acceptsImages">Says whether a model, by id, can be sent images; null sends them to every model. A model that cannot is given each image as a line of text.</param>
 /// <param name="scopes">Gives the agent and space a turn is answered in, whose tools, reasoning and instructions apply to it; null gives the lead agent with every tool, in no space.</param>
@@ -26,7 +26,7 @@ public sealed class AgentLoop(
     IChatModel model,
     ToolRegistry tools,
     ApprovalBroker approvals,
-    Func<string?, TurnScope, string> instructions,
+    Func<string?, TurnScope, string, string> instructions,
     ContextCompactor? compactor = null,
     Func<string, CancellationToken, Task<bool>>? acceptsImages = null,
     Func<QueuedTurn, TurnScope>? scopes = null,
@@ -56,7 +56,7 @@ public sealed class AgentLoop(
             Review = given.Review || inReview?.Invoke(conversationId) == true,
         };
         var agent = scope.Agent;
-        var prompt = instructions(turn.WorkingDirectory, scope);
+        var prompt = instructions(turn.WorkingDirectory, scope, modelId);
         // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, the guide, which
         // the prompt tells it to read before it speaks of itself, memory and
         // knowledge, which ask the user before they save anything, and spawn, whose sub-agent can do nothing the agent cannot.

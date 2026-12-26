@@ -77,12 +77,12 @@ public static class ManageTool
         Definition,
         (arguments, context) =>
         {
-            var change = Planned(arguments, context, editor, tasks);
+            var change = Planned(arguments, context, editor, tasks, allowed: false);
             return Refusing(() => new ToolIntent(change.Summary(), MustAsk: true, AskEvenIfGranted: true));
         },
         (arguments, context, _) =>
         {
-            var change = Planned(arguments, context, editor, tasks);
+            var change = Planned(arguments, context, editor, tasks, allowed: true);
             return Task.FromResult<ToolOutput>(Refusing(change.Make));
         });
 
@@ -102,8 +102,8 @@ public static class ManageTool
         }
     }
 
-    // What the arguments ask for, as it is to be asked of the editor.
-    private static Change Planned(JsonElement arguments, ToolContext context, TeamEditor editor, TaskEditor tasks)
+    // What the arguments ask for, as it is to be asked of the editor. A call is run only once the user allowed it.
+    private static Change Planned(JsonElement arguments, ToolContext context, TeamEditor editor, TaskEditor tasks, bool allowed)
     {
         var action = ToolArguments.Text(arguments, "action", "create, edit, rename or remove");
         var kindName = ToolArguments.Text(arguments, "kind", "space, agent, skill or task");
@@ -115,7 +115,7 @@ public static class ManageTool
         var name = Within(context.Space, kindName, action, ToolArguments.Text(arguments, "name", "which one").Trim());
         if (kindName == "task")
         {
-            var plan = PlannedTask(arguments, action, name);
+            var plan = PlannedTask(arguments, action, name, allowed);
             return new Change(() => plan(tasks).Summary, () => tasks.Make(plan));
         }
 
@@ -151,7 +151,7 @@ public static class ManageTool
             editor => editor.Edit(kind, name, new DefinitionChange(newName));
     }
 
-    private static Func<TaskEditor, TeamPlan> PlannedTask(JsonElement arguments, string action, string name)
+    private static Func<TaskEditor, TeamPlan> PlannedTask(JsonElement arguments, string action, string name, bool allowed)
     {
         var change = new TaskChange(
             Title: Given(arguments, "title"),
@@ -180,8 +180,8 @@ public static class ManageTool
 
         return action switch
         {
-            "create" => editor => editor.Create(name, change),
-            "edit" => editor => editor.Edit(name, change),
+            "create" => editor => editor.Create(name, change, allowed),
+            "edit" => editor => editor.Edit(name, change, allowed),
             "rename" => editor => editor.Edit(name, new TaskChange(ToolArguments.Text(arguments, "new_name", "what it is to be called").Trim())),
             "remove" => editor => editor.Remove(name),
             _ => throw new ToolException("action must be create, edit, rename or remove."),

@@ -626,7 +626,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var (said, started) = _runs.ReleaseAll([_runs.Find("first")]);
         await EndedAsync(first);
         _states.SetStatus(second, TaskStatuses.Released);
-        _runs.StartIfUntimed(second);
+        _runs.StartReleased(second);
         await EndedAsync(second);
 
         Assert.Equal("Released 1 task, and started 1. At most 2 run at once.", said);
@@ -786,7 +786,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     [Fact]
     public async Task A_task_made_released_with_no_time_starts_at_once_and_one_with_a_time_does_not()
     {
-        var editor = new TaskEditor(_store.Paths, _states, TimeProvider.System) { Released = _runs.StartIfUntimed };
+        var editor = new TaskEditor(_store.Paths, _states, TimeProvider.System) { Released = _runs.StartReleased };
 
         editor.Make(maker => maker.Create("tidy", new(Title: "Tidy", Prompt: "Do it.", Released: true)));
         editor.Make(maker => maker.Create("weekly", new(Title: "Weekly", Prompt: "Do it.", Cron: "0 9 * * 1", Released: true)));
@@ -798,6 +798,47 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Empty(_states.Runs(tasks["weekly"], 1));
         Assert.Empty(_states.Runs(tasks["held"], 1));
     }
+
+    [Fact]
+    public async Task A_time_that_passes_while_the_task_waits_to_be_allowed_starts_it_at_once()
+    {
+        var tool = Managing();
+        var arguments = JsonElement.Parse(
+            """{"action":"create","kind":"task","name":"soon","title":"Soon","prompt":"Do it.","at":"2030-01-01T07:05","released":true}""");
+        tool.Examine(arguments, new ToolContext(null));
+        _time.Now = _time.Now.AddMinutes(6);
+
+        var result = await tool.RunAsync(arguments, new ToolContext(null), TestContext.Current.CancellationToken);
+
+        var task = TaskLibrary.ScanAll(_store.Paths).Tasks.Single().Id;
+        var run = await EndedAsync(task);
+        NewSchedule().Scan();
+        Assert.Contains("Its time had passed by then, so it was started at once.", result.Text);
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+        Assert.Equal(new DateTimeOffset(2030, 1, 1, 7, 5, 0, TimeSpan.Zero), run.DueAt);
+        Assert.Single(_states.Runs(task, 10));
+    }
+
+    [Fact]
+    public async Task A_new_time_that_passes_while_the_change_waits_to_be_allowed_is_still_made()
+    {
+        var tool = Managing();
+        var task = Write("moved", "Moved", "Do it.", at: "2030-01-01T09:00");
+        _runs.Release(_runs.Find("moved"));
+        var arguments = JsonElement.Parse("""{"action":"edit","kind":"task","name":"moved","at":"2030-01-01T07:05"}""");
+        tool.Examine(arguments, new ToolContext(null));
+        _time.Now = _time.Now.AddMinutes(6);
+
+        await tool.RunAsync(arguments, new ToolContext(null), TestContext.Current.CancellationToken);
+        NewSchedule().Scan();
+
+        Assert.Equal(TaskRunStatuses.Completed, (await EndedAsync(task)).Status);
+    }
+
+    // The manage tool as the service gives it to a chat, on the clock of the test.
+    private Tool Managing() => ManageTool.Create(
+        new TeamEditor(_store.Paths, ["read_file"], _time, _store.Changes),
+        new TaskEditor(_store.Paths, _states, _time) { Released = _runs.StartReleased });
 
     [Fact]
     public async Task A_call_in_a_run_that_nobody_answers_in_time_is_declined_and_the_run_goes_on()

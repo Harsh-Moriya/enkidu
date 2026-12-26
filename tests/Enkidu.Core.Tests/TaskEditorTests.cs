@@ -57,6 +57,34 @@ public sealed class TaskEditorTests : IDisposable
     }
 
     [Fact]
+    public void A_released_task_is_refused_a_time_that_has_passed_and_told_the_time_it_is_now()
+    {
+        var refused = Assert.Throws<TeamException>(() => _editor.Create(
+            "report", new(Title: "Report", Prompt: "Do.", At: "2026-12-12T11:00", TimeZone: "Asia/Kolkata", Released: true)));
+
+        Assert.Equal(
+            "The time 2026-12-12 11:00 in Asia/Kolkata has passed: it is 2026-12-12 15:45 there now. Give a later time.", refused.Message);
+        Assert.False(File.Exists(Path.Combine(Paths.TasksDirectory, "report.md")));
+
+        // A held task runs nothing by itself, so it may carry any time.
+        Create("report", new(Title: "Report", Prompt: "Do.", At: "2026-12-12T09:00", TimeZone: "UTC"));
+        Assert.Single(TaskLibrary.ScanAll(Paths).Tasks);
+    }
+
+    [Fact]
+    public void A_released_task_cannot_be_moved_to_a_time_that_has_passed()
+    {
+        Create("report", new(Title: "Report", Prompt: "Do.", At: "2099-01-01T09:00", TimeZone: "UTC", Released: true));
+        Create("draft", new(Title: "Draft", Prompt: "Do.", At: "2099-01-01T09:00", TimeZone: "UTC"));
+
+        var refused = Assert.Throws<TeamException>(() => _editor.Edit("report", new(At: "2026-12-12T09:00")));
+        _editor.Make(editor => editor.Edit("draft", new(At: "2026-12-12T09:00")));
+        _editor.Make(editor => editor.Edit("report", new(Prompt: "Do it well.")));
+
+        Assert.Contains("has passed", refused.Message);
+    }
+
+    [Fact]
     public void A_task_of_a_space_is_written_in_the_space()
     {
         Space("billing");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Spaces;
@@ -12,7 +13,7 @@ namespace Enkidu.Core.Tasks;
 /// </summary>
 /// <param name="paths">Where the tasks are.</param>
 /// <param name="store">Where a task's state is kept, which a task made released is given.</param>
-/// <param name="time">Dates the files that are removed.</param>
+/// <param name="time">Says whether a task's time has passed, and dates the files that are removed.</param>
 public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider time)
 {
     // Two changes at once could both find a name free, or each write over what the other made of a file.
@@ -20,7 +21,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
 
     private static readonly string[] Removable = ["agent", "cron", "at", "timezone", "catch_up", "hold_hours", "cap_usd", "runner", "folder"];
 
-    /// <summary>Told of a task that was made released, so that one with no time is started at once.</summary>
+    /// <summary>Told of a task that was made released, so that one with no time, or whose time has passed, is started at once.</summary>
     public Action<Guid>? Released { get; set; }
 
     /// <summary>Makes a plan and carries it out, with nothing else changing in between.</summary>
@@ -42,7 +43,11 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
 
     /// <param name="name">The task's name; <c>space:name</c> for a task of a space.</param>
     /// <param name="change">What its file says. A title and a prompt are required.</param>
-    public TeamPlan Create(string name, TaskChange change)
+    /// <param name="allowed">
+    /// Whether the user was asked about this change and allowed it. A time that had not passed when they were asked may have
+    /// passed since, and the task then starts at once instead of being refused.
+    /// </param>
+    public TeamPlan Create(string name, TaskChange change, bool allowed = false)
     {
         var target = Parse(name);
         if (File.Exists(target.File))
@@ -62,8 +67,13 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
 
         Check(target, change);
         var text = FrontMatterEdit.Rewrite("---\n---\n", Fields(change), change.Unset, change.Prompt, target.Name);
-        Verify(target, text);
+        var task = Verify(target, text);
         var released = change.Released == true;
+        if (released && !allowed)
+        {
+            RefusePassed(task);
+        }
+
         var starts = released
             ? "It starts released: it runs at once if it has no time, and otherwise when its time comes."
             : "It starts held: nothing runs until you release it.";
@@ -74,18 +84,20 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
                 var id = Guid.CreateVersion7();
                 Directory.CreateDirectory(Path.GetDirectoryName(target.File)!);
                 File.WriteAllText(target.File, FrontMatter.WithId(text, id));
+                var late = released && HasPassed(task);
                 if (released)
                 {
                     store.SetStatus(id, TaskStatuses.Released);
                     Released?.Invoke(id);
                 }
 
-                return $"Created the task {target.Shown}, in {Shown(target.File)}. {starts}";
+                return $"Created the task {target.Shown}, in {Shown(target.File)}. {(late ? "Its time had passed by then, so it was started at once." : starts)}";
             });
     }
 
     /// <summary>Changes what a file says, or renames the task when the change names another name.</summary>
-    public TeamPlan Edit(string name, TaskChange change)
+    /// <param name="allowed">As for <see cref="Create"/>.</param>
+    public TeamPlan Edit(string name, TaskChange change, bool allowed = false)
     {
         var target = Existing(name);
         if (change.Released is not null)
@@ -116,7 +128,13 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
             throw Invalid("That is how it is already.");
         }
 
-        Verify(target, after);
+        var task = Verify(target, after);
+        // A released task moved to a time that is over would never start, or would start without a word that it was due.
+        if (!allowed && (change.At ?? change.TimeZone) is not null && IsReleased(target))
+        {
+            RefusePassed(task);
+        }
+
         return new TeamPlan(
             $"Change {Shown(target.File)}:\n{Diff.Whole(before.ReplaceLineEndings("\n"), after.ReplaceLineEndings("\n"))}",
             () =>
@@ -130,10 +148,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
     public TeamPlan Remove(string name)
     {
         var target = Existing(name);
-        var released = FrontMatterEdit.Front(SharedFile.ReadAllText(target.File))?.GetValueOrDefault("id") is string written
-            && Guid.TryParse(written, out var id)
-            && store.Statuses().GetValueOrDefault(id) == TaskStatuses.Released;
-        var stops = released ? "\nIt is released, so removing it stops it from running." : "";
+        var stops = IsReleased(target) ? "\nIt is released, so removing it stops it from running." : "";
         return new TeamPlan(
             $"Remove the task {target.Shown}: {Shown(target.File)} moves into removed/, where it is kept.{stops}",
             () =>
@@ -242,13 +257,37 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
 
 
 
-    private static void Verify(Target target, string text)
+    private static TaskDefinition Verify(Target target, string text)
     {
-        var problem = FrontMatterEdit.Readable(text) ?? TaskLibrary.Problem(target.Space, target.Name, text);
-        if (problem is not null)
+        if (FrontMatterEdit.Readable(text) is { } unreadable)
         {
-            throw Invalid(problem);
+            throw Invalid(unreadable);
         }
+
+        var (task, problem) = TaskLibrary.Parse(target.Space, target.Name, text);
+        return task ?? throw Invalid(problem!);
+    }
+
+    private bool IsReleased(Target target) =>
+        FrontMatterEdit.Front(SharedFile.ReadAllText(target.File))?.GetValueOrDefault("id") is string written
+        && Guid.TryParse(written, out var id)
+        && store.Statuses().GetValueOrDefault(id) == TaskStatuses.Released;
+
+    private bool HasPassed(TaskDefinition task) => TaskTiming.AtTime(task, time.LocalTimeZone) <= time.GetUtcNow();
+
+    // Said with the time it is where the task runs, which is what whoever chose the time needs to choose again.
+    private void RefusePassed(TaskDefinition task)
+    {
+        if (!HasPassed(task))
+        {
+            return;
+        }
+
+        var zone = TaskTiming.ZoneOf(task, time.LocalTimeZone);
+        var now = TimeZoneInfo.ConvertTime(time.GetUtcNow(), zone);
+        throw Invalid(string.Create(
+            CultureInfo.InvariantCulture,
+            $"The time {task.At:yyyy-MM-dd HH:mm} in {zone.Id} has passed: it is {now:yyyy-MM-dd HH:mm} there now. Give a later time."));
     }
 
     private string Shown(string path) => Path.GetRelativePath(paths.Home, path).Replace('\\', '/');

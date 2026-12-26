@@ -169,12 +169,26 @@ public sealed class TaskRuns(
             runs);
     }
 
-    /// <summary>Starts the task with the given id if it is released and has no time, as a task made released is.</summary>
-    public void StartIfUntimed(Guid taskId)
+    /// <summary>
+    /// Starts a task that was just made released if it has no time, or if its time passed before it was released, which
+    /// the schedule never runs.
+    /// </summary>
+    public void StartReleased(Guid taskId)
     {
-        if (TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId) is { } task && !IsTimed(task))
+        if (TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId) is not { } task)
+        {
+            return;
+        }
+
+        if (!IsTimed(task))
         {
             Start(task, dueAt: null);
+        }
+        // The schedule runs a time at or after the release, so only an earlier one is started here, and never both.
+        else if (TaskTiming.AtTime(task, time.LocalTimeZone) is { } at
+            && store.Released().TryGetValue(taskId, out var released) && at < released.ReleasedAt)
+        {
+            Start(task, at);
         }
     }
 

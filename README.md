@@ -285,6 +285,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
 | `about_enkidu` | Returns one topic of this guide, so that the model can say what Enkidu does and how, rather than guess. It is told its version and model with every message. It is allowed without asking, also where your policy file has no line for it |
+| `check_enkidu` | Reads how Enkidu is doing, so that the model can say why something did not happen: whether your phone is reached and the sandbox holds, which providers have a key (names only), every task with its state, its next run and why the last one went wrong, the questions waiting or never answered and the replies that failed in the last two days, and the warnings in the log. It changes nothing, and is allowed without asking. In a space's chat it keeps to that space's records and the shared tasks, and leaves the log out. What it reads goes to your model's provider |
 | `read_knowledge` | Lists your [knowledge](#knowledge) or returns one document of it, read on demand and not sent with every message |
 | `knowledge` | Adds, changes, moves or retires a document of your [knowledge](#writing-documents), showing you the change and asking every time |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
@@ -313,6 +314,7 @@ tools:
   read_file: allow
   load_skill: allow
   about_enkidu: allow
+  check_enkidu: allow
   read_knowledge: allow
   delegate: allow
   spawn: allow
@@ -329,7 +331,7 @@ tools:
   send_file: allow
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `check_enkidu`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share. Where the [sandbox](#sandbox) confines the chat, such a read is refused instead.
 

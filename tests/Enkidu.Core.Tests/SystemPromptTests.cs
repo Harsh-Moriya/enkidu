@@ -56,6 +56,7 @@ public sealed class SystemPromptTests : IDisposable
 
         Assert.Contains($"You are Enkidu {ProductVersion.Current}, and the model answering is openrouter:some/model.", prompt);
         Assert.Contains("read the topic it concerns with about_enkidu", prompt);
+        Assert.Contains("look with check_enkidu before you explain", prompt);
         Assert.Contains("Tasks, Handing work over, ", prompt);
         Assert.Contains("do not change your own program, settings, policy or secrets", prompt);
         // The review is not given the guide, so it is not told of it.

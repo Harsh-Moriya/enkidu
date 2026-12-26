@@ -89,7 +89,7 @@ public static class Policy
     // as every call made there is judged in turn. A question to the user is its own asking, and so is a suggestion, which
     // changes nothing until the user answers it. The guide to Enkidu only says how it works.
     private static ToolRule UnlistedRule(string tool) =>
-        tool is LoadSkillTool.Name or ReadKnowledgeTool.Name or DelegateTool.Name or SpawnTool.Name or UseServerTool.Name or AskUserTool.Name or SuggestTool.Name or ReadChatsTool.Name or AboutTool.Name
+        tool is LoadSkillTool.Name or ReadKnowledgeTool.Name or DelegateTool.Name or SpawnTool.Name or UseServerTool.Name or AskUserTool.Name or SuggestTool.Name or ReadChatsTool.Name or AboutTool.Name or CheckTool.Name
             ? ToolRule.Allow
             : ToolRule.Ask;
 

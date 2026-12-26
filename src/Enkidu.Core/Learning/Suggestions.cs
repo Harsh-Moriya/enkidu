@@ -108,6 +108,11 @@ public sealed class Suggestions(
             throw Invalid($"text can be at most {ManageTool.LongestInstructions} characters.");
         }
 
+        if (replaces is { } waiting && Load(waiting) is { Status: SuggestionStatuses.Waiting } row && row.Kind == change.Kind)
+        {
+            change = Over(Read(row.Request), change);
+        }
+
         // The plan says whether the change can be made now, and which space it belongs to.
         var inSpace = PlanOf(change, spaceId, knowledgeAllowed).SpaceId;
         var key = KeyOf(change, inSpace);
@@ -425,6 +430,20 @@ public sealed class Suggestions(
             : throw NotFound(id);
 
     private static SuggestedChange Read(string json) => JsonSerializer.Deserialize(json, SuggestedChangeJson.Default.SuggestedChange)!;
+
+    // What rewrites a waiting one. Nothing of that one is written yet, so there is no line, document or skill to replace,
+    // update or edit where it would only add it: the rewrite still adds it. What the rewrite leaves unsaid stays.
+    private static SuggestedChange Over(SuggestedChange waiting, SuggestedChange change)
+    {
+        if (waiting.Action is "add" or "create" && change.Action is "replace" or "update" or "edit")
+        {
+            change = change with { Action = waiting.Action, Match = null };
+        }
+
+        return change.Action == waiting.Action
+            ? change with { Text = change.Text ?? waiting.Text, Match = change.Match ?? waiting.Match, Description = change.Description ?? waiting.Description }
+            : change;
+    }
 
     // The same suggestion in other words of case and spacing is the same suggestion.
     private static string KeyOf(SuggestedChange change, Guid? space) =>

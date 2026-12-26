@@ -120,6 +120,24 @@ public sealed class SuggestionApiTests : IAsyncLifetime
         Assert.Contains("No waiting or rejected suggestion", missing.Message);
     }
 
+    // A rejected one has no diff, so what it would have done is said in words: without them a removal shows as nothing at all.
+    [Fact]
+    public async Task A_rejected_suggestion_says_what_it_would_have_changed()
+    {
+        File.WriteAllText(_host.Paths.UserFile, "# About me\n\n- Lives in Pune.\n");
+        var added = Suggest("Prefers tea.");
+        var removal = _suggestions!.Add(new("memory", "remove", "user", Match: "Lives in Pune"), "Moved away", "Said so twice.", null, default).Id;
+        using var service = Service();
+        await service.RejectSuggestionAsync(added, note: null, Cancellation);
+        await service.RejectSuggestionAsync(removal, note: null, Cancellation);
+
+        var addition = await RunAsync("show", added.ToString());
+        var removed = await RunAsync("show", removal.ToString());
+
+        Assert.Contains("\nIt would have: add memory user\nPrefers tea.\n\nYou rejected this.\n", addition.Output);
+        Assert.Contains("\nIt would have: remove memory user\nThe line with: Lives in Pune\n\nYou rejected this.\n", removed.Output);
+    }
+
     private async Task<(string Output, int ExitCode)> RunAsync(params string[] arguments)
     {
         var installation = new Installation(

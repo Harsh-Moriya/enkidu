@@ -192,6 +192,8 @@ public sealed class AgentLibraryTests : IDisposable
     [InlineData("name: w\ndescription: d\nreasoning: loud\n", "reasoning must be one of off, low")]
     [InlineData("name: w\ndescription: d\ntools: [read_file, \" \"]\n", "empty name")]
     [InlineData("name: w\ndescription: d\ntools: read_file\n", "not valid YAML: `tools` must be a list.")]
+    // A list that holds itself, which looking for the wrong setting must not follow round and round.
+    [InlineData("name: w\ndescription: d\nx: &x [*x, *x]\ntools: read_file\n", "not valid YAML: `tools` must be a list.")]
     public void An_agent_whose_settings_are_wrong_is_left_out_with_the_reason(string front, string reason)
     {
         Agent("w", $"---\n{front}---\nBody");

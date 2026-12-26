@@ -790,12 +790,14 @@ public sealed class TaskRunsTests : IAsyncLifetime
         editor.Make(maker => maker.Create("tidy", new(Title: "Tidy", Prompt: "Do it.", Released: true)));
         editor.Make(maker => maker.Create("weekly", new(Title: "Weekly", Prompt: "Do it.", Cron: "0 9 * * 1", Released: true)));
         editor.Make(maker => maker.Create("held", new(Title: "Held", Prompt: "Do it.")));
+        editor.Make(maker => maker.Create("later", new(Title: "Later", Prompt: "Do it.", At: "2099-01-01T09:00", Released: true)));
         var tasks = TaskLibrary.ScanAll(_store.Paths).Tasks.ToDictionary(task => task.Name, task => task.Id);
         var run = await EndedAsync(tasks["tidy"]);
 
         Assert.Equal(TaskRunStatuses.Completed, run.Status);
         Assert.Empty(_states.Runs(tasks["weekly"], 1));
         Assert.Empty(_states.Runs(tasks["held"], 1));
+        Assert.Empty(_states.Runs(tasks["later"], 1));
     }
 
     [Fact]

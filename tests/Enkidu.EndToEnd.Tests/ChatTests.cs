@@ -70,7 +70,10 @@ public sealed class ChatTests : IAsyncLifetime
         // The chat's own folder, not the service's.
         Assert.Contains($"The working folder is {Root},", messages[0].GetProperty("content").GetString());
         Assert.Equal("read_file", asked.RootElement.GetProperty("tools")[0].GetProperty("function").GetProperty("name").GetString());
-        Assert.Equal(["héllo ✓", Reply, "again"], messages[1..].Select(m => m.GetProperty("content").GetString()));
+        var said = messages[1..].Select(m => m.GetProperty("content").GetString()!).ToArray();
+        Assert.StartsWith("[Sent ", said[0]);
+        // Each message to the model opens with a line saying when it was sent, which is left off here.
+        Assert.Equal(["héllo ✓", Reply, "again"], said.Select(text => text.StartsWith("[Sent ", StringComparison.Ordinal) ? text[(text.IndexOf('\n') + 1)..] : text));
         Assert.Contains("Starting the enkidu service", first.Errors);
         var service = await FindServiceAsync(_deadline.Token);
         Assert.NotNull(service);

@@ -263,7 +263,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 scope => SandboxRule.For(sandbox.Settings, scope),
                 (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId),
                 conversationId => taskRuns?.InRun(conversationId) == true,
-                conversationId => taskRuns?.InReview(conversationId) == true);
+                conversationId => taskRuns?.InReview(conversationId) == true,
+                () => telegram?.Status().Paired == true);
             turns = new TurnRunner(
                 conversations,
                 agent,

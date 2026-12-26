@@ -15,6 +15,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="compactor">Summarizes earlier turns when the prompt nears the model's window; null never does.</param>
 /// <param name="acceptsImages">Says whether a model, by id, can be sent images; null sends them to every model. A model that cannot is given each image as a line of text.</param>
 /// <param name="scopes">Gives the agent and space a turn is answered in, whose tools, reasoning and instructions apply to it; null gives the lead agent with every tool, in no space.</param>
+/// <param name="phonePaired">Says whether a phone is paired, without which a turn is not offered <c>send_file</c>; null never offers it.</param>
 /// <param name="canHandOver">Says whether a turn has anyone to hand work to, without which it is not offered the tool; null never offers it.</param>
 /// <param name="customTools">Makes the user's own tools for a turn, as they are now; null offers none.</param>
 /// <param name="sandbox">Says how a turn's programs are confined; null runs them as they are.</param>
@@ -35,7 +36,8 @@ public sealed class AgentLoop(
     Func<TurnScope, SandboxRule>? sandbox = null,
     Func<Guid, string, string?>? spendStop = null,
     Func<Guid, bool>? inRun = null,
-    Func<Guid, bool>? inReview = null)
+    Func<Guid, bool>? inReview = null,
+    Func<bool>? phonePaired = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -113,6 +115,12 @@ public sealed class AgentLoop(
         else
         {
             offered.Remove(DelegateTool.Name);
+        }
+
+        // Without a phone the tool could only fail.
+        if (phonePaired?.Invoke() != true)
+        {
+            offered.Remove(SendFileTool.Name);
         }
 
         // Spaces and agents are managed by the user's own agents, in talk with the user: handed work cannot ask what is

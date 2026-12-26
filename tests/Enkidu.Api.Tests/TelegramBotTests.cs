@@ -540,19 +540,28 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Equal("Sent.", _telegram.Sent(Me)[1]);
     }
 
+    // A tool that can only fail is not offered, so that a model does not promise a file to a phone there is none of.
     [Fact]
-    public async Task Without_a_paired_chat_send_file_says_so()
+    public async Task Send_file_is_offered_only_while_a_phone_is_paired()
     {
-        var model = Sending("report.txt");
+        var model = new ListedModel(ListedModel.Says("Hello."));
         await StartAsync(model: model);
-        WriteChatFile("report.txt", "the report");
         var chat = await _host.CreateConversationAsync();
 
-        await _host.PostAsync(chat, "send me the report");
-
+        await _host.PostAsync(chat, "hello");
+        Assert.True(await _telegram.UntilAsync(() => model.Requests.Count == 1));
+        // A bot alone is no phone.
+        using var set = await PutTokenAsync(StubTelegram.Token);
+        set.EnsureSuccessStatusCode();
+        await _host.PostAsync(chat, "hello, with a bot");
         Assert.True(await _telegram.UntilAsync(() => model.Requests.Count == 2));
-        Assert.Contains("No phone is paired with Enkidu, so the file cannot be sent.", model.Requests.Last().Messages[^1].Content);
-        Assert.Empty(_telegram.Documents);
+        await PairAsync();
+        await _host.PostAsync(chat, "hello, paired");
+        Assert.True(await _telegram.UntilAsync(() => model.Requests.Count == 3));
+
+        Assert.Equal(
+            [false, false, true],
+            model.Requests.Select(request => request.Tools.Any(tool => tool.Name == "send_file")));
     }
 
     [Fact]

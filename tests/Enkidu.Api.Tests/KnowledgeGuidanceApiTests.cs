@@ -81,7 +81,9 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         using var released = await _host.Client.PostAsync(ApiV1.ReleaseTask("tidy"), content: null, Cancellation);
         await RunEndedAsync("tidy");
 
-        var prompt = _model.Requests.First().SystemPrompt!;
+        var request = _model.Requests.First();
+        var prompt = request.SystemPrompt!;
+        Assert.Contains($"and the model answering is {request.Model}.", prompt);
         Assert.Contains("# Knowledge", prompt);
         Assert.DoesNotContain(Guidance, prompt);
         Assert.DoesNotContain("# Learning", prompt);

@@ -113,7 +113,8 @@ public sealed class EnkiduService : IAsyncDisposable
             // Task runs are built after the turns they start, which in turn ask the broker.
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
-                conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root));
+                conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root),
+                root => taskRuns?.Waiting(root));
             var changes = new ChangeLog(paths, database, TimeProvider.System);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
             List<Tool> tools =

@@ -11,6 +11,9 @@ public static class AboutTool
 
     private const string Between = " > ";
 
+    // A model told only that there is more under a topic may answer without it, so it is given whole when it is not long.
+    private const int LongestWhole = 18_000;
+
     private static readonly ToolDefinition Definition = new(
         Name,
         "Reads the guide to Enkidu, the program you are: what it can do, its commands and settings, tasks, approvals, "
@@ -94,12 +97,18 @@ public static class AboutTool
             ?? Topics.Where(topic => topic.Name.Split(Between)[^1].Equals(asked, StringComparison.OrdinalIgnoreCase))
                 .MinBy(topic => topic.Name.Split(Between).Length)
             ?? throw new ToolException($"There is no topic {asked}. {List()}");
-        var under = Topics
-            .Where(topic => topic.Name.StartsWith(found.Name + Between, StringComparison.Ordinal) && !topic.Name[(found.Name.Length + Between.Length)..].Contains(Between, StringComparison.Ordinal))
-            .Select(topic => topic.Name)
-            .ToList();
-        return $"# {found.Name}\n\n{found.Text}{(under.Count == 0 ? "" : $"\n\nUnder it: {string.Join(", ", under)}")}";
+        var under = Topics.Where(topic => topic.Name.StartsWith(found.Name + Between, StringComparison.Ordinal)).ToList();
+        var whole = string.Join("\n\n", under.Prepend(found).Select(Written));
+        if (whole.Length <= LongestWhole)
+        {
+            return whole;
+        }
+
+        var parts = under.Select(topic => topic.Name).Where(name => !name[(found.Name.Length + Between.Length)..].Contains(Between, StringComparison.Ordinal));
+        return $"{Written(found)}\n\nUnder it: {string.Join(", ", parts)}";
     }
+
+    private static string Written(Topic topic) => $"# {topic.Name}\n\n{topic.Text}";
 
     private static string List() => $"The topics of the guide are: {string.Join(", ", MainTopics)}.";
 

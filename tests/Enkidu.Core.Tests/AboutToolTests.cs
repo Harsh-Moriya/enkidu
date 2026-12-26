@@ -20,7 +20,7 @@ public sealed class AboutToolTests
     [InlineData("Tasks", "Tasks")]
     [InlineData(" tasks ", "Tasks")]
     [InlineData("api > tasks", "API > Tasks")]
-    [InlineData("when a timed task runs", "Releasing and running tasks > When a timed task runs")]
+    [InlineData("when a timed task runs", "Tasks > When a timed task runs")]
     public async Task A_topic_is_found_by_its_name_or_by_the_last_part_of_it_the_main_one_first(string asked, string found)
     {
         var said = await AskAsync(JsonSerializer.Serialize(new { topic = asked }));
@@ -39,6 +39,18 @@ public sealed class AboutToolTests
         Assert.All([all, unknown.Message], list => Assert.Contains("Tasks, ", list));
         Assert.All([all, unknown.Message], list => Assert.Contains("Telegram", list));
         Assert.StartsWith("There is no topic Teleport.", unknown.Message);
+    }
+
+    [Fact]
+    public async Task A_topic_comes_with_what_is_under_it_unless_that_is_long_when_the_parts_are_only_named()
+    {
+        // What happens to a reminder allowed late is under Tasks, which is what a model asks for.
+        var tasks = await AskAsync("""{"topic":"Tasks"}""");
+        var api = await AskAsync("""{"topic":"API"}""");
+
+        Assert.Contains("\n\n# Tasks > When a timed task runs\n\n", tasks);
+        Assert.Contains("Under it: API > Conversations", api);
+        Assert.DoesNotContain("# API > Conversations", api);
     }
 
     private static async Task<string> AskAsync(string arguments) =>

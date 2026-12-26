@@ -1192,7 +1192,7 @@ A task of a space is written `space:name`. `add` and `edit` take `--title`, `--p
 - `rename` keeps the task's state and history. A name that is taken is refused.
 - `remove` asks first (`--yes` skips the question), then moves the file into `removed/` in the home folder. Move it back to undo it. Removing a released task stops it from running.
 
-## Releasing and running tasks
+### Releasing and running tasks
 
 ```
 enkidu tasks release tidy        Release a task. It starts at once if it has no time
@@ -1257,7 +1257,8 @@ The service looks at its released tasks about once a minute, or sooner if one is
 - **One-off tasks with an `at`** run once at that time, and are then done, or held as above. If the service was not running at that time, the task runs as soon as the service is up again.
 - **Missed times.** A recurring task whose times passed while the service was stopped runs once for them, as soon as the service is up again, or not at all if it has `catch_up: skip`.
 - **Time that passed before a release is not owed.** A task released after its time has passed does not run for it: a recurring one waits for its next time, and a one-off task with an `at` already gone does not start by itself, and the answer says so. `enkidu tasks run` runs it whenever you want.
-- **A new released task cannot be given a time that has passed**, and a released one cannot be moved to one: it is refused with the time it is now where the task runs. When the agent asks you about such a task and the time passes before you allow it, it starts as soon as you do.
+- **Allowing a reminder late.** When the agent asks whether it may make or change a task, and the task's time passes before you say yes, the task still runs: it starts as soon as you do.
+- **A new released task cannot be given a time that has passed**, and a released one cannot be moved to one: it is refused with the time it is now where the task runs.
 - **Holding** a task stops its runs, and the times it was held for are not made up when it is released again.
 - **A run never overlaps the one before it.** If a time comes while the last run is still going, it is recorded as `skipped`.
 - The service has to be running for any of this. It is started by the first command you run, or at login if you turn that on (see [Starting at login](#starting-at-login)), and `enkidu stop` ends it. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.

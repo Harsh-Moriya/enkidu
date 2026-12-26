@@ -5,6 +5,17 @@ using Enkidu.Core.Models;
 
 namespace Enkidu.Core.Tests;
 
+internal static class SentLine
+{
+    /// <summary>The text of a message to a model, without the first line that says when it was sent.</summary>
+    public static string Undated(this ModelMessage message) => message.Content.Undated();
+
+    public static string Undated(this string content) =>
+        !content.StartsWith("[Sent ", StringComparison.Ordinal) ? content
+        : content.IndexOf('\n') is var end and >= 0 ? content[(end + 1)..]
+        : "";
+}
+
 /// <summary>A model whose replies the test writes by hand, one per message being answered.</summary>
 internal sealed class ScriptedModel : IChatModel
 {
@@ -30,7 +41,7 @@ internal sealed class ScriptedModel : IChatModel
         ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         Requests.Enqueue(request);
-        await foreach (var piece in For(request.Messages[^1].Content).Reader.ReadAllAsync(cancellationToken))
+        await foreach (var piece in For(request.Messages[^1].Undated()).Reader.ReadAllAsync(cancellationToken))
         {
             yield return new ReplyText(piece);
         }

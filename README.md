@@ -173,6 +173,8 @@ The chat says so when the running service was built from different code than the
 
 A message may have at most 200,000 characters, about 50,000 tokens. A longer one is not sent: save the text as a file and name the file in your message, and the model reads it with its file tool, in parts if it is long.
 
+The model has no clock, so each message goes to it with the time it was sent, by the clock of the computer the service runs on, with its time zone. If that is not where you are, as on a server set to UTC, tell the agent your time zone and ask it to remember it.
+
 ## Earlier chats
 
 Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title with letters of a writing system the chat does not use, such as Chinese for an English chat, is asked for once more and otherwise left for the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.

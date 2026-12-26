@@ -53,7 +53,7 @@ public sealed class ChatImageTests : IAsyncLifetime
         await ChatAsync("\n/image cat.png\n\n\n", new ChatChoice(CatalogModels.Vision, null));
 
         var asked = Assert.Single(_model.Requests);
-        Assert.Equal("", asked.Messages[^1].Content);
+        Assert.Equal("", asked.Messages[^1].Undated());
         Assert.Single(asked.Messages[^1].Images);
     }
 

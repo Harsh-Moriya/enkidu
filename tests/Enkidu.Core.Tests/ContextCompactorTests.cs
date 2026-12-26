@@ -52,7 +52,7 @@ public sealed class ContextCompactorTests : IDisposable
         var answered = _model.Answers.Single();
         Assert.EndsWith("<summary>\nSUMMARY-1\n</summary>", answered.SystemPrompt);
         Assert.Contains("# Earlier in this conversation", answered.SystemPrompt);
-        Assert.Equal(["user|u5", "assistant|r5", "user|now"], answered.Messages.Select(message => $"{message.Role}|{message.Content.Split(' ')[0]}"));
+        Assert.Equal(["user|u5", "assistant|r5", "user|now"], answered.Messages.Select(message => $"{message.Role}|{message.Undated().Split(' ')[0]}"));
         var done = TemporaryStore.Data<ContextCompactedData>(
             (await _store.UntilAsync(conversation, entry => entry.Type == EventTypes.ContextCompacted)).Last());
         Assert.Equal(new ContextCompactedData(turn, 4, 1143, 232), done);
@@ -78,7 +78,7 @@ public sealed class ContextCompactorTests : IDisposable
 
         Assert.Single(_model.Summaries);
         var kept = _model.Answers.Single().Messages;
-        Assert.Equal(modelSeesImages ? ("now", 1) : ("now\n[image: image/png]", 0), (kept[^1].Content, kept[^1].Images.Count));
+        Assert.Equal(modelSeesImages ? ("now", 1) : ("now\n[image: image/png]", 0), (kept[^1].Undated(), kept[^1].Images.Count));
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public sealed class ContextCompactorTests : IDisposable
         var done = await Compactor().CompactAsync(conversation, null, Small, Cancellation);
 
         Assert.Equal(1, done!.Turns);
-        Assert.Equal(["still to be answered"], Conversations.Prompt(conversation, waiting).Messages.Select(message => message.Content));
+        Assert.Equal(["still to be answered"], Conversations.Prompt(conversation, waiting).Messages.Select(message => message.Undated()));
         Assert.Null(await Compactor().CompactAsync(conversation, null, Small, Cancellation));
     }
 

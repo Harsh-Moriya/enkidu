@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
+using Enkidu.Core.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -83,10 +84,10 @@ public sealed class InstalledClaudeTests : IAsyncLifetime
         Assert.Equal(
             ["user text", "assistant tool_use", "user tool_result", "assistant text", "user text"],
             sent.Select(said => said.Kind));
-        Assert.Equal("Read the file", sent[0].Words);
+        Assert.Equal("Read the file", sent[0].Words.Undated());
         Assert.Contains("kumquat wisdom", sent[2].Words);
         Assert.Equal("It says kumquat.", sent[3].Words);
-        Assert.Equal("What did it say?", sent[4].Words);
+        Assert.Equal("What did it say?", sent[4].Words.Undated());
         // The second step of the first turn ends in the result, and the program adds a line of its own after it.
         Assert.Equal(["user text", "assistant tool_use", "user tool_result", "user text"], Said(requests[1]).Select(said => said.Kind));
         // The title is asked for beside the replies, so its session file may still be there for a moment.

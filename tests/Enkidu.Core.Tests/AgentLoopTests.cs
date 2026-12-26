@@ -74,7 +74,7 @@ public sealed class AgentLoopTests : IAsyncLifetime
             second[2].Content);
         // A later turn is given the same steps again, as a provider's cache expects.
         Assert.Equal(second.Select(Written), requests[2].Messages.Take(second.Count).Select(Written));
-        Assert.Equal(["assistant It is heron.", "user Sure?"], requests[2].Messages.Skip(second.Count).Select(m => $"{m.Role} {m.Content}"));
+        Assert.Equal(["assistant It is heron.", "user Sure?"], requests[2].Messages.Skip(second.Count).Select(m => $"{m.Role} {m.Undated()}"));
         using var connection = _store.Database.Open();
         Assert.Equal(
             (30L, 12L, 0.001),
@@ -181,7 +181,7 @@ public sealed class AgentLoopTests : IAsyncLifetime
     }
 
     private static string Written(ModelMessage message) =>
-        $"{message.Role}|{message.Content}|{message.ToolCallId}|{string.Join(',', message.ToolCalls)}";
+        $"{message.Role}|{message.Undated()}|{message.ToolCallId}|{string.Join(',', message.ToolCalls)}";
 
     private async Task<Guid> AnswerAsync(TurnRunner runner, Guid conversationId, string message)
     {

@@ -172,7 +172,7 @@ public sealed class ImageInputTests : IDisposable
         await _store.UntilEndOfAsync(id, turn);
 
         var sent = Assert.Single(Assert.Single(model.Requests).Messages);
-        Assert.Equal((content, images), (sent.Content, sent.Images.Count));
+        Assert.Equal((content, images), (sent.Undated(), sent.Images.Count));
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class ImageInputTests : IDisposable
 
         var words = new ModelMessage(MessageRoles.User, "") { Images = [image, image] }.WithImagesAsText();
 
-        Assert.Equal("[image: image/png]\n[image: image/png]", words.Content);
+        Assert.Equal("[image: image/png]\n[image: image/png]", words.Undated());
     }
 
     [Fact]
@@ -204,9 +204,9 @@ public sealed class ImageInputTests : IDisposable
 
         var requests = model.Requests.ToArray();
         var asked = requests[1].Messages;
-        Assert.Equal(["look\n[image: image/png]", "A cat.", "again"], asked.Select(message => message.Content));
+        Assert.Equal(["look\n[image: image/png]", "A cat.", "again"], asked.Select(message => message.Undated()));
         Assert.All(requests[2].Messages, message => Assert.Empty(message.Images));
-        Assert.Equal("[image: image/png]", requests[2].Messages[^1].Content);
+        Assert.Equal("[image: image/png]", requests[2].Messages[^1].Undated());
     }
 
     [Fact]

@@ -290,7 +290,7 @@ public sealed class TaskRuns(
     public string HandedOn(Guid conversationId, string work) =>
         store.RunOfChat(conversationId) is { } run && TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(listed => listed.Id == run.TaskId) is { } task
             ? $"""
-              This work was handed on from a task on the user's task list, which Enkidu started, and nobody is watching. {Clock()} The task, in the user's words:
+              This work was handed on from a task on the user's task list, which Enkidu started, and nobody is watching. The task, in the user's words:
 
               Task: {task.Title}
 
@@ -672,19 +672,10 @@ public sealed class TaskRuns(
     private static string Hours(double hours) =>
         hours == 1 ? "1 hour" : $"{hours.ToString("0.##", CultureInfo.InvariantCulture)} hours";
 
-    // The system prompt has the date alone, and finding the time would take a command that nobody is there to allow.
-    private string Clock()
-    {
-        var now = time.GetLocalNow();
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"It is now {now:dddd yyyy-MM-dd HH:mm} here, in the time zone {time.LocalTimeZone.Id} (UTC{now:zzz}).");
-    }
-
     // The agent is told that nobody is watching, as a task is not started by a message from the user, and how to ask for what only the user knows.
     private string Framed(TaskDefinition task, bool handOn) =>
         $"""
-        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. {Clock()} Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
+        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
 
         Task: {task.Title}
 

@@ -104,7 +104,6 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var message = Said(run.ConversationId!.Value);
         Assert.Contains("Task: Tidy up\n\nSort the downloads folder.", message.ReplaceLineEndings("\n"));
         Assert.Contains("nobody is watching", message);
-        Assert.Contains("It is now Tuesday 2030-01-01 07:00 here, in the time zone UTC (UTC+00:00).", message);
         Assert.Contains("Do what the task asks and no more", message);
         Assert.Contains("Do the task yourself. Hand it on with the delegate tool only where it clearly belongs", message);
         Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
@@ -329,7 +328,6 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var started = TemporaryStore.Data<HandOffStartedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.HandOffStarted).Single());
         var told = Said(started.ConversationId).ReplaceLineEndings("\n");
         Assert.Contains("nobody is watching", told);
-        Assert.Contains("It is now Tuesday 2030-01-01 07:00 here", told);
         Assert.Contains("Task: Morning brief\n\nDELEGATE the news, three items.", told);
         Assert.EndsWith("What you are asked to do for it, and nothing beyond that and the task:\n\nLook it up.", told);
         // The chat is still named by the work asked of it.

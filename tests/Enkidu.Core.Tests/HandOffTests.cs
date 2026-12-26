@@ -58,7 +58,7 @@ public sealed class HandOffTests : IAsyncLifetime
         Assert.Equal((id, IdOf("writer"), _store.Paths.Home, "Write the notes"), (child.ParentId, child.AgentId, child.WorkingDirectory, child.Title));
         // The other agent is given the task and nothing of the chat that asked.
         var asked = model.Requests.ElementAt(1);
-        Assert.Equal(["Write the notes."], asked.Messages.Select(message => message.Content));
+        Assert.Equal(["Write the notes."], asked.Messages.Select(message => message.Undated()));
         Assert.DoesNotContain(asked.Tools, tool => tool.Name == DelegateTool.Name);
         Assert.Contains(model.Requests.First().Tools, tool => tool.Name == DelegateTool.Name);
     }
@@ -392,14 +392,14 @@ public sealed class HandOffTests : IAsyncLifetime
                 yield break;
             }
 
-            if (last.Content == "go")
+            if (last.Undated() == "go")
             {
                 yield return handOver;
                 yield return new ReplyEnd("tool_calls", null);
                 yield break;
             }
 
-            await (last.Content == "extra" ? Task.Delay(Timeout.Infinite, cancellationToken) : Release.Task.WaitAsync(cancellationToken));
+            await (last.Undated() == "extra" ? Task.Delay(Timeout.Infinite, cancellationToken) : Release.Task.WaitAsync(cancellationToken));
             yield return new ReplyText("The handed work is done.");
             yield return new ReplyEnd("stop", null);
         }
@@ -409,7 +409,7 @@ public sealed class HandOffTests : IAsyncLifetime
     {
         public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            if (request.Messages[^1].Content == "wait")
+            if (request.Messages[^1].Undated() == "wait")
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             }

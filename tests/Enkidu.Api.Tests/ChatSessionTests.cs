@@ -314,7 +314,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         await ChatAsync(_host.Service.Address, "/help\n/hlep me\n/etc/hosts is missing\n /help\n/exit now\nnever sent\n");
 
-        Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Content));
+        Assert.Equal(["/etc/hosts is missing", " /help"], _model.Requests.Select(request => request.Messages[^1].Undated()));
         Assert.Contains("> /help  List the commands.\n/resume  List recent chats, or carry on with one: /resume <id>.\n/new  Start a new chat here, in the same space.\n/agent  List the agents, or start a new chat with one: /agent <name>.\n/space  List the spaces, or start a new chat in one: /space <name>, or /space none for no space.\n/model  Show or choose this chat's model and reasoning: /model, /model <words>, /model <id> [level].\n/image  Attach an image to your next message: /image <path>. /image lists them, /image clear drops them.\n/skills  List the skills. /<skill-name> [arguments] runs one.\n/tools  List the custom tools you wrote, and whether each is trusted.\n/details  Show the tool calls as the model made them, or hide them again: /details on, /details off.\n/rename  Give this chat a title: /rename <title>.\n/copy  Copy the last reply to the clipboard.\n/clear  Clear the window. The chat is kept.\n/compact  Summarize the earlier messages now, to make room.\n/exit  Leave the chat. The service keeps running.\n", _screen.Text);
         Assert.Contains("> (There is no command /hlep. /help lists the commands.)\n> noted\n> sure\n> ", _screen.Text);
     }
@@ -432,7 +432,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
             _screen.Text);
         Assert.Equal(
             ["first", "one", "second"],
-            _model.Requests.Last().Messages.Select(message => message.Content));
+            _model.Requests.Last().Messages.Select(message => message.Undated()));
     }
 
     [Fact]
@@ -768,7 +768,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         var asked = model.Requests.ToArray();
         Assert.Equal(
             "Use the skill tidy now: call load_skill with that name first, then follow it. What it is for this time: the downloads folder",
-            asked[0].Messages[^1].Content);
+            asked[0].Messages[^1].Undated());
         Assert.Contains("# Skills\n\nA skill holds", asked[0].SystemPrompt);
         Assert.Contains("- tidy: Tidy up the folder.", asked[0].SystemPrompt);
         Assert.Contains("Sort the files by kind.", asked[1].Messages[^1].Content);
@@ -783,7 +783,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
 
         await ChatAsync(_host.Service.Address, "/help\n/nothing\nhi\n/exit\n");
 
-        Assert.Equal(["hi"], _model.Requests.Select(request => request.Messages[^1].Content));
+        Assert.Equal(["hi"], _model.Requests.Select(request => request.Messages[^1].Undated()));
         Assert.Contains("> /help  List the commands.\n", _screen.Text);
         Assert.Contains("(There is no command /nothing. /help lists the commands.)", _screen.Text);
     }
@@ -855,7 +855,7 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Null(await AgentOfAsync(before));
         Assert.Equal(writer.Id, await AgentOfAsync(after));
         // The new chat starts clean: the model is not given what was said in the old one.
-        Assert.Equal(["after"], _model.Requests.Last().Messages.Select(message => message.Content));
+        Assert.Equal(["after"], _model.Requests.Last().Messages.Select(message => message.Undated()));
     }
 
     [Fact]

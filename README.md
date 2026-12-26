@@ -89,8 +89,8 @@ The file contains other people's software. After publishing, `dotnet run build/T
 To make a release, set `<Version>` in `Directory.Build.props`, commit and push that, then push a tag of the same number:
 
 ```
-git tag v0.3.0
-git push origin v0.3.0
+git tag v1.0.1
+git push origin v1.0.1
 ```
 
 [A workflow](.github/workflows/release.yml) builds the file for each platform with the newest .NET 10 patch, runs the tests against it on a machine of that kind, and makes a draft release with the three programs, their checksums, the licences and the scripts. Nobody sees the draft until you publish it on GitHub. A tag that differs from the version is refused. Started by hand from the Actions page, the workflow does the same without making a release.

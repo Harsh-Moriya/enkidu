@@ -5,6 +5,7 @@ using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Telegram;
+using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Tests;
@@ -775,6 +776,25 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Contains(_telegram.Outbox, message => message.Text.StartsWith("<b>Task good is done.</b>", StringComparison.Ordinal));
         // Given up, so not sent again.
         Assert.Single(_telegram.Of("sendMessage"), call => call.Body.GetProperty("text").GetString()!.Contains("Task bad", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_question_telegram_refuses_does_not_hold_back_the_reports_behind_it()
+    {
+        await StartAsync(model: new ListedModel(
+            [ListedModel.Calls("1", "shell", """{"command":"echo hello"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done.")));
+        await PairAsync();
+        WriteTask("stuck", "title: Stuck");
+        WriteTask("good", "title: Good");
+        _telegram.RefusedText = "waits for your approval";
+
+        _telegram.Say(Me, "/run stuck");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Of("sendMessage")
+            .Any(call => call.Body.GetProperty("text").GetString()!.Contains("waits for your approval", StringComparison.Ordinal))));
+        _telegram.Say(Me, "/run good");
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("<b>Task good is done.</b>", StringComparison.Ordinal))));
     }
 
     [Theory]

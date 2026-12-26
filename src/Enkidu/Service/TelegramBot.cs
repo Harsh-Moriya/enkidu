@@ -1015,7 +1015,19 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         var text = AskText(question, where);
-        var sent = await SendHtmlAsync(chat, text, stopping, [Answers(question)]);
+        long sent;
+        try
+        {
+            sent = await SendHtmlAsync(chat, text, stopping, [Answers(question)]);
+        }
+        // Questions go out before reports, so one Telegram will not take is passed over, or no report would get past it.
+        // It goes on waiting, and is answered in a terminal.
+        catch (TelegramException exception) when (exception.Code == 400)
+        {
+            _logger.Warning("The question {ApprovalId} was refused, so it is not on the phone: {Reason}", question.ApprovalId, Describe(exception));
+            return;
+        }
+
         _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
     }
 

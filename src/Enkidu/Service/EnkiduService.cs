@@ -311,7 +311,7 @@ public sealed class EnkiduService : IAsyncDisposable
             // A service that died left runs going; they ended with it.
             taskRuns.InterruptLeftRuns();
             claudeJob.RemoveLeftFiles();
-            taskEditor.Released = taskRuns.StartIfUntimed;
+            taskEditor.Released = taskRuns.StartReleased;
             var waiting = new WaitingApprovals(conversations, approvals, taskRuns, events);
             notices = new NoticeFeed(
                 conversations, events, waiting, taskRuns, TimeProvider.System, error => logger.Warning(error, "A notice could not be made"));

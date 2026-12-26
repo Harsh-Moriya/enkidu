@@ -169,12 +169,26 @@ public sealed class TaskRuns(
             runs);
     }
 
-    /// <summary>Starts the task with the given id if it is released and has no time, as a task made released is.</summary>
-    public void StartIfUntimed(Guid taskId)
+    /// <summary>
+    /// Starts a task that was just made released if it has no time, or if its time passed before it was released, which
+    /// the schedule never runs.
+    /// </summary>
+    public void StartReleased(Guid taskId)
     {
-        if (TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId) is { } task && !IsTimed(task))
+        if (TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(task => task.Id == taskId) is not { } task)
+        {
+            return;
+        }
+
+        if (!IsTimed(task))
         {
             Start(task, dueAt: null);
+        }
+        // The schedule runs a time at or after the release, so only an earlier one is started here, and never both.
+        else if (TaskTiming.AtTime(task, time.LocalTimeZone) is { } at
+            && store.Released().TryGetValue(taskId, out var released) && at < released.ReleasedAt)
+        {
+            Start(task, at);
         }
     }
 
@@ -276,7 +290,7 @@ public sealed class TaskRuns(
     public string HandedOn(Guid conversationId, string work) =>
         store.RunOfChat(conversationId) is { } run && TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(listed => listed.Id == run.TaskId) is { } task
             ? $"""
-              This work was handed on from a task on the user's task list, which Enkidu started, and nobody is watching. {Clock()} The task, in the user's words:
+              This work was handed on from a task on the user's task list, which Enkidu started, and nobody is watching. The task, in the user's words:
 
               Task: {task.Title}
 
@@ -658,19 +672,10 @@ public sealed class TaskRuns(
     private static string Hours(double hours) =>
         hours == 1 ? "1 hour" : $"{hours.ToString("0.##", CultureInfo.InvariantCulture)} hours";
 
-    // The system prompt has the date alone, and finding the time would take a command that nobody is there to allow.
-    private string Clock()
-    {
-        var now = time.GetLocalNow();
-        return string.Create(
-            CultureInfo.InvariantCulture,
-            $"It is now {now:dddd yyyy-MM-dd HH:mm} here, in the time zone {time.LocalTimeZone.Id} (UTC{now:zzz}).");
-    }
-
     // The agent is told that nobody is watching, as a task is not started by a message from the user, and how to ask for what only the user knows.
     private string Framed(TaskDefinition task, bool handOn) =>
         $"""
-        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. {Clock()} Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
+        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Your last message is sent to the user as the report of this run, on their phone if one is paired, so to tell or remind them something, write it there: that needs no file and no tool. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
 
         Task: {task.Title}
 

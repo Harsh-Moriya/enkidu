@@ -79,6 +79,7 @@ public sealed record TaskRunInfo(
 /// <param name="CapUsd">The most a run of the task may spend, in dollars; null for no limit of its own.</param>
 /// <param name="Runner">Who does it: <c>claude-code</c> for a job run by the claude program in <paramref name="Folder"/>; null for Enkidu's own agents.</param>
 /// <param name="Folder">The folder a <c>claude-code</c> job runs in, as a full path.</param>
+/// <param name="Missed">Whether it is released with a time that had passed when it was released, so that it will not run by itself.</param>
 public sealed record TaskInfo(
     Guid Id,
     string Name,
@@ -98,7 +99,8 @@ public sealed record TaskInfo(
     int WaitingApprovals = 0,
     double? CapUsd = null,
     string? Runner = null,
-    string? Folder = null);
+    string? Folder = null,
+    bool Missed = false);
 
 /// <summary>What is wrong with a task file. The task is left out of the list, unless the reason says its fault is ignored.</summary>
 /// <param name="Name">The task's name, <c>space:name</c> for a space's.</param>

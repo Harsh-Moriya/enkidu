@@ -205,6 +205,23 @@ public sealed class TaskApiTests : IAsyncLifetime
         Assert.Contains("There is already a task at tasks/report.md.", refused.Message);
     }
 
+    [Fact]
+    public async Task A_task_released_after_its_time_is_listed_as_missed()
+    {
+        WriteTask("gone", "title: Gone\nat: 2000-01-01T09:00\ntimezone: UTC", "Do.");
+        WriteTask("coming", "title: Coming\nat: 2099-01-01T09:00\ntimezone: UTC", "Do.");
+        WriteTask("kept", "title: Kept\nat: 2000-01-01T09:00\ntimezone: UTC", "Do.");
+        using var gone = await _host.Client.PostAsync(ApiV1.ReleaseTask("gone"), null, Cancellation);
+        using var coming = await _host.Client.PostAsync(ApiV1.ReleaseTask("coming"), null, Cancellation);
+        var listed = (await ListAsync()).Items.ToDictionary(task => task.Name);
+        // A run that is going was started for it after all.
+        Execute($"INSERT INTO task_runs (id, task_id, status, created_at) VALUES ('{Guid.CreateVersion7()}', '{listed["gone"].Id}', 'running', '2026-12-12T09:00:00.0000000Z')");
+        var going = (await ListAsync()).Items.Single(task => task.Name == "gone");
+
+        Assert.Equal((true, false, false), (listed["gone"].Missed, listed["coming"].Missed, listed["kept"].Missed));
+        Assert.False(going.Missed);
+    }
+
     private void WriteTask(string name, string front, string prompt, string? space = null)
     {
         var directory = _host.Paths.TasksDirectoryOf(space);

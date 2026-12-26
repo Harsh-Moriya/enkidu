@@ -95,6 +95,43 @@ public sealed class ConversationStoreTests : IDisposable
         Assert.Equal(["write a long story", note], Assert.Single(summarised).Messages.Select(message => message.Content));
     }
 
+    // The model has no clock: what it reads in an old message must not become the time now.
+    [Fact]
+    public void The_model_is_told_when_each_message_to_it_was_sent_and_is_told_the_same_later()
+    {
+        var clock = new KolkataClock { Now = new(2026, 12, 26, 10, 57, 0, TimeSpan.Zero) };
+        var store = new ConversationStore(_store.Database, new EventLog(_store.Database, clock), clock, _store.Images);
+        var chat = store.Create(spaceId: null).Id;
+        var first = store.PostMessage(chat, "what time is it")!.TurnId;
+        store.StartTurn(chat, first, "test:model");
+        store.CompleteTurn(chat, new MessageData(Guid.CreateVersion7(), first, MessageRoles.Assistant, "Just before half past four."), usage: null);
+        clock.Now = clock.Now.AddMinutes(9);
+        var next = store.PostMessage(chat, "and now?")!.TurnId;
+
+        var given = store.Prompt(chat, next).Messages.Select(message => message.Content).ToList();
+        clock.Now = clock.Now.AddDays(1);
+
+        Assert.Equal(
+            [
+                "[Sent Saturday 2026-12-26 16:27, Asia/Kolkata (UTC+05:30)]\nwhat time is it",
+                "Just before half past four.",
+                "[Sent Saturday 2026-12-26 16:36, Asia/Kolkata (UTC+05:30)]\nand now?",
+            ],
+            given);
+        Assert.Equal(given, store.Prompt(chat, next).Messages.Select(message => message.Content));
+        // What was stored, which the user reads, stays as it was written.
+        Assert.Equal(["what time is it", "Just before half past four.", "and now?"], store.History(chat, next).Select(message => message.Content));
+    }
+
+    private sealed class KolkataClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+    }
+
     [Fact]
     public void A_message_for_an_unknown_conversation_is_not_stored()
     {

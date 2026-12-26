@@ -15,12 +15,13 @@ var input = Console.In.ReadToEnd();
 var jobPrompt = job ? input : "";
 var history = job ? [] : File.ReadLines(args[Array.IndexOf(args, "--resume") + 1]).Select(line => JsonNode.Parse(line)!).ToList();
 
-// The words of the first user message that start with "script:", if any.
+// The words of the first user message that start with "script:", if any. A message opens with a line saying when it was sent.
 var asked = job
     ? jobPrompt.Split('\n')[0].Trim() is ['s', 'c', 'r', 'i', 'p', 't', ':', ..] first ? first["script:".Length..].Trim() : null
     : history
         .SelectMany(turn => turn["message"]?["content"]?.AsArray() ?? [])
         .Select(block => block?["text"]?.GetValue<string>())
+        .Select(text => text?.StartsWith("[Sent ", StringComparison.Ordinal) == true ? text[(text.IndexOf('\n') + 1)..] : text)
         .FirstOrDefault(text => text?.StartsWith("script:", StringComparison.Ordinal) == true)?["script:".Length..].Trim();
 var scriptWords = (asked ?? prompt.Split('\n')[0].Trim()).Split(' ', 2);
 var script = scriptWords[0];

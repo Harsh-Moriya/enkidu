@@ -50,6 +50,14 @@ public sealed class TaskListingTests
     }
 
     [Fact]
+    public void A_task_that_missed_its_time_says_it_will_not_run_by_itself()
+    {
+        var tasks = new TaskList([Task("report", "Report", TaskStatuses.Released) with { At = "2026-12-26T11:01:00", TimeZone = "UTC", Missed = true }], []);
+
+        Assert.Equal(["report  released  at 2026-12-26T11:01:00 UTC  Report [missed: it will not run by itself]"], TaskListing.Lines(tasks, Tokyo));
+    }
+
+    [Fact]
     public void A_run_lists_what_it_spent_before_its_chat()
     {
         var chat = Guid.NewGuid();

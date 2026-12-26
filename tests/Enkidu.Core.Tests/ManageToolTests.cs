@@ -40,6 +40,7 @@ public sealed class ManageToolTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null, """{"action":"create","kind":"task","name":"x","title":"T","prompt":"P","at":"2000-01-01T09:00","released":true}""", "has passed")]
     [InlineData(null, """{"action":"destroy","kind":"agent","name":"x"}""", "action must be")]
     [InlineData(null, """{"action":"create","kind":"tool","name":"x"}""", "kind must be")]
     [InlineData("billing", """{"action":"create","kind":"skill","name":"home:x","description":"d","instructions":"i"}""", "only skills it can change")]

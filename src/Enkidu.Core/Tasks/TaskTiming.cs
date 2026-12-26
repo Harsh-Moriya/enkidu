@@ -39,6 +39,6 @@ public static class TaskTiming
         return new DateTimeOffset(at, ZoneOf(task, local).GetUtcOffset(at));
     }
 
-    private static TimeZoneInfo ZoneOf(TaskDefinition task, TimeZoneInfo local) =>
+    internal static TimeZoneInfo ZoneOf(TaskDefinition task, TimeZoneInfo local) =>
         task.TimeZone is { } id ? TimeZoneInfo.FindSystemTimeZoneById(id) : local;
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Dapper;
 using Enkidu.Contracts;
@@ -252,13 +253,15 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
 
     /// <summary>
     /// What the model is given to answer a turn when earlier messages may be summarized: the newest summary, and the
-    /// messages of the turns after the ones it covers, up to and including the turn.
+    /// messages of the turns after the ones it covers, up to and including the turn. Each message to the model opens with
+    /// the time it was sent, as a model has no clock. It is the stored time, so a later request starts the same and can be
+    /// served from a provider's cache.
     /// </summary>
     public (string? Summary, IReadOnlyList<ModelMessage> Messages) Prompt(Guid conversationId, Guid turnId)
     {
         using var connection = database.Open();
         var summary = LatestSummary(connection, conversationId);
-        return (summary?.Content, Messages(connection, conversationId, turnId, summary?.ThroughRow ?? 0));
+        return (summary?.Content, Messages(connection, conversationId, turnId, summary?.ThroughRow ?? 0, dated: true));
     }
 
     /// <summary>
@@ -271,9 +274,9 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     {
         using var connection = database.Open();
         var summary = LatestSummary(connection, conversationId);
-        var stored = connection.Query<(string TurnId, string Status, string Id, string Role, string Content, string? Data)>(
+        var stored = connection.Query<(string TurnId, string Status, string Id, string Role, string Content, string? Data, DateTimeOffset SentAt)>(
             """
-            SELECT t.id AS turn_id, t.status, m.id, m.role, m.content, m.data
+            SELECT t.id AS turn_id, t.status, m.id, m.role, m.content, m.data, m.created_at
             FROM messages m
             JOIN turns t ON t.id = m.turn_id
             WHERE m.conversation_id = @conversationId
@@ -328,13 +331,13 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             new { conversationId });
 
     private List<ModelMessage> Messages(
-        SqliteConnection connection, Guid conversationId, Guid turnId, long afterRow) =>
+        SqliteConnection connection, Guid conversationId, Guid turnId, long afterRow, bool dated = false) =>
         Convert(
             conversationId,
             // By turn, because a message queued behind a reply is stored before that reply is.
-            Closed(connection.Query<(string TurnId, string Status, string Id, string Role, string Content, string? Data)>(
+            Closed(connection.Query<(string TurnId, string Status, string Id, string Role, string Content, string? Data, DateTimeOffset SentAt)>(
                 """
-                SELECT t.id AS turn_id, t.status, m.id, m.role, m.content, m.data
+                SELECT t.id AS turn_id, t.status, m.id, m.role, m.content, m.data, m.created_at
                 FROM messages m
                 JOIN turns t ON t.id = m.turn_id
                 WHERE m.conversation_id = @conversationId
@@ -343,18 +346,28 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
                 ORDER BY t.rowid, m.rowid
                 """,
                 new { conversationId, turnId, afterRow })),
-            closeOpenCalls: false);
+            closeOpenCalls: false,
+            dated);
+
+    private string Dated(DateTimeOffset sentAt, string content)
+    {
+        var there = TimeZoneInfo.ConvertTime(sentAt, time.LocalTimeZone);
+        var line = string.Create(
+            CultureInfo.InvariantCulture, $"[Sent {there:dddd yyyy-MM-dd HH:mm}, {time.LocalTimeZone.Id} (UTC{there:zzz})]");
+        // A message of images alone has no text, and is left without an empty line.
+        return content.Length == 0 ? line : $"{line}\n{content}";
+    }
 
     // A turn that did not finish is closed by a reply that says so. Left as an unanswered message, a model takes the request
     // as still wanted and does it beside the next one.
-    private static IEnumerable<(string Id, string Role, string Content, string? Data)> Closed(
-        IEnumerable<(string TurnId, string Status, string Id, string Role, string Content, string? Data)> stored)
+    private static IEnumerable<(string Id, string Role, string Content, string? Data, DateTimeOffset SentAt)> Closed(
+        IEnumerable<(string TurnId, string Status, string Id, string Role, string Content, string? Data, DateTimeOffset SentAt)> stored)
     {
         foreach (var turn in stored.GroupBy(message => (message.TurnId, message.Status)))
         {
             foreach (var message in turn)
             {
-                yield return (message.Id, message.Role, message.Content, message.Data);
+                yield return (message.Id, message.Role, message.Content, message.Data, message.SentAt);
             }
 
             var ending = turn.Key.Status switch
@@ -365,14 +378,18 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             };
             if (ending is not null)
             {
-                yield return ("", MessageRoles.Assistant, ending, null);
+                yield return ("", MessageRoles.Assistant, ending, null, default);
             }
         }
     }
 
     /// <param name="closeOpenCalls">Whether calls that have no result by the end are given one; true for a turn that is over.</param>
+    /// <param name="dated">Whether each message to the model opens with the time it was sent.</param>
     private List<ModelMessage> Convert(
-        Guid conversationId, IEnumerable<(string Id, string Role, string Content, string? Data)> stored, bool closeOpenCalls)
+        Guid conversationId,
+        IEnumerable<(string Id, string Role, string Content, string? Data, DateTimeOffset SentAt)> stored,
+        bool closeOpenCalls,
+        bool dated = false)
     {
         var history = new List<ModelMessage>();
         var unanswered = new List<string>();
@@ -393,7 +410,8 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             history.AddRange(unanswered.Select(ToolMessage.Unfinished));
             unanswered.Clear();
             var calls = details.ToolCalls ?? [];
-            history.Add(new ModelMessage(message.Role, message.Content) { ToolCalls = calls, Images = ImagesOf(conversationId, details) });
+            var content = dated && message.Role == MessageRoles.User ? Dated(message.SentAt, message.Content) : message.Content;
+            history.Add(new ModelMessage(message.Role, content) { ToolCalls = calls, Images = ImagesOf(conversationId, details) });
             unanswered.AddRange(calls.Select(call => call.Id));
         }
 

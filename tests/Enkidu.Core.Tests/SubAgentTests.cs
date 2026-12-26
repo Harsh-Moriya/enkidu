@@ -59,7 +59,7 @@ public sealed class SubAgentTests : IAsyncLifetime
         var asked = model.Requests.ElementAt(1);
         Assert.Equal(("test:chosen", "high"), (asked.Model, asked.Reasoning));
         // It is given the task and nothing of the chat, and nothing to pass work on or to save with.
-        Assert.Equal(["Find the timeouts."], asked.Messages.Select(message => message.Content));
+        Assert.Equal(["Find the timeouts."], asked.Messages.Select(message => message.Undated()));
         Assert.Equal(["read_file", "load_skill"], asked.Tools.Select(tool => tool.Name));
         // An agent limited to some tools may start one all the same.
         Assert.Equal(

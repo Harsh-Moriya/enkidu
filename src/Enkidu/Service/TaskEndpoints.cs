@@ -79,6 +79,12 @@ internal static class TaskEndpoints
             var statuses = store.Statuses();
             var lastRuns = store.LastRuns();
             var now = time.GetUtcNow();
+            var released = store.Released();
+            // The schedule never runs a time that had passed at the release, so only a run asked for can.
+            bool Missed(TaskDefinition task) =>
+                released.TryGetValue(task.Id, out var state)
+                && TaskTiming.AtTime(task, time.LocalTimeZone) < state.ReleasedAt
+                && lastRuns.GetValueOrDefault(task.Id)?.Status is not (TaskRunStatuses.Queued or TaskRunStatuses.Running);
             var asking = waiting.List().Where(question => question.Task is not null).GroupBy(question => question.Task!).ToDictionary(group => group.Key, group => group.Count());
             var items = scan.Tasks
                 .Select(task =>
@@ -103,7 +109,8 @@ internal static class TaskEndpoints
                         asking.GetValueOrDefault(task.QualifiedName),
                         task.CapUsd,
                         task.Runner,
-                        task.Folder);
+                        task.Folder,
+                        Missed(task));
                 })
                 .OrderBy(item => item.Name, StringComparer.Ordinal)
                 .ToList();

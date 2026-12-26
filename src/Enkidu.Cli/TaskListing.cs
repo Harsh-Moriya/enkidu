@@ -61,13 +61,14 @@ internal static class TaskListing
             var next = task.NextDue is { } due ? $", next {TimeZoneInfo.ConvertTime(due, local).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)}" : "";
             var agent = task.Agent is null ? "" : $" [agent: {task.Agent}]";
             var last = task.LastRun is { } run ? $" [last run: {run.Status}{(run.Reason is null ? "" : $". {run.Reason}")}]" : "";
+            var missed = task.Missed ? " [missed: it will not run by itself]" : "";
             var asking = task.WaitingApprovals switch
             {
                 0 => "",
                 1 => " [1 question waiting]",
                 var count => $" [{count} questions waiting]",
             };
-            yield return $"{task.Name}  {task.Status}  {when}{next}  {task.Title}{agent}{last}{asking}";
+            yield return $"{task.Name}  {task.Status}  {when}{next}  {task.Title}{agent}{missed}{last}{asking}";
         }
 
         foreach (var problem in tasks.Problems)

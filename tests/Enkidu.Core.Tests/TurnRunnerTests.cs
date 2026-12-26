@@ -376,7 +376,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
         const string failed = "assistant [This request failed and got no answer.]";
         Assert.Equal(
             [["user one"], ["user one", failed, "user two"], ["user one", failed, "user two", "assistant second reply", "user three"]],
-            _model.Requests.Select(request => request.Messages.Select(m => $"{m.Role} {m.Content}").ToArray()));
+            _model.Requests.Select(request => request.Messages.Select(m => $"{m.Role} {m.Undated()}").ToArray()));
     }
 
     [Fact]

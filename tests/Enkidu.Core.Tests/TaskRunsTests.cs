@@ -105,6 +105,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Contains("Task: Tidy up\n\nSort the downloads folder.", message.ReplaceLineEndings("\n"));
         Assert.Contains("nobody is watching", message);
         Assert.Contains("Do what the task asks and no more", message);
+        Assert.Contains("Your last message is sent to the user", message);
         Assert.Contains("Do the task yourself. Hand it on with the delegate tool only where it clearly belongs", message);
         Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
     }

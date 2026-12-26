@@ -675,7 +675,7 @@ public sealed class TaskRuns(
     // The agent is told that nobody is watching, as a task is not started by a message from the user, and how to ask for what only the user knows.
     private string Framed(TaskDefinition task, bool handOn) =>
         $"""
-        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
+        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Your last message is sent to the user as the report of this run, on their phone if one is paired, so to tell or remind them something, write it there: that needs no file and no tool. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
 
         Task: {task.Title}
 

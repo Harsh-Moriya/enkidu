@@ -99,6 +99,71 @@ public sealed class SuggestToolTests : IDisposable
     }
 
     [Fact]
+    public async Task A_waiting_one_that_is_named_is_rewritten_and_keeps_its_id_and_the_old_diff_no_longer_approves_it()
+    {
+        var id = Waiting("Lives in Mumbai.", "City");
+        var seen = _suggestions.Find(id)!.Shown!;
+        var chat = _store.Conversations.Create(spaceId: null).Id;
+        var announced = new List<Guid>();
+
+        var said = await RunAsync(
+            Memory("Lives in Pune.", $",\"replaces\":\"{id}\""),
+            new ToolContext(null, ConversationId: chat, Suggested: (added, _) => announced.Add(added)));
+
+        var one = Assert.Single(_suggestions.List("waiting", null));
+        Assert.StartsWith("Rewrote the waiting suggestion: Lives in Pune.", said.Text);
+        Assert.Equal((id, "Lives in Pune.", "Lives in Pune.", chat), (one.Id, one.Subject, one.Text, one.ConversationId));
+        Assert.Equal([id], announced);
+        Assert.Equal(ErrorCodes.SuggestionChanged, Assert.Throws<TeamException>(() => _suggestions.Approve(id, seen)).Code);
+    }
+
+    [Fact]
+    public async Task A_waiting_one_is_rewritten_when_the_list_is_full_and_when_only_its_words_about_itself_change()
+    {
+        var id = Waiting("Fact 0.", "Zero");
+        foreach (var number in Enumerable.Range(1, Suggestions.MostWaiting - 1))
+        {
+            Waiting($"Fact {number}.", $"Number {number}");
+        }
+
+        await RunAsync(Memory("Fact 0.", $",\"replaces\":\"{id}\""));
+
+        Assert.Equal("Fact 0.", _suggestions.Find(id)!.Subject);
+        Assert.Equal(Suggestions.MostWaiting, _suggestions.List("waiting", null).Count);
+    }
+
+    [Theory]
+    [InlineData("rejected", "Lives in Delhi.", "replaces must be")]
+    [InlineData("elsewhere", "Lives in Delhi.", "replaces must be")]
+    [InlineData("unknown", "Lives in Delhi.", "replaces must be")]
+    [InlineData("no id", "Lives in Delhi.", "replaces must be")]
+    // Another one says this already.
+    [InlineData("waiting", "Likes tea.", "already suggested")]
+    public async Task Only_a_waiting_one_about_the_same_place_is_rewritten_and_never_into_one_that_is_there(string named, string text, string why)
+    {
+        var waiting = Waiting("Lives in Mumbai.", "City");
+        Waiting("Likes tea.", "Tea");
+        var rejected = Waiting("Likes tabs.", "Tabs");
+        _suggestions.Reject(rejected, null);
+        var elsewhere = _suggestions.Add(new("knowledge", "add", "about/city", Text: "Pune.", Description: "Where."), "Doc", "r", null, default).Id;
+        var replaces = named switch
+        {
+            "rejected" => rejected.ToString(),
+            "elsewhere" => elsewhere.ToString(),
+            "unknown" => Guid.CreateVersion7().ToString(),
+            "no id" => "the city one",
+            _ => waiting.ToString(),
+        };
+        var before = _suggestions.List("waiting", null);
+
+        var refused = await Assert.ThrowsAsync<ToolException>(() => RunAsync(Memory(text, $",\"replaces\":\"{replaces}\"")));
+
+        Assert.Contains(why, refused.Message);
+        Assert.Equal(before.Select(one => (one.Id, one.Text)), _suggestions.List("waiting", null).Select(one => (one.Id, one.Text)));
+        Assert.Equal("Likes tabs.", Assert.Single(_suggestions.List("rejected", null)).Text);
+    }
+
+    [Fact]
     public async Task A_call_in_a_chat_waits_in_the_list_with_its_chat_without_asking_and_without_changing_anything()
     {
         var before = File.ReadAllText(_store.Paths.UserFile);

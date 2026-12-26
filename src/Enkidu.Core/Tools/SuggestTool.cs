@@ -35,7 +35,8 @@ public static class SuggestTool
         + "instructions of this space. Never put a secret in a suggestion. In a review of earlier chats, chat is required: the id of "
         + "the chat where you saw it. What already waits or was turned down is not in your instructions: when there is some about "
         + "the same place, the first call adds nothing and lists it. None of it is approved, so never treat or state it as a fact. "
-        + "If yours says no more than one of those, or was turned down, leave it; otherwise call again with new set to true.",
+        + "If yours says no more than one of those, or was turned down, leave it; if it changes or contradicts a waiting one, "
+        + "call again with replaces set to that one's id; if it is something else, call again with new set to true.",
         JsonElement.Parse(
             """
             {
@@ -51,6 +52,7 @@ public static class SuggestTool
                 "match": { "type": "string", "description": "Memory replace or remove: part of the one line." },
                 "description": { "type": "string", "description": "A document's, skill's, agent's or space's description, on one line." },
                 "new": { "type": "boolean", "description": "Only after suggest listed others about the same place: yours is still to be added beside them." },
+                "replaces": { "type": "string", "description": "The id of a waiting suggestion that yours changes or contradicts, as suggest listed it. It is rewritten with yours." },
                 "chat": { "type": "string", "description": "Only in a review of earlier chats: the id of the chat the suggestion comes from." }
               },
               "required": ["kind", "action", "subject", "reason"]
@@ -65,14 +67,18 @@ public static class SuggestTool
             var (change, spaceId) = Requested(arguments, context, paths);
             var subject = ToolArguments.Text(arguments, "subject", "what it is, on one line");
             var origin = new ChangeOrigin(SourceChat(arguments, context, reader));
+            var replaces = Given(arguments, "replaces") is not { } named ? (Guid?)null
+                : Guid.TryParse(named, out var id) ? id
+                : throw new ToolException(Suggestions.NotReplaceable);
             try
             {
                 var added = suggestions.Add(
                     change, subject, ToolArguments.Text(arguments, "reason", "why you suggest it"), spaceId, origin, context.Knowledge,
-                    beside: SaidNew(arguments));
+                    beside: SaidNew(arguments), replaces);
                 context.Suggested?.Invoke(added.Id, added.Subject);
                 var waiting = context.Review ? $" {suggestions.List(SuggestionStatuses.Waiting, null).Count} now wait in the list." : "";
-                return Task.FromResult<ToolOutput>($"Suggested: {added.Subject}. It is in the user's list and nothing has changed.{waiting} They decide later, so do not ask them about it now.");
+                var done = replaces is null ? "Suggested" : "Rewrote the waiting suggestion";
+                return Task.FromResult<ToolOutput>($"{done}: {added.Subject}. It is in the user's list and nothing has changed.{waiting} They decide later, so do not ask them about it now.");
             }
             catch (TeamException refused)
             {
@@ -91,7 +97,8 @@ public static class SuggestTool
             + $", \"{OneLine(other.Subject)}\": {OneLine(other.Text)}"
             + (other.Note is null ? "" : $" The user said: {OneLine(other.Note)}")
             + "\n"))
-        + "If yours says no more than one of these, or was turned down, leave it. Otherwise call suggest again with new set to true.";
+        + "If yours says no more than one of these, or was turned down, leave it. If it changes or contradicts a waiting one, call suggest "
+        + "again with replaces set to its id. If it is something else, call again with new set to true.";
 
     // A document's text is many lines, and each of these is one.
     private static string OneLine(string? text)

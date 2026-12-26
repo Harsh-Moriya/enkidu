@@ -66,6 +66,8 @@ public sealed class Suggestions(
 
     internal const int MostRejectedShown = 20;
 
+    internal const string NotReplaceable = "replaces must be the id of a waiting suggestion about the same place, as suggest listed it.";
+
     private const string Columns =
         "s.id, s.kind, s.space_id, s.subject, s.request, s.reason, s.conversation_id, v.title AS conversation_title, s.status, s.note, s.change_id, s.created_at, s.decided_at";
 
@@ -78,11 +80,12 @@ public sealed class Suggestions(
     /// <param name="spaceId">The space it is made in; for a space, and for an agent or skill of a space, what it is about decides.</param>
     /// <param name="knowledgeAllowed">The top-level knowledge folders the suggesting agent may use; null for all.</param>
     /// <param name="beside">Whether it is added even when others wait or were turned down about the same place.</param>
+    /// <param name="replaces">A waiting one about the same place that this rewrites, keeping its id; null to add.</param>
     /// <exception cref="TeamException">The change cannot be made now, is there already, or the list is full.</exception>
     /// <exception cref="AlikeSuggestionsException">Others are about the same place, and it was not to be added beside them.</exception>
     public SuggestionInfo Add(
         SuggestedChange change, string subject, string reason, Guid? spaceId, ChangeOrigin origin, IReadOnlyList<string>? knowledgeAllowed = null,
-        bool beside = true)
+        bool beside = true, Guid? replaces = null)
     {
         subject = subject.Trim();
         reason = reason.Trim();
@@ -117,14 +120,34 @@ public sealed class Suggestions(
                 WHERE status IN ('waiting', 'rejected') AND kind = @Kind ORDER BY rowid DESC
                 """,
                 new { change.Kind }).Select(row => (Row: row, Change: Read(row.Request))).ToList();
-            if (held.Any(other => KeyOf(other.Change, other.Row.SpaceId) == key))
+            if (held.Any(other => other.Row.Id != replaces && KeyOf(other.Change, other.Row.SpaceId) == key))
             {
                 throw new TeamException(ErrorCodes.AlreadyExists, "That is already suggested, or was rejected.");
             }
 
+            var place = PlaceOf(change, inSpace);
+            var request = JsonSerializer.Serialize(change, SuggestedChangeJson.Default.SuggestedChange);
+            if (replaces is { } old)
+            {
+                if (!held.Any(other => other.Row.Id == old && other.Row.Status == SuggestionStatuses.Waiting && PlaceOf(other.Change, other.Row.SpaceId) == place))
+                {
+                    throw Invalid(NotReplaceable);
+                }
+
+                // Approving looks at the files and the request again, so a diff seen before this no longer approves it.
+                var rewritten = connection.Execute(
+                    """
+                    UPDATE suggestions SET subject = @Subject, request = @Request, reason = @Reason,
+                      conversation_id = (SELECT id FROM conversations WHERE id = @ConversationId),
+                      agent_id = (SELECT agent_id FROM conversations WHERE id = @ConversationId)
+                    WHERE id = @old AND status = 'waiting'
+                    """,
+                    new { old, Subject = subject, Request = request, Reason = reason, origin.ConversationId });
+                return rewritten == 1 ? Find(old)! : throw Decided(old);
+            }
+
             if (!beside)
             {
-                var place = PlaceOf(change, inSpace);
                 var alike = held.Where(other => PlaceOf(other.Change, other.Row.SpaceId) == place).ToList();
                 var rejected = 0;
                 alike.RemoveAll(other => other.Row.Status == SuggestionStatuses.Rejected && ++rejected > MostRejectedShown);
@@ -156,7 +179,7 @@ public sealed class Suggestions(
                     change.Kind,
                     SpaceId = inSpace,
                     Subject = subject,
-                    Request = JsonSerializer.Serialize(change, SuggestedChangeJson.Default.SuggestedChange),
+                    Request = request,
                     Reason = reason,
                     origin.ConversationId,
                     Now = time.GetUtcNow(),

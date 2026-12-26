@@ -1,7 +1,8 @@
 namespace Enkidu.Contracts;
 
 /// <param name="Sandbox">How programs run for the model are confined; null from a service older than the field.</param>
-public sealed record ServiceStatus(string Version, int ApiVersion, int ProcessId, SandboxStatus? Sandbox = null);
+/// <param name="Home">The home folder the service serves, links followed; null from a service older than the field.</param>
+public sealed record ServiceStatus(string Version, int ApiVersion, int ProcessId, SandboxStatus? Sandbox = null, string? Home = null);
 
 /// <summary>Whether the service confines the programs it runs for the model, as <c>config.yaml</c> sets it.</summary>
 /// <param name="Mode"><c>auto</c>, <c>required</c> or <c>off</c>, for chats whose space says nothing.</param>

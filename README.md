@@ -465,6 +465,7 @@ Then run `enkidu stop`, so that the service looks again when it next starts. Wit
 
 ```
 enkidu 0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f, service process 888, API version 1
+Home folder: /home/sam/.enkidu
 Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
 ```
 
@@ -1655,7 +1656,7 @@ The first run creates what is missing and never overwrites your edits.
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your provider keys, which [`enkidu providers`](#provider-keys) sets. You need not edit it |
 | `vault.yaml` beside `secrets.env` | The sign-ins of the [vault](#password-vault), passwords included, which [`enkidu vault`](#password-vault) sets |
 
-The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
+The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file. Two home folders on one computer each need a port of their own: a command that finds another home folder's service on its port says so and does nothing, `stop` included.
 
 To use another port, set it in `config.yaml`:
 
@@ -1687,12 +1688,12 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 ```
 
 ```json
-{"version":"0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f","apiVersion":1,"processId":888,"sandbox":{"mode":"auto","network":false,"available":true,"reason":null,"limits":true,"memoryMb":2048,"processes":512}}
+{"version":"0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f","apiVersion":1,"processId":888,"sandbox":{"mode":"auto","network":false,"available":true,"reason":null,"limits":true,"memoryMb":2048,"processes":512},"home":"/home/sam/.enkidu"}
 ```
 
 | Request | Result |
 |---|---|
-| `GET /v1/status` | `200` with the version, API version, process id and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
+| `GET /v1/status` | `200` with the version, API version, process id, `home` (the home folder the service serves) and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid, and a `problem`. DELETE removes the token and the pairing. The token is never returned |
 | `PUT /v1/telegram/token` | `200` with the status after the token `{"token": "..."}` was checked with Telegram and stored. `400` for a text that is no token or one Telegram does not accept, `502` when Telegram cannot be reached, `409` when the token comes from the environment |

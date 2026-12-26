@@ -609,7 +609,8 @@ public sealed class EnkiduService : IAsyncDisposable
         app.UseStatusCodePages();
         app.RequireBearerToken(token, schemas);
 
-        app.MapGet(ApiV1.Status, () => new ServiceStatus(ProductVersion.Current, ApiV1.Version, Environment.ProcessId, StatusOf(sandbox)));
+        app.MapGet(ApiV1.Status, () => new ServiceStatus(
+            ProductVersion.Current, ApiV1.Version, Environment.ProcessId, StatusOf(sandbox), paths.RealHome));
         app.MapPost(ApiV1.StopService, (HttpResponse response, IHostApplicationLifetime lifetime) =>
         {
             logger.Information("Stop requested through the API");

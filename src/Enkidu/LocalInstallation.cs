@@ -25,7 +25,8 @@ internal static class LocalInstallation
                 var restored = HomeBackup.Restore(paths, archive, replace, TimeProvider.System);
                 return new RestoreOutcome(
                     paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside);
-            });
+            },
+            Home: paths.RealHome);
     }
 
     private static ServiceEndpoint ReadEndpoint(EnkiduPaths paths, Func<string, string?> environment)

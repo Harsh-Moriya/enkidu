@@ -9,6 +9,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public const string ConfigDirectoryVariable = "ENKIDU_CONFIG_DIR";
 
+    /// <summary>The home folder with links followed, which is the same however the folder was named.</summary>
+    public string RealHome => FileReach.Real(Home);
+
     public string ConfigFile => Path.Combine(Home, "config.yaml");
 
     /// <summary>Facts about the user.</summary>

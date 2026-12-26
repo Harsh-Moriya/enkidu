@@ -781,12 +781,15 @@ public static class CliApp
             return await StopRemoteAsync(remote);
         }
 
-        using var service = new ServiceClient(installation.ReadEndpoint());
+        var endpoint = installation.ReadEndpoint();
+        using var service = new ServiceClient(endpoint);
         if (await service.FindStatusAsync(CancellationToken.None) is not { } status)
         {
             Console.WriteLine("The enkidu service is not running.");
             return 0;
         }
+
+        BackgroundService.CheckHome(status, installation.Home, endpoint.Address);
 
         // Taken before asking it to stop, while the process id is sure to still mean the service.
         using (var process = FindProcess(status.ProcessId))

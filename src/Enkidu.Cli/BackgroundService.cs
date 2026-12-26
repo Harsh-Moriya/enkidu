@@ -21,7 +21,7 @@ internal static class BackgroundService
         }
 
         var configured = installation.ReadEndpoint();
-        if (await TryConnectAsync(configured, notices, cancellationToken) is { } running)
+        if (await TryConnectAsync(configured, installation.Home, notices, cancellationToken) is { } running)
         {
             if (configured.PendingPort is { } port)
             {
@@ -43,7 +43,7 @@ internal static class BackgroundService
             // Read again, because the first start creates the token. A service saves it before it listens,
             // so while there is none there is nothing to ask.
             var endpoint = installation.ReadEndpoint();
-            if (endpoint.Token is not null && await TryConnectAsync(endpoint, notices, cancellationToken) is { } started)
+            if (endpoint.Token is not null && await TryConnectAsync(endpoint, installation.Home, notices, cancellationToken) is { } started)
             {
                 return started;
             }
@@ -84,7 +84,7 @@ internal static class BackgroundService
     }
 
     private static async Task<ServiceClient?> TryConnectAsync(
-        ServiceEndpoint endpoint, TextWriter notices, CancellationToken cancellationToken)
+        ServiceEndpoint endpoint, string? home, TextWriter notices, CancellationToken cancellationToken)
     {
         var client = new ServiceClient(endpoint);
         if (await client.FindStatusAsync(cancellationToken) is not { } status)
@@ -95,6 +95,8 @@ internal static class BackgroundService
 
         try
         {
+            // First, so that nothing is said about stopping a service that is another home folder's.
+            CheckHome(status, home, endpoint.Address);
             await CheckVersionAsync(status, notices, destination: null);
         }
         catch (ServiceException)
@@ -104,6 +106,26 @@ internal static class BackgroundService
         }
 
         return client;
+    }
+
+    /// <summary>
+    /// Refuses a service that serves another home folder. Two homes left at the default port share it, and with the token
+    /// in a folder of its own the one's service takes the other's requests.
+    /// </summary>
+    public static void CheckHome(ServiceStatus status, string? home, Uri address)
+    {
+        if (home is null || status.Home is not { } served)
+        {
+            return;
+        }
+
+        var paths = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(served), Path.TrimEndingDirectorySeparator(home), paths))
+        {
+            throw new ServiceException(
+                $"The service at {address} serves the home folder {served}, not {home}. "
+                + $"Give this one a port of its own, with service.port in {Path.Combine(home, "config.yaml")}.");
+        }
     }
 
     /// <summary>Refuses a service this program cannot speak to, and says when it is another build.</summary>

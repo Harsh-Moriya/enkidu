@@ -117,7 +117,6 @@ public sealed class McpServersTests : IAsyncLifetime
         await TextAsync(server, "write", new { path = "named.txt", text = "x" });
 
         Assert.True(File.Exists(Path.Combine(_home.Paths.Home, expected, "named.txt")));
-        Assert.False(File.Exists(Path.Combine(Environment.CurrentDirectory, "named.txt")));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
@@ -265,6 +266,27 @@ public sealed class TaskRuns(
 
     /// <summary>Whether a chat is that of a run that is going, or work handed on from one.</summary>
     public bool InRun(Guid conversationId) => store.RunOfChat(conversationId) is not null;
+
+    /// <summary>
+    /// What a chat is told when work is handed to it. Handed on from a run, it opens with the task in the user's own words,
+    /// so that the receiver is held to the task and not to what a model made of it.
+    /// </summary>
+    /// <param name="conversationId">The chat that hands the work over.</param>
+    /// <param name="work">What it asks for.</param>
+    public string HandedOn(Guid conversationId, string work) =>
+        store.RunOfChat(conversationId) is { } run && TaskLibrary.ScanAll(paths).Tasks.FirstOrDefault(listed => listed.Id == run.TaskId) is { } task
+            ? $"""
+              This work was handed on from a task on the user's task list, which Enkidu started, and nobody is watching. The task, in the user's words:
+
+              Task: {task.Title}
+
+              {task.Prompt}
+
+              What you are asked to do for it, and nothing beyond that and the task:
+
+              {work}
+              """
+            : work;
 
     /// <summary>
     /// Why no more calls to the model may be made for a chat, or null when they may: the chat is that of a run, or work
@@ -626,19 +648,19 @@ public sealed class TaskRuns(
     }
 
     private static string Hours(double hours) =>
-        hours == 1 ? "1 hour" : $"{hours.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} hours";
+        hours == 1 ? "1 hour" : $"{hours.ToString("0.##", CultureInfo.InvariantCulture)} hours";
 
     // The agent is told that nobody is watching, as a task is not started by a message from the user, and how to ask for what only the user knows.
     private static string Framed(TaskDefinition task, bool handOn) =>
         $"""
-        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
+        This is a task from the user's task list. It was started by Enkidu, not by a message from the user, and nobody is watching. Do what the task asks and no more, use your best judgement, and say plainly in your last message anything you could not do. Only if you need something that only the user can tell you, and cannot go on without it, use the {ApprovalTools.AskUser} tool: the run waits up to {Hours(task.HoldHours ?? DefaultHoldHours)} for the answer, and if nobody answers you go on without it.
 
         Task: {task.Title}
 
         {task.Prompt}
         """
         + (handOn
-            ? "\n\nHand this to the agent in your team that is best suited to it, with the delegate tool, and report what it did. Do it yourself if there is none. Do not create or change agents or settings unless the task asks for that."
+            ? "\n\nDo the task yourself. Hand it on with the delegate tool only where it clearly belongs to one of the agents or spaces you are told of, and then report what it did. Do not create or change agents or settings unless the task asks for that."
             : "");
 
     // A run's place among those going. It is given up while any question of the run waits.

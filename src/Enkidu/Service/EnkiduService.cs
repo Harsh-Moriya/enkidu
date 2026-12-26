@@ -147,7 +147,9 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(ReadChatsTool.Create(chatReader));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
-            var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
+            var handOffs = new HandOffs(
+                paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn),
+                (id, work) => taskRuns?.HandedOn(id, work) ?? work);
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
             tools.Add(AskUserTool.Create(approvals));

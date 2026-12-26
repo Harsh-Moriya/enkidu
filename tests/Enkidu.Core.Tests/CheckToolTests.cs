@@ -83,8 +83,9 @@ public sealed class CheckToolTests : IDisposable
         });
         _tasks.ReportFailed(runs["sent"], "No route.");
         _tasks.ReportSent(runs["sent"]);
-        // A send that fails after one that arrived does not undo it.
+        // A send that fails after one that arrived does not undo it: a service that dies between the two sends it again.
         _tasks.ReportFailed(runs["sent"], "No route.");
+        Assert.Null(_tasks.ReportOf(runs["sent"]).Problem);
         _tasks.ReportFailed(runs["lost"], "Bad Request: the message was refused");
 
         var unpaired = await CheckAsync();

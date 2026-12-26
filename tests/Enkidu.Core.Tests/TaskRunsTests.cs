@@ -49,7 +49,10 @@ public sealed class TaskRunsTests : IAsyncLifetime
                 return Task.FromResult<ToolOutput>("worked");
             });
         _files = new FileCatalog(_store.Paths, _store.Database, TimeProvider.System, _broken.Add);
-        _turns = new TurnRunner(_store.Conversations, _store.Agent(_model, act, work), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var handOffs = new HandOffs(
+            _store.Paths, _store.Conversations, (id, turn) => _turns!.RunUntilEndOfAsync(id, turn), (id, turn) => _turns!.CancelAsync(id, turn));
+        _turns = new TurnRunner(
+            _store.Conversations, _store.Agent(_model, act, work, SpawnTool.Create(handOffs)), "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
             knowsPrice: Priced,
@@ -774,11 +777,14 @@ public sealed class TaskRunsTests : IAsyncLifetime
         Assert.Equal(("plain", null), (_runs.TaskOfChat(plainChat)?.Name, _runs.TaskOfChat(Guid.CreateVersion7())?.Name));
     }
 
-    [Fact]
-    public async Task Runs_that_wait_for_an_answer_do_not_keep_another_from_running()
+    [Theory]
+    [InlineData("ASK")]
+    // The question comes from the chat of a sub-agent, and the place is the run's.
+    [InlineData("SPAWN")]
+    public async Task Runs_that_wait_for_an_answer_do_not_keep_another_from_running(string prompt)
     {
-        var first = Write("first", "First", "ASK", holdHours: "1");
-        var second = Write("second", "Second", "ASK", holdHours: "1");
+        var first = Write("first", "First", prompt, holdHours: "1");
+        var second = Write("second", "Second", prompt, holdHours: "1");
         var third = Write("third", "Third", "Do it.");
         _runs.Run(_runs.Find("first"));
         _runs.Run(_runs.Find("second"));
@@ -926,6 +932,36 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await Task.Delay(300, Cancellation);
 
         Assert.Equal(2, _model.InFlight);
+        _model.Open();
+        foreach (var id in holding)
+        {
+            await EndedAsync(id);
+        }
+    }
+
+    [Fact]
+    public async Task A_question_in_the_chat_of_a_run_that_has_ended_frees_no_place()
+    {
+        var done = Write("done", "Done", "Do it.");
+        _runs.Run(_runs.Find("done"));
+        var chat = (await EndedAsync(done)).ConversationId!.Value;
+        var turn = TemporaryStore.Data<TurnData>(_store.EventsOf(chat, EventTypes.TurnStarted).Single()).TurnId;
+        _model.Close();
+        var holding = new[] { "one", "two", "three" }.Select(name => Write(name, name, "HOLD")).ToArray();
+        _runs.Run(_runs.Find("one"));
+        _runs.Run(_runs.Find("two"));
+        await _model.EnteredAsync(2);
+        using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        // As when the user carries on in the chat of the run.
+        var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", abandoned.Token);
+        await WaitingAsync();
+
+        _runs.Run(_runs.Find("three"));
+        await Task.Delay(300, Cancellation);
+
+        Assert.Equal(TaskRunStatuses.Queued, _states.Runs(holding[2], 1).Single().Status);
+        await abandoned.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => question);
         _model.Open();
         foreach (var id in holding)
         {
@@ -1370,6 +1406,14 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
                 yield return new ReplyToolCall(new ToolCall($"call-{steps}", "work", "{}"));
                 yield return new ReplyEnd("tool_calls", new ModelUsage(1, 1, 0.6));
+                yield break;
+            }
+
+            // Hands the asking to a sub-agent, whose only message is "ASK".
+            if (said.Contains("SPAWN", StringComparison.Ordinal) && request.Messages.All(message => message.ToolCallId is null))
+            {
+                yield return new ReplyToolCall(new ToolCall("call-spawn", "spawn", """{"task":"ASK"}"""));
+                yield return new ReplyEnd("tool_calls", null);
                 yield break;
             }
 

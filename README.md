@@ -171,6 +171,8 @@ On Windows a running service keeps its program files in use, so a build after a 
 
 The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
 
+A message may have at most 200,000 characters, about 50,000 tokens. A longer one is not sent: save the text as a file and name the file in your message, and the model reads it with its file tool, in parts if it is long.
+
 ## Earlier chats
 
 Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title with letters of a writing system the chat does not use, such as Chinese for an English chat, is asked for once more and otherwise left for the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.
@@ -1355,12 +1357,12 @@ Besides OpenRouter, these providers are asked directly, over the chat API of Ope
 | Groq | `groq:` | `GROQ_API_KEY` | `https://api.groq.com/openai/v1/` |
 | xAI | `xai:` | `XAI_API_KEY` | `https://api.x.ai/v1/` |
 | DeepSeek | `deepseek:` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com/` |
-| Ollama | `ollama:` | none | `http://localhost:11434/v1/` |
+| Ollama | `ollama:` | none | `http://127.0.0.1:11434/v1/` |
 
 What to know before you use one:
 
 - **They are not yet tried against the real services.** The code is tested against stand-ins that answer as the providers' documents say they do, and `enkidu providers` says so for each. Expect to meet differences, and report them. OpenRouter is the one that has been used.
-- **Models are listed by id only**, when the provider's key is set (Ollama is listed when it is running). A provider's list says nothing of the size of a model's context, its price or whether it takes images or tools, so `enkidu models` shows none of them. Pictures are sent to every model of these providers, and the model refuses them if it cannot read them. A chat uses a model of these providers when you start it with `enkidu chat --model <provider>:<model>`, or as `model.default` in `config.yaml`. Models that do not chat, such as embeddings, speech and image makers, are left out of the list by words in their ids.
+- **Models are listed by id only**, when the provider's key is set (Ollama is listed when it is running: at its default address it is given a second to answer, and one that did not is asked again after a minute). A provider's list says nothing of the size of a model's context, its price or whether it takes images or tools, so `enkidu models` shows none of them. Pictures are sent to every model of these providers, and the model refuses them if it cannot read them. A chat uses a model of these providers when you start it with `enkidu chat --model <provider>:<model>`, or as `model.default` in `config.yaml`. Models that do not chat, such as embeddings, speech and image makers, are left out of the list by words in their ids.
 - **The size of the context is not known**, so a long chat is summarized at a standard length, which may be too long or too short for the model.
 - **No price is known.** These providers do not say what a call cost, so `enkidu usage` shows their cost as `unknown` beside the tokens, and their calls count for nothing toward [spending limits](#spending-limits-on-runs). A run that has a limit, or that runs while the daily limit is set, is therefore stopped when its model is one of these, with the reason. A task without a limit runs on them when `caps.daily_usd` is not set.
 - **Reasoning levels are not offered**, and one is sent only if you set `model.reasoning` to a level, as `reasoning_effort` to OpenAI and Gemini and not at all to the others. A model that does not reason refuses it, so leave `model.reasoning` out if your default model is one of those.
@@ -1454,7 +1456,7 @@ total      12  24,681     447  15,232   $0.0158
 
 Things to know:
 
-- A call whose cost the provider did not report, such as one to a model on the `claude` program, has no price. A sum that holds one is shown as `unknown` with the number of calls that have none, since a partial sum would be taken for the price. Its tokens are still counted.
+- A call whose cost the provider did not report, such as one to a model on the `claude` program, has no price. A sum that holds one is of the priced calls, with the others counted beside it, as in `$0.2400 (+11 calls not priced)`, and is `unknown` when no call in it has a price. Its tokens are still counted. The status line of a chat shows its cost only when every call of it has a price.
 - A call for which the provider reported no usage at all leaves no row. A reply that failed or was cancelled before the provider reported its usage is not counted.
 - What was spent stays counted when a chat is deleted. The chat then has no title in the list by chat.
 - The calls of the lead agent are listed under its name. An agent whose folder you removed is listed without a name.
@@ -1715,7 +1717,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
-| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image. See [Images](#images-in-the-api) |
+| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image and may have at most 200,000 characters. See [Images](#images-in-the-api) |
 | `GET /v1/conversations/{id}/images/{imageId}` | `200` with the picture as it was sent. `404` with `image_not_found` for a picture not in that chat |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |
@@ -1954,7 +1956,7 @@ A task that would not be read back is refused with a `400` and the reason, a nam
 
 ### Usage in the API
 
-`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in the local time of the computer the service runs on, in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` is `null` when `unpricedCalls` is more than 0, and the groups are in order of day, or of tokens spent.
+`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in the local time of the computer the service runs on, in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` adds up the calls that have a price and `unpricedCalls` counts those that have none; `costUsd` is `null` when none has one. The groups are in order of day, or of tokens spent.
 
 ```json
 {"by":"purpose","from":"2026-11-07","to":"2026-12-06","groups":[{"key":"reply","label":null,"calls":8,"inputTokens":21612,"outputTokens":401,"cachedTokens":15232,"costUsd":0.0015542579,"unpricedCalls":0},{"key":"search","label":null,"calls":2,"inputTokens":2817,"outputTokens":32,"cachedTokens":0,"costUsd":0.014198522,"unpricedCalls":0},{"key":"title","label":null,"calls":2,"inputTokens":252,"outputTokens":14,"cachedTokens":0,"costUsd":5.7675E-05,"unpricedCalls":0}],"total":{"key":"total","label":null,"calls":12,"inputTokens":24681,"outputTokens":447,"cachedTokens":15232,"costUsd":0.0158104549,"unpricedCalls":0}}

@@ -55,7 +55,9 @@ public static class ProviderTable
         new("xai", "xAI", new("https://api.x.ai/v1/"), "XAI_API_KEY"),
         new("deepseek", "DeepSeek", new("https://api.deepseek.com/"), "DEEPSEEK_API_KEY"),
         new(AnthropicName, "Anthropic", new("https://api.anthropic.com/v1/"), "ANTHROPIC_API_KEY", AnthropicApi: true),
-        new("ollama", "Ollama", new("http://localhost:11434/v1/"), KeyName: null),
+        // Ollama listens on this address unless told otherwise. By the name "localhost" Windows would try [::1] first, and
+        // reach it only after 2 s.
+        new("ollama", "Ollama", new("http://127.0.0.1:11434/v1/"), KeyName: null),
     ];
 
     public static ProviderEntry OpenRouter => All[0];

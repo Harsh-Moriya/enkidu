@@ -28,8 +28,8 @@ public static class UsageDimensions
 /// <param name="Label">An agent's name or a chat's title, when it is still known; null otherwise.</param>
 /// <param name="Calls">How many model calls.</param>
 /// <param name="CachedTokens">How many input tokens were served from the provider's cache, counting calls that report none as none.</param>
-/// <param name="CostUsd">The price of the calls; null when any of them has no reported price, since a sum of the rest would mislead.</param>
-/// <param name="UnpricedCalls">How many of the calls report no price.</param>
+/// <param name="CostUsd">The price of the calls that report one; null when none of them does.</param>
+/// <param name="UnpricedCalls">How many of the calls report no price, so that <paramref name="CostUsd"/> is not taken for all of them.</param>
 public sealed record UsageGroup(
     string Key, string? Label, long Calls, long InputTokens, long OutputTokens, long CachedTokens, double? CostUsd, long UnpricedCalls);
 

@@ -230,6 +230,14 @@ internal static class ConversationEndpoints
                 return Invalid("content must not be empty.");
             }
 
+            // The whole of a message goes to the model at every later step, and is stored and held in memory as it is.
+            if (content.Length > PostMessageRequest.LongestContent)
+            {
+                return Invalid(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"This message is {content.Length:N0} characters, and the most is {PostMessageRequest.LongestContent:N0}. Save it as a file and name the file in your message."));
+            }
+
             var (decoded, problem) = DecodeImages(request.Images ?? []);
             if (problem is not null)
             {

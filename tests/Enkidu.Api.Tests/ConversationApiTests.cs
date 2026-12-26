@@ -321,6 +321,27 @@ public sealed class ConversationApiTests : IAsyncLifetime
         Assert.Empty(Query<long>("SELECT seq FROM events"));
     }
 
+    [Fact]
+    public async Task A_message_of_the_most_characters_is_taken_and_one_more_is_refused_with_what_to_do()
+    {
+        _model.Answer(new string('a', PostMessageRequest.LongestContent), "Read.");
+        await _host.StartAsync(_model);
+        var id = await _host.CreateConversationAsync();
+
+        using var over = await _host.Client.PostAsJsonAsync(
+            ApiV1.Messages(id), new PostMessageRequest(new string('a', PostMessageRequest.LongestContent + 1)), Cancellation);
+
+        Assert.Equal(HttpStatusCode.BadRequest, over.StatusCode);
+        var problem = await over.Content.ReadFromJsonAsync<JsonElement>(Cancellation);
+        Assert.Equal(
+            (ErrorCodes.InvalidRequest, "This message is 200,001 characters, and the most is 200,000. Save it as a file and name the file in your message."),
+            (problem.GetProperty("code").GetString(), problem.GetProperty("detail").GetString()));
+        Assert.Empty(Query<long>("SELECT seq FROM events"));
+        using var atMost = await _host.Client.PostAsJsonAsync(
+            ApiV1.Messages(id), new PostMessageRequest(new string('a', PostMessageRequest.LongestContent)), Cancellation);
+        Assert.Equal(HttpStatusCode.Accepted, atMost.StatusCode);
+    }
+
     [Theory]
     [InlineData("?after=-1", null)]
     [InlineData("?after=soon", null)]

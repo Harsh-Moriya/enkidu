@@ -12,7 +12,10 @@ namespace Enkidu.Core.Models;
 /// <param name="provider">The provider.</param>
 /// <param name="address">The base address of the API.</param>
 /// <param name="apiKey">Looks up the key as it is set now; never asked for a provider that needs none.</param>
-/// <param name="timeLimit">How long the list may take. Fifteen seconds when not given.</param>
+/// <param name="timeLimit">
+/// How long the list may take. When not given: a second for a provider that needs no key and is at a numbered address of
+/// this computer, which answers at once or is not there, and fifteen seconds for any other.
+/// </param>
 public sealed class OpenAiCompatibleCatalog(
     HttpClient http, ProviderEntry provider, Uri address, Func<string?> apiKey, TimeSpan? timeLimit = null)
 {
@@ -22,7 +25,8 @@ public sealed class OpenAiCompatibleCatalog(
 
     private readonly Uri _models = new(address.AbsoluteUri.TrimEnd('/') + "/models");
 
-    private readonly TimeSpan _timeLimit = timeLimit ?? TimeSpan.FromSeconds(15);
+    private readonly TimeSpan _timeLimit = timeLimit ?? (provider.KeyName is null && address.IsLoopback
+        && address.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(15));
 
     /// <exception cref="HttpRequestException">The list could not be had.</exception>
     /// <exception cref="JsonException">The answer was not the list.</exception>

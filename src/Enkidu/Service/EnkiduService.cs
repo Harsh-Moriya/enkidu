@@ -195,7 +195,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 sources,
                 available,
                 TimeProvider.System,
-                (provider, error) => logger.Warning(error, "Could not fetch the {Provider} models", provider),
+                // The reason alone: a provider that is not there is no fault of the program, and its stack says nothing more.
+                (provider, error) => logger.Warning(
+                    "Could not fetch the {Provider} models: {Reason}", provider,
+                    error is OperationCanceledException ? "it did not answer in time." : error.Message),
                 provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
             var sideModel = new SideModel(config.CheapModel, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, TimeProvider.System, images);

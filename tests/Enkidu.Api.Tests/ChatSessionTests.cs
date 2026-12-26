@@ -53,6 +53,18 @@ public sealed class ChatSessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_message_that_is_too_long_is_said_not_to_be_sent_and_the_chat_goes_on()
+    {
+        _model.Answer("shorter", "Fine.");
+
+        await ChatAsync(_host.Service.Address, $"{new string('a', PostMessageRequest.LongestContent + 1)}\nshorter\n");
+
+        Assert.Contains("Save it as a file and name the file in your message. Your message was not sent.)", _screen.Text);
+        Assert.Contains("Fine.", _screen.Text);
+        Assert.Single(_model.Requests);
+    }
+
+    [Fact]
     public async Task A_file_the_model_reads_in_the_chats_folder_is_shown_as_it_happens()
     {
         var missing = "{ \"path\":\n    \"" + new string('x', 150) + "\" }";

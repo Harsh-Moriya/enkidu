@@ -285,6 +285,73 @@ public sealed class ModelCatalogTests
         Assert.Equal(ModelLookup.Unavailable, (await catalog.FindAsync("p:m", Cancellation)).Result);
     }
 
+    // Otherwise a program that is not installed is waited for at every listing.
+    [Fact]
+    public async Task A_provider_that_has_never_answered_is_asked_again_only_after_a_minute_and_reported_once()
+    {
+        var time = new ManualTime(Start);
+        var (fetches, reported, failing) = (0, 0, true);
+        var catalog = new ModelCatalog(
+            new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
+            {
+                ["p"] = _ =>
+                {
+                    fetches++;
+                    return failing
+                        ? throw new HttpRequestException("down")
+                        : Task.FromResult<IReadOnlyList<CatalogEntry>>([CatalogModels.Entry("p:m")]);
+                },
+            },
+            _ => true,
+            time,
+            (_, _) => reported++);
+        await Assert.ThrowsAsync<ModelCatalogException>(() => catalog.ListAsync(Cancellation));
+
+        time.Advance(TimeSpan.FromSeconds(59));
+        await Assert.ThrowsAsync<ModelCatalogException>(() => catalog.ListAsync(Cancellation));
+        Assert.Equal((1, 1), (fetches, reported));
+
+        time.Advance(TimeSpan.FromSeconds(2));
+        await Assert.ThrowsAsync<ModelCatalogException>(() => catalog.ListAsync(Cancellation));
+        Assert.Equal((2, 1), (fetches, reported));
+
+        failing = false;
+        time.Advance(TimeSpan.FromSeconds(61));
+        Assert.Single(await catalog.ListAsync(Cancellation));
+
+        // Once it has answered, its next failure is news again.
+        failing = true;
+        time.Advance(TimeSpan.FromHours(2));
+        Assert.Single(await catalog.ListAsync(Cancellation));
+        Assert.Equal(2, reported);
+    }
+
+    // A program on this computer that is not there is given up on soon. One named "localhost" is not, since Windows
+    // tries the two addresses of that name in turn and reaches a program that listens on one of them only after 2 s.
+    [Theory]
+    [InlineData("ollama", null, false)]
+    [InlineData("ollama", "http://localhost:11434/v1/", true)]
+    [InlineData("ollama", "http://192.168.1.20:11434/v1/", true)]
+    [InlineData("openai", "http://127.0.0.1:8080/v1/", true)]
+    public async Task Only_a_provider_without_a_key_at_a_numbered_address_of_this_computer_is_given_about_a_second(
+        string name, string? address, bool waitedFor)
+    {
+        var provider = ProviderTable.Find(name)!;
+        using var http = new HttpClient(new Late(TimeSpan.FromSeconds(3)));
+        var catalog = new OpenAiCompatibleCatalog(http, provider, address is null ? provider.Address : new Uri(address), () => "a-key-of-some-length");
+
+        var fetch = catalog.FetchAsync(Cancellation);
+
+        if (waitedFor)
+        {
+            Assert.Equal($"{name}:m", Assert.Single(await fetch).Info.Id);
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetch);
+        }
+    }
+
     [Fact]
     public async Task A_provider_that_is_down_is_left_out_while_another_answers()
     {
@@ -330,6 +397,15 @@ public sealed class ModelCatalogTests
         {
             await Task.Delay(Timeout.Infinite, cancellationToken);
             return new HttpResponseMessage();
+        }
+    }
+
+    private sealed class Late(TimeSpan after) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(after, cancellationToken);
+            return new HttpResponseMessage { Content = new StringContent("""{"data":[{"id":"m"}]}""") };
         }
     }
 

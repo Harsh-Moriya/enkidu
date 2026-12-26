@@ -32,7 +32,10 @@ public sealed class UsageListingTests
     [InlineData(0.0, 0, "$0")]
     [InlineData(null, 1, "unknown (1 call)")]
     [InlineData(null, 3, "unknown (3 calls)")]
-    public void A_cost_is_shown_in_dollars_and_as_unknown_when_a_call_has_no_price(double? dollars, long unpriced, string shown) =>
+    [InlineData(0.24, 1, "$0.2400 (+1 call not priced)")]
+    [InlineData(0.24, 11, "$0.2400 (+11 calls not priced)")]
+    [InlineData(0.0, 2, "$0 (+2 calls not priced)")]
+    public void A_cost_is_shown_in_dollars_with_the_calls_that_have_no_price_beside_it(double? dollars, long unpriced, string shown) =>
         Assert.Equal(shown, UsageListing.Cost(dollars, unpriced));
 
     [Fact]

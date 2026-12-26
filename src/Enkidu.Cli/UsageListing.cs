@@ -39,15 +39,23 @@ internal static class UsageListing
         }
     }
 
-    /// <summary>A price in dollars; a sum that has a call without a price in it is not one, so it is shown as unknown.</summary>
-    public static string Cost(double? dollars, long unpricedCalls) => (dollars, unpricedCalls) switch
+    /// <summary>A price in dollars, with how many calls it leaves out for having none; unknown when no call has one.</summary>
+    public static string Cost(double? dollars, long unpricedCalls)
     {
-        (null, 1) => "unknown (1 call)",
-        (null, _) => $"unknown ({unpricedCalls} calls)",
-        (0, _) => "$0",
-        ( < 0.0001, _) => "<$0.0001",
-        (var price, _) => price.Value.ToString("'$'0.0000", CultureInfo.InvariantCulture),
-    };
+        var calls = unpricedCalls == 1 ? "1 call" : $"{unpricedCalls} calls";
+        if (dollars is not { } price)
+        {
+            return $"unknown ({calls})";
+        }
+
+        var shown = price switch
+        {
+            0 => "$0",
+            < 0.0001 => "<$0.0001",
+            _ => price.ToString("'$'0.0000", CultureInfo.InvariantCulture),
+        };
+        return unpricedCalls == 0 ? shown : $"{shown} (+{calls} not priced)";
+    }
 
     // A chat is told apart by the end of its id, as in the list of chats, and its title is gone when it was deleted.
     private static string Name(string by, UsageGroup group) => by switch

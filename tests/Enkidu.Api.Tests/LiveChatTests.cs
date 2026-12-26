@@ -234,6 +234,16 @@ public sealed class LiveChatTests : IAsyncLifetime
         _terminal.Press(Key(ConsoleKey.Enter, '\r'));
 
         await UntilAsync(() => _terminal.Rows.Any(row => row.Contains("reasoning default · context <1% · $0.012")));
+
+        // There is no room here to say what a part leaves out, so a chat with a call that has no price shows no cost.
+        _model.Usage = new ModelUsage(1000, 50, null);
+        _model.Answer("again", "Hello again.");
+        _terminal.Type("again");
+        _terminal.Press(Key(ConsoleKey.Enter, '\r'));
+
+        await UntilAsync(() => _terminal.Everything.Any(row => row.Contains("Hello again."))
+            && _terminal.Rows.Any(row => row.Contains("reasoning default · context"))
+            && !_terminal.Rows.Any(row => row.Contains("$0.0")));
     }
 
     [Fact]

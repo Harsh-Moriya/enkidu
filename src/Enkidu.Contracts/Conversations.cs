@@ -10,7 +10,11 @@ public sealed record Conversation(
 
 /// <param name="Content">What the user says; may be empty when images are sent.</param>
 /// <param name="Images">Up to <see cref="ImageRules.MostPerMessage"/> images, for a model that accepts them.</param>
-public sealed record PostMessageRequest(string Content, IReadOnlyList<ImageInput>? Images = null);
+public sealed record PostMessageRequest(string Content, IReadOnlyList<ImageInput>? Images = null)
+{
+    /// <summary>The most characters a message may have. A longer text is for a file, which a model reads in parts.</summary>
+    public const int LongestContent = 200_000;
+}
 
 /// <param name="Answer">One of <see cref="ApprovalAnswers"/>.</param>
 /// <param name="Text">What the user says in answer to a question; required with <see cref="ApprovalAnswers.Reply"/>, and with nothing else.</param>

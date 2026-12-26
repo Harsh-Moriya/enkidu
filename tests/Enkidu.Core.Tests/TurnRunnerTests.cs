@@ -372,9 +372,10 @@ public sealed class TurnRunnerTests : IAsyncLifetime
         runner.Wake(id);
         await _store.UntilEndOfAsync(id, third);
 
-        // A message whose reply failed is still part of what was said.
+        // A message whose reply failed is still part of what was said, and is said to have got no answer.
+        const string failed = "assistant [This request failed and got no answer.]";
         Assert.Equal(
-            [["user one"], ["user one", "user two"], ["user one", "user two", "assistant second reply", "user three"]],
+            [["user one"], ["user one", failed, "user two"], ["user one", failed, "user two", "assistant second reply", "user three"]],
             _model.Requests.Select(request => request.Messages.Select(m => $"{m.Role} {m.Content}").ToArray()));
     }
 

@@ -157,7 +157,7 @@ A line that begins with a slash and a command name is handled by the chat and no
 
 `/agent <name>` starts a new chat with one of your [agents](#agents), and `/space <name>` one in one of your [spaces](#spaces).
 
-A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation.
+A cancelled reply stops where it is. What had arrived stays on screen, and the model is not shown it again. Tools it had already run, and what they returned, remain part of the conversation. With your next message the model is told that the request was stopped, so it does not carry it on unless you ask. A reply that failed, or that a stopping service cut off, is marked in the same way.
 
 The chat talks to a service on your machine, and starts one in the background if none is running. The service outlives the chat: leaving does not end it, and a reply still being written when the chat is closed, or ended by Ctrl+C while reading a pipe or a file, is finished and stored. If the connection drops during a reply, the chat reconnects and carries on where it was. Input and output through pipes and files are read and written as UTF-8.
 

@@ -153,7 +153,9 @@ public sealed class AgentLoopTests : IAsyncLifetime
         Assert.Equal(new TurnCompletedData(first, TurnStatuses.Interrupted), TemporaryStore.Data<TurnCompletedData>(ended[^1]));
         var messages = model.Requests.Last().Messages;
         // Each call left over gets one result, however many turns follow.
-        Assert.Equal(["user", "assistant", "tool", "tool", "user", "assistant", "user"], messages.Select(message => message.Role));
+        Assert.Equal(["user", "assistant", "tool", "tool", "assistant", "user", "assistant", "user"], messages.Select(message => message.Role));
+        // The turn that was cancelled is closed after the results of its calls.
+        Assert.StartsWith("[Stopped before it was finished.", messages[4].Content);
         Assert.Equal(["call-1", "call-2"], messages.Skip(2).Take(2).Select(message => message.ToolCallId));
         Assert.Equal(toolCarriesOn, messages[2].Content.Contains("\nwaited\n"));
         Assert.Equal(!toolCarriesOn, messages[2].Content.Contains("no result"));

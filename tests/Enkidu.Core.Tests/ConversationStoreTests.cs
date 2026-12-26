@@ -74,6 +74,27 @@ public sealed class ConversationStoreTests : IDisposable
         Assert.Equal(later.TurnId, Conversations.NextQueuedTurn(chat)!.TurnId);
     }
 
+    // Left as an unanswered message, a model takes the request as still wanted and does it beside the next one.
+    [Theory]
+    [InlineData(TurnStatuses.Interrupted, "[Stopped before it was finished. Do not carry it on unless asked.]")]
+    [InlineData(TurnStatuses.Failed, "[This request failed and got no answer.]")]
+    public void A_turn_that_did_not_finish_is_said_to_be_so_after_its_messages(string status, string note)
+    {
+        var chat = Conversations.Create(spaceId: null).Id;
+        var first = Conversations.PostMessage(chat, "write a long story")!.TurnId;
+        Conversations.StartTurn(chat, first, "test:model");
+        Conversations.AbandonTurn(chat, first, status);
+        var next = Conversations.PostMessage(chat, "what is two and two")!.TurnId;
+
+        var history = Conversations.History(chat, next);
+        var summarised = Conversations.UnsummarizedTurns(chat, next).Turns;
+
+        Assert.Equal(
+            [("user", "write a long story"), ("assistant", note), ("user", "what is two and two")],
+            history.Select(message => (message.Role, message.Content)));
+        Assert.Equal(["write a long story", note], Assert.Single(summarised).Messages.Select(message => message.Content));
+    }
+
     [Fact]
     public void A_message_for_an_unknown_conversation_is_not_stored()
     {

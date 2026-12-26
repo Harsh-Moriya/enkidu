@@ -145,9 +145,9 @@ internal sealed class ChatSession(
                 posted = await service.PostMessageAsync(
                     _conversationId, line, cancellationToken, _images.Count == 0 ? null : [.. _images.Select(image => image.Input)]);
             }
-            catch (ServiceException problem) when (_images.Count > 0)
+            catch (ServiceException problem) when (_images.Count > 0 || line.Length > PostMessageRequest.LongestContent)
             {
-                // The images stay attached, so that the message can be sent again, or after another model is chosen.
+                // Any images stay attached, so that the message can be sent again, or after another model is chosen.
                 await screen.NoticeAsync($"({problem.Message} Your message was not sent.)");
                 continue;
             }

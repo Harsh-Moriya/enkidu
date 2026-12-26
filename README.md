@@ -171,6 +171,8 @@ On Windows a running service keeps its program files in use, so a build after a 
 
 The chat says so when the running service was built from different code than the chat itself, and refuses a service that speaks another version of the API. Stopping the service and chatting again switches to the new one.
 
+A message may have at most 200,000 characters, about 50,000 tokens. A longer one is not sent: save the text as a file and name the file in your message, and the model reads it with its file tool, in parts if it is long.
+
 ## Earlier chats
 
 Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title with letters of a writing system the chat does not use, such as Chinese for an English chat, is asked for once more and otherwise left for the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.
@@ -1715,7 +1717,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
-| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image. See [Images](#images-in-the-api) |
+| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image and may have at most 200,000 characters. See [Images](#images-in-the-api) |
 | `GET /v1/conversations/{id}/images/{imageId}` | `200` with the picture as it was sent. `404` with `image_not_found` for a picture not in that chat |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |

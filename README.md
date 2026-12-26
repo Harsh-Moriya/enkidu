@@ -698,7 +698,7 @@ What to know before you rely on it:
 - **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
 - **Signing in** takes a sign-in stored in the [vault](#password-vault) and a browser for each chat: see [Signing in](#signing-in). Do not give the model a password to type.
 
-On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These Windows steps have not been tried.
+On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These steps are tried on Windows 11.
 
 ### A browser for each chat
 

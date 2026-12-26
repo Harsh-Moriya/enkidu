@@ -93,14 +93,20 @@ internal static partial class YamlFile
             return null;
         }
 
-        return yaml.Documents is [var document, ..] ? PathTo(document.RootNode, at) : null;
+        // An alias can make a list or a section hold itself, so each is looked through once.
+        return yaml.Documents is [var document, ..] ? PathTo(document.RootNode, at, new HashSet<YamlNode>(ReferenceEqualityComparer.Instance)) : null;
     }
 
-    private static List<string?>? PathTo(YamlNode node, Mark at)
+    private static List<string?>? PathTo(YamlNode node, Mark at, HashSet<YamlNode> seen)
     {
         if (node.Start.Index == at.Index)
         {
             return [];
+        }
+
+        if (!seen.Add(node))
+        {
+            return null;
         }
 
         var children = node switch
@@ -111,7 +117,7 @@ internal static partial class YamlFile
         };
         foreach (var (key, value) in children)
         {
-            if (PathTo(value, at) is { } rest)
+            if (PathTo(value, at, seen) is { } rest)
             {
                 rest.Insert(0, key);
                 return rest;

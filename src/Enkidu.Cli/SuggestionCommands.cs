@@ -196,8 +196,18 @@ internal static class SuggestionCommands
         lines.Add("");
         if (item.Status == SuggestionStatuses.Rejected)
         {
-            // Once it is answered there is no diff: the files have moved on since.
-            lines.AddRange((item.Text ?? item.Description ?? "").Split('\n'));
+            // Once it is answered there is no diff, as the files have moved on since, so the change is said in words.
+            lines.Add($"It would have: {item.Action} {item.Kind}{(item.Target is null ? "" : $" {item.Target}")}");
+            if (item.Match is { } match)
+            {
+                lines.Add($"The line with: {match}");
+            }
+
+            if ((item.Text ?? item.Description) is { } written)
+            {
+                lines.AddRange(written.Split('\n'));
+            }
+
             lines.Add("");
             lines.Add(item.Note is null ? "You rejected this." : $"You rejected this, and said: {item.Note}");
         }

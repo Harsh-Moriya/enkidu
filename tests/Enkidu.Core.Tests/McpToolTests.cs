@@ -341,6 +341,8 @@ public sealed class McpToolTests : IAsyncLifetime
         Assert.StartsWith("The MCP server stub is running. These tools are now yours to call:\n- stub__", output.Text);
         Assert.Contains("- stub__echo: Says the text back.", output.Text);
         Assert.Contains("- stub__do_it: A tool whose name a model would not accept.", output.Text);
+        Assert.EndsWith(
+            $"\nA file it saves by name alone, with no folder, is in {Path.Combine(_home.Paths.Home, "mcp", "stub")}.", output.Text);
     }
 
     [Fact]

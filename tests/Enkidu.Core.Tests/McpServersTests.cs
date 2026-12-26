@@ -104,6 +104,51 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.Equal(first, await TextAsync(server, "process_id"));
     }
 
+    [Theory]
+    [InlineData("", "mcp/stub")]
+    [InlineData("    args: [--output-dir, out]\n", "mcp/stub")]
+    [InlineData("    args: [--output-dir, '{home}/saved']\n", "saved")]
+    [InlineData("    folders: ['{home}/notes']\n    args: [--output-dir, '{home}/saved']\n", "notes")]
+    public async Task What_a_program_saves_by_name_lands_in_its_folder_and_not_where_the_service_was_started(string more, string expected)
+    {
+        var server = Define(StubMcp.Entry("stub", more.Replace("{home}", _home.Paths.Home)));
+        await _servers.StartAsync(server, null, Cancellation);
+
+        await TextAsync(server, "write", new { path = "named.txt", text = "x" });
+
+        Assert.True(File.Exists(Path.Combine(_home.Paths.Home, expected, "named.txt")));
+        Assert.False(File.Exists(Path.Combine(Environment.CurrentDirectory, "named.txt")));
+    }
+
+    [Fact]
+    public async Task A_server_of_a_space_starts_in_a_folder_of_that_space()
+    {
+        var file = _home.Paths.McpFileOf("work");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, StubMcp.Entry("stub"));
+        var server = McpConfig.Scan(_home.Paths, "work").Servers.Single();
+        await _servers.StartAsync(server, null, Cancellation);
+
+        await TextAsync(server, "write", new { path = "named.txt", text = "x" });
+
+        Assert.True(File.Exists(Path.Combine(_home.Paths.Home, "spaces", "work", "mcp", "stub", "named.txt")));
+    }
+
+    // A file planted there, by a download or a task, must not stand in for the program the entry names.
+    [Fact]
+    public async Task On_Windows_a_program_lying_in_the_folder_a_server_starts_in_is_not_run_for_its_command()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows looks for a program in the folder it is called from.");
+        var folder = Path.Combine(_home.Paths.Home, "mcp", "stub");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "enkidu-planted.cmd"), "@echo ran> ran.txt\r\n");
+        var server = Define("servers:\n  stub:\n    command: enkidu-planted\n");
+
+        await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, null, Cancellation));
+
+        Assert.False(File.Exists(Path.Combine(folder, "ran.txt")));
+    }
+
     [Fact]
     public async Task A_program_is_given_what_its_entry_names_and_none_of_the_secrets_Enkidu_was_given()
     {

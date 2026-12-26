@@ -62,6 +62,11 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>The files of a space, or those made everywhere when <paramref name="space"/> is null.</summary>
     public string FilesDirectoryOf(string? space) => space is null ? FilesDirectory : Path.Combine(SpacesDirectory, space, "files");
 
+    /// <summary>Whether the path is in the folder of a server's own under <c>mcp</c>, the global one or a space's.</summary>
+    public bool IsSavedByServer(string path) =>
+        FileReach.WithReal([Home]).Any(home => Path.GetRelativePath(home, path).Split(Path.DirectorySeparatorChar)
+            is ["mcp", _, _, ..] or ["spaces", _, "mcp", _, _, ..]);
+
     /// <summary>Whether the path is a files folder or inside one, as the home folder is found by its name or by where it leads.</summary>
     public bool IsInFiles(string path)
     {
@@ -97,6 +102,13 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     /// <summary>What tools may do for one agent, beside its <c>AGENT.md</c>.</summary>
     public string AgentPolicyFile(string agent, string? space = null) => Path.Combine(AgentsDirectoryOf(space), agent, "policy.yaml");
+
+    /// <summary>
+    /// Where a server's program starts when its entry names no folder. Not a files folder, which a task writes without
+    /// asking: a program runs what it finds where it starts.
+    /// </summary>
+    public string McpDirectoryOf(string? space, string name) =>
+        Path.Combine(space is null ? Home : Path.Combine(SpacesDirectory, space), "mcp", name);
 
     public string StateDirectory => Path.Combine(Home, "state");
 

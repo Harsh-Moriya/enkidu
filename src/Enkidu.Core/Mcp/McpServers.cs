@@ -371,6 +371,19 @@ public sealed class McpServers(
         try
         {
             var print = Print(server, out var environment, out var headers);
+            // Unconfined it starts in a folder of its own, not in whatever folder the service was started in.
+            var start = Confines(server, mode) ? null : server.StartIn;
+            if (start is not null)
+            {
+                Directory.CreateDirectory(start);
+            }
+
+            // Windows looks for a program in the folder it is called from first, where a download may have left one.
+            if (OperatingSystem.IsWindows())
+            {
+                environment.TryAdd("NoDefaultCurrentDirectoryInExePath", "1");
+            }
+
             // Confined, it can change only the folders its entry lists, and starts in the first.
             var confined = server.Command is { } program
                 ? sandbox.Wrap(program, server.Arguments, mode, new SandboxReach(server.Network, server.Folders ?? [], server.Folders?.FirstOrDefault()))
@@ -381,6 +394,7 @@ public sealed class McpServers(
                     Command = confined?.Program ?? command,
                     Arguments = [.. confined?.Arguments ?? server.Arguments],
                     Name = server.Name,
+                    WorkingDirectory = start,
                     EnvironmentVariables = environment,
                     StandardErrorLines = line =>
                     {

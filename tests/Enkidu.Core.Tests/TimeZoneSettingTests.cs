@@ -43,15 +43,17 @@ public sealed class TimeZoneSettingTests : IDisposable
         Assert.Equal(after, Text);
     }
 
-    [Fact]
-    public void A_file_the_line_cannot_be_added_to_is_left_as_it_was()
+    [Theory]
+    [InlineData("  sandbox:\n    mode: off\n")]
+    // What follows the end of the document is not read, so the line would say nothing.
+    [InlineData("sandbox:\n  mode: off\n...\n")]
+    public void A_file_the_line_cannot_be_added_to_is_left_as_it_was(string written)
     {
-        const string indented = "  sandbox:\n    mode: off\n";
-        Write(indented);
+        Write(written);
 
         Assert.Throws<InvalidDataException>(() => EnkiduConfig.SaveTimeZone(_home.Paths, "Europe/London"));
 
-        Assert.Equal(indented, Text);
+        Assert.Equal(written, Text);
     }
 
     [Fact]

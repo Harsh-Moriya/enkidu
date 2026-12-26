@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Enkidu.Client;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Telegram;
 using Enkidu.Core.Tools;
 using Serilog.Core;
@@ -45,6 +46,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
     private readonly TelegramApi _api;
     private readonly TelegramStore _store;
+    private readonly TaskStore _runs;
     private readonly Secrets _secrets;
     private readonly Func<Uri> _service;
     private readonly TimeProvider _time;
@@ -66,10 +68,12 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     /// <param name="service">Where the service listens, known once it is up.</param>
     /// <param name="retry">How long to wait before trying Telegram again after a failure, doubling up to a minute.</param>
     public TelegramBot(
-        TelegramApi api, TelegramStore store, Secrets secrets, Func<Uri> service, TimeProvider time, Logger logger, TimeSpan retry)
+        TelegramApi api, TelegramStore store, TaskStore runs, Secrets secrets, Func<Uri> service, TimeProvider time, Logger logger,
+        TimeSpan retry)
     {
         _api = api;
         _store = store;
+        _runs = runs;
         _secrets = secrets;
         _service = service;
         _time = time;
@@ -1011,7 +1015,19 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         var text = AskText(question, where);
-        var sent = await SendHtmlAsync(chat, text, stopping, [Answers(question)]);
+        long sent;
+        try
+        {
+            sent = await SendHtmlAsync(chat, text, stopping, [Answers(question)]);
+        }
+        // Questions go out before reports, so one Telegram will not take is passed over, or no report would get past it.
+        // It goes on waiting, and is answered in a terminal.
+        catch (TelegramException exception) when (exception.Code == 400)
+        {
+            _logger.Warning("The question {ApprovalId} was refused, so it is not on the phone: {Reason}", question.ApprovalId, Describe(exception));
+            return;
+        }
+
         _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
     }
 
@@ -1160,7 +1176,24 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
-        await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report", markdown: true);
+        try
+        {
+            await SendAsync(chat, ReportText(report, reply), stopping, run.ConversationId, "report", markdown: true);
+            _runs.ReportSent(run.Id);
+        }
+        catch (Exception exception) when (!stopping.IsCancellationRequested)
+        {
+            _runs.ReportFailed(run.Id, Describe(exception));
+            // A message Telegram will not take is given up, or every later report would wait behind it. Anything else,
+            // such as a lost network or a blocked bot, can pass, so the report is tried again.
+            if (exception is not TelegramException { Code: 400 })
+            {
+                throw;
+            }
+
+            _logger.Warning("The report of run {RunId} was refused, so it is given up: {Reason}", run.Id, Describe(exception));
+        }
+
         _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
 
         // After the run is noted as told, so that a file that fails cannot have the report sent again.

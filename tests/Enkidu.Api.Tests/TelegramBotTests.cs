@@ -5,6 +5,9 @@ using System.Text.Json;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Telegram;
+using Enkidu.Core.Models;
+using Enkidu.Core.Storage;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Tests;
 using Enkidu.Service;
 
@@ -752,6 +755,82 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.StartsWith("<b>read_file</b> waits for your approval.\nTask report", question.Text);
         Assert.Equal("<b>Task report is done.</b>\n\nWritten.", report.Text);
         Assert.Contains(chat.Messages, message => message is { Role: MessageRoles.User, Content: "thanks" });
+    }
+
+    [Fact]
+    public async Task A_report_telegram_refuses_is_given_up_with_its_reason_and_the_later_ones_still_arrive()
+    {
+        await StartAsync(model: new ListedModel(ListedModel.Says("Done."), ListedModel.Says("Done.")));
+        await PairAsync();
+        WriteTask("bad", "title: Bad");
+        WriteTask("good", "title: Good");
+        _telegram.RefusedText = "Task bad";
+
+        _telegram.Say(Me, "/run bad");
+        var bad = await ReportOfAsync("bad", report => report.Problem is not null);
+        _telegram.Say(Me, "/run good");
+        var good = await ReportOfAsync("good", report => report.ReportedAt is not null);
+
+        Assert.Equal((null, "Bad Request: the message was refused"), bad);
+        Assert.Null(good.Problem);
+        Assert.Contains(_telegram.Outbox, message => message.Text.StartsWith("<b>Task good is done.</b>", StringComparison.Ordinal));
+        // Given up, so not sent again.
+        Assert.Single(_telegram.Of("sendMessage"), call => call.Body.GetProperty("text").GetString()!.Contains("Task bad", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_question_telegram_refuses_does_not_hold_back_the_reports_behind_it()
+    {
+        await StartAsync(model: new ListedModel(
+            [ListedModel.Calls("1", "shell", """{"command":"echo hello"}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Done.")));
+        await PairAsync();
+        WriteTask("stuck", "title: Stuck");
+        WriteTask("good", "title: Good");
+        _telegram.RefusedText = "waits for your approval";
+
+        _telegram.Say(Me, "/run stuck");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Of("sendMessage")
+            .Any(call => call.Body.GetProperty("text").GetString()!.Contains("waits for your approval", StringComparison.Ordinal))));
+        _telegram.Say(Me, "/run good");
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Outbox.Any(message => message.Text.StartsWith("<b>Task good is done.</b>", StringComparison.Ordinal))));
+    }
+
+    [Theory]
+    [InlineData(500, "Internal Server Error")]
+    [InlineData(403, "Forbidden: bot was blocked by the user")]
+    public async Task A_report_that_cannot_be_sent_now_is_kept_with_why_and_sent_once_it_can_be(int code, string description)
+    {
+        await StartAsync(model: new ListedModel(ListedModel.Says("Done.")));
+        await PairAsync();
+        WriteTask("tidy", "title: Tidy");
+        _telegram.FailSends = (code, description);
+
+        using var ran = await _host.Client.PostAsync(ApiV1.RunTask("tidy"), content: null, Cancellation);
+        var failed = await ReportOfAsync("tidy", report => report.Problem is not null);
+        _telegram.FailSends = null;
+        var sent = await ReportOfAsync("tidy", report => report.ReportedAt is not null);
+
+        Assert.Equal((null, description), failed);
+        Assert.Null(sent.Problem);
+        Assert.Single(_telegram.Sent(Me), text => text.StartsWith("<b>Task tidy is done.</b>", StringComparison.Ordinal));
+    }
+
+    // What the database keeps of the report of the task's run, once it is as wanted.
+    private async Task<(DateTimeOffset? ReportedAt, string? Problem)> ReportOfAsync(
+        string task, Func<(DateTimeOffset? ReportedAt, string? Problem), bool> wanted)
+    {
+        using var database = new Database(_host.Paths.DatabaseFile);
+        var store = new TaskStore(database, TimeProvider.System);
+        (DateTimeOffset? ReportedAt, string? Problem) found = default;
+        Assert.True(await _telegram.UntilAsync(() =>
+        {
+            var id = TaskLibrary.ScanAll(_host.Paths).Tasks.Single(item => item.Name == task).Id;
+            found = store.LastRuns().TryGetValue(id, out var run) ? store.ReportOf(run.Id) : default;
+            return wanted(found);
+        }));
+        return found;
     }
 
     [Fact]

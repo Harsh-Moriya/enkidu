@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Tasks;
 using Enkidu.Core.Telegram;
 using Enkidu.Core.Tests;
 using Enkidu.Service;
@@ -29,6 +30,7 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         _bot = new TelegramBot(
             new TelegramApi(new HttpClient(), _telegram.Address, () => secrets.Find(Secrets.TelegramTokenName)),
             _store = new TelegramStore(_database, _time),
+            new TaskStore(_database, _time),
             secrets,
             () => _telegram.Address,
             _time,

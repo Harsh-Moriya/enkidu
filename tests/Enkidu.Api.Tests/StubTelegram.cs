@@ -61,6 +61,12 @@ internal sealed class StubTelegram : IAsyncDisposable
     /// <summary>Every file the bot sent, in order.</summary>
     public ConcurrentQueue<Document> Documents { get; } = new();
 
+    /// <summary>A message whose text holds this is refused.</summary>
+    public string? RefusedText { get; set; }
+
+    /// <summary>What every message is refused with while this is set.</summary>
+    public (int Code, string Description)? FailSends { get; set; }
+
     /// <summary>Whether the bot's list of commands is refused.</summary>
     public bool RefuseCommands { get; set; }
 
@@ -216,6 +222,16 @@ internal sealed class StubTelegram : IAsyncDisposable
                 if (RefuseFormatting && call.Body.TryGetProperty("parse_mode", out _))
                 {
                     return Failed(400, "Bad Request: can't parse entities: Unsupported start tag");
+                }
+
+                if (FailSends is { } failure)
+                {
+                    return Failed(failure.Code, failure.Description);
+                }
+
+                if (RefusedText is { } refused && call.Body.GetProperty("text").GetString()!.Contains(refused, StringComparison.Ordinal))
+                {
+                    return Failed(400, "Bad Request: the message was refused");
                 }
 
                 var sent = Interlocked.Increment(ref _lastMessage);

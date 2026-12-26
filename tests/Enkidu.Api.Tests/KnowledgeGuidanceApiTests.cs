@@ -45,7 +45,7 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_chat_is_told_what_waits_or_was_rejected_and_what_is_in_learning_md()
+    public async Task A_chat_is_told_what_is_in_learning_md_and_nothing_of_what_was_never_approved()
     {
         File.WriteAllText(_host.Paths.LearningFile, "# What to learn\n\nNever suggest anything about my health.\n");
         using (var database = new Database(_host.Paths.DatabaseFile))
@@ -67,7 +67,9 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
 
         var prompt = Assert.Single(_model.Requests).SystemPrompt!;
         Assert.Contains("Never suggest anything about my health.", prompt);
-        Assert.Contains("\n- Likes tabs (rejected: Not true)\n- Likes tea\n", prompt);
+        Assert.DoesNotContain("Likes tea", prompt);
+        Assert.DoesNotContain("Likes tabs", prompt);
+        Assert.DoesNotContain("Not true", prompt);
     }
 
     [Fact]
@@ -86,7 +88,7 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_released_review_has_the_four_tools_of_a_review_and_a_prompt_that_says_what_waits()
+    public async Task A_released_review_has_the_four_tools_of_a_review_and_is_not_told_what_waits()
     {
         WaitingSuggestion("Likes tea");
         using var made = await _host.Client.PostAsync(ApiV1.LearningReview, content: null, Cancellation);
@@ -97,7 +99,7 @@ public sealed class KnowledgeGuidanceApiTests : IAsyncLifetime
         Assert.Equal(["load_skill", "read_chats", "read_knowledge", "suggest"], request.Tools.Select(tool => tool.Name).Order());
         Assert.Contains("# Learning\n\nNothing you suggest changes anything until the user approves it.", request.SystemPrompt);
         Assert.DoesNotContain("Suggest one when the user corrected", request.SystemPrompt);
-        Assert.Contains("\n- Likes tea\n", request.SystemPrompt);
+        Assert.DoesNotContain("Likes tea", request.SystemPrompt);
     }
 
     private void WaitingSuggestion(string subject)

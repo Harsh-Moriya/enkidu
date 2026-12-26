@@ -179,36 +179,32 @@ public sealed class SystemPromptTests : IDisposable
     }
 
     [Fact]
-    public void The_users_guidance_in_learning_md_and_what_waits_or_was_rejected_follow_the_rules_and_the_date_stays_last()
+    public void The_users_guidance_in_learning_md_follows_the_rules_and_the_date_stays_last()
     {
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(_home.Paths.UserFile, "Lives in Pune.\n");
         File.WriteAllText(_home.Paths.LearningFile, "# What to learn\n\nNever suggest anything about my health.\n");
 
-        var prompt = SystemPrompt.Build(
-            _home.Paths, new FixedTime(), null, interactive: true, remembered: ["Prefers tea", "Uses tabs (rejected: No\nnever)"]);
+        var prompt = SystemPrompt.Build(_home.Paths, new FixedTime(), null, interactive: true);
 
         Assert.Contains(
             "from LEARNING.md, which comes before the rules above:\n\n# What to learn\n\nNever suggest anything about my health.", prompt);
-        Assert.Contains(
-            "take a rejection as what the user wants:\n- Prefers tea\n- Uses tabs (rejected: No never)\n\n# Where you are", prompt);
-        // The user's files, which change seldom, come before what changes with each answer, and the date comes last.
+        // The user's files come before the guidance on suggesting, and the date comes last.
         Assert.True(prompt.IndexOf("Lives in Pune.", StringComparison.Ordinal) < prompt.IndexOf("# Learning", StringComparison.Ordinal));
         Assert.EndsWith("Today is 2026-03-04.", prompt);
     }
 
     [Fact]
-    public void A_review_is_told_what_to_leave_alone_and_what_waits_but_not_the_rules_for_a_chat()
+    public void A_review_is_told_what_to_leave_alone_but_not_the_rules_for_a_chat()
     {
         Directory.CreateDirectory(_home.Paths.Home);
         File.WriteAllText(_home.Paths.LearningFile, "# What to learn\n\nNever suggest anything about my health.\n");
 
-        var review = SystemPrompt.Build(_home.Paths, new FixedTime(), null, review: true, remembered: ["Prefers tea"]);
+        var review = SystemPrompt.Build(_home.Paths, new FixedTime(), null, review: true);
         var plain = SystemPrompt.Build(_home.Paths, new FixedTime(), null);
 
         Assert.Contains("# Learning\n\nNothing you suggest changes anything until the user approves it.", review);
         Assert.Contains("which comes before the rules of the task:\n\n# What to learn\n\nNever suggest anything about my health.", review);
-        Assert.Contains("\n- Prefers tea\n\n# Where you are", review);
         Assert.DoesNotContain("Suggest one when the user corrected", review);
         Assert.DoesNotContain("# Learning", plain);
     }

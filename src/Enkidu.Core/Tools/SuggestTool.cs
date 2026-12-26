@@ -18,6 +18,8 @@ public static class SuggestTool
 {
     public const string Name = "suggest";
 
+    private const int LongestShown = 2000;
+
     private static readonly ToolDefinition Definition = new(
         Name,
         "Puts a change you think is worth making in the user's list, where they read it, edit it and approve or reject it "
@@ -31,7 +33,9 @@ public static class SuggestTool
         + "(name in target, with description and the steps in text) or edit. kind agent: action edit its description or "
         + "instructions (target is the agent's name; leave out for yourself). kind space: action edit the description or "
         + "instructions of this space. Never put a secret in a suggestion. In a review of earlier chats, chat is required: the id of "
-        + "the chat where you saw it.",
+        + "the chat where you saw it. What already waits or was turned down is not in your instructions: when there is some about "
+        + "the same place, the first call adds nothing and lists it. None of it is approved, so never treat or state it as a fact. "
+        + "If yours says no more than one of those, or was turned down, leave it; otherwise call again with new set to true.",
         JsonElement.Parse(
             """
             {
@@ -46,6 +50,7 @@ public static class SuggestTool
                 "text": { "type": "string", "description": "A memory line on one line, the text of a document, or the steps of a skill or instructions." },
                 "match": { "type": "string", "description": "Memory replace or remove: part of the one line." },
                 "description": { "type": "string", "description": "A document's, skill's, agent's or space's description, on one line." },
+                "new": { "type": "boolean", "description": "Only after suggest listed others about the same place: yours is still to be added beside them." },
                 "chat": { "type": "string", "description": "Only in a review of earlier chats: the id of the chat the suggestion comes from." }
               },
               "required": ["kind", "action", "subject", "reason"]
@@ -63,7 +68,8 @@ public static class SuggestTool
             try
             {
                 var added = suggestions.Add(
-                    change, subject, ToolArguments.Text(arguments, "reason", "why you suggest it"), spaceId, origin, context.Knowledge);
+                    change, subject, ToolArguments.Text(arguments, "reason", "why you suggest it"), spaceId, origin, context.Knowledge,
+                    beside: SaidNew(arguments));
                 context.Suggested?.Invoke(added.Id, added.Subject);
                 var waiting = context.Review ? $" {suggestions.List(SuggestionStatuses.Waiting, null).Count} now wait in the list." : "";
                 return Task.FromResult<ToolOutput>($"Suggested: {added.Subject}. It is in the user's list and nothing has changed.{waiting} They decide later, so do not ask them about it now.");
@@ -72,7 +78,32 @@ public static class SuggestTool
             {
                 throw new ToolException(refused.Message);
             }
+            catch (AlikeSuggestionsException others)
+            {
+                return Task.FromResult<ToolOutput>(Listed(others.Alike));
+            }
         });
+
+    private static string Listed(IReadOnlyList<AlikeSuggestion> alike) =>
+        "Nothing was added yet. These wait or were turned down about the same place. None is approved, so they are not facts about the user:\n"
+        + string.Concat(alike.Select(other =>
+            (other.Status == SuggestionStatuses.Waiting ? $"- {other.Id}, waiting" : "- turned down")
+            + $", \"{OneLine(other.Subject)}\": {OneLine(other.Text)}"
+            + (other.Note is null ? "" : $" The user said: {OneLine(other.Note)}")
+            + "\n"))
+        + "If yours says no more than one of these, or was turned down, leave it. Otherwise call suggest again with new set to true.";
+
+    // A document's text is many lines, and each of these is one.
+    private static string OneLine(string? text)
+    {
+        var line = string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= LongestShown ? line : $"{line[..LongestShown]} (cut)";
+    }
+
+    private static bool SaidNew(JsonElement arguments) =>
+        arguments.TryGetProperty("new", out var value)
+        // Some models send a boolean as text.
+        && (value.ValueKind == JsonValueKind.True || (value.ValueKind == JsonValueKind.String && value.GetString()!.Trim() == "true"));
 
     // The chat a suggestion comes from: the one being talked in, or in a review the earlier chat that was read, which must be one the review may read.
     private static Guid? SourceChat(JsonElement arguments, ToolContext context, ChatReader reader)

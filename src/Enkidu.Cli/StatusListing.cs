@@ -8,6 +8,11 @@ internal static class StatusListing
     public static IEnumerable<string> Lines(ServiceStatus status)
     {
         yield return $"enkidu {status.Version}, service process {status.ProcessId}, API version {status.ApiVersion}";
+        if (status.Home is { } home)
+        {
+            yield return $"Home folder: {home}";
+        }
+
         if (status.Sandbox is not { } sandbox)
         {
             yield break;

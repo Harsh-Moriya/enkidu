@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Enkidu.Cli;
 using Enkidu.Contracts;
 
@@ -27,6 +28,29 @@ public sealed class StopCommandTests
 
         Assert.Equal(0, await StopAsync(process.Id));
         Assert.True(process.HasExited);
+    }
+
+    [Fact]
+    public async Task Stop_leaves_the_service_of_another_home_folder_running()
+    {
+        var leaving = OperatingSystem.IsWindows()
+            ? new ProcessStartInfo("ping", ["-n", "30", "127.0.0.1"])
+            : new ProcessStartInfo("sleep", ["30"]);
+        leaving.RedirectStandardOutput = true;
+        using var process = Process.Start(leaving)!;
+        var service = StubService.Answering(
+            JsonSerializer.Serialize(
+                new ServiceStatus(ProductVersion.Current, ApiV1.Version, process.Id, Home: Path.Combine(Path.GetTempPath(), "theirs")),
+                JsonSerializerOptions.Web),
+            Cancellation);
+
+        var exit = await CliApp.RunAsync(
+            ["stop"], service.Installation with { Home = Path.Combine(Path.GetTempPath(), "ours") }, () => throw new UnreachableException())
+            .WaitAsync(TimeSpan.FromSeconds(30), Cancellation);
+
+        Assert.Equal(1, exit);
+        Assert.False(process.HasExited);
+        process.Kill();
     }
 
     private static async Task<int> StopAsync(int processId)

@@ -178,7 +178,7 @@ A message may have at most 200,000 characters, about 50,000 tokens. A longer one
 Every conversation is kept. After the first reply, the cheap model (see [Models](#models)) gives the chat a title, which costs one more small request. A chat in which tools were called is titled after a reply that calls none, and a title that could not be made is tried again after the next reply. A title with letters of a writing system the chat does not use, such as Chinese for an English chat, is asked for once more and otherwise left for the next reply. A title is counted as a call of its own in the [usage](#usage). A chat you have renamed is never retitled.
 
 ```
-enkidu chats list                       The chats, most recently active first
+enkidu chats                            The chats, most recently active first, as "chats list"
 enkidu chats list --archived            Only the archived chats
 enkidu chats list --all                 Archived chats too
 enkidu chats search pumpkin so          Chats whose messages or title match; the last word may be unfinished
@@ -295,7 +295,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `sign_in` | Signs in on the page open in a [browser for signing in](#signing-in) with a sign-in of your [vault](#password-vault), without the model seeing the password. It is offered only when there is such a browser and a stored sign-in, and never to sub-agents. An agent limited to some tools has it only if it lists `sign_in` |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
-| `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. Only the paired chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
+| `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. It is offered only while a phone is paired, and only that chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
 
@@ -465,6 +465,7 @@ Then run `enkidu stop`, so that the service looks again when it next starts. Wit
 
 ```
 enkidu 0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f, service process 888, API version 1
+Home folder: /home/sam/.enkidu
 Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
 ```
 
@@ -1079,6 +1080,7 @@ An agent can notice something worth keeping, such as a correction you made that 
 enkidu suggestions                       List what is waiting, oldest first, with the reason
 enkidu suggestions --rejected            List what you turned down
 enkidu suggestions --space work          Only those of a space
+enkidu suggestions show 3f9a1c2e         Show what it would change, without answering it
 enkidu suggestions approve 3f9a1c2e      Show what it would change, ask, and apply it (--yes does not ask)
 enkidu suggestions edit 3f9a1c2e --text "..."      Change what it would write (--file, --description too)
 enkidu suggestions reject 3f9a1c2e --why "No"      Turn it down
@@ -1655,7 +1657,7 @@ The first run creates what is missing and never overwrites your edits.
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your provider keys, which [`enkidu providers`](#provider-keys) sets. You need not edit it |
 | `vault.yaml` beside `secrets.env` | The sign-ins of the [vault](#password-vault), passwords included, which [`enkidu vault`](#password-vault) sets |
 
-The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file.
+The environment variables `ENKIDU_HOME` and `ENKIDU_CONFIG_DIR` move the two folders, and `ENKIDU_API_TOKEN` takes the place of the token in the file. Two home folders on one computer each need a port of their own: a command that finds another home folder's service on its port says so and does nothing, `stop` included.
 
 To use another port, set it in `config.yaml`:
 
@@ -1687,12 +1689,12 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 ```
 
 ```json
-{"version":"0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f","apiVersion":1,"processId":888,"sandbox":{"mode":"auto","network":false,"available":true,"reason":null,"limits":true,"memoryMb":2048,"processes":512}}
+{"version":"0.1.0+d64ef01e0b22ea09731990b3502686c14f5f103f","apiVersion":1,"processId":888,"sandbox":{"mode":"auto","network":false,"available":true,"reason":null,"limits":true,"memoryMb":2048,"processes":512},"home":"/home/sam/.enkidu"}
 ```
 
 | Request | Result |
 |---|---|
-| `GET /v1/status` | `200` with the version, API version, process id and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
+| `GET /v1/status` | `200` with the version, API version, process id, `home` (the home folder the service serves) and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid, and a `problem`. DELETE removes the token and the pairing. The token is never returned |
 | `PUT /v1/telegram/token` | `200` with the status after the token `{"token": "..."}` was checked with Telegram and stored. `400` for a text that is no token or one Telegram does not accept, `502` when Telegram cannot be reached, `409` when the token comes from the environment |

@@ -1,3 +1,4 @@
+using System.CommandLine;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -98,6 +99,36 @@ public sealed class SuggestionApiTests : IAsyncLifetime
         var rejected = Assert.Single((await service.ListSuggestionsAsync(Cancellation, SuggestionStatuses.Rejected)).Items);
         Assert.Equal("Not true.", rejected.Note);
         Assert.Contains(SuggestionCommands.Lines([rejected], SuggestionStatuses.Rejected, Tokyo), line => line.EndsWith("You said: Not true."));
+    }
+
+    [Fact]
+    public async Task One_suggestion_is_shown_by_its_id_with_what_it_would_change_and_a_rejected_one_with_what_was_said()
+    {
+        var id = Suggest("Prefers tea.");
+        using var service = Service();
+        var tail = id.ToString("N")[^8..];
+
+        var waiting = await RunAsync("show", tail);
+        await service.RejectSuggestionAsync(id, "Not true.", Cancellation);
+        var rejected = await RunAsync("show", tail);
+
+        Assert.Equal(0, waiting.ExitCode);
+        Assert.Contains("Why: Said so twice.\n", waiting.Output);
+        Assert.Contains("+ - Prefers tea.", waiting.Output);
+        Assert.EndsWith("You rejected this, and said: Not true.\n", rejected.Output);
+        var missing = await Assert.ThrowsAsync<ServiceException>(() => RunAsync("show", "00000000"));
+        Assert.Contains("No waiting or rejected suggestion", missing.Message);
+    }
+
+    private async Task<(string Output, int ExitCode)> RunAsync(params string[] arguments)
+    {
+        var installation = new Installation(
+            () => new ServiceEndpoint(_host.Service.Address, _host.Token), new Dictionary<string, string>(), "logs");
+        var output = new StringWriter { NewLine = "\n" };
+        var exitCode = await new RootCommand { SuggestionCommands.Create(installation, () => output) }
+            .Parse(["suggestions", .. arguments])
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false, Error = TextWriter.Null }, Cancellation);
+        return (output.ToString(), exitCode);
     }
 
     [Fact]

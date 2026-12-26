@@ -29,6 +29,7 @@ public sealed class ServiceTests : IDisposable
 
         Assert.Equal("127.0.0.1", service.Address.Host);
         Assert.Equal((ProductVersion.Current, ApiV1.Version, Environment.ProcessId), (status!.Version, status.ApiVersion, status.ProcessId));
+        Assert.Equal(_home.Paths.RealHome, status.Home);
         Assert.Equal(("auto", false, 2048, 512), (status.Sandbox!.Mode, status.Sandbox.Network, status.Sandbox.MemoryMb, status.Sandbox.Processes));
         Assert.Equal(OperatingSystem.IsLinux(), status.Sandbox.Available);
         Assert.Equal(OperatingSystem.IsLinux() ? null : "Programs are confined on Linux only.", status.Sandbox.Reason);

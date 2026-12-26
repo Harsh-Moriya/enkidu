@@ -98,7 +98,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         var run = await RunScriptAsync();
 
         Assert.Equal(0, run.ExitCode);
-        Assert.Contains("Installed enkidu ", run.Output);
+        Assert.Matches(@"(?m)^Installed enkidu \d+\.\d+\.\d+", run.Output);
         Assert.Contains("providers add openrouter", run.Output);
         Assert.Equal(program, await File.ReadAllBytesAsync(Installed, _deadline.Token));
         // Nothing but the program is left in the folder, and nothing was started.
@@ -124,7 +124,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         Assert.Equal(0, run.ExitCode);
         Assert.True(run.Output.Contains("Saved ", StringComparison.Ordinal), run.Output + run.Errors);
         Assert.Contains("Starting the service again.", run.Output);
-        Assert.Contains("Updated enkidu to ", run.Output);
+        Assert.Matches(@"Updated to enkidu \d+\.\d+\.\d+", run.Output);
         Assert.Equal(second, await File.ReadAllBytesAsync(Installed, _deadline.Token));
         Assert.Single(Directory.GetFiles(Path.Combine(User, "enkidu-backups"), "enkidu-backup-*.zip"));
         // A service of the new program runs on the same home folder, and nothing it kept was touched.
@@ -161,7 +161,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         var run = await RunScriptAsync();
 
         Assert.Equal(0, run.ExitCode);
-        Assert.Contains("already up to date", run.Output);
+        Assert.Matches(@"(?m)^enkidu \d+\.\d+\.\d+\S* is already up to date, in ", run.Output);
         Assert.Equal(before, ProcessId(await RunProgramAsync("status")));
         Assert.False(Directory.Exists(Path.Combine(User, "enkidu-backups")));
     }

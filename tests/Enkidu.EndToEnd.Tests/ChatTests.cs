@@ -282,6 +282,7 @@ public sealed class ChatTests : IAsyncLifetime
         await RunAsync("pumpkin soup\n/exit\n", []);
 
         var listed = await RunAsync("", ["chats", "list"]);
+        Assert.Equal((0, listed.Output), await RunAsync("", ["chats"]) is var bare ? (bare.ExitCode, bare.Output) : default);
         var id = listed.Output.Split("  ")[0];
         Assert.Equal(0, listed.ExitCode);
         Assert.Matches("^[0-9a-f]{8}$", id);

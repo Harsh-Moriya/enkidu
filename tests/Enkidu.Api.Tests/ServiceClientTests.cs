@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using Dapper;
+using System.Text.Json;
 using Enkidu.Cli;
 using Enkidu.Contracts;
 using Enkidu.Core.Storage;
@@ -144,6 +145,37 @@ public sealed class ServiceClientTests : IAsyncLifetime
 
         Assert.Contains($"is enkidu 0.0.1 and this is {ProductVersion.Current}", notices.ToString());
     }
+
+    [Fact]
+    public async Task A_running_service_of_another_home_folder_is_not_used_and_the_setting_that_gives_each_a_port_is_named()
+    {
+        var (theirs, ours) = (Path.Combine(Path.GetTempPath(), "theirs"), Path.Combine(Path.GetTempPath(), "ours"));
+        var other = StubService.Answering(StatusOfHome(theirs), _deadline.Token);
+
+        var problem = await Assert.ThrowsAnyAsync<Exception>(
+            () => BackgroundService.ConnectAsync(other.Installation with { Home = ours }, TextWriter.Null, _deadline.Token));
+
+        Assert.Equal(
+            $"The service at {other.Address} serves the home folder {theirs}, not {ours}. "
+            + $"Give this one a port of its own, with service.port in {Path.Combine(ours, "config.yaml")}.",
+            problem.Message);
+    }
+
+    // As a folder may be written in more than one way.
+    [Fact]
+    public async Task A_running_service_of_the_same_home_folder_is_used_however_the_path_ends_or_is_cased_on_windows()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "Home");
+        var other = StubService.Answering(StatusOfHome(home + Path.DirectorySeparatorChar), _deadline.Token);
+        var asked = OperatingSystem.IsWindows() ? home.ToUpperInvariant() : home;
+
+        using var client = await BackgroundService.ConnectAsync(other.Installation with { Home = asked }, TextWriter.Null, _deadline.Token);
+
+        Assert.NotNull(client);
+    }
+
+    private static string StatusOfHome(string home) =>
+        JsonSerializer.Serialize(new ServiceStatus(ProductVersion.Current, ApiV1.Version, 1, Home: home), JsonSerializerOptions.Web);
 
     private static string Status(string version, int apiVersion) =>
         $$"""{"version":"{{version}}","apiVersion":{{apiVersion}},"processId":1}""";

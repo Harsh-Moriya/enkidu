@@ -473,7 +473,7 @@ public static class CliApp
 
     private static Command Chats(Installation installation)
     {
-        var chats = new Command("chats", "List, search, rename, archive, delete and export earlier chats.");
+        var chats = new Command("chats", "List, search, rename, archive, delete and export earlier chats. Alone, it lists them.");
 
         var archived = new Option<bool>("--archived") { Description = "Show only archived chats." };
         var all = new Option<bool>("--all") { Description = "Show archived chats as well." };
@@ -485,9 +485,14 @@ public static class CliApp
                 result.AddError("--limit must be from 1 to 1000.");
             }
         });
+        Task<int> List(ParseResult result, CancellationToken cancellationToken) => ListChatsAsync(
+            installation, ArchiveFilter(result.GetValue(archived), result.GetValue(all)), query: null, result.GetValue(limit));
         var list = new Command("list", "List chats, most recently active first.") { archived, all, limit };
-        list.SetAction((result, _) => ListChatsAsync(
-            installation, ArchiveFilter(result.GetValue(archived), result.GetValue(all)), query: null, result.GetValue(limit)));
+        list.SetAction(List);
+        chats.Options.Add(archived);
+        chats.Options.Add(all);
+        chats.Options.Add(limit);
+        chats.SetAction(List);
 
         var words = new Argument<string[]>("words") { Description = "What to look for, in what was said and in titles.", Arity = ArgumentArity.OneOrMore };
         var search = new Command("search", "Find chats by words in them.") { words, archived, all, limit };
@@ -781,12 +786,15 @@ public static class CliApp
             return await StopRemoteAsync(remote);
         }
 
-        using var service = new ServiceClient(installation.ReadEndpoint());
+        var endpoint = installation.ReadEndpoint();
+        using var service = new ServiceClient(endpoint);
         if (await service.FindStatusAsync(CancellationToken.None) is not { } status)
         {
             Console.WriteLine("The enkidu service is not running.");
             return 0;
         }
+
+        BackgroundService.CheckHome(status, installation.Home, endpoint.Address);
 
         // Taken before asking it to stop, while the process id is sure to still mean the service.
         using (var process = FindProcess(status.ProcessId))

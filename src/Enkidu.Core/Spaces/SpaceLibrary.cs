@@ -119,7 +119,7 @@ public static class SpaceLibrary
         }
         catch (YamlException exception)
         {
-            return (null, $"The front matter is not valid YAML: {(exception.InnerException ?? exception).Message}");
+            return (null, $"The front matter is not valid YAML: {YamlFile.Problem<SpaceFront>(exception, parts.Front, UnderscoredNamingConvention.Instance)}");
         }
 
         if (Check(name, front) is { } problem)

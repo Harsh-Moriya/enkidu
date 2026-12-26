@@ -185,7 +185,7 @@ public static class AgentLibrary
         }
         catch (YamlException exception)
         {
-            return (null, $"The front matter is not valid YAML: {(exception.InnerException ?? exception).Message}");
+            return (null, $"The front matter is not valid YAML: {YamlFile.Problem<AgentFront>(exception, parts.Front, UnderscoredNamingConvention.Instance)}");
         }
 
         if (Check(name, front) is { } problem)

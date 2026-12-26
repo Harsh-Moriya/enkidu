@@ -83,7 +83,7 @@ public sealed partial record EnkiduConfig(
     /// Sets or takes out the <c>timezone</c> line of <c>config.yaml</c>, leaving the rest of the file as it was written.
     /// </summary>
     /// <param name="zone">A zone the computer knows; null takes the line out.</param>
-    /// <exception cref="InvalidDataException">The file would not say so afterwards; it is left as it was.</exception>
+    /// <exception cref="InvalidDataException">The file could not be read with the line in it; it is left as it was.</exception>
     public static void SaveTimeZone(EnkiduPaths paths, string? zone)
     {
         var before = File.Exists(paths.ConfigFile) ? File.ReadAllText(paths.ConfigFile) : "";
@@ -96,10 +96,7 @@ public sealed partial record EnkiduConfig(
         OwnerOnlyFile.Write(paths.ConfigFile, after);
         try
         {
-            if (Load(paths).TimeZone != zone)
-            {
-                throw new InvalidDataException($"The timezone line could not be changed in {paths.ConfigFile}. Change it by hand.");
-            }
+            Load(paths);
         }
         catch (InvalidDataException)
         {

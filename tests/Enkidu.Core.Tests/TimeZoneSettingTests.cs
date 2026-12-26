@@ -45,7 +45,7 @@ public sealed class TimeZoneSettingTests : IDisposable
 
     [Theory]
     [InlineData("  sandbox:\n    mode: off\n")]
-    // What follows the end of the document is not read, so the line would say nothing.
+    // Nothing may follow the end of the document.
     [InlineData("sandbox:\n  mode: off\n...\n")]
     public void A_file_the_line_cannot_be_added_to_is_left_as_it_was(string written)
     {

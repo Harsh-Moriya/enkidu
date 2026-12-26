@@ -81,10 +81,11 @@ public sealed class UsageLogTests : IDisposable
         var days = Log.Summarize(UsageDimensions.Day, new DateOnly(2026, 3, 2), new DateOnly(2026, 3, 2)).Groups;
 
         Assert.Equal("2026-03-02", Assert.Single(days).Key);
+        // Noon UTC is already the next day there.
         Assert.Equal(
             (1.5, 0.0),
-            (Log.RunsSpendOnDayOf(new DateTimeOffset(2026, 3, 2, 9, 0, 0, TimeSpan.Zero)),
-             Log.RunsSpendOnDayOf(new DateTimeOffset(2026, 3, 1, 9, 0, 0, TimeSpan.Zero))));
+            (Log.RunsSpendOnDayOf(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero)),
+             Log.RunsSpendOnDayOf(new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero))));
     }
 
     private Guid LinkRun(Guid conversationId)

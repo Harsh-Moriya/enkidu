@@ -100,7 +100,7 @@ internal static class TaskCommands
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var output = openOutput();
-            foreach (var line in TaskListing.RunLines(await service.ListTaskRunsAsync(result.GetValue(runsTask)!, CancellationToken.None), TimeZoneInfo.Local))
+            foreach (var line in TaskListing.RunLines(await service.ListTaskRunsAsync(result.GetValue(runsTask)!, CancellationToken.None), service.Zone))
             {
                 await output.WriteLineAsync(line);
             }

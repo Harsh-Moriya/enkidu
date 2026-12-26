@@ -1,5 +1,6 @@
 using System.Globalization;
 using Dapper;
+using Microsoft.Data.Sqlite;
 using Enkidu.Contracts;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
@@ -47,13 +48,23 @@ public sealed class UsageLog(Database database, TimeProvider time)
     /// <summary>What the calls of all task runs cost on the local day that <paramref name="now"/> falls in.</summary>
     public double RunsSpendOnDayOf(DateTimeOffset now)
     {
-        using var connection = database.Open();
+        using var connection = OpenWithDays();
         return connection.ExecuteScalar<double>(
-            $"SELECT COALESCE(SUM({Price}), 0) FROM usage u WHERE u.run_id IS NOT NULL AND {LocalDay} = strftime('%Y-%m-%d', @now, 'localtime')",
-            new { now });
+            $"SELECT COALESCE(SUM({Price}), 0) FROM usage u WHERE u.run_id IS NOT NULL AND {LocalDay} = @day",
+            new { day = DayOf(now) });
     }
 
-    private const string LocalDay = "strftime('%Y-%m-%d', u.created_at, 'localtime')";
+    private const string LocalDay = "local_day(u.created_at)";
+
+    private string DayOf(DateTimeOffset at) => Day(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).DateTime));
+
+    // SQLite's own local time is the computer's, which need not be the zone that is kept.
+    private SqliteConnection OpenWithDays()
+    {
+        var connection = database.Open();
+        connection.CreateFunction("local_day", (string at) => DayOf(DateTimeOffset.Parse(at, CultureInfo.InvariantCulture)));
+        return connection;
+    }
 
     /// <param name="model">As <c>provider:model</c>; null takes the turn's.</param>
     public void Record(Guid conversationId, Guid? turnId, string purpose, string? model, ModelUsage usage)
@@ -78,7 +89,9 @@ public sealed class UsageLog(Database database, TimeProvider time)
         Now = now,
     };
 
-    /// <summary>The calls of the days from <paramref name="from"/> to <paramref name="to"/>, in local time, grouped by one thing.</summary>
+    /// <summary>
+    /// The calls of the days from <paramref name="from"/> to <paramref name="to"/>, in the time zone that is kept, grouped by one thing.
+    /// </summary>
     /// <param name="by">One of <see cref="UsageDimensions"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="by"/> is not one of them.</exception>
     public (IReadOnlyList<UsageGroup> Groups, UsageGroup Total) Summarize(string by, DateOnly from, DateOnly to)
@@ -94,7 +107,7 @@ public sealed class UsageLog(Database database, TimeProvider time)
         };
         var range = new { From = Day(from), To = Day(to) };
         var order = by == UsageDimensions.Day ? "1" : "SUM(u.input_tokens + u.output_tokens) DESC, 1";
-        using var connection = database.Open();
+        using var connection = OpenWithDays();
         var groups = connection
             .Query<Row>($"{Select(key, label)} {join} WHERE {LocalDay} BETWEEN @From AND @To GROUP BY 1 ORDER BY {order}", range)
             .Select(row => row.ToGroup(by))

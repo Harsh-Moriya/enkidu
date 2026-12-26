@@ -243,7 +243,7 @@ internal sealed class ChatSession(
 
             if (choose is not null)
             {
-                var picked = await choose("Carry on with which chat?", [.. recent.Select(chat => ChatListing.Lines([chat]).First())], cancellationToken);
+                var picked = await choose("Carry on with which chat?", [.. recent.Select(chat => ChatListing.Lines([chat], service.Zone).First())], cancellationToken);
                 if (picked < 0)
                 {
                     await screen.HintAsync("(Nothing changed.)");
@@ -253,7 +253,7 @@ internal sealed class ChatSession(
                 return await ResumeAsync(recent[picked].Id.ToString(), cancellationToken);
             }
 
-            foreach (var line in ChatListing.Lines(recent))
+            foreach (var line in ChatListing.Lines(recent, service.Zone))
             {
                 await screen.LineAsync(line);
             }
@@ -787,7 +787,7 @@ internal sealed class ChatSession(
     // What this chat has cost so far, when every call of it was priced.
     private async Task<double?> ChatCostAsync(ConversationSummary chat, CancellationToken cancellationToken)
     {
-        var report = await service.GetUsageAsync(UsageDimensions.Chat, DateOnly.FromDateTime(chat.CreatedAt.LocalDateTime), cancellationToken);
+        var report = await service.GetUsageAsync(UsageDimensions.Chat, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(chat.CreatedAt, service.Zone).DateTime), cancellationToken);
         return report.Groups.FirstOrDefault(group => group.Key == chat.Id.ToString()) is { UnpricedCalls: 0 } spent ? spent.CostUsd : null;
     }
 

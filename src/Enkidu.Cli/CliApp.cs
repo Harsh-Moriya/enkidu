@@ -145,6 +145,7 @@ public static class CliApp
         var root = new RootCommand("A personal agent you run yourself.")
         {
             remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput),
+            TimeZoneCommands.Create(installation, OpenOutput),
             chat, Chats(installation), Models(installation), Providers(installation), VaultCommands.Create(installation, OpenOutput, Terminal()), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), AnswerCommand.Create(installation), Tools(installation), Knowledge(installation), ChangeCommands.Changes(installation, OpenOutput), ChangeCommands.Undo(installation, OpenOutput), SuggestionCommands.Create(installation, OpenOutput), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
@@ -240,7 +241,7 @@ public static class CliApp
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var query = await FileCommands.QueryAsync(service, result.GetValue(space), result.GetValue(task), result.GetValue(state));
             var output = OpenOutput();
-            foreach (var line in FileListing.Lines(await service.ListFilesAsync(CancellationToken.None, query), TimeZoneInfo.Local))
+            foreach (var line in FileListing.Lines(await service.ListFilesAsync(CancellationToken.None, query), service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -316,7 +317,7 @@ public static class CliApp
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var output = OpenOutput();
-            foreach (var line in TaskListing.Lines(await service.ListTasksAsync(CancellationToken.None), TimeZoneInfo.Local))
+            foreach (var line in TaskListing.Lines(await service.ListTasksAsync(CancellationToken.None), service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -373,7 +374,7 @@ public static class CliApp
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var output = OpenOutput();
-            foreach (var line in TaskListing.ApprovalLines(await service.ListPendingApprovalsAsync(CancellationToken.None), TimeZoneInfo.Local))
+            foreach (var line in TaskListing.ApprovalLines(await service.ListPendingApprovalsAsync(CancellationToken.None), service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -402,7 +403,7 @@ public static class CliApp
         usage.SetAction(async (result, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
-            var from = result.GetValue(since) is { } text ? UsageListing.Since(text, Today()) : null;
+            var from = result.GetValue(since) is { } text ? UsageListing.Since(text, Today(service.Zone)) : null;
             var report = await service.GetUsageAsync(result.GetValue(by)!, from, CancellationToken.None);
             var output = OpenOutput();
             foreach (var line in UsageListing.Lines(report))
@@ -415,7 +416,8 @@ public static class CliApp
         return usage;
     }
 
-    private static DateOnly Today() => DateOnly.FromDateTime(DateTime.Now);
+    private static DateOnly Today(TimeZoneInfo? zone = null) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone ?? TimeZoneInfo.Local).DateTime);
 
     private static Option<string?> ModelOption() => new("--model")
     {
@@ -563,7 +565,7 @@ public static class CliApp
             return 0;
         }
 
-        foreach (var line in ChatListing.Lines(found))
+        foreach (var line in ChatListing.Lines(found, service.Zone))
         {
             await output.WriteLineAsync(line);
         }

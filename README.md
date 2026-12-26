@@ -173,7 +173,28 @@ The chat says so when the running service was built from different code than the
 
 A message may have at most 200,000 characters, about 50,000 tokens. A longer one is not sent: save the text as a file and name the file in your message, and the model reads it with its file tool, in parts if it is long.
 
-The model has no clock, so each message goes to it with the time it was sent, by the clock of the computer the service runs on, with its time zone. If that is not where you are, as on a server set to UTC, tell the agent your time zone and ask it to remember it.
+The model has no clock, so each message goes to it with the time it was sent, in the [time zone](#time-zone) Enkidu keeps, and the name of that zone.
+
+## Time zone
+
+Enkidu reads and shows times in the time zone of the computer the service runs on. A server is often set to UTC, so set yours:
+
+```sh
+enkidu timezone Asia/Kolkata
+enkidu timezone            # shows the one in use
+enkidu timezone --unset    # back to the computer's
+```
+
+Give a name such as `Europe/London` or `America/New_York`. It applies at once, without a restart, to:
+
+- the time each message is sent, which the model reads
+- when the [tasks](#tasks) that name no time zone of their own run
+- the days that [usage](#usage) and the daily spending limit are counted by
+- the times shown by the commands and on [Telegram](#telegram), such as when a waiting approval is declined
+
+A task that names no time zone moves with the setting, so one whose time has already passed in the new zone may run at once. Commands run by the tools still see the computer's own time zone. Until one is set, the commands you type show times in the zone of the computer you type them on.
+
+It is kept as `timezone` in `config.yaml`, where a change made by hand applies from the next start.
 
 ## Earlier chats
 
@@ -909,7 +930,7 @@ enkidu knowledge librarian --space hunt    Make hunt:knowledge-librarian, which 
 enkidu tasks release knowledge-librarian   Let it run (hunt:knowledge-librarian for the space's)
 ```
 
-The task is held until you release it, so nothing runs by surprise. Once released it runs on Mondays at 9:00 in the time zone of the computer the service runs on, and a Monday missed while the service was off is skipped. A run reads every document, then looks for documents that overlap, documents that cover more than one topic, descriptions that do not say what the document holds, and documents whose `updated` day is old or missing. It makes each change with the `knowledge` tool, one at a time, and each of them asks you as that tool always does: a run that is waiting for your answer shows in `enkidu approvals`, as for any [task](#tasks). It does not correct a document that may be out of date, since it cannot know what is true now, and names it in its report instead. A run may spend at most $2 and waits two days for your answers. It is an ordinary task, so you change any of that as you would for another: `enkidu tasks edit knowledge-librarian --cron "0 8 * * 5"`. The command refuses when the task is already there, so one you have changed is never written over.
+The task is held until you release it, so nothing runs by surprise. Once released it runs on Mondays at 9:00 in Enkidu's [time zone](#time-zone), and a Monday missed while the service was off is skipped. A run reads every document, then looks for documents that overlap, documents that cover more than one topic, descriptions that do not say what the document holds, and documents whose `updated` day is old or missing. It makes each change with the `knowledge` tool, one at a time, and each of them asks you as that tool always does: a run that is waiting for your answer shows in `enkidu approvals`, as for any [task](#tasks). It does not correct a document that may be out of date, since it cannot know what is true now, and names it in its report instead. A run may spend at most $2 and waits two days for your answers. It is an ordinary task, so you change any of that as you would for another: `enkidu tasks edit knowledge-librarian --cron "0 8 * * 5"`. The command refuses when the task is already there, so one you have changed is never written over.
 
 ## Spaces
 
@@ -1126,7 +1147,7 @@ Approving answers `409 suggestion_changed` with the new diff in the message when
 
 ### The weekly review
 
-Chats are not the only place a pattern shows. `enkidu suggestions review` makes a [task](#tasks) named `learning-review` that looks back over your chats once a week for a correction you made more than once, a job done the same way several times, and a fact about you that keeps coming up, and puts what it finds in the list above. `--space work` makes `work:learning-review` for the chats of that space. Like the [librarian](#tidying-the-knowledge) it is held until you release it (`enkidu tasks release learning-review`), then runs on Mondays at 8:00 in the time zone of the computer the service runs on, skips a Monday missed while the service was off, and stops at $2 a run.
+Chats are not the only place a pattern shows. `enkidu suggestions review` makes a [task](#tasks) named `learning-review` that looks back over your chats once a week for a correction you made more than once, a job done the same way several times, and a fact about you that keeps coming up, and puts what it finds in the list above. `--space work` makes `work:learning-review` for the chats of that space. Like the [librarian](#tidying-the-knowledge) it is held until you release it (`enkidu tasks release learning-review`), then runs on Mondays at 8:00 in Enkidu's [time zone](#time-zone), skips a Monday missed while the service was off, and stops at $2 a run.
 
 - **What it reads.** The chats changed since the last review that completed, at most 30 days back and 50 chats, newest first, and what you and Enkidu said in them, never what a tool returned. A review of no space reads the chats in no space, and a space's review reads only that space's. Chats made by task runs, by work handed over and by sub-agents are left out.
 - **What it can do.** Four tools, whatever agent the task names: `read_chats`, `suggest`, `read_knowledge` and `load_skill`. It cannot write a file, run a command, fetch a page, hand work over or use a server or a tool of yours, because a chat can hold text from a web page and nobody watches the run. It asks you nothing and changes nothing: each suggestion waits in the list, names the chat it came from, and the report says how many were made and how many wait.
@@ -1169,7 +1190,7 @@ Write the weekly status report from the notes in the project folder.
 | `agent` | The agent that does it. Without one, the lead agent chooses. A name that no agent has is listed as a problem, and the task is kept |
 | `cron` | Five fields (minute, hour, day of month, month, day of week), as in `0 9 * * 1` for every Monday at 9. Makes the task recurring. Quote it, since YAML reads `*` at the start as something else |
 | `at` | `yyyy-MM-ddTHH:mm`, or with `:ss`, and no offset: the time one run is wanted. Not together with `cron`. A time that falls in the hour a clock skips forward is taken as just after it |
-| `timezone` | The time zone of `cron` or `at`, such as `Europe/London`. Without one, the computer's. Windows' own names, such as `GMT Standard Time`, work on Windows only |
+| `timezone` | The time zone of `cron` or `at`, such as `Europe/London`. Without one, [Enkidu's](#time-zone). Windows' own names, such as `GMT Standard Time`, work on Windows only |
 | `catch_up` | For a recurring task, `once` (the default) to run one time for the times missed while the service was off, or `skip` to wait for the next. A task with no `cron` cannot have it |
 | `hold_hours` | The hours a run waits for you to answer a question about a call before the call is declined. More than 0 and at most 720, and a fraction such as `0.5` is fine. Without it, 12 |
 | `cap_usd` | The most a run may spend, in dollars. More than 0 and at most 100000. See [Spending limits](#spending-limits-on-runs). Without it, a run has no limit of its own |
@@ -1255,7 +1276,7 @@ enkidu tasks add tidy-repo --title "Tidy the repo" --prompt "Remove the unused u
 
 The service looks at its released tasks about once a minute, or sooner if one is due sooner, and starts a run for each one whose time has come. The run is made as for `enkidu tasks run`, and it records the time it was due, which `enkidu tasks runs` shows.
 
-- **Recurring tasks** run at each time their `cron` gives, in the task's `timezone` or the computer's. They keep going until you hold them. A run does not change the task's state.
+- **Recurring tasks** run at each time their `cron` gives, in the task's `timezone` or [Enkidu's](#time-zone). They keep going until you hold them. A run does not change the task's state.
 - **One-off tasks with an `at`** run once at that time, and are then done, or held as above. If the service was not running at that time, the task runs as soon as the service is up again.
 - **Missed times.** A recurring task whose times passed while the service was stopped runs once for them, as soon as the service is up again, or not at all if it has `catch_up: skip`.
 - **Time that passed before a release is not owed.** A task released after its time has passed does not run for it: a recurring one waits for its next time, and a one-off task with an `at` already gone does not start by itself, and the answer says so. `enkidu tasks run` runs it whenever you want.
@@ -1462,7 +1483,7 @@ title       2     252      14       0  <$0.0001
 total      12  24,681     447  15,232   $0.0158
 ```
 
-`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary` or `search`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day of your computer's clock.
+`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary` or `search`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day in Enkidu's [time zone](#time-zone).
 
 Things to know:
 
@@ -1702,7 +1723,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 
 | Request | Result |
 |---|---|
-| `GET /v1/status` | `200` with the version, API version, process id, `home` (the home folder the service serves) and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
+| `GET /v1/status` | `200` with the version, API version, process id, `home` (the home folder the service serves), `timeZone` (the `id` of the [time zone](#time-zone) kept, whether it is `set`, and the time there `now`) and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
+| `PUT /v1/timezone` | `200` with the time zone now kept, as in the status. Body: `{"timeZone": "Europe/London"}`, or `null` to go back to the computer's. `400` for a name that is no time zone |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
 | `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid, and a `problem`. DELETE removes the token and the pairing. The token is never returned |
 | `PUT /v1/telegram/token` | `200` with the status after the token `{"token": "..."}` was checked with Telegram and stored. `400` for a text that is no token or one Telegram does not accept, `502` when Telegram cannot be reached, `409` when the token comes from the environment |
@@ -1718,7 +1740,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
-| `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in local time, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
+| `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in Enkidu's time zone, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/mcp` | `200` with the [MCP servers](#mcp-servers), how each is reached and whether it is running, and the entries left out with the reason. Lists without starting any. Query: `spaceId` |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
@@ -1966,7 +1988,7 @@ A task that would not be read back is refused with a `400` and the reason, a nam
 
 ### Usage in the API
 
-`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in the local time of the computer the service runs on, in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` adds up the calls that have a price and `unpricedCalls` counts those that have none; `costUsd` is `null` when none has one. The groups are in order of day, or of tokens spent.
+`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in Enkidu's [time zone](#time-zone), in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` adds up the calls that have a price and `unpricedCalls` counts those that have none; `costUsd` is `null` when none has one. The groups are in order of day, or of tokens spent.
 
 ```json
 {"by":"purpose","from":"2026-11-07","to":"2026-12-06","groups":[{"key":"reply","label":null,"calls":8,"inputTokens":21612,"outputTokens":401,"cachedTokens":15232,"costUsd":0.0015542579,"unpricedCalls":0},{"key":"search","label":null,"calls":2,"inputTokens":2817,"outputTokens":32,"cachedTokens":0,"costUsd":0.014198522,"unpricedCalls":0},{"key":"title","label":null,"calls":2,"inputTokens":252,"outputTokens":14,"cachedTokens":0,"costUsd":5.7675E-05,"unpricedCalls":0}],"total":{"key":"total","label":null,"calls":12,"inputTokens":24681,"outputTokens":447,"cachedTokens":15232,"costUsd":0.0158104549,"unpricedCalls":0}}

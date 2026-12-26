@@ -87,7 +87,7 @@ internal static class FileCommands
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var found = await FileListing.FindAsync(service, result.GetValue(file)!, CancellationToken.None);
-            await WriteAsync(FileListing.Details(found, TimeZoneInfo.Local));
+            await WriteAsync(FileListing.Details(found, service.Zone));
             return 0;
         });
 

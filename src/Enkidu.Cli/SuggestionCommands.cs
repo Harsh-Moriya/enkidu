@@ -23,7 +23,7 @@ internal static class SuggestionCommands
             var spaceId = await KnowledgeCommands.SpaceIdAsync(service, result.GetValue(space));
             var status = result.GetValue(rejected) ? SuggestionStatuses.Rejected : SuggestionStatuses.Waiting;
             var output = openOutput();
-            foreach (var line in Lines((await service.ListSuggestionsAsync(CancellationToken.None, status, spaceId)).Items, status, TimeZoneInfo.Local))
+            foreach (var line in Lines((await service.ListSuggestionsAsync(CancellationToken.None, status, spaceId)).Items, status, service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -72,7 +72,7 @@ internal static class SuggestionCommands
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var found = await FindAsync(service, result.GetValue(id)!, rejectedToo: true);
             var output = openOutput();
-            foreach (var line in Details(found, TimeZoneInfo.Local))
+            foreach (var line in Details(found, service.Zone))
             {
                 await output.WriteLineAsync(line);
             }
@@ -106,7 +106,7 @@ internal static class SuggestionCommands
                     throw new ServiceException("Approving asks first, and there is no one to ask. Add --yes to apply it anyway.");
                 }
 
-                foreach (var line in Details(found, TimeZoneInfo.Local))
+                foreach (var line in Details(found, service.Zone))
                 {
                     await output.WriteLineAsync(line);
                 }
@@ -140,7 +140,7 @@ internal static class SuggestionCommands
             var found = await FindAsync(service, result.GetValue(id)!);
             var changed = await service.EditSuggestionAsync(found.Id, new EditSuggestionRequest(text(result), result.GetValue(description)), CancellationToken.None);
             var output = openOutput();
-            foreach (var line in Details(changed, TimeZoneInfo.Local))
+            foreach (var line in Details(changed, service.Zone))
             {
                 await output.WriteLineAsync(line);
             }

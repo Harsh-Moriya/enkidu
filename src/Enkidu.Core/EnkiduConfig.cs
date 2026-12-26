@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 
@@ -13,7 +14,8 @@ namespace Enkidu.Core;
 /// <param name="Sandbox">How programs run for the model are confined; the defaults when null.</param>
 /// <param name="DailyCapUsd">The most all task runs may spend in a local day, in dollars; null for no limit.</param>
 /// <param name="ChatFolder">Where a chat works when its client names no folder and it is in no space; null for the chat folder among the files.</param>
-public sealed record EnkiduConfig(
+/// <param name="TimeZone">The time zone times are read and shown in; null for the computer's.</param>
+public sealed partial record EnkiduConfig(
     int ServicePort,
     string DefaultModel,
     string CheapModel,
@@ -22,7 +24,8 @@ public sealed record EnkiduConfig(
     IReadOnlyList<string>? ClaudeModels = null,
     SandboxSettings? Sandbox = null,
     double? DailyCapUsd = null,
-    string? ChatFolder = null)
+    string? ChatFolder = null,
+    string? TimeZone = null)
 {
     public const int DefaultServicePort = 47318;
 
@@ -57,6 +60,12 @@ public sealed record EnkiduConfig(
             throw new InvalidDataException($"chats.working_folder in {paths.ConfigFile} must be a full path, not \"{chatFolder}\".");
         }
 
+        var timeZone = document?.Timezone?.Trim();
+        if (timeZone is not null && !TimeZoneInfo.TryFindSystemTimeZoneById(timeZone, out _))
+        {
+            throw new InvalidDataException($"timezone in {paths.ConfigFile} must name a time zone, such as Europe/London, not \"{timeZone}\".");
+        }
+
         return new EnkiduConfig(
             port,
             ModelId("model.default", document?.Model?.Default ?? BuiltInDefaultModel, paths),
@@ -66,8 +75,42 @@ public sealed record EnkiduConfig(
             ClaudeModelNames(document?.Claude?.Models, paths),
             SandboxOf(document?.Sandbox, paths),
             document?.Caps?.DailyUsd,
-            chatFolder);
+            chatFolder,
+            timeZone);
     }
+
+    /// <summary>
+    /// Sets or takes out the <c>timezone</c> line of <c>config.yaml</c>, leaving the rest of the file as it was written.
+    /// </summary>
+    /// <param name="zone">A zone the computer knows; null takes the line out.</param>
+    /// <exception cref="InvalidDataException">The file would not say so afterwards; it is left as it was.</exception>
+    public static void SaveTimeZone(EnkiduPaths paths, string? zone)
+    {
+        var before = File.Exists(paths.ConfigFile) ? File.ReadAllText(paths.ConfigFile) : "";
+        var newline = before.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var line = zone is null ? "" : $"timezone: {zone}{newline}";
+        var after = TimeZoneLine().IsMatch(before) ? TimeZoneLine().Replace(before, line, 1)
+            : line.Length == 0 || before.Length == 0 || before.EndsWith('\n') ? before + line
+            : before + newline + line;
+
+        OwnerOnlyFile.Write(paths.ConfigFile, after);
+        try
+        {
+            if (Load(paths).TimeZone != zone)
+            {
+                throw new InvalidDataException($"The timezone line could not be changed in {paths.ConfigFile}. Change it by hand.");
+            }
+        }
+        catch (InvalidDataException)
+        {
+            OwnerOnlyFile.Write(paths.ConfigFile, before);
+            throw;
+        }
+    }
+
+    // A key at the start of a line is the setting: an indented one belongs to a section, and one after # is a comment.
+    [GeneratedRegex(@"^timezone[ \t]*:.*(\n|$)", RegexOptions.Multiline)]
+    private static partial Regex TimeZoneLine();
 
     /// <summary>Whether a model is asked to answer without reasoning first.</summary>
     // Unless the file says, only the built-in model is, since some models refuse to answer that way.
@@ -140,6 +183,8 @@ public sealed record EnkiduConfig(
         public CapsSection? Caps { get; set; }
 
         public ChatsSection? Chats { get; set; }
+
+        public string? Timezone { get; set; }
     }
 
     private sealed class ChatsSection

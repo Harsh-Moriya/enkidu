@@ -299,7 +299,8 @@ public sealed class TelegramBotTests : IAsyncLifetime
     {
         var text = TelegramBot.AskText(
             new PendingApproval(Guid.NewGuid(), Guid.NewGuid(), "shell", "Run in /home/me/work, and stop after 120 seconds:\necho \"a < b\"\nls", DateTimeOffset.UtcNow, null, null),
-            "Chat: Specs & <more>");
+            "Chat: Specs & <more>",
+            TimeZoneInfo.Utc);
 
         Assert.Equal(
             "<b>shell</b> waits for your approval.\nChat: Specs &amp; &lt;more&gt;\n\nRun in /home/me/work, and stop after 120 seconds:\n<pre>echo \"a &lt; b\"\nls</pre>",
@@ -311,9 +312,23 @@ public sealed class TelegramBotTests : IAsyncLifetime
     {
         var text = TelegramBot.AskText(
             new PendingApproval(Guid.NewGuid(), Guid.NewGuid(), "web_fetch", "Fetch https://example.com/news", DateTimeOffset.UtcNow, null, null),
-            null);
+            null,
+            TimeZoneInfo.Utc);
 
         Assert.Equal("<b>web_fetch</b> waits for your approval.\n\nFetch https://example.com/news", text);
+    }
+
+    [Fact]
+    public void The_time_a_call_is_declined_at_is_given_in_the_time_zone_set()
+    {
+        var text = TelegramBot.AskText(
+            new PendingApproval(
+                Guid.NewGuid(), Guid.NewGuid(), "web_fetch", "Fetch https://example.com/news",
+                DateTimeOffset.UtcNow, new DateTimeOffset(2026, 12, 27, 2, 30, 0, TimeSpan.Zero), null),
+            null,
+            TimeZoneInfo.FindSystemTimeZoneById("Asia/Kathmandu"));
+
+        Assert.EndsWith("<i>It is declined if nobody answers by 2026-12-27 08:15 +05:45.</i>", text);
     }
 
     [Fact]

@@ -57,7 +57,7 @@ public static class ManageTool
                 "agent": { "type": "string", "description": "A task: the agent that does it. Leave out to let the lead agent choose." },
                 "cron": { "type": "string", "description": "A task: five fields, such as \"0 8 * * 1-5\", to run over and over." },
                 "at": { "type": "string", "description": "A task: yyyy-MM-ddTHH:mm in its time zone, to run once at that time." },
-                "timezone": { "type": "string", "description": "A task: the time zone of cron or at, such as Europe/London. Leave out for this computer's." },
+                "timezone": { "type": "string", "description": "A task: the time zone of cron or at, such as Europe/London. Leave out for the one Enkidu keeps, which the line at the start of a message names." },
                 "catch_up": { "type": "string", "enum": ["once", "skip"], "description": "A recurring task: whether to run once for times missed while off, or skip them." },
                 "cap_usd": { "type": "number", "description": "A task: the most a run may spend, in dollars, before it is stopped. Leave out for no limit of its own." },
                 "runner": { "type": "string", "enum": ["claude-code"], "description": "A task: claude-code has the claude program do it, in folder, under the user's own Claude Code settings. Leave out for Enkidu's own agents." },

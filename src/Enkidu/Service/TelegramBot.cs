@@ -1014,7 +1014,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             }
         }
 
-        var text = AskText(question, where);
+        var text = AskText(question, where, _time.LocalTimeZone);
         long sent;
         try
         {
@@ -1032,7 +1032,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // A question in words, or a call that needs approval with what it will do set apart as code. A call in the chat being written to has no line saying where.
-    internal static string AskText(PendingApproval question, string? where)
+    internal static string AskText(PendingApproval question, string? where, TimeZoneInfo zone)
     {
         var asking = question.Kind == PendingKinds.Question;
         var summary = Shorten(question.Summary, ShownLength);
@@ -1040,7 +1040,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             ? $"<b>{TelegramText.Escape(where ?? "A chat")}</b> asks you:\n\n{TelegramText.Format(summary)}\n\nReply to this message to answer."
             : $"<b>{TelegramText.Escape(question.Tool)}</b> waits for your approval.\n{(where is null ? "" : $"{TelegramText.Escape(where)}\n")}\n{Described(summary)}";
         return question.ExpiresAt is { } expires
-            ? $"{text}\n\n<i>{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {expires.ToLocalTime():yyyy-MM-dd HH:mm}.</i>"
+            ? $"{text}\n\n<i>{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {TimeZoneInfo.ConvertTime(expires, zone):yyyy-MM-dd HH:mm zzz}.</i>"
             : text;
     }
 

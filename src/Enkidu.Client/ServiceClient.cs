@@ -48,6 +48,11 @@ internal sealed class ServiceClient : IDisposable
 
     private static ContractsJsonContext Json => ContractsJsonContext.Default;
 
+    /// <summary>
+    /// The time zone to show times in: the one the service is set to, as its status last said, or else this computer's.
+    /// </summary>
+    public TimeZoneInfo Zone { get; private set; } = TimeZoneInfo.Local;
+
     /// <summary>The service's status, or null when nothing answers.</summary>
     /// <exception cref="ServiceException">Something answers, but not as this client's service.</exception>
     public async Task<ServiceStatus?> FindStatusAsync(CancellationToken cancellationToken)
@@ -58,7 +63,9 @@ internal sealed class ServiceClient : IDisposable
         {
             using var response = await _http.GetAsync(ApiV1.Status, deadline.Token);
             Require(response);
-            return await response.Content.ReadFromJsonAsync(Json.ServiceStatus, deadline.Token);
+            var status = await response.Content.ReadFromJsonAsync(Json.ServiceStatus, deadline.Token);
+            Keep(status?.TimeZone);
+            return status;
         }
         catch (HttpRequestException)
         {
@@ -173,6 +180,26 @@ internal sealed class ServiceClient : IDisposable
         Require(response);
         return (await response.Content.ReadFromJsonAsync(Json.TaskActionResult, cancellationToken))!;
     }
+
+    /// <summary>Sets the time zone the service keeps, or with null goes back to the zone of the computer it is on.</summary>
+    /// <exception cref="ServiceException">There is no such zone, or it cannot be saved.</exception>
+    public async Task<TimeZoneSetting> SetTimeZoneAsync(string? zone, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PutAsJsonAsync(ApiV1.TimeZone, new SetTimeZoneRequest(zone), Json.SetTimeZoneRequest, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.BadRequest)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        var setting = (await response.Content.ReadFromJsonAsync(Json.TimeZoneSetting, cancellationToken))!;
+        Keep(setting);
+        return setting;
+    }
+
+    // A zone this computer does not know is shown in its own, rather than not at all.
+    private void Keep(TimeZoneSetting? setting) =>
+        Zone = setting is { Set: true } && TimeZoneInfo.TryFindSystemTimeZoneById(setting.Id, out var zone) ? zone : TimeZoneInfo.Local;
 
     /// <summary>The questions about calls that are waiting for an answer, in every chat.</summary>
     public async Task<PendingApprovalList> ListPendingApprovalsAsync(CancellationToken cancellationToken)

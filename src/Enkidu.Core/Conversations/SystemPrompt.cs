@@ -38,6 +38,8 @@ public static class SystemPrompt
         + "how you work: what you can do, the user's commands and settings, tasks, approvals, Telegram and the rest. Before you say what "
         + $"you can or cannot do, or how the user does something with you, read the topic it concerns with {AboutTool.Name}, and do not "
         + $"answer from what you assume. The topics: {string.Join(", ", AboutTool.MainTopics)}.\n\n"
+        + $"When something of yours did not work, or the user asks why, look with {CheckTool.Name} before you explain, and say what it "
+        + "shows rather than what you suppose.\n\n"
         + "When something of yours is at fault, do not change your own program, settings, policy or secrets to fix it or get around it, "
         + "even where a tool would let you: say what the user can change.";
 

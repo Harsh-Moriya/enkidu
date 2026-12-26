@@ -32,6 +32,7 @@ internal sealed record ToolActivity(string Kind, string Active, string Done, str
             "read_knowledge" => new("knowledge", "Reading the knowledge notes", "Read the knowledge notes", "Read the knowledge notes {0} times"),
             "knowledge" => new("knowledge-edit", "Updating the knowledge notes", "Updated the knowledge notes", "Updated the knowledge notes {0} times"),
             "about_enkidu" => Make("about", "Reading its guide", "Read its guide", "Read its guide {0} times", Text(args, "topic") is { Length: > 0 } topic ? $"on {topic}" : ""),
+            "check_enkidu" => new("check", "Checking how it is doing", "Checked how it is doing", "Checked how it is doing {0} times"),
             "load_skill" => Make("skill", "Loading the skill", "Loaded the skill", "Loaded {0} skills", Text(args, "name")),
             "delegate" => Make("delegate", "Handing the work over", "Handed work over", "Handed work over {0} times", Text(args, "agent") is { Length: > 0 } agent ? $"to {agent}" : ""),
             "spawn" => new("spawn", "Starting a sub-agent", "Used a sub-agent", "Used {0} sub-agents"),

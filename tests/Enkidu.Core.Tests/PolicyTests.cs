@@ -22,6 +22,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("suggest", ToolRule.Allow)]
     [InlineData("read_chats", ToolRule.Allow)]
     [InlineData("about_enkidu", ToolRule.Allow)]
+    [InlineData("check_enkidu", ToolRule.Allow)]
     [InlineData("github__create_issue", ToolRule.Ask)]
     [InlineData("memory", ToolRule.Ask)]
     [InlineData("knowledge", ToolRule.Ask)]
@@ -59,8 +60,9 @@ public sealed class PolicyTests : IDisposable
         File.WriteAllText(_home.Paths.PolicyFile, "tools:\n  shell: ask\n");
 
         Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "use_server").Rule);
-        // Nor does such a file list the guide, which changes nothing.
+        // Nor does such a file list the guide or the check, which change nothing.
         Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "about_enkidu").Rule);
+        Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "check_enkidu").Rule);
     }
 
     [Theory]

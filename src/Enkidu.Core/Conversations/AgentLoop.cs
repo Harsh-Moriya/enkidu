@@ -57,8 +57,8 @@ public sealed class AgentLoop(
         };
         var agent = scope.Agent;
         var prompt = instructions(turn.WorkingDirectory, scope, modelId);
-        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, the guide, which
-        // the prompt tells it to read before it speaks of itself, memory and
+        // A restricted agent still has load_skill, since the prompt lists the skills and tells it to use them, the guide and the
+        // check, which the prompt tells it to use before it speaks of itself or of what went wrong, memory and
         // knowledge, which ask the user before they save anything, and spawn, whose sub-agent can do nothing the agent cannot.
         // It reads and writes only the knowledge it is allowed, for the same reason as the skills.
         List<Tool> custom = [.. customTools?.Invoke(scope) ?? []];
@@ -67,6 +67,7 @@ public sealed class AgentLoop(
             .. agent.Tools ?? tools.Definitions.Select(definition => definition.Name).Concat(custom.Select(tool => tool.Definition.Name)),
             LoadSkillTool.Name,
             AboutTool.Name,
+            CheckTool.Name,
             MemoryTool.Name,
             SpawnTool.Name,
             ReadKnowledgeTool.Name,

@@ -37,6 +37,7 @@ public static class HomeBootstrap
           read_file: allow
           load_skill: allow
           about_enkidu: allow
+          check_enkidu: allow
           read_knowledge: allow
           delegate: allow
           spawn: allow

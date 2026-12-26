@@ -138,6 +138,10 @@ public sealed class EnkiduService : IAsyncDisposable
             var knownTools = new KnownTools(paths, toolNames);
             var editor = new TeamEditor(paths, knownTools, TimeProvider.System, changes);
             var taskStates = new TaskStore(database, TimeProvider.System);
+            // Who waits for an answer is known to a part made below, as the phone is.
+            WaitingApprovals? waiting = null;
+            tools.Add(CheckTool.Create(
+                paths, taskStates, conversations, TimeProvider.System, secrets, sandbox, () => telegram!.Status(), () => waiting!.List()));
             var taskEditor = new TaskEditor(paths, taskStates, TimeProvider.System);
             var knowledgeEditor = new KnowledgeEditor(paths, TimeProvider.System, changes);
             var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, TimeProvider.System);
@@ -313,7 +317,7 @@ public sealed class EnkiduService : IAsyncDisposable
             taskRuns.InterruptLeftRuns();
             claudeJob.RemoveLeftFiles();
             taskEditor.Released = taskRuns.StartReleased;
-            var waiting = new WaitingApprovals(conversations, approvals, taskRuns, events);
+            waiting = new WaitingApprovals(conversations, approvals, taskRuns, events);
             notices = new NoticeFeed(
                 conversations, events, waiting, taskRuns, TimeProvider.System, error => logger.Warning(error, "A notice could not be made"));
             var telegramAddress = TelegramAddressOf(environment);

@@ -836,8 +836,37 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         var tasks = (await Client().ListTasksAsync(stopping)).Items;
         await SendAsync(
             chatId,
-            tasks.Count == 0 ? "There are no tasks." : string.Join('\n', tasks.Select(task => $"{task.Name}: {task.Title} ({task.Status})")),
+            tasks.Count == 0 ? "There are no tasks." : string.Join('\n', tasks.Select(task => TaskLine(task, _time.LocalTimeZone))),
             stopping);
+    }
+
+    /// <summary>A task on one line: its state, when it runs next or what it missed, and how it last ran.</summary>
+    /// <param name="local">The service's time zone, which is that of a task that names none.</param>
+    internal static string TaskLine(TaskInfo task, TimeZoneInfo local)
+    {
+        // A time is said in the task's own zone, which is the one its user chose it in.
+        var zone = task.TimeZone is { } named && TimeZoneInfo.TryFindSystemTimeZoneById(named, out var own) ? own : local;
+        string Shown(DateTimeOffset at) => string.Create(
+            System.Globalization.CultureInfo.InvariantCulture, $"{TimeZoneInfo.ConvertTime(at, zone):yyyy-MM-dd HH:mm} {zone.Id}");
+
+        List<string> said = [task.Status];
+        if (task.Missed)
+        {
+            said.Add($"missed {task.At![..16].Replace('T', ' ')} {zone.Id}: it will not run by itself");
+        }
+        else if (task.NextDue is { } due)
+        {
+            said.Add($"{(task.Status == TaskStatuses.Released ? "next" : "set for")} {Shown(due)}");
+        }
+
+        if (task.LastRun is { } run)
+        {
+            said.Add(run.Status is TaskRunStatuses.Queued or TaskRunStatuses.Running
+                ? $"{run.Status} now"
+                : $"last run {run.Status} {Shown(run.EndedAt ?? run.CreatedAt)}");
+        }
+
+        return $"{task.Name}: {task.Title} ({string.Join(", ", said)})";
     }
 
     private async Task RunTaskAsync(long chatId, string name, CancellationToken stopping)

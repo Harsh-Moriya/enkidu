@@ -440,6 +440,34 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Contains("/new starts a new chat", sent[5]);
     }
 
+    [Fact]
+    public void A_task_is_listed_on_the_phone_with_when_it_runs_next_and_how_it_last_ran_in_its_own_zone()
+    {
+        var india = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+        var task = new TaskInfo(
+            Guid.NewGuid(), "call", "Call home", "Say so.", TaskKinds.Once, TaskStatuses.Released, null, null, null,
+            "2026-12-26T20:00:00", "Asia/Kolkata", null, new DateTimeOffset(2026, 12, 26, 14, 30, 0, TimeSpan.Zero), null);
+        var ended = new DateTimeOffset(2026, 12, 26, 11, 26, 0, TimeSpan.Zero);
+        var run = new TaskRunInfo(Guid.NewGuid(), TaskRunStatuses.Completed, null, null, null, ended, ended, ended);
+
+        Assert.Equal(
+            [
+                "call: Call home (released, next 2026-12-26 20:00 Asia/Kolkata)",
+                "call: Call home (held, set for 2026-12-26 20:00 Asia/Kolkata)",
+                "call: Call home (released, missed 2026-12-26 20:00 Asia/Kolkata: it will not run by itself)",
+                "call: Call home (done, last run completed 2026-12-26 16:56 Asia/Kolkata)",
+                "call: Call home (released, running now)",
+            ],
+            new[]
+            {
+                task,
+                task with { Status = TaskStatuses.Held },
+                task with { NextDue = null, Missed = true },
+                task with { Status = TaskStatuses.Done, NextDue = null, TimeZone = null, At = null, LastRun = run },
+                task with { NextDue = null, LastRun = run with { Status = TaskRunStatuses.Running, EndedAt = null } },
+            }.Select(listed => TelegramBot.TaskLine(listed, india)));
+    }
+
     // ##### Files #####
 
     [Fact]

@@ -205,6 +205,20 @@ public sealed class TaskApiTests : IAsyncLifetime
         Assert.Contains("There is already a task at tasks/report.md.", refused.Message);
     }
 
+    [Fact]
+    public async Task A_task_released_after_its_time_is_listed_as_missed()
+    {
+        WriteTask("gone", "title: Gone\nat: 2000-01-01T09:00\ntimezone: UTC", "Do.");
+        WriteTask("coming", "title: Coming\nat: 2099-01-01T09:00\ntimezone: UTC", "Do.");
+        WriteTask("kept", "title: Kept\nat: 2000-01-01T09:00\ntimezone: UTC", "Do.");
+        using var gone = await _host.Client.PostAsync(ApiV1.ReleaseTask("gone"), null, Cancellation);
+        using var coming = await _host.Client.PostAsync(ApiV1.ReleaseTask("coming"), null, Cancellation);
+
+        var listed = (await ListAsync()).Items.ToDictionary(task => task.Name, task => task.Missed);
+
+        Assert.Equal((true, false, false), (listed["gone"], listed["coming"], listed["kept"]));
+    }
+
     private void WriteTask(string name, string front, string prompt, string? space = null)
     {
         var directory = _host.Paths.TasksDirectoryOf(space);

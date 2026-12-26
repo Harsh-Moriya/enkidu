@@ -125,6 +125,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 ShellTool.Create(secrets, sandbox),
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
+                AboutTool.Create(),
                 MemoryTool.Create(paths, changes),
                 ReadKnowledgeTool.Create(paths),
                 // The bot is made below, from parts that are made from these tools.

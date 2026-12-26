@@ -12,6 +12,7 @@ public sealed class ToolActivityTests
     [InlineData("web_fetch", """{"url":"https://example.com/a/b?c=d"}""", "Reading example.com", "Read example.com")]
     [InlineData("send_file", """{"path":"files/chat/report.pdf"}""", "Sending report.pdf", "Sent report.pdf")]
     [InlineData("delegate", """{"agent":"researcher","task":"x"}""", "Handing the work over to researcher", "Handed work over to researcher")]
+    [InlineData("about_enkidu", """{"topic":"Tasks"}""", "Reading its guide on Tasks", "Read its guide on Tasks")]
     [InlineData("crunch_numbers", """{}""", "Using crunch numbers", "Used crunch numbers")]
     public void A_call_is_put_in_words_a_person_would_use(string tool, string arguments, string active, string done)
     {

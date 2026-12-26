@@ -117,6 +117,31 @@ public sealed class SuggestToolTests : IDisposable
         Assert.Equal(ErrorCodes.SuggestionChanged, Assert.Throws<TeamException>(() => _suggestions.Approve(id, seen)).Code);
     }
 
+    // The line that waits is in no file yet, so a model that says it replaces or updates it has nothing to point at.
+    [Theory]
+    [InlineData("""{"kind":"memory","action":"replace","target":"user","text":"Lives in Pune."}""")]
+    [InlineData("""{"kind":"memory","action":"replace","target":"user","match":"Mumbai","text":"Lives in Pune."}""")]
+    public async Task A_replacement_of_a_line_that_only_waits_is_still_an_addition(string call)
+    {
+        var id = Waiting("Lives in Mumbai.", "City");
+
+        await RunAsync(call[..^1] + $",\"subject\":\"City\",\"reason\":\"Moved.\",\"replaces\":\"{id}\"}}");
+
+        var one = Assert.Single(_suggestions.List("waiting", null));
+        Assert.Equal((id, "add", "Lives in Pune.", null), (one.Id, one.Action, one.Text, one.Match));
+    }
+
+    [Fact]
+    public async Task An_update_of_a_document_that_only_waits_adds_it_with_what_the_update_leaves_unsaid()
+    {
+        var id = _suggestions.Add(new("knowledge", "add", "about/city", Text: "Mumbai.", Description: "Where."), "City", "r", null, default).Id;
+
+        await RunAsync($$"""{"kind":"knowledge","action":"update","target":"about/city","text":"Pune.","subject":"City","reason":"Moved.","replaces":"{{id}}"}""");
+
+        var one = Assert.Single(_suggestions.List("waiting", null));
+        Assert.Equal((id, "add", "Pune.", "Where."), (one.Id, one.Action, one.Text, one.Description));
+    }
+
     [Fact]
     public async Task A_waiting_one_is_rewritten_when_the_list_is_full_and_when_only_its_words_about_itself_change()
     {

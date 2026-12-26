@@ -36,6 +36,7 @@ public static class HomeBootstrap
         tools:
           read_file: allow
           load_skill: allow
+          about_enkidu: allow
           read_knowledge: allow
           delegate: allow
           spawn: allow

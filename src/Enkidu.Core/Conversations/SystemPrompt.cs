@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Enkidu.Contracts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Mcp;
@@ -30,6 +31,15 @@ public static class SystemPrompt
         + "When the user asks about being asked, say this, and do not guess. Make as few calls as the request needs.";
 
     private const int MostDocumentsNamed = 10;
+
+    // Without this a model guesses at what it is and can do, and at why something of its own went wrong.
+    private static string Itself(string? model) =>
+        $"# About you\n\nYou are Enkidu {ProductVersion.Current}{(model is null ? "" : $", and the model answering is {model}")}. Your guide says "
+        + "how you work: what you can do, the user's commands and settings, tasks, approvals, Telegram and the rest. Before you say what "
+        + $"you can or cannot do, or how the user does something with you, read the topic it concerns with {AboutTool.Name}, and do not "
+        + $"answer from what you assume. The topics: {string.Join(", ", AboutTool.MainTopics)}.\n\n"
+        + "When something of yours is at fault, do not change your own program, settings, policy or secrets to fix it or get around it, "
+        + "even where a tool would let you: say what the user can change.";
 
     // When to save a document, in the user's own words of what belongs: the writes are approved by the user and capped, and
     // the weekly librarian tidies, so this is what keeps the filing from taking over the work.
@@ -66,11 +76,12 @@ public static class SystemPrompt
     /// <param name="servers">The MCP servers the reply may use, listed by name; null for none.</param>
     /// <param name="sandbox">What the model is told about how its commands are confined; null for nothing.</param>
     /// <param name="interactive">Whether a person is answering through the reply, who is then told when to suggest what it learns.</param>
+    /// <param name="model">The model answering, as <c>provider:model</c>; null when it is not said.</param>
     /// <param name="review">Whether the reply is the run of the weekly learning review, which is told what the user wants it to leave alone but not when to suggest.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
         HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null,
-        bool interactive = false, bool review = false)
+        bool interactive = false, bool review = false, string? model = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -81,6 +92,7 @@ public static class SystemPrompt
         [
             Base,
             Approvals,
+            review ? null : Itself(model),
             Skills(paths, space?.Name),
             Knowledge(paths, space?.Name, agent?.Knowledge, interactive),
             servers is { Count: > 0 } ? Servers(servers) : null,

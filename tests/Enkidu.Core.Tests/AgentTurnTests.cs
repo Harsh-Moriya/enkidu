@@ -80,12 +80,12 @@ public sealed class AgentTurnTests : IAsyncLifetime
         var model = new ListedModel(
             [Calls("c1", "beta", "{}"), Calls("c2", "alpha", "{}"), new ReplyEnd("tool_calls", null)],
             Says("done"));
-        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths), MemoryTool.Create(_store.Paths, _store.Changes));
+        var runner = Runner(model, Tool("alpha"), Tool("beta"), LoadSkillTool.Create(_store.Paths), AboutTool.Create(), MemoryTool.Create(_store.Paths, _store.Changes));
         var chat = Conversations.Create(spaceId: null, workingDirectory: null, IdOf("careful"));
 
         var events = await AnswerAsync(runner, chat.Id, "go");
 
-        Assert.Equal(["alpha", "load_skill", "memory"], model.Requests.First().Tools.Select(tool => tool.Name));
+        Assert.Equal(["alpha", "load_skill", "about_enkidu", "memory"], model.Requests.First().Tools.Select(tool => tool.Name));
         Assert.Equal(["alpha"], _ran);
         var refused = events.Where(entry => entry.Type == EventTypes.ToolCompleted).Select(TemporaryStore.Data<ToolCompletedData>).First();
         Assert.Equal((true, "There is no tool named beta."), (refused.Failed, refused.Content));

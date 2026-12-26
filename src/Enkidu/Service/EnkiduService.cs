@@ -125,6 +125,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 ShellTool.Create(secrets, sandbox),
                 WebFetchTool.Create(),
                 LoadSkillTool.Create(paths),
+                AboutTool.Create(),
                 MemoryTool.Create(paths, changes),
                 ReadKnowledgeTool.Create(paths),
                 // The bot is made below, from parts that are made from these tools.
@@ -233,10 +234,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 model ?? providers!,
                 registry,
                 approvals,
-                (folder, scope) => SystemPrompt.Build(
+                (folder, scope, answering) => SystemPrompt.Build(
                     paths, TimeProvider.System, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
                     UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope)), scope.Interactive,
-                    scope.Review),
+                    scope.Review, answering),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),

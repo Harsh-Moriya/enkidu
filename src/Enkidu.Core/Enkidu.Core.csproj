@@ -17,6 +17,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Storage/Migrations/*.sql" LogicalName="Migrations/%(Filename)%(Extension)" />
     <EmbeddedResource Include="Mcp/SignIn.js" LogicalName="Mcp/SignIn.js" />
+    <!-- What the model reads about Enkidu is what its users do. -->
+    <EmbeddedResource Include="../../README.md" LogicalName="Guide.md" />
   </ItemGroup>
 
   <ItemGroup>

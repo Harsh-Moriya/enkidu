@@ -76,8 +76,9 @@ internal static class TaskEndpoints
             // Inside a space its tasks go by their own names; outside, every task is listed and told apart by its space.
             var scan = space is null ? TaskLibrary.ScanAll(paths) : TaskLibrary.Scan(paths, space.Name);
             string Name(TaskDefinition task) => space is null ? task.QualifiedName : task.Name;
-            var statuses = store.Statuses();
+            // The runs first: a run and the state it leaves its task in are saved together, so a state read later cannot lag behind.
             var lastRuns = store.LastRuns();
+            var statuses = store.Statuses();
             var now = time.GetUtcNow();
             var released = store.Released();
             // The schedule never runs a time that had passed at the release, so only a run asked for can.

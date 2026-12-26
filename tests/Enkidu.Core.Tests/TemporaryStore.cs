@@ -88,7 +88,7 @@ internal sealed class TemporaryStore : IDisposable
         model,
         new ToolRegistry(tools, new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory),
         Approvals,
-        (folder, _) => $"Working in {folder}.",
+        (folder, _, _) => $"Working in {folder}.",
         compactor,
         AcceptsImages,
         ScopeFor,

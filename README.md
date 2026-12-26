@@ -284,6 +284,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `edit_file` | Replaces one piece of text in a file. The text must match exactly, and in one place only. Line breaks match whichever kind the file uses |
 | `shell` | Runs a command in the working folder: in PowerShell 7 (`pwsh`), else Windows PowerShell, on Windows, and in `bash`, else `sh`, elsewhere. It has no input, and stops after 2 minutes unless the model asks for up to 10. Its output is cut like any other, and the reply ends with the exit code |
 | `load_skill` | Returns the instructions of one of your [skills](#skills), and the folder holding its files |
+| `about_enkidu` | Returns one topic of this guide, so that the model can say what Enkidu does and how, rather than guess. It is told its version and model with every message. It is allowed without asking, also where your policy file has no line for it |
 | `read_knowledge` | Lists your [knowledge](#knowledge) or returns one document of it, read on demand and not sent with every message |
 | `knowledge` | Adds, changes, moves or retires a document of your [knowledge](#writing-documents), showing you the change and asking every time |
 | `memory` | Saves a line the model should remember in later chats, changes one or drops it, in your `USER.md` or in the answering agent's `MEMORY.md`; see [Memory](#memory) |
@@ -311,6 +312,7 @@ Before a tool runs, your policy decides. It is the file `policies/default.yaml` 
 tools:
   read_file: allow
   load_skill: allow
+  about_enkidu: allow
   read_knowledge: allow
   delegate: allow
   spawn: allow
@@ -327,7 +329,7 @@ tools:
   send_file: allow
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share. Where the [sandbox](#sandbox) confines the chat, such a read is refused instead.
 
@@ -1190,7 +1192,7 @@ A task of a space is written `space:name`. `add` and `edit` take `--title`, `--p
 - `rename` keeps the task's state and history. A name that is taken is refused.
 - `remove` asks first (`--yes` skips the question), then moves the file into `removed/` in the home folder. Move it back to undo it. Removing a released task stops it from running.
 
-## Releasing and running tasks
+### Releasing and running tasks
 
 ```
 enkidu tasks release tidy        Release a task. It starts at once if it has no time
@@ -1255,7 +1257,8 @@ The service looks at its released tasks about once a minute, or sooner if one is
 - **One-off tasks with an `at`** run once at that time, and are then done, or held as above. If the service was not running at that time, the task runs as soon as the service is up again.
 - **Missed times.** A recurring task whose times passed while the service was stopped runs once for them, as soon as the service is up again, or not at all if it has `catch_up: skip`.
 - **Time that passed before a release is not owed.** A task released after its time has passed does not run for it: a recurring one waits for its next time, and a one-off task with an `at` already gone does not start by itself, and the answer says so. `enkidu tasks run` runs it whenever you want.
-- **A new released task cannot be given a time that has passed**, and a released one cannot be moved to one: it is refused with the time it is now where the task runs. When the agent asks you about such a task and the time passes before you allow it, it starts as soon as you do.
+- **Allowing a reminder late.** When the agent asks whether it may make or change a task, and the task's time passes before you say yes, the task still runs: it starts as soon as you do.
+- **A new released task cannot be given a time that has passed**, and a released one cannot be moved to one: it is refused with the time it is now where the task runs.
 - **Holding** a task stops its runs, and the times it was held for are not made up when it is released again.
 - **A run never overlaps the one before it.** If a time comes while the last run is still going, it is recorded as `skipped`.
 - The service has to be running for any of this. It is started by the first command you run, or at login if you turn that on (see [Starting at login](#starting-at-login)), and `enkidu stop` ends it. It makes a task released only if you asked for it to run ("every morning at 8, summarize my inbox"), and leaves it held if you only asked for it to be added. Like [spaces and agents](#creating-and-changing-spaces-and-agents), every call is asked about, and in a chat of a space it changes only that space's tasks.

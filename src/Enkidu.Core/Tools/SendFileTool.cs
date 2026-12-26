@@ -96,6 +96,7 @@ public static class SendFileTool
         // Every link on the way is followed, wherever it is, as the file is to leave this computer.
         var target = FileReach.Real(file);
         if (!paths.IsInFiles(target)
+            && !paths.IsSavedByServer(target)
             && FileReach.WithReal([paths.Home, paths.ConfigDirectory]).Any(folder => FileReach.IsWithin(target, folder)))
         {
             throw new ToolException($"{file} is in Enkidu's own folders, which are never sent.");

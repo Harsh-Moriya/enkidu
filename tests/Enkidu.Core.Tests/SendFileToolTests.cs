@@ -58,16 +58,35 @@ public sealed class SendFileToolTests : IDisposable
         Assert.Empty(_sent);
     }
 
+    // What a server saved by name is the user's to have, though the folder is outside the files folders.
+    [Theory]
+    [InlineData("mcp/browser/shot.png")]
+    [InlineData("spaces/work/mcp/browser/shot.png")]
+    public async Task A_file_a_server_saved_is_sent_after_a_yes(string saved)
+    {
+        var target = Write(Path.Combine(_home.Paths.Home, saved));
+
+        var result = await SendAsync(new { path = target });
+
+        Assert.False(result.Failed, result.Output);
+        Assert.True(Assert.Single(_asked).MustAsk);
+        Assert.Single(_sent);
+    }
+
     [Theory]
     [InlineData("secrets.env")]
     [InlineData("policy")]
     [InlineData("database")]
+    [InlineData("mcp.yaml")]
+    [InlineData("beside the servers' folders")]
     public async Task Enkidus_own_folders_are_never_sent(string what)
     {
         var target = Write(what switch
         {
             "secrets.env" => _home.Paths.SecretsFile,
             "policy" => _home.Paths.PolicyFile,
+            "mcp.yaml" => _home.Paths.McpFile,
+            "beside the servers' folders" => Path.Combine(_home.Paths.Home, "mcp", "notes.txt"),
             _ => Path.Combine(_home.Paths.Home, "state", "enkidu.db"),
         });
 

@@ -17,6 +17,10 @@ namespace Enkidu.Core.Mcp;
 /// <param name="Network">Whether the program, confined, may reach the network.</param>
 /// <param name="Folders">The folders the program, confined, may change, as full paths; it starts in the first.</param>
 /// <param name="SignIn">Whether it is a browser for signing in to sites: each chat and task run has a copy of its own.</param>
+/// <param name="StartIn">
+/// Where its program starts, unconfined, which is where a file it saves by name lands: the first of its folders, else the
+/// one --output-dir names in full, else its own under mcp. Null for a server at an address.
+/// </param>
 public sealed record McpServerDefinition(
     string Name,
     string Description,
@@ -29,7 +33,8 @@ public sealed record McpServerDefinition(
     string? Space = null,
     bool Network = false,
     IReadOnlyList<string>? Folders = null,
-    bool SignIn = false)
+    bool SignIn = false,
+    string? StartIn = null)
 {
     public bool IsLocal => Command is not null;
 
@@ -152,7 +157,7 @@ public static partial class McpConfig
 
         foreach (var (name, entry) in document?.Servers ?? [])
         {
-            var (server, reason) = Load(name, entry, space);
+            var (server, reason) = Load(paths, name, entry, space);
             if (reason is not null)
             {
                 problems.Add(new McpProblem($"{shown}: {name}", reason));
@@ -164,7 +169,7 @@ public static partial class McpConfig
         }
     }
 
-    private static (McpServerDefinition? Server, string? Problem) Load(string name, McpEntry? entry, string? space)
+    private static (McpServerDefinition? Server, string? Problem) Load(EnkiduPaths paths, string name, McpEntry? entry, string? space)
     {
         if (!IsName(name))
         {
@@ -209,8 +214,15 @@ public static partial class McpConfig
                 space,
                 entry.Network == true,
                 entry.Folders ?? [],
-                entry.SignIn == true), null);
+                entry.SignIn == true,
+                entry.Command is null ? null : StartOf(paths, name, entry, space)), null);
     }
+
+    // A relative --output-dir is relative to where the program starts, so it cannot say where that is.
+    private static string StartOf(EnkiduPaths paths, string name, McpEntry entry, string? space) =>
+        entry.Folders?.FirstOrDefault()
+        ?? (OutputOf(entry.Args ?? []) is { } output && Path.IsPathFullyQualified(output) ? output : null)
+        ?? paths.McpDirectoryOf(space, name);
 
     private static string? LocalProblem(McpEntry entry)
     {

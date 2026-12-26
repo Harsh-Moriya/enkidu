@@ -293,7 +293,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `sign_in` | Signs in on the page open in a [browser for signing in](#signing-in) with a sign-in of your [vault](#password-vault), without the model seeing the password. It is offered only when there is such a browser and a stored sign-in, and never to sub-agents. An agent limited to some tools has it only if it lists `sign_in` |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
-| `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. Only the paired chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
+| `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. Only the paired chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
 
@@ -603,6 +603,8 @@ servers:
 | `network` | For a program, `true` or `false`: whether it may reach the network in the sandbox. `false` if not given. A program started with `npx` or `uvx` downloads its package, so it needs `true` |
 | `sign_in` | For a Playwright browser, `true` gives each chat and task run [a browser of its own](#a-browser-for-each-chat). It needs `--isolated` and `--output-dir` in `args`, and is the browser that [signs in](#signing-in). `false` if not given |
 
+**Where a program starts** is where a file it saves under a name alone lands. It is the first of its `folders`, else the folder `--output-dir` names in full, else `mcp/<name>` in your home folder, or `spaces/<space>/mcp/<name>` for a space's server. The model is told which, and [`send_file`](#approvals) sends from the `mcp` folders after asking. A change there by a file tool is [always asked about](#approvals), since a program can run code that lies where it starts, or above it: do not give one started with `npx`, `uvx` or `python` a folder inside a [files folder](#where-agents-keep-what-they-make), which a task writes in without asking. On Windows a server is also told not to look for programs in the folder it starts in. Confined with no `folders`, a program starts in its empty temporary home instead.
+
 A server has either `command` or `url`. Secrets are named only in `env` and `headers`, never in `args`, since anyone on the computer can read the arguments of a running program. A secret that is not set stops the server from starting and says which line to add to `secrets.env`. `ENKIDU_API_TOKEN` and the OpenRouter key cannot be named. A program is started with your rights and your environment, or in the [sandbox](#sandbox), but without any of the keys in `secrets.env` except the ones its `env` names. Confined, its start question says what it can reach, such as `Start the MCP server files? It runs confined: it can change files only in /home/you/notes, can reach the network, as long as Enkidu does.`
 
 **The model is told only the names of the servers, not their tools**, so a server you do not use costs one line of the prompt. When a request needs one, the model calls `use_server`, which starts the server if it is not running and gives the model its tools for the rest of that reply. A later reply that needs them calls `use_server` again, which costs no question while the server is still running. Starting a program, or sending a key to an address, is **asked about once for as long as the service keeps the server running**, whatever your policy says; `a` stops the question for the rest of that chat. A server is kept running until the service stops, and is started again, with a new question, when its entry or one of its secrets changes or it stops by itself. A server with `sign_in: true` is different: see [a browser for each chat](#a-browser-for-each-chat).
@@ -686,7 +688,7 @@ servers:
 
 The first four only look at the page that is open. The last two run code of the model's choosing, which a hostile page could talk it into. Everything else, opening a page, clicking and typing included, is asked about.
 
-Then ask in a chat for something from a page. Starting the server is asked about once while it runs. A screenshot taken without a file name is shown to the model, and [`send_file`](#telegram) sends a saved one to your phone.
+Then ask in a chat for something from a page. Starting the server is asked about once while it runs. A screenshot taken without a file name is shown to the model. One taken under a file name is saved in the server's [folder](#mcp-servers), which here is the one it writes into, and [`send_file`](#telegram) sends a saved one to your phone.
 
 What to know before you rely on it:
 
@@ -696,7 +698,7 @@ What to know before you rely on it:
 - **It costs tokens.** A reply that uses the browser is given about 18,000 characters of tool descriptions, and long pages are cut like other [tool output](#tools).
 - **Signing in** takes a sign-in stored in the [vault](#password-vault) and a browser for each chat: see [Signing in](#signing-in). Do not give the model a password to type.
 
-On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These Windows steps have not been tried.
+On Windows there is no sandbox: install Node.js and Chrome, run `npm install -g @playwright/mcp@0.0.88`, and leave `--no-sandbox`, `network` and `folders` out of the entry. These steps are tried on Windows 11.
 
 ### A browser for each chat
 

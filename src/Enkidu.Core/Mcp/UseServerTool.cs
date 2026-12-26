@@ -104,7 +104,9 @@ public static class UseServerTool
         var described = await servers.StartAsync(server, mode, cancellationToken, context.ConversationId);
         var tools = McpTool.Create(server, described, servers);
         context.AddTools?.Invoke(tools);
-        return Describe(server, tools);
+        // Confined with no folders, what it saves goes to a temporary home that nothing else sees.
+        var saves = servers.Confines(server, mode) && server.Folders is not { Count: > 0 } ? null : server.StartIn;
+        return Describe(server, tools, saves);
     }
 
     // What the program can reach, as the user is told when asked to start it.
@@ -120,7 +122,7 @@ public static class UseServerTool
     }
 
     /// <summary>What the model is told once a server is loaded: its tools, each with the start of its description.</summary>
-    internal static string Describe(McpServerDefinition server, IReadOnlyList<Tool> tools)
+    internal static string Describe(McpServerDefinition server, IReadOnlyList<Tool> tools, string? saves = null)
     {
         if (tools.Count == 0)
         {
@@ -134,6 +136,11 @@ public static class UseServerTool
             text.Append($"\n- {tool.Definition.Name}: {(summary.Length <= LongestSummary ? summary : $"{summary[..LongestSummary]}...")}");
         }
 
-        return tools.Count > MostListed ? text.Append($"\n...and {tools.Count - MostListed} more.").ToString() : text.ToString();
+        if (tools.Count > MostListed)
+        {
+            text.Append($"\n...and {tools.Count - MostListed} more.");
+        }
+
+        return saves is null ? text.ToString() : text.Append($"\nA file it saves by name alone, with no folder, is in {saves}.").ToString();
     }
 }

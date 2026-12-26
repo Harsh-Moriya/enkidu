@@ -25,7 +25,10 @@ public sealed record Tool(
 /// <param name="AskEvenIfGranted">
 /// Whether the user is asked even though they said not to be asked about the tool again in this conversation.
 /// </param>
-public sealed record ToolIntent(string Summary, bool MustAsk = false, bool AskEvenIfGranted = false);
+/// <param name="InOwnFiles">
+/// Whether the call changes a file inside the working folder of its turn, and that folder is one of Enkidu's files folders.
+/// </param>
+public sealed record ToolIntent(string Summary, bool MustAsk = false, bool AskEvenIfGranted = false, bool InOwnFiles = false);
 
 /// <summary>Says whether a call may go ahead: null when it may, otherwise why not, written for the model.</summary>
 public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancellationToken);

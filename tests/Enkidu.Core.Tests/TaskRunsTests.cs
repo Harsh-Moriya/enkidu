@@ -31,6 +31,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         _states = new TaskStore(_store.Database, _time);
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
         _store.CanHandOver = _ => true;
+        _store.InRun = conversationId => _runs!.InRun(conversationId);
         _store.Rule = name => name == "act" ? ToolRule.Ask : ToolRule.Allow;
         var act = new Tool(
             new ToolDefinition("act", "Acts.", JsonElement.Parse("""{"type":"object"}""")),
@@ -56,7 +57,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
         _turns = new TurnRunner(
             _store.Conversations,
             _store.Agent(
-                _model, act, work, SpawnTool.Create(handOffs), DelegateTool.Create(_store.Paths, handOffs)),
+                _model, act, work, SpawnTool.Create(handOffs), DelegateTool.Create(_store.Paths, handOffs),
+                WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths)),
             "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
@@ -102,6 +104,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var message = Said(run.ConversationId!.Value);
         Assert.Contains("Task: Tidy up\n\nSort the downloads folder.", message.ReplaceLineEndings("\n"));
         Assert.Contains("nobody is watching", message);
+        Assert.Contains("It is now Tuesday 2030-01-01 07:00 here, in the time zone UTC (UTC+00:00).", message);
         Assert.Contains("Do what the task asks and no more", message);
         Assert.Contains("Do the task yourself. Hand it on with the delegate tool only where it clearly belongs", message);
         Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
@@ -315,7 +318,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Work_a_run_hands_on_carries_the_tasks_own_words()
+    public async Task Work_a_run_hands_on_carries_the_tasks_own_words_and_the_time()
     {
         Agent("researcher");
         var task = Write("brief", "Morning brief", "DELEGATE the news, three items.");
@@ -326,12 +329,38 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var started = TemporaryStore.Data<HandOffStartedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.HandOffStarted).Single());
         var told = Said(started.ConversationId).ReplaceLineEndings("\n");
         Assert.Contains("nobody is watching", told);
+        Assert.Contains("It is now Tuesday 2030-01-01 07:00 here", told);
         Assert.Contains("Task: Morning brief\n\nDELEGATE the news, three items.", told);
         Assert.EndsWith("What you are asked to do for it, and nothing beyond that and the task:\n\nLook it up.", told);
         // The chat is still named by the work asked of it.
         Assert.Equal("Look it up", Title(started.ConversationId));
         // Once the run has ended, work handed on from its chat is only what the user asks for.
         Assert.Equal("More.", _runs.HandedOn(run.ConversationId.Value, "More."));
+    }
+
+    [Fact]
+    public async Task A_run_writes_in_its_own_folder_without_asking_and_a_chat_that_is_no_run_is_asked()
+    {
+        _store.Judge = (tool, scope, ownFiles) => Policy.RuleFor(_store.Paths, tool, scope, ownFiles);
+        var task = Write("brief", "Brief", "WRITE it down.");
+
+        _runs.Run(_runs.Find("brief"));
+        var run = await EndedAsync(task);
+        var asked = _store.EventsOf(run.ConversationId!.Value, EventTypes.ApprovalRequested);
+        var folder = Path.Combine(_store.Paths.FilesDirectory, "brief");
+
+        Assert.Empty(asked);
+        Assert.Equal("brief", File.ReadAllText(Path.Combine(folder, "brief.txt")));
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+
+        var chat = _store.Conversations.Create(spaceId: null, folder, agentId: null, title: "By hand");
+        var turn = _store.Conversations.PostMessage(chat.Id, "WRITE it again.")!.TurnId;
+        _turns.Wake(chat.Id);
+        var events = await _store.UntilAsync(chat.Id, entry => entry.Type == EventTypes.ApprovalRequested);
+        var question = TemporaryStore.Data<ApprovalRequestedData>(events[^1]);
+        _store.Approvals.Answer(chat.Id, question.ApprovalId, ApprovalAnswers.No);
+        await _store.UntilEndOfAsync(chat.Id, turn);
+        Assert.Equal("write_file", question.Tool);
     }
 
     [Fact]
@@ -1422,6 +1451,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
             }
 
             var call = said.Contains("DELEGATE", StringComparison.Ordinal) ? new ToolCall("call-hand", "delegate", """{"agent":"researcher","task":"Look it up."}""")
+                : said.Contains("WRITE", StringComparison.Ordinal) ? new ToolCall("call-write", "write_file", """{"path":"brief.txt","content":"brief"}""")
                 : null;
             if (call is not null && first)
             {

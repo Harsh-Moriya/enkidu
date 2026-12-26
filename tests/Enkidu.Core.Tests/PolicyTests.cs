@@ -202,6 +202,37 @@ public sealed class PolicyTests : IDisposable
         Assert.Equal(ToolRule.Deny, Policy.RuleFor(_home.Paths, "shell", Reviewer("work") with { Caller = writer }).Rule);
     }
 
+    // A write in a run's own files folder: only what a space or an agent says for itself still asks.
+    [Theory]
+    [InlineData("ask", null, null, ToolRule.Allow)]
+    [InlineData("ask", "ask", null, ToolRule.Ask)]
+    [InlineData("ask", null, "ask", ToolRule.Ask)]
+    [InlineData("ask", "allow", null, ToolRule.Allow)]
+    [InlineData("ask", null, "deny", ToolRule.Deny)]
+    [InlineData("deny", null, null, ToolRule.Deny)]
+    public void A_write_in_a_runs_own_folder_is_not_asked_about_unless_the_space_or_agent_says_to(
+        string global, string? space, string? agent, ToolRule expected)
+    {
+        Write($"tools:\n  shell: {global}\n");
+        WriteLayer(_home.Paths.SpacePolicyFile("work"), space);
+        WriteLayer(_home.Paths.AgentPolicyFile("reviewer", "work"), agent);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "shell", Reviewer("work"), ownFiles: true).Rule);
+    }
+
+    [Fact]
+    public void A_write_in_a_runs_own_folder_is_still_asked_about_where_the_caller_or_a_missing_file_says_so()
+    {
+        WriteLayer(_home.Paths.AgentPolicyFile("writer"), "ask");
+        var writer = new TurnScope(new AgentDefinition(Guid.CreateVersion7(), "writer", "Writes.", null, null, null, ""));
+        var other = new TurnScope(new AgentDefinition(Guid.CreateVersion7(), "planner", "Plans.", null, null, null, ""));
+        var incomplete = other with { Incomplete = true };
+
+        Assert.Equal(ToolRule.Ask, Policy.RuleFor(_home.Paths, "shell", Reviewer("work") with { Caller = writer }, ownFiles: true).Rule);
+        Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "shell", Reviewer("work") with { Caller = other }, ownFiles: true).Rule);
+        Assert.Equal(ToolRule.Ask, Policy.RuleFor(_home.Paths, "shell", incomplete, ownFiles: true).Rule);
+    }
+
     // A reviewer that belongs to the space, answering in it.
     private static TurnScope Reviewer(string space) => new(
         new AgentDefinition(Guid.CreateVersion7(), "reviewer", "Reviews.", null, null, null, "", space),

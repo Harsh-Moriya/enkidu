@@ -35,8 +35,12 @@ public static class Policy
     /// <param name="paths">Where the files are.</param>
     /// <param name="tool">The tool's name.</param>
     /// <param name="scope">Who is calling, and in which space; null for the lead agent in no space.</param>
+    /// <param name="ownFiles">
+    /// Whether the call is a task run changing a file in the files folder it works in. Nobody is there to ask, so the
+    /// global file's <c>ask</c> gives way; what a space's or an agent's file says, and any <c>deny</c>, stands.
+    /// </param>
     /// <exception cref="InvalidDataException">A file is not valid YAML, names an unknown setting or holds a bad rule.</exception>
-    public static Ruling RuleFor(EnkiduPaths paths, string tool, TurnScope? scope = null)
+    public static Ruling RuleFor(EnkiduPaths paths, string tool, TurnScope? scope = null, bool ownFiles = false)
     {
         scope ??= TurnScope.Lead;
         var everywhere = Read(paths.PolicyFile);
@@ -53,6 +57,11 @@ public static class Policy
             .Select(layer => Said(paths, layer.File, layer.Rules[tool]))
             .ToList();
         var decided = global.Rule == ToolRule.Deny || layers.Count == 0 ? global : layers.MaxBy(layer => layer.Rule)!;
+        if (ownFiles && layers.Count == 0 && decided.Rule == ToolRule.Ask)
+        {
+            decided = decided with { Rule = ToolRule.Allow };
+        }
+
         // The rules of what is missing may have forbidden this, so nothing runs without a yes.
         var own = scope.Incomplete && decided.Rule == ToolRule.Allow ? decided with { Rule = ToolRule.Ask } : decided;
         if (scope.Caller is not { } caller)
@@ -61,7 +70,7 @@ public static class Policy
         }
 
         // Otherwise handing work over would be a way around the caller's rules.
-        var theirs = RuleFor(paths, tool, caller);
+        var theirs = RuleFor(paths, tool, caller, ownFiles);
         return theirs.Rule > own.Rule ? theirs : own;
     }
 

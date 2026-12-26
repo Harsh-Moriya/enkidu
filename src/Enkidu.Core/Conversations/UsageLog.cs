@@ -133,7 +133,7 @@ public sealed class UsageLog(Database database, TimeProvider time)
 
         public long UnpricedCalls { get; set; }
 
-        // A sum with a call missing from it is not the price, so it is not given as one.
+        // The sum is of the calls that have a price; how many have none goes beside it, and with none priced there is no sum.
         public UsageGroup ToGroup(string? by) => new(
             by is UsageDimensions.Agent or UsageDimensions.Chat && Guid.TryParse(Key, out var id) ? id.ToString() : Key,
             Label,
@@ -141,7 +141,7 @@ public sealed class UsageLog(Database database, TimeProvider time)
             InputTokens,
             OutputTokens,
             CachedTokens,
-            UnpricedCalls > 0 ? null : CostUsd ?? 0,
+            CostUsd ?? (UnpricedCalls > 0 ? null : 0),
             UnpricedCalls);
     }
 }

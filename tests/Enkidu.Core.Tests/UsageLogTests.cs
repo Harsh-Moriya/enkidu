@@ -134,7 +134,7 @@ public sealed class UsageLogTests : IDisposable
     }
 
     [Fact]
-    public void A_group_with_an_unpriced_call_has_no_cost_rather_than_a_partial_sum_and_says_how_many()
+    public void A_sum_is_of_the_priced_calls_and_counts_the_others_and_is_none_when_no_call_is_priced()
     {
         var chat = _store.Conversations.Create(spaceId: null);
         Log.Record(chat.Id, null, UsagePurposes.Reply, "p:priced", new ModelUsage(10, 1, 0.5));
@@ -145,7 +145,7 @@ public sealed class UsageLogTests : IDisposable
 
         Assert.Equal(("p:free", null, 2L), (groups[0].Key, groups[0].CostUsd, groups[0].UnpricedCalls));
         Assert.Equal(("p:priced", 0.5, 0L), (groups[1].Key, groups[1].CostUsd, groups[1].UnpricedCalls));
-        Assert.Equal((null, 2L), (total.CostUsd, total.UnpricedCalls));
+        Assert.Equal((0.5, 2L), (total.CostUsd, total.UnpricedCalls));
     }
 
     [Fact]

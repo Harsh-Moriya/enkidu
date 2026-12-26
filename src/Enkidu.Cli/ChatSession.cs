@@ -788,7 +788,7 @@ internal sealed class ChatSession(
     private async Task<double?> ChatCostAsync(ConversationSummary chat, CancellationToken cancellationToken)
     {
         var report = await service.GetUsageAsync(UsageDimensions.Chat, DateOnly.FromDateTime(chat.CreatedAt.LocalDateTime), cancellationToken);
-        return report.Groups.FirstOrDefault(group => group.Key == chat.Id.ToString())?.CostUsd;
+        return report.Groups.FirstOrDefault(group => group.Key == chat.Id.ToString()) is { UnpricedCalls: 0 } spent ? spent.CostUsd : null;
     }
 
     // What the text of the box, which starts with a slash, can be completed to: a command or skill while its name is

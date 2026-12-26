@@ -1454,7 +1454,7 @@ total      12  24,681     447  15,232   $0.0158
 
 Things to know:
 
-- A call whose cost the provider did not report, such as one to a model on the `claude` program, has no price. A sum that holds one is shown as `unknown` with the number of calls that have none, since a partial sum would be taken for the price. Its tokens are still counted.
+- A call whose cost the provider did not report, such as one to a model on the `claude` program, has no price. A sum that holds one is of the priced calls, with the others counted beside it, as in `$0.2400 (+11 calls not priced)`, and is `unknown` when no call in it has a price. Its tokens are still counted. The status line of a chat shows its cost only when every call of it has a price.
 - A call for which the provider reported no usage at all leaves no row. A reply that failed or was cancelled before the provider reported its usage is not counted.
 - What was spent stays counted when a chat is deleted. The chat then has no title in the list by chat.
 - The calls of the lead agent are listed under its name. An agent whose folder you removed is listed without a name.
@@ -1954,7 +1954,7 @@ A task that would not be read back is refused with a `400` and the reason, a nam
 
 ### Usage in the API
 
-`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in the local time of the computer the service runs on, in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` is `null` when `unpricedCalls` is more than 0, and the groups are in order of day, or of tokens spent.
+`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in the local time of the computer the service runs on, in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` adds up the calls that have a price and `unpricedCalls` counts those that have none; `costUsd` is `null` when none has one. The groups are in order of day, or of tokens spent.
 
 ```json
 {"by":"purpose","from":"2026-11-07","to":"2026-12-06","groups":[{"key":"reply","label":null,"calls":8,"inputTokens":21612,"outputTokens":401,"cachedTokens":15232,"costUsd":0.0015542579,"unpricedCalls":0},{"key":"search","label":null,"calls":2,"inputTokens":2817,"outputTokens":32,"cachedTokens":0,"costUsd":0.014198522,"unpricedCalls":0},{"key":"title","label":null,"calls":2,"inputTokens":252,"outputTokens":14,"cachedTokens":0,"costUsd":5.7675E-05,"unpricedCalls":0}],"total":{"key":"total","label":null,"calls":12,"inputTokens":24681,"outputTokens":447,"cachedTokens":15232,"costUsd":0.0158104549,"unpricedCalls":0}}

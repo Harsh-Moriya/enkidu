@@ -4,7 +4,7 @@ using Enkidu.Contracts;
 
 namespace Enkidu.Cli;
 
-/// <summary>The commands <c>enkidu suggestions</c>, with <c>approve</c>, <c>edit</c> and <c>reject</c>.</summary>
+/// <summary>The commands <c>enkidu suggestions</c>, with <c>show</c>, <c>approve</c>, <c>edit</c> and <c>reject</c>.</summary>
 internal static class SuggestionCommands
 {
     private const int FewestIdCharacters = 4;
@@ -31,6 +31,7 @@ internal static class SuggestionCommands
             return 0;
         });
 
+        suggestions.Subcommands.Add(Show(installation, openOutput));
         suggestions.Subcommands.Add(Approve(installation, openOutput));
         suggestions.Subcommands.Add(Edit(installation, openOutput));
         suggestions.Subcommands.Add(Reject(installation, openOutput));
@@ -60,6 +61,25 @@ internal static class SuggestionCommands
             return 0;
         });
         return review;
+    }
+
+    private static Command Show(Installation installation, Func<TextWriter> openOutput)
+    {
+        var id = IdArgument("The suggestion to show, waiting or rejected");
+        var show = new Command("show", "Show one suggestion and what it would change, without answering it.") { id };
+        show.SetAction(async (result, _) =>
+        {
+            using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
+            var found = await FindAsync(service, result.GetValue(id)!, rejectedToo: true);
+            var output = openOutput();
+            foreach (var line in Details(found, TimeZoneInfo.Local))
+            {
+                await output.WriteLineAsync(line);
+            }
+
+            return 0;
+        });
+        return show;
     }
 
     private static Command Approve(Installation installation, Func<TextWriter> openOutput)
@@ -174,33 +194,50 @@ internal static class SuggestionCommands
         }
 
         lines.Add("");
-        lines.AddRange((item.Problem is null ? item.Diff ?? "" : $"Cannot be applied now: {item.Problem}").Split('\n'));
+        if (item.Status == SuggestionStatuses.Rejected)
+        {
+            // Once it is answered there is no diff: the files have moved on since.
+            lines.AddRange((item.Text ?? item.Description ?? "").Split('\n'));
+            lines.Add("");
+            lines.Add(item.Note is null ? "You rejected this." : $"You rejected this, and said: {item.Note}");
+        }
+        else
+        {
+            lines.AddRange((item.Problem is null ? item.Diff ?? "" : $"Cannot be applied now: {item.Problem}").Split('\n'));
+        }
+
         return lines.Select(TerminalText.Clean);
     }
 
     private static Argument<string> IdArgument(string what) =>
         new("id") { Description = $"{what}: its id, or the last characters of it as listed." };
 
-    // Only a waiting suggestion can be answered, so the id is found among those.
-    private static async Task<SuggestionInfo> FindAsync(ServiceClient service, string text)
+    // Only a waiting suggestion can be answered, so the id is found among those, and among the rejected ones to be read.
+    private static async Task<SuggestionInfo> FindAsync(ServiceClient service, string text, bool rejectedToo = false)
     {
         text = text.Trim();
-        var waiting = (await service.ListSuggestionsAsync(CancellationToken.None)).Items;
+        var found = (await service.ListSuggestionsAsync(CancellationToken.None)).Items;
+        if (rejectedToo)
+        {
+            found = [.. found, .. (await service.ListSuggestionsAsync(CancellationToken.None, SuggestionStatuses.Rejected)).Items];
+        }
+
+        var which = rejectedToo ? "waiting or rejected" : "waiting";
         if (Guid.TryParse(text, out var id))
         {
-            return waiting.FirstOrDefault(item => item.Id == id)
-                ?? throw new ServiceException($"No suggestion {id} is waiting. \"enkidu suggestions\" lists them.");
+            return found.FirstOrDefault(item => item.Id == id)
+                ?? throw new ServiceException($"No {which} suggestion has the id {id}. \"enkidu suggestions\" lists them.");
         }
 
         var ending = text.Replace("-", "", StringComparison.Ordinal).ToLowerInvariant();
         var matching = ending.Length >= FewestIdCharacters && ending.All(char.IsAsciiHexDigit)
-            ? waiting.Where(item => item.Id.ToString("N").EndsWith(ending, StringComparison.Ordinal)).ToArray()
+            ? found.Where(item => item.Id.ToString("N").EndsWith(ending, StringComparison.Ordinal)).ToArray()
             : [];
         return matching switch
         {
             [var only] => only,
             { Length: > 1 } => throw new ServiceException($"{matching.Length} suggestions have ids ending in {text}. Give more of the id."),
-            _ => throw new ServiceException($"No waiting suggestion has an id ending {text}. \"enkidu suggestions\" lists them."),
+            _ => throw new ServiceException($"No {which} suggestion has an id ending {text}. \"enkidu suggestions\" lists them."),
         };
     }
 

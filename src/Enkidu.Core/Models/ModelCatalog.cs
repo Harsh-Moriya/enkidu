@@ -25,7 +25,8 @@ public sealed class ModelCatalogException(string message, Exception? inner = nul
 
 /// <summary>
 /// The models of every provider, fetched when first asked for and kept for an hour. A provider that cannot be reached
-/// is served from what was fetched before, and when there is nothing, it is left out and the failure is reported.
+/// is served from what was fetched before, and when there is nothing, it is left out, not asked again for a minute, and
+/// reported the first time.
 /// </summary>
 /// <param name="sources">Fetches each provider's models, by provider name.</param>
 /// <param name="available">Says whether a provider can be used now.</param>
@@ -40,8 +41,13 @@ public sealed class ModelCatalog(
 {
     private static readonly TimeSpan KeptFor = TimeSpan.FromHours(1);
 
+    private static readonly TimeSpan FailedFor = TimeSpan.FromMinutes(1);
+
     private readonly SemaphoreSlim _fetching = new(1, 1);
     private readonly Dictionary<string, (DateTimeOffset At, IReadOnlyList<CatalogEntry> Entries)> _kept = [];
+
+    // Providers with no list from before whose last fetch failed, and when.
+    private readonly Dictionary<string, DateTimeOffset> _failedAt = [];
 
     /// <summary>The models that can call tools, by id.</summary>
     /// <exception cref="ModelCatalogException">No provider's list could be had.</exception>
@@ -113,15 +119,27 @@ public sealed class ModelCatalog(
                 return kept.Entries;
             }
 
+            var unfetched = $"The list of {provider} models could not be fetched.";
+            var down = _failedAt.TryGetValue(provider, out var at);
+            if (down && now - at < FailedFor)
+            {
+                throw new ModelCatalogException(unfetched);
+            }
+
             try
             {
                 var fetched = await sources[provider](cancellationToken);
                 _kept[provider] = (now, fetched);
+                _failedAt.Remove(provider);
                 return fetched;
             }
             catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                failed(provider, failure);
+                if (!down)
+                {
+                    failed(provider, failure);
+                }
+
                 if (held)
                 {
                     // Not asked again for a while, so that a provider that is down does not slow every request.
@@ -129,7 +147,8 @@ public sealed class ModelCatalog(
                     return kept.Entries;
                 }
 
-                throw new ModelCatalogException($"The list of {provider} models could not be fetched.", failure);
+                _failedAt[provider] = now;
+                throw new ModelCatalogException(unfetched, failure);
             }
         }
         finally

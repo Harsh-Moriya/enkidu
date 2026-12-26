@@ -1355,12 +1355,12 @@ Besides OpenRouter, these providers are asked directly, over the chat API of Ope
 | Groq | `groq:` | `GROQ_API_KEY` | `https://api.groq.com/openai/v1/` |
 | xAI | `xai:` | `XAI_API_KEY` | `https://api.x.ai/v1/` |
 | DeepSeek | `deepseek:` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com/` |
-| Ollama | `ollama:` | none | `http://localhost:11434/v1/` |
+| Ollama | `ollama:` | none | `http://127.0.0.1:11434/v1/` |
 
 What to know before you use one:
 
 - **They are not yet tried against the real services.** The code is tested against stand-ins that answer as the providers' documents say they do, and `enkidu providers` says so for each. Expect to meet differences, and report them. OpenRouter is the one that has been used.
-- **Models are listed by id only**, when the provider's key is set (Ollama is listed when it is running). A provider's list says nothing of the size of a model's context, its price or whether it takes images or tools, so `enkidu models` shows none of them. Pictures are sent to every model of these providers, and the model refuses them if it cannot read them. A chat uses a model of these providers when you start it with `enkidu chat --model <provider>:<model>`, or as `model.default` in `config.yaml`. Models that do not chat, such as embeddings, speech and image makers, are left out of the list by words in their ids.
+- **Models are listed by id only**, when the provider's key is set (Ollama is listed when it is running: at its default address it is given a second to answer, and one that did not is asked again after a minute). A provider's list says nothing of the size of a model's context, its price or whether it takes images or tools, so `enkidu models` shows none of them. Pictures are sent to every model of these providers, and the model refuses them if it cannot read them. A chat uses a model of these providers when you start it with `enkidu chat --model <provider>:<model>`, or as `model.default` in `config.yaml`. Models that do not chat, such as embeddings, speech and image makers, are left out of the list by words in their ids.
 - **The size of the context is not known**, so a long chat is summarized at a standard length, which may be too long or too short for the model.
 - **No price is known.** These providers do not say what a call cost, so `enkidu usage` shows their cost as `unknown` beside the tokens, and their calls count for nothing toward [spending limits](#spending-limits-on-runs). A run that has a limit, or that runs while the daily limit is set, is therefore stopped when its model is one of these, with the reason. A task without a limit runs on them when `caps.daily_usd` is not set.
 - **Reasoning levels are not offered**, and one is sent only if you set `model.reasoning` to a level, as `reasoning_effort` to OpenAI and Gemini and not at all to the others. A model that does not reason refuses it, so leave `model.reasoning` out if your default model is one of those.

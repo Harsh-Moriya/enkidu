@@ -30,6 +30,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
     {
         _states = new TaskStore(_store.Database, _time);
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
+        _store.CanHandOver = _ => true;
+        _store.InRun = conversationId => _runs!.InRun(conversationId);
         _store.Rule = name => name == "act" ? ToolRule.Ask : ToolRule.Allow;
         var act = new Tool(
             new ToolDefinition("act", "Acts.", JsonElement.Parse("""{"type":"object"}""")),
@@ -50,9 +52,14 @@ public sealed class TaskRunsTests : IAsyncLifetime
             });
         _files = new FileCatalog(_store.Paths, _store.Database, TimeProvider.System, _broken.Add);
         var handOffs = new HandOffs(
-            _store.Paths, _store.Conversations, (id, turn) => _turns!.RunUntilEndOfAsync(id, turn), (id, turn) => _turns!.CancelAsync(id, turn));
+            _store.Paths, _store.Conversations, (id, turn) => _turns!.RunUntilEndOfAsync(id, turn), (id, turn) => _turns!.CancelAsync(id, turn),
+            (id, work) => _runs!.HandedOn(id, work));
         _turns = new TurnRunner(
-            _store.Conversations, _store.Agent(_model, act, work, SpawnTool.Create(handOffs)), "test:default", _ => { }, scopes: _store.ScopeFor);
+            _store.Conversations,
+            _store.Agent(
+                _model, act, work, SpawnTool.Create(handOffs), DelegateTool.Create(_store.Paths, handOffs),
+                AskUserTool.Create(_store.Approvals), WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths)),
+            "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
             knowsPrice: Priced,
@@ -97,7 +104,9 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var message = Said(run.ConversationId!.Value);
         Assert.Contains("Task: Tidy up\n\nSort the downloads folder.", message.ReplaceLineEndings("\n"));
         Assert.Contains("nobody is watching", message);
-        Assert.Contains("Hand this to the agent in your team", message);
+        Assert.Contains("It is now Tuesday 2030-01-01 07:00 here, in the time zone UTC (UTC+00:00).", message);
+        Assert.Contains("Do what the task asks and no more", message);
+        Assert.Contains("Do the task yourself. Hand it on with the delegate tool only where it clearly belongs", message);
         Assert.Equal(("Tidy up", null), (Title(run.ConversationId.Value), AgentOf(run.ConversationId.Value)));
     }
 
@@ -309,6 +318,69 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Work_a_run_hands_on_carries_the_tasks_own_words_and_the_time()
+    {
+        Agent("researcher");
+        var task = Write("brief", "Morning brief", "DELEGATE the news, three items.");
+
+        _runs.Run(_runs.Find("brief"));
+        var run = await EndedAsync(task);
+
+        var started = TemporaryStore.Data<HandOffStartedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.HandOffStarted).Single());
+        var told = Said(started.ConversationId).ReplaceLineEndings("\n");
+        Assert.Contains("nobody is watching", told);
+        Assert.Contains("It is now Tuesday 2030-01-01 07:00 here", told);
+        Assert.Contains("Task: Morning brief\n\nDELEGATE the news, three items.", told);
+        Assert.EndsWith("What you are asked to do for it, and nothing beyond that and the task:\n\nLook it up.", told);
+        // The chat is still named by the work asked of it.
+        Assert.Equal("Look it up", Title(started.ConversationId));
+        // Once the run has ended, work handed on from its chat is only what the user asks for.
+        Assert.Equal("More.", _runs.HandedOn(run.ConversationId.Value, "More."));
+    }
+
+    [Fact]
+    public async Task A_run_writes_in_its_own_folder_without_asking_and_a_chat_that_is_no_run_is_asked()
+    {
+        _store.Judge = (tool, scope, ownFiles) => Policy.RuleFor(_store.Paths, tool, scope, ownFiles);
+        var task = Write("brief", "Brief", "WRITE it down.");
+
+        _runs.Run(_runs.Find("brief"));
+        var run = await EndedAsync(task);
+        var asked = _store.EventsOf(run.ConversationId!.Value, EventTypes.ApprovalRequested);
+        var folder = Path.Combine(_store.Paths.FilesDirectory, "brief");
+
+        Assert.Empty(asked);
+        Assert.Equal("brief", File.ReadAllText(Path.Combine(folder, "brief.txt")));
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+
+        var chat = _store.Conversations.Create(spaceId: null, folder, agentId: null, title: "By hand");
+        var turn = _store.Conversations.PostMessage(chat.Id, "WRITE it again.")!.TurnId;
+        _turns.Wake(chat.Id);
+        var events = await _store.UntilAsync(chat.Id, entry => entry.Type == EventTypes.ApprovalRequested);
+        var question = TemporaryStore.Data<ApprovalRequestedData>(events[^1]);
+        _store.Approvals.Answer(chat.Id, question.ApprovalId, ApprovalAnswers.No);
+        await _store.UntilEndOfAsync(chat.Id, turn);
+        Assert.Equal("write_file", question.Tool);
+    }
+
+    [Theory]
+    [InlineData("ASK", ApprovalAnswers.No, TaskStatuses.Held, "1 call was declined by you.")]
+    [InlineData("ASK", ApprovalAnswers.Yes, TaskStatuses.Done, null)]
+    // Declining to answer a question is an answer, and the run goes on as told.
+    [InlineData("QUESTION", ApprovalAnswers.No, TaskStatuses.Done, null)]
+    public async Task A_one_off_task_whose_call_was_refused_is_held_to_be_released_again(string prompt, string answer, string status, string? reason)
+    {
+        var task = Write("ask", "Ask", prompt, holdHours: "1");
+        _runs.Release(_runs.Find("ask"));
+
+        var question = await WaitingAsync();
+        _store.Approvals.Answer(question.ConversationId, question.ApprovalId, answer);
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Completed, status, reason), (run.Status, Status(task), run.Reason));
+    }
+
+    [Fact]
     public async Task A_task_that_names_an_agent_is_done_by_it_without_being_told_to_hand_it_on()
     {
         var agent = Agent("researcher");
@@ -319,7 +391,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
         Assert.Equal("Started a run of the task compare.", said);
         Assert.Equal(agent, AgentOf(run.ConversationId!.Value));
-        Assert.DoesNotContain("Hand this to", Said(run.ConversationId.Value));
+        Assert.DoesNotContain("Hand it on", Said(run.ConversationId.Value));
     }
 
     [Fact]
@@ -332,7 +404,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
         Assert.Equal(TaskRunStatuses.Completed, run.Status);
         Assert.Null(AgentOf(run.ConversationId!.Value));
-        Assert.Contains("Hand this to", Said(run.ConversationId.Value));
+        Assert.Contains("Hand it on", Said(run.ConversationId.Value));
     }
 
     [Fact]
@@ -736,7 +808,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var run = await EndedAsync(task);
 
         var result = TemporaryStore.Data<ToolCompletedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.ToolCompleted).Single());
-        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Held), (run.Status, Status(task)));
         Assert.Equal("1 call was declined because nobody answered in time.", run.Reason);
         Assert.Equal((true, "Nobody answered in time, so this call was declined."), (result.Failed, result.Content));
         Assert.Empty(_acted);
@@ -1386,6 +1458,26 @@ public sealed class TaskRunsTests : IAsyncLifetime
         public async IAsyncEnumerable<ModelOutput> ReplyAsync(ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             var said = request.Messages[0].Content;
+            var first = request.Messages.All(message => message.ToolCallId is null);
+            // The work handed on holds the task's words above it, so it is told apart before they are read.
+            if (said.Contains("Look it up.", StringComparison.Ordinal))
+            {
+                yield return new ReplyText("Done.");
+                yield return new ReplyEnd("stop", null);
+                yield break;
+            }
+
+            var call = said.Contains("DELEGATE", StringComparison.Ordinal) ? new ToolCall("call-hand", "delegate", """{"agent":"researcher","task":"Look it up."}""")
+                : said.Contains("WRITE", StringComparison.Ordinal) ? new ToolCall("call-write", "write_file", """{"path":"brief.txt","content":"brief"}""")
+                : said.Contains("QUESTION", StringComparison.Ordinal) ? new ToolCall("call-question", "ask_user", """{"question":"Which one?"}""")
+                : null;
+            if (call is not null && first)
+            {
+                yield return new ReplyToolCall(call);
+                yield return new ReplyEnd("tool_calls", null);
+                yield break;
+            }
+
             if (said.Contains("ASK", StringComparison.Ordinal) && request.Messages.All(message => message.ToolCallId is null))
             {
                 yield return new ReplyToolCall(new ToolCall("call-1", "act", "{}"));

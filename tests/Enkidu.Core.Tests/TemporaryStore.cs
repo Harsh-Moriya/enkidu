@@ -68,8 +68,16 @@ internal sealed class TemporaryStore : IDisposable
     /// <summary>Says why a chat may not be answered any more; null lets every chat be.</summary>
     public Func<Guid, string, string?>? SpendStop { get; set; }
 
+    /// <summary>Judges a call in place of <see cref="Rule"/>, for a test of the policy files; null leaves it to <see cref="Rule"/>.</summary>
+    public Func<string, TurnScope, bool, Ruling>? Judge { get; set; }
+
+    /// <summary>Says whether a chat is that of a task run; null says none is.</summary>
+    public Func<Guid, bool>? InRun { get; set; }
+
     public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(
-        Conversations, (tool, _) => new Ruling(Rule(tool), "policies/default.yaml"), TimeProvider.System, root => ApprovalLimit(root), root => Waiting(root));
+        Conversations,
+        (tool, scope, ownFiles) => Judge?.Invoke(tool, scope, ownFiles) ?? new Ruling(Rule(tool), "policies/default.yaml"),
+        TimeProvider.System, root => ApprovalLimit(root), root => Waiting(root));
 
     /// <summary>A loop over this store whose system prompt names the working folder.</summary>
     public AgentLoop Agent(IChatModel model, params Tool[] tools) => Agent(model, null, tools);
@@ -87,7 +95,8 @@ internal sealed class TemporaryStore : IDisposable
         new UsageLog(Database, TimeProvider.System),
         CanHandOver,
         CustomTools,
-        spendStop: (conversationId, modelId) => SpendStop?.Invoke(conversationId, modelId));
+        spendStop: (conversationId, modelId) => SpendStop?.Invoke(conversationId, modelId),
+        inRun: conversationId => InRun?.Invoke(conversationId) == true);
 
     public IReadOnlyList<ConversationEvent> EventsOf(Guid conversationId, string type) =>
         [.. Events.Read(conversationId, 0).Where(entry => entry.Type == type)];

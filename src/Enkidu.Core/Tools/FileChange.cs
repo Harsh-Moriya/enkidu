@@ -42,6 +42,12 @@ internal static class FileChange
         return (target, $"{leads}{(context.WorkingDirectory is null ? "" : ", outside the working folder")}", true, false);
     }
 
+    /// <summary>
+    /// Whether what <see cref="Reach"/> allowed without asking is inside a working folder that is one of Enkidu's files folders.
+    /// </summary>
+    public static bool InOwnFiles(bool mustAsk, ToolContext context, EnkiduPaths paths) =>
+        !mustAsk && context.WorkingDirectory is { } folder && paths.IsInFiles(folder);
+
     /// <summary>The text of a file, and how to write it back so that it is no different but for the change.</summary>
     /// <param name="strict">Whether a file that is not valid text is refused, rather than shown with replacements.</param>
     /// <exception cref="ToolException">The file is a folder, is missing, or is not text.</exception>

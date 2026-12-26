@@ -113,7 +113,7 @@ public sealed class EnkiduService : IAsyncDisposable
             // Task runs are built after the turns they start, which in turn ask the broker.
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
-                conversations, (tool, scope) => Policy.RuleFor(paths, tool, scope), TimeProvider.System, root => taskRuns?.WaitLimit(root),
+                conversations, (tool, scope, ownFiles) => Policy.RuleFor(paths, tool, scope, ownFiles), TimeProvider.System, root => taskRuns?.WaitLimit(root),
                 root => taskRuns?.Waiting(root));
             var changes = new ChangeLog(paths, database, TimeProvider.System);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
@@ -147,7 +147,9 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(ReadChatsTool.Create(chatReader));
             // Handed work is answered by the runner, which is made below from the tools, this one among them.
             TurnRunner turns = null!;
-            var handOffs = new HandOffs(paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn));
+            var handOffs = new HandOffs(
+                paths, conversations, (id, turn) => turns.RunUntilEndOfAsync(id, turn), (id, turn) => turns.CancelAsync(id, turn),
+                (id, work) => taskRuns?.HandedOn(id, work) ?? work);
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
             tools.Add(AskUserTool.Create(approvals));

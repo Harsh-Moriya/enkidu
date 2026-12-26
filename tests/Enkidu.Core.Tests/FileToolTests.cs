@@ -50,6 +50,26 @@ public sealed class FileToolTests : IDisposable
         Assert.Contains("in Enkidu's own folders", intent.Summary);
     }
 
+    [Theory]
+    [InlineData("files/brief", "a.txt", true)]
+    [InlineData("spaces/work/files/brief", "a.txt", true)]
+    [InlineData("files/brief", "../../policies/a.yaml", false)]
+    [InlineData("files/brief", "../other.txt", false)]
+    [InlineData("skills", "a.txt", false)]
+    public async Task A_change_is_marked_when_it_is_inside_a_working_folder_that_is_a_files_folder(string working, string path, bool own)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_home.Paths.Home), working)).FullName;
+        var target = Path.GetFullPath(Path.Combine(folder, path));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "old");
+
+        await WriteInAsync(folder, new { path, content = "new" });
+        await EditInAsync(folder, path, "new", "newer");
+        await WriteAsync(new { path = "plain.txt", content = "x" });
+
+        Assert.Equal([own, own, false], _asked.Select(intent => intent.InOwnFiles));
+    }
+
     [Fact]
     public async Task A_new_file_is_shown_as_added_lines_and_written_with_the_folders_it_needs()
     {

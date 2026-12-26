@@ -587,21 +587,26 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
-    /// <summary>How many calls were declined, and how many questions were left without an answer, because nobody answered in time in a chat or in work handed on from it.</summary>
-    public (int Calls, int Questions) ExpiredApprovalsUnder(Guid conversationId)
+    /// <summary>
+    /// What a chat, and the work handed on from it, went without: the calls the user refused, and the calls and questions
+    /// that nobody answered. A question the user declined to answer is not counted, as that was an answer.
+    /// </summary>
+    public (int Refused, int Calls, int Questions) UnapprovedUnder(Guid conversationId)
     {
         using var connection = database.Open();
-        return connection.QuerySingle<(int Calls, int Questions)>(
+        return connection.QuerySingle<(int Refused, int Calls, int Questions)>(
             """
             WITH RECURSIVE tree(id) AS (
               SELECT @conversationId
               UNION ALL
               SELECT c.id FROM conversations c JOIN tree ON c.parent_id = tree.id
             )
-            SELECT COUNT(*) FILTER (WHERE tool <> @question), COUNT(*) FILTER (WHERE tool = @question)
-            FROM approvals WHERE status = @expired AND conversation_id IN (SELECT id FROM tree)
+            SELECT COUNT(*) FILTER (WHERE status = @denied AND tool <> @question),
+                   COUNT(*) FILTER (WHERE status = @expired AND tool <> @question),
+                   COUNT(*) FILTER (WHERE status = @expired AND tool = @question)
+            FROM approvals WHERE conversation_id IN (SELECT id FROM tree)
             """,
-            new { conversationId, expired = ApprovalStatuses.Expired, question = ApprovalTools.AskUser });
+            new { conversationId, denied = ApprovalStatuses.Denied, expired = ApprovalStatuses.Expired, question = ApprovalTools.AskUser });
     }
 
     /// <summary>The questions still waiting for an answer, oldest first.</summary>

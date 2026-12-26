@@ -43,7 +43,7 @@ public static class WriteFileTool
         var summary = File.Exists(target)
             ? $"Replace {file}{note}, with {lines}\n{Diff.Of(FileChange.Read(target, file, strict: false).Text, content)}"
             : $"Create {file}{note}, with {lines}\n{Diff.Of(content)}";
-        return new ToolIntent(summary, mustAsk, guarded);
+        return new ToolIntent(summary, mustAsk, guarded, FileChange.InOwnFiles(mustAsk, context, paths));
     }
 
     private static async Task<ToolOutput> RunAsync(

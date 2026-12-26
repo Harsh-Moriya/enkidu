@@ -16,7 +16,12 @@ public sealed record HandOffCall(Guid ConversationId, QueuedTurn Turn, TurnScope
 /// <param name="conversations">Where the linked conversation is made.</param>
 /// <param name="run">Answers what is queued in a conversation, and returns when the given turn has ended.</param>
 /// <param name="cancel">Ends a turn early.</param>
-public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations, Func<Guid, Guid, Task> run, Func<Guid, Guid, Task> cancel)
+/// <param name="told">
+/// What the chat handed to is told, given the chat that hands over and the work as it was asked; null tells it the work as asked.
+/// </param>
+public sealed class HandOffs(
+    EnkiduPaths paths, ConversationStore conversations, Func<Guid, Guid, Task> run, Func<Guid, Guid, Task> cancel,
+    Func<Guid, string, string>? told = null)
 {
     /// <summary>
     /// How many hand-offs and sub-agents one message of the user can lead to, so that agents cannot pass work around
@@ -49,7 +54,7 @@ public sealed class HandOffs(EnkiduPaths paths, ConversationStore conversations,
             receiver.IsOrchestrator ? null : receiver.Id,
             // Named by its task, so that no model need be asked for a title.
             ConversationTitles.Clean(task),
-            task);
+            told?.Invoke(call.ConversationId, task) ?? task);
         conversations.AnnounceHandOff(
             call.ConversationId,
             new HandOffStartedData(call.Turn.TurnId, call.CallId, conversationId, receiver.Name, receiverSpace?.Name));

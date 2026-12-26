@@ -35,7 +35,9 @@ public static class EditFileTool
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, EnkiduPaths paths, Sandbox sandbox)
     {
         var edit = Plan(arguments, context, paths, sandbox);
-        return new ToolIntent($"Edit {edit.File}{edit.Note}\n{Diff.Of(edit.Before, edit.After)}", edit.MustAsk, edit.Guarded);
+        return new ToolIntent(
+            $"Edit {edit.File}{edit.Note}\n{Diff.Of(edit.Before, edit.After)}", edit.MustAsk, edit.Guarded,
+            FileChange.InOwnFiles(edit.MustAsk, context, paths));
     }
 
     private static async Task<ToolOutput> RunAsync(

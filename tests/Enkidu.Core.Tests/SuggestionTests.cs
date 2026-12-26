@@ -61,7 +61,9 @@ public sealed class SuggestionTests : IDisposable
         var second = suggestions.Add(new("memory", "add", "user", Text: "Likes tabs."), "Tabs", "Said so.", null, default).Id;
 
         Assert.Equal([first, second], suggestions.List("waiting", null).Select(info => info.Id));
-        Assert.Equal(["Tabs", "Tea"], suggestions.Remembered(null));
+        var alike = Assert.Throws<AlikeSuggestionsException>(() =>
+            suggestions.Add(new("memory", "add", "user", Text: "Likes chalk."), "Chalk", "Said so.", null, default, beside: false));
+        Assert.Equal(["Tabs", "Tea"], alike.Alike.Select(other => other.Subject));
         suggestions.Reject(first, null);
         suggestions.Reject(second, null);
         Assert.Equal([second, first], suggestions.List("rejected", null).Select(info => info.Id));
@@ -333,34 +335,42 @@ public sealed class SuggestionTests : IDisposable
     }
 
     [Fact]
-    public void What_waits_or_was_rejected_is_remembered_for_the_prompt_by_space_and_what_was_applied_is_not()
+    public void What_waits_or_was_rejected_about_the_same_place_is_listed_and_what_was_applied_or_is_elsewhere_is_not()
     {
         var work = MakeSpace();
         var other = MakeSpace("home");
         Guid Add(string subject, string text, string target, Guid? space = null) =>
             _suggestions.Add(new("memory", "add", target, Text: text), subject, "r", space, default).Id;
-        Add("Global waiting", "One.", "user");
+        IReadOnlyList<AlikeSuggestion> AlikeTo(string target, Guid? space = null) => Assert.Throws<AlikeSuggestionsException>(() =>
+            _suggestions.Add(new("memory", "add", target, Text: "Six."), "Six", "r", space, default, beside: false)).Alike;
+        var waiting = Add("Global waiting", "One.", "user");
         var rejected = Add("Global rejected", "Two.", "user");
         var applied = Add("Global applied", "Three.", "user");
         Add("Work fact", "Four.", "space", work);
         Add("Home fact", "Five.", "space", other);
-        _suggestions.Reject(rejected, "No\nthanks");
+        _suggestions.Reject(rejected, "No thanks");
         Approve(applied);
 
-        Assert.Equal(["Global rejected (rejected: No\nthanks)", "Global waiting"], _suggestions.Remembered(null));
-        Assert.Equal(["Work fact", "Global rejected (rejected: No\nthanks)", "Global waiting"], _suggestions.Remembered(work));
+        Assert.Equal(
+            [new AlikeSuggestion(rejected, "rejected", "Global rejected", "Two.", "No thanks"), new AlikeSuggestion(waiting, "waiting", "Global waiting", "One.", null)],
+            AlikeTo("user"));
+        Assert.Equal(["Work fact"], AlikeTo("space", work).Select(one => one.Subject));
     }
 
     [Fact]
-    public void No_more_than_twenty_are_remembered_and_the_newest_come_first()
+    public void Every_waiting_one_is_listed_and_only_the_twenty_newest_that_were_rejected()
     {
-        var ids = Enumerable.Range(0, 25).Select(number =>
-            _suggestions.Add(new("memory", "add", "user", Text: $"Fact {number}."), $"Subject {number}", "r", null, default).Id).ToList();
-        _suggestions.Reject(ids[24], null);
+        Guid Add(int number) => _suggestions.Add(new("memory", "add", "user", Text: $"Fact {number}."), $"Subject {number}", "r", null, default).Id;
+        Add(0);
+        foreach (var number in Enumerable.Range(1, 25))
+        {
+            _suggestions.Reject(Add(number), null);
+        }
 
-        var lines = _suggestions.Remembered(null);
+        var alike = Assert.Throws<AlikeSuggestionsException>(() =>
+            _suggestions.Add(new("memory", "add", "user", Text: "More."), "More", "r", null, default, beside: false)).Alike;
 
-        Assert.Equal(20, lines.Count);
-        Assert.Equal(["Subject 24 (rejected)", "Subject 23"], lines.Take(2));
+        Assert.Equal(["Subject 0"], alike.Where(one => one.Status == "waiting").Select(one => one.Subject));
+        Assert.Equal(Enumerable.Range(6, 20).Reverse().Select(number => $"Subject {number}"), alike.Where(one => one.Status == "rejected").Select(one => one.Subject));
     }
 }

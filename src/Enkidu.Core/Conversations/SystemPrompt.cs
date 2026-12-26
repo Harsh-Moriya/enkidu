@@ -64,11 +64,10 @@ public static class SystemPrompt
     /// <param name="sandbox">What the model is told about how its commands are confined; null for nothing.</param>
     /// <param name="interactive">Whether a person is answering through the reply, who is then told when to suggest what it learns.</param>
     /// <param name="review">Whether the reply is the run of the weekly learning review, which is told what the user wants it to leave alone but not when to suggest.</param>
-    /// <param name="remembered">What waits in the user's list of suggestions or was rejected, one line each, so that it is not suggested again.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
         HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null,
-        bool interactive = false, IReadOnlyList<string>? remembered = null, bool review = false)
+        bool interactive = false, bool review = false)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -90,32 +89,23 @@ public static class SystemPrompt
             agent is { Body.Length: > 0 } ? $"# Your role as {agent.Name}\n\n{agent.Body}" : null,
             agent is null ? null : Section($"What you have learned as {agent.Name}, from MEMORY.md", paths.AgentMemoryFile(agent.Name, agent.Space)),
             subAgent ? Job : null,
-            interactive || review ? LearningSection(paths, remembered, review) : null,
+            interactive || review ? LearningSection(paths, review) : null,
             // Last, so that the part that changes from day to day follows the parts that do not.
             $"# Where you are\n\nThe computer runs {system}. {folder}{(sandbox is null ? "" : $" {sandbox}")} Today is {today}.",
         ];
         return string.Join("\n\n", parts.OfType<string>());
     }
 
-    // After the files that change less, as the list of suggestions changes with the user's answers.
-    private static string LearningSection(EnkiduPaths paths, IReadOnlyList<string>? remembered, bool review)
+    // What waits or was turned down is left out: it was never approved, and a model takes it for fact. suggest shows it.
+    private static string LearningSection(EnkiduPaths paths, bool review)
     {
-        // The task of a review says what to look for, so it is told only what is not to be suggested.
+        // The task of a review says what to look for, so it is told only what the user wants left alone.
         var text = new StringBuilder(review ? "# Learning\n\nNothing you suggest changes anything until the user approves it." : Learning);
         // A file holding only headings says nothing.
         var guidance = File.Exists(paths.LearningFile) ? SharedFile.ReadAllText(paths.LearningFile).Trim() : "";
         if (guidance.Split('\n').Any(line => line.Trim() is { Length: > 0 } trimmed && !trimmed.StartsWith('#')))
         {
             text.Append($"\n\nThe user's own guidance on what to suggest and what to leave alone, from LEARNING.md, which comes before {(review ? "the rules of the task" : "the rules above")}:\n\n{guidance}");
-        }
-
-        if (remembered is { Count: > 0 })
-        {
-            text.Append("\n\nAlready in the user's list, or turned down. Do not suggest these again, and take a rejection as what the user wants:");
-            foreach (var line in remembered)
-            {
-                text.Append($"\n- {string.Join(' ', line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))}");
-            }
         }
 
         return text.ToString();

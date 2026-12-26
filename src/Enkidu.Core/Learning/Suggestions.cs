@@ -28,6 +28,21 @@ namespace Enkidu.Core.Learning;
 public sealed record SuggestedChange(
     string Kind, string Action, string? Target = null, Guid? AgentId = null, string? Text = null, string? Match = null, string? Description = null);
 
+/// <summary>One that waits or was turned down about the same place as a change being suggested.</summary>
+/// <param name="Status">Waiting or rejected.</param>
+/// <param name="Text">What it would write, or failing that the description or the line it names.</param>
+/// <param name="Note">What the user said when turning it down.</param>
+public sealed record AlikeSuggestion(Guid Id, string Status, string Subject, string? Text, string? Note);
+
+/// <summary>
+/// Nothing was added, as others wait or were turned down about the same place. Whoever suggests reads them and says whether
+/// theirs is another thing.
+/// </summary>
+public sealed class AlikeSuggestionsException(IReadOnlyList<AlikeSuggestion> alike) : Exception("Others are about the same place.")
+{
+    public IReadOnlyList<AlikeSuggestion> Alike { get; } = alike;
+}
+
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(SuggestedChange))]
@@ -49,7 +64,9 @@ public sealed class Suggestions(
 
     internal const int LongestNote = 500;
 
-    internal const int MostRemembered = 20;
+    internal const int MostRejectedShown = 20;
+
+    internal const string NotReplaceable = "replaces must be the id of a waiting suggestion about the same place, as suggest listed it.";
 
     private const string Columns =
         "s.id, s.kind, s.space_id, s.subject, s.request, s.reason, s.conversation_id, v.title AS conversation_title, s.status, s.note, s.change_id, s.created_at, s.decided_at";
@@ -62,9 +79,13 @@ public sealed class Suggestions(
     /// <summary>Puts a change in the list.</summary>
     /// <param name="spaceId">The space it is made in; for a space, and for an agent or skill of a space, what it is about decides.</param>
     /// <param name="knowledgeAllowed">The top-level knowledge folders the suggesting agent may use; null for all.</param>
+    /// <param name="beside">Whether it is added even when others wait or were turned down about the same place.</param>
+    /// <param name="replaces">A waiting one about the same place that this rewrites, keeping its id; null to add.</param>
     /// <exception cref="TeamException">The change cannot be made now, is there already, or the list is full.</exception>
+    /// <exception cref="AlikeSuggestionsException">Others are about the same place, and it was not to be added beside them.</exception>
     public SuggestionInfo Add(
-        SuggestedChange change, string subject, string reason, Guid? spaceId, ChangeOrigin origin, IReadOnlyList<string>? knowledgeAllowed = null)
+        SuggestedChange change, string subject, string reason, Guid? spaceId, ChangeOrigin origin, IReadOnlyList<string>? knowledgeAllowed = null,
+        bool beside = true, Guid? replaces = null)
     {
         subject = subject.Trim();
         reason = reason.Trim();
@@ -93,11 +114,48 @@ public sealed class Suggestions(
         lock (Adding)
         {
             using var connection = database.Open();
-            var held = connection.Query<(string Status, string Request, Guid? SpaceId)>(
-                "SELECT status, request, space_id AS SpaceId FROM suggestions WHERE status IN ('waiting', 'rejected') AND kind = @Kind", new { change.Kind }).ToList();
-            if (held.Any(row => KeyOf(Read(row.Request), row.SpaceId) == key))
+            var held = connection.Query<(Guid Id, string Status, string Subject, string? Note, string Request, Guid? SpaceId)>(
+                """
+                SELECT id, status, subject, note, request, space_id AS SpaceId FROM suggestions
+                WHERE status IN ('waiting', 'rejected') AND kind = @Kind ORDER BY rowid DESC
+                """,
+                new { change.Kind }).Select(row => (Row: row, Change: Read(row.Request))).ToList();
+            if (held.Any(other => other.Row.Id != replaces && KeyOf(other.Change, other.Row.SpaceId) == key))
             {
                 throw new TeamException(ErrorCodes.AlreadyExists, "That is already suggested, or was rejected.");
+            }
+
+            var place = PlaceOf(change, inSpace);
+            var request = JsonSerializer.Serialize(change, SuggestedChangeJson.Default.SuggestedChange);
+            if (replaces is { } old)
+            {
+                if (!held.Any(other => other.Row.Id == old && other.Row.Status == SuggestionStatuses.Waiting && PlaceOf(other.Change, other.Row.SpaceId) == place))
+                {
+                    throw Invalid(NotReplaceable);
+                }
+
+                // Approving looks at the files and the request again, so a diff seen before this no longer approves it.
+                var rewritten = connection.Execute(
+                    """
+                    UPDATE suggestions SET subject = @Subject, request = @Request, reason = @Reason,
+                      conversation_id = (SELECT id FROM conversations WHERE id = @ConversationId),
+                      agent_id = (SELECT agent_id FROM conversations WHERE id = @ConversationId)
+                    WHERE id = @old AND status = 'waiting'
+                    """,
+                    new { old, Subject = subject, Request = request, Reason = reason, origin.ConversationId });
+                return rewritten == 1 ? Find(old)! : throw Decided(old);
+            }
+
+            if (!beside)
+            {
+                var alike = held.Where(other => PlaceOf(other.Change, other.Row.SpaceId) == place).ToList();
+                var rejected = 0;
+                alike.RemoveAll(other => other.Row.Status == SuggestionStatuses.Rejected && ++rejected > MostRejectedShown);
+                if (alike.Count > 0)
+                {
+                    throw new AlikeSuggestionsException([.. alike.Select(other => new AlikeSuggestion(
+                        other.Row.Id, other.Row.Status, other.Row.Subject, other.Change.Text ?? other.Change.Description ?? other.Change.Match, other.Row.Note))]);
+                }
             }
 
             if (connection.ExecuteScalar<int>("SELECT COUNT(*) FROM suggestions WHERE status = 'waiting'") >= MostWaiting)
@@ -121,7 +179,7 @@ public sealed class Suggestions(
                     change.Kind,
                     SpaceId = inSpace,
                     Subject = subject,
-                    Request = JsonSerializer.Serialize(change, SuggestedChangeJson.Default.SuggestedChange),
+                    Request = request,
                     Reason = reason,
                     origin.ConversationId,
                     Now = time.GetUtcNow(),
@@ -146,25 +204,6 @@ public sealed class Suggestions(
             """,
             new { status, spaceId });
         return [.. rows.Select(Info)];
-    }
-
-    /// <summary>
-    /// One line for each suggestion that waits or was rejected, newest first, for the prompt of an agent that must not suggest
-    /// them again: those that work everywhere, and a space's when the chat is in that space.
-    /// </summary>
-    public IReadOnlyList<string> Remembered(Guid? spaceId)
-    {
-        using var connection = database.Open();
-        return [.. connection.Query<(string Subject, string Status, string? Note)>(
-            """
-            SELECT subject, status, note FROM suggestions
-            WHERE status IN ('waiting', 'rejected') AND (space_id IS NULL OR space_id = @spaceId)
-            ORDER BY rowid DESC LIMIT @MostRemembered
-            """,
-            new { spaceId, MostRemembered })
-            .Select(row => row.Status == SuggestionStatuses.Waiting
-                ? row.Subject
-                : $"{row.Subject} (rejected{(row.Note is null ? "" : $": {row.Note}")})")];
     }
 
     public SuggestionInfo? Find(Guid id) => Load(id) is { } row ? Info(row) : null;
@@ -388,11 +427,14 @@ public sealed class Suggestions(
     private static SuggestedChange Read(string json) => JsonSerializer.Deserialize(json, SuggestedChangeJson.Default.SuggestedChange)!;
 
     // The same suggestion in other words of case and spacing is the same suggestion.
-    private static string KeyOf(SuggestedChange change, Guid? space)
-    {
-        static string Plain(string? text) => string.Join(' ', (text ?? "").ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return string.Join('\u001f', change.Kind, change.Action, Plain(change.Target), change.AgentId, space, Plain(change.Text), Plain(change.Match));
-    }
+    private static string KeyOf(SuggestedChange change, Guid? space) =>
+        string.Join('\u001f', PlaceOf(change, space), change.Action, Plain(change.Text), Plain(change.Match));
+
+    // What a change would write to: one kind of thing, by name, agent and space.
+    private static string PlaceOf(SuggestedChange change, Guid? space) =>
+        string.Join('\u001f', change.Kind, Plain(change.Target), change.AgentId, space);
+
+    private static string Plain(string? text) => string.Join(' ', (text ?? "").ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string Hash(string diff) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(diff)));
 

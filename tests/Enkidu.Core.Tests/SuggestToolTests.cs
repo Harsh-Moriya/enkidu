@@ -36,6 +36,151 @@ public sealed class SuggestToolTests : IDisposable
 
     private void MakeSpace(string name = "work") => _team.Make(editor => editor.Create(TeamKind.Space, name, new(Description: "Work.")));
 
+    private Guid Waiting(string text, string subject) =>
+        _suggestions.Add(new("memory", "add", "user", Text: text), subject, "Said so.", null, default).Id;
+
+    private static string Memory(string text, string extra = "") =>
+        $$"""{"kind":"memory","action":"add","target":"user","text":"{{text}}","subject":"{{text}}","reason":"Said so."{{extra}}}""";
+
+    [Fact]
+    public async Task What_waits_or_was_turned_down_about_the_same_place_is_shown_and_nothing_is_added_the_first_time()
+    {
+        var waiting = Waiting("Lives in Mumbai.", "City");
+        _suggestions.Reject(Waiting("Likes tabs.", "Tabs"), "Not true");
+        var announced = new List<string>();
+
+        var said = await RunAsync(Memory("Lives in Pune."), new ToolContext(null, Suggested: (_, subject) => announced.Add(subject)));
+
+        Assert.StartsWith("Nothing was added", said.Text);
+        Assert.Contains("not facts about the user", said.Text);
+        Assert.Contains($"- {waiting}, waiting, \"City\": Lives in Mumbai.", said.Text);
+        Assert.Contains("- turned down, \"Tabs\": Likes tabs. The user said: Not true", said.Text);
+        Assert.Equal(waiting, Assert.Single(_suggestions.List("waiting", null)).Id);
+        Assert.Empty(announced);
+    }
+
+    [Theory]
+    [InlineData(",\"new\":true")]
+    // Some models send a boolean as text.
+    [InlineData(",\"new\":\"true\"")]
+    public async Task Said_to_be_new_it_waits_beside_the_others(string extra)
+    {
+        Waiting("Lives in Mumbai.", "City");
+
+        var said = await RunAsync(Memory("Prefers tea.", extra));
+
+        Assert.StartsWith("Suggested: Prefers tea.", said.Text);
+        Assert.Equal(2, _suggestions.List("waiting", null).Count);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"new\":true")]
+    public async Task A_change_that_already_waits_is_refused_whatever_is_said(string extra)
+    {
+        Waiting("Lives in Mumbai.", "City");
+
+        var refused = await Assert.ThrowsAsync<ToolException>(() => RunAsync(Memory("lives in  MUMBAI.", extra)));
+
+        Assert.Equal("That is already suggested, or was rejected.", refused.Message);
+        Assert.Single(_suggestions.List("waiting", null));
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"memory","action":"add","target":"agent","text":"Short first.","subject":"s","reason":"r"}""")]
+    [InlineData("""{"kind":"knowledge","action":"add","target":"about/city","text":"Pune.","description":"Where.","subject":"s","reason":"r"}""")]
+    public async Task What_waits_about_another_place_does_not_hold_a_suggestion_back(string arguments)
+    {
+        Waiting("Lives in Mumbai.", "City");
+
+        await RunAsync(arguments);
+
+        Assert.Equal(2, _suggestions.List("waiting", null).Count);
+    }
+
+    [Fact]
+    public async Task A_waiting_one_that_is_named_is_rewritten_and_keeps_its_id_and_the_old_diff_no_longer_approves_it()
+    {
+        var id = Waiting("Lives in Mumbai.", "City");
+        var seen = _suggestions.Find(id)!.Shown!;
+        var chat = _store.Conversations.Create(spaceId: null).Id;
+        var announced = new List<Guid>();
+
+        var said = await RunAsync(
+            Memory("Lives in Pune.", $",\"replaces\":\"{id}\""),
+            new ToolContext(null, ConversationId: chat, Suggested: (added, _) => announced.Add(added)));
+
+        var one = Assert.Single(_suggestions.List("waiting", null));
+        Assert.StartsWith("Rewrote the waiting suggestion: Lives in Pune.", said.Text);
+        Assert.Equal((id, "Lives in Pune.", "Lives in Pune.", chat), (one.Id, one.Subject, one.Text, one.ConversationId));
+        Assert.Equal([id], announced);
+        Assert.Equal(ErrorCodes.SuggestionChanged, Assert.Throws<TeamException>(() => _suggestions.Approve(id, seen)).Code);
+    }
+
+    [Fact]
+    public async Task A_waiting_one_is_rewritten_when_the_list_is_full_and_when_only_its_words_about_itself_change()
+    {
+        var id = Waiting("Fact 0.", "Zero");
+        foreach (var number in Enumerable.Range(1, Suggestions.MostWaiting - 1))
+        {
+            Waiting($"Fact {number}.", $"Number {number}");
+        }
+
+        await RunAsync(Memory("Fact 0.", $",\"replaces\":\"{id}\""));
+
+        Assert.Equal("Fact 0.", _suggestions.Find(id)!.Subject);
+        Assert.Equal(Suggestions.MostWaiting, _suggestions.List("waiting", null).Count);
+    }
+
+    [Theory]
+    [InlineData("rejected", "Lives in Delhi.", "replaces must be")]
+    [InlineData("elsewhere", "Lives in Delhi.", "replaces must be")]
+    [InlineData("unknown", "Lives in Delhi.", "replaces must be")]
+    [InlineData("no id", "Lives in Delhi.", "replaces must be")]
+    // Another one says this already.
+    [InlineData("waiting", "Likes tea.", "already suggested")]
+    public async Task Only_a_waiting_one_about_the_same_place_is_rewritten_and_never_into_one_that_is_there(string named, string text, string why)
+    {
+        var waiting = Waiting("Lives in Mumbai.", "City");
+        Waiting("Likes tea.", "Tea");
+        var rejected = Waiting("Likes tabs.", "Tabs");
+        _suggestions.Reject(rejected, null);
+        var elsewhere = _suggestions.Add(new("knowledge", "add", "about/city", Text: "Pune.", Description: "Where."), "Doc", "r", null, default).Id;
+        var replaces = named switch
+        {
+            "rejected" => rejected.ToString(),
+            "elsewhere" => elsewhere.ToString(),
+            "unknown" => Guid.CreateVersion7().ToString(),
+            "no id" => "the city one",
+            _ => waiting.ToString(),
+        };
+        var before = _suggestions.List("waiting", null);
+
+        var refused = await Assert.ThrowsAsync<ToolException>(() => RunAsync(Memory(text, $",\"replaces\":\"{replaces}\"")));
+
+        Assert.Contains(why, refused.Message);
+        Assert.Equal(before.Select(one => (one.Id, one.Text)), _suggestions.List("waiting", null).Select(one => (one.Id, one.Text)));
+        Assert.Equal("Likes tabs.", Assert.Single(_suggestions.List("rejected", null)).Text);
+    }
+
+    [Fact]
+    public async Task One_agents_memory_is_another_place_than_the_next_ones()
+    {
+        _team.Make(editor => editor.Create(TeamKind.Agent, "writer", new(Description: "Writes.", Instructions: "Be brief.")));
+        static string Line(string text, string extra = "") =>
+            $$"""{"kind":"memory","action":"add","target":"agent","text":"{{text}}","subject":"{{text}}","reason":"r"{{extra}}}""";
+        await RunAsync(Line("Short first."), new ToolContext(null, Agent: "writer"));
+        var writers = Assert.Single(_suggestions.List("waiting", null)).Id;
+
+        // The same calls from the lead agent are about its own memory.
+        var refused = await Assert.ThrowsAsync<ToolException>(() => RunAsync(Line("Long first.", $",\"replaces\":\"{writers}\"")));
+        var said = await RunAsync(Line("Long first."));
+
+        Assert.Contains("replaces must be", refused.Message);
+        Assert.StartsWith("Suggested: Long first.", said.Text);
+        Assert.Equal(["Short first.", "Long first."], _suggestions.List("waiting", null).Select(one => one.Text));
+    }
+
     [Fact]
     public async Task A_call_in_a_chat_waits_in_the_list_with_its_chat_without_asking_and_without_changing_anything()
     {
@@ -147,7 +292,7 @@ public sealed class SuggestToolTests : IDisposable
         await RunAsync("""{"kind":"agent","action":"edit","text":"Be brief and kind.","subject":"Kinder","reason":"r"}""", new ToolContext(null, Agent: "writer"));
         await RunAsync("""{"kind":"memory","action":"add","target":"agent","text":"Short first.","subject":"Short","reason":"r"}""", new ToolContext(null, Agent: "writer"));
         // A model, tools or delegation are not in what a call can carry, and are not read if sent.
-        await RunAsync("""{"kind":"agent","action":"edit","target":"writer","description":"Writes well.","model":"x:y","tools":["shell"],"subject":"Better","reason":"r"}""");
+        await RunAsync("""{"kind":"agent","action":"edit","target":"writer","description":"Writes well.","model":"x:y","tools":["shell"],"subject":"Better","reason":"r","new":true}""");
         foreach (var item in _suggestions.List("waiting", null))
         {
             _suggestions.Approve(item.Id, item.Shown!);

@@ -89,7 +89,14 @@ public sealed class InstalledClaudeTests : IAsyncLifetime
         Assert.Equal("What did it say?", sent[4].Words);
         // The second step of the first turn ends in the result, and the program adds a line of its own after it.
         Assert.Equal(["user text", "assistant tool_use", "user tool_result", "user text"], Said(requests[1]).Select(said => said.Kind));
-        Assert.Empty(Directory.GetFiles(Path.Combine(_host.Paths.StateDirectory, "claude"), "*.jsonl"));
+        // The title is asked for beside the replies, so its session file may still be there for a moment.
+        var state = Path.Combine(_host.Paths.StateDirectory, "claude");
+        for (var attempt = 0; attempt < 600 && Directory.GetFiles(state, "*.jsonl").Length > 0; attempt++)
+        {
+            await Task.Delay(50, Cancellation);
+        }
+
+        Assert.Empty(Directory.GetFiles(state, "*.jsonl"));
     }
 
     private static async Task CompletedAsync(ApiTestHost.EventStream stream)

@@ -58,7 +58,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
             _store.Conversations,
             _store.Agent(
                 _model, act, work, SpawnTool.Create(handOffs), DelegateTool.Create(_store.Paths, handOffs),
-                WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths)),
+                AskUserTool.Create(_store.Approvals), WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths)),
             "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
@@ -361,6 +361,23 @@ public sealed class TaskRunsTests : IAsyncLifetime
         _store.Approvals.Answer(chat.Id, question.ApprovalId, ApprovalAnswers.No);
         await _store.UntilEndOfAsync(chat.Id, turn);
         Assert.Equal("write_file", question.Tool);
+    }
+
+    [Theory]
+    [InlineData("ASK", ApprovalAnswers.No, TaskStatuses.Held, "1 call was declined by you.")]
+    [InlineData("ASK", ApprovalAnswers.Yes, TaskStatuses.Done, null)]
+    // Declining to answer a question is an answer, and the run goes on as told.
+    [InlineData("QUESTION", ApprovalAnswers.No, TaskStatuses.Done, null)]
+    public async Task A_one_off_task_whose_call_was_refused_is_held_to_be_released_again(string prompt, string answer, string status, string? reason)
+    {
+        var task = Write("ask", "Ask", prompt, holdHours: "1");
+        _runs.Release(_runs.Find("ask"));
+
+        var question = await WaitingAsync();
+        _store.Approvals.Answer(question.ConversationId, question.ApprovalId, answer);
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Completed, status, reason), (run.Status, Status(task), run.Reason));
     }
 
     [Fact]
@@ -791,7 +808,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var run = await EndedAsync(task);
 
         var result = TemporaryStore.Data<ToolCompletedData>(_store.EventsOf(run.ConversationId!.Value, EventTypes.ToolCompleted).Single());
-        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Done), (run.Status, Status(task)));
+        Assert.Equal((TaskRunStatuses.Completed, TaskStatuses.Held), (run.Status, Status(task)));
         Assert.Equal("1 call was declined because nobody answered in time.", run.Reason);
         Assert.Equal((true, "Nobody answered in time, so this call was declined."), (result.Failed, result.Content));
         Assert.Empty(_acted);
@@ -1452,6 +1469,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
 
             var call = said.Contains("DELEGATE", StringComparison.Ordinal) ? new ToolCall("call-hand", "delegate", """{"agent":"researcher","task":"Look it up."}""")
                 : said.Contains("WRITE", StringComparison.Ordinal) ? new ToolCall("call-write", "write_file", """{"path":"brief.txt","content":"brief"}""")
+                : said.Contains("QUESTION", StringComparison.Ordinal) ? new ToolCall("call-question", "ask_user", """{"question":"Which one?"}""")
                 : null;
             if (call is not null && first)
             {

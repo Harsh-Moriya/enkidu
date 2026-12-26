@@ -499,9 +499,12 @@ public sealed class TaskRuns(
         switch (status)
         {
             case TurnStatuses.Completed:
-                // The agent finished, but may have gone without a call, or an answer, that nobody was there to give.
-                var (calls, questions) = conversations.ExpiredApprovalsUnder(conversationId);
-                End(runId, task.Id, TaskRunStatuses.Completed, Unanswered(calls, questions), task.IsRecurring ? null : TaskStatuses.Done);
+                // The agent finished, but may have gone without a call that was refused, or one, or an answer, that nobody was
+                // there to give. Such a one-off task is not done: the user releases it again when ready.
+                var (refused, calls, questions) = conversations.UnapprovedUnder(conversationId);
+                var without = WentWithout(refused, calls, questions);
+                var after = task.IsRecurring ? null : without is null ? TaskStatuses.Done : TaskStatuses.Held;
+                End(runId, task.Id, TaskRunStatuses.Completed, without, after);
                 break;
             case TurnStatuses.Failed when _limited.TryRemove(runId, out var limit):
                 End(runId, task.Id, TaskRunStatuses.Stopped, limit, AfterFailure(task));
@@ -631,9 +634,14 @@ public sealed class TaskRuns(
         return folder;
     }
 
-    private static string? Unanswered(int calls, int questions)
+    private static string? WentWithout(int refused, int calls, int questions)
     {
         List<string> said = [];
+        if (refused > 0)
+        {
+            said.Add($"{refused} {(refused == 1 ? "call was" : "calls were")} declined by you.");
+        }
+
         if (calls > 0)
         {
             said.Add($"{calls} {(calls == 1 ? "call was" : "calls were")} declined because nobody answered in time.");

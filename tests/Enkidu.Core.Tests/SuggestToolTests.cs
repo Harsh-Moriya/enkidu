@@ -164,6 +164,24 @@ public sealed class SuggestToolTests : IDisposable
     }
 
     [Fact]
+    public async Task One_agents_memory_is_another_place_than_the_next_ones()
+    {
+        _team.Make(editor => editor.Create(TeamKind.Agent, "writer", new(Description: "Writes.", Instructions: "Be brief.")));
+        static string Line(string text, string extra = "") =>
+            $$"""{"kind":"memory","action":"add","target":"agent","text":"{{text}}","subject":"{{text}}","reason":"r"{{extra}}}""";
+        await RunAsync(Line("Short first."), new ToolContext(null, Agent: "writer"));
+        var writers = Assert.Single(_suggestions.List("waiting", null)).Id;
+
+        // The same calls from the lead agent are about its own memory.
+        var refused = await Assert.ThrowsAsync<ToolException>(() => RunAsync(Line("Long first.", $",\"replaces\":\"{writers}\"")));
+        var said = await RunAsync(Line("Long first."));
+
+        Assert.Contains("replaces must be", refused.Message);
+        Assert.StartsWith("Suggested: Long first.", said.Text);
+        Assert.Equal(["Short first.", "Long first."], _suggestions.List("waiting", null).Select(one => one.Text));
+    }
+
+    [Fact]
     public async Task A_call_in_a_chat_waits_in_the_list_with_its_chat_without_asking_and_without_changing_anything()
     {
         var before = File.ReadAllText(_store.Paths.UserFile);

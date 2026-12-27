@@ -18,7 +18,7 @@ export function Offers({ wide }: { wide: boolean }) {
   return (
     <>
       {push.state && !push.state.on && !push.blocked && !dismissed('push') && (
-        <div className="card">
+        <div className="card offer">
           <p>Get approvals and reports with the app closed.</p>
           <div className="acts">
             <button type="button" className="btn go" onClick={() => void push.turnOn()}>
@@ -32,7 +32,7 @@ export function Offers({ wide }: { wide: boolean }) {
         </div>
       )}
       {install && !dismissed('install') && (
-        <div className="card">
+        <div className="card offer">
           <p>{wide ? 'Keep Enkidu as an app of its own.' : 'Keep Enkidu on your home screen.'}</p>
           <div className="acts">
             <button type="button" className="btn" onClick={install}>

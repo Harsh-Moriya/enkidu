@@ -1617,7 +1617,7 @@ A reply is shown without any HTML in it, and a picture in it is a link, so that 
 
 **Files** go both ways.
 
-- Attach them with the paperclip, or on a computer drop them on the chat, up to 20 MB each. A PNG, JPEG, GIF or WebP picture goes with the message for the model to see, up to 8 to a message, and one over 5 MB is made smaller. Other files, and pictures for a model that takes none, are saved in `received/` in the chat's working folder, as those sent over [Telegram](#telegram) are, and the message says where.
+- Attach them with the paperclip, or on a computer drop them on the chat, up to 20 MB each. Each is saved in `received/` in the chat's working folder, as files sent over [Telegram](#telegram) are, and the message says where, so the agent can use it, such as to put a picture in a document. A PNG, JPEG, GIF or WebP picture goes with the message too, for the model to see if it can, up to 8 to a message, and one over 5 MB is made smaller for that; the saved file stays whole.
 - A file the agent sends with [`send_file`](#approvals) shows in the chat, where you can save it, or share it to another app where the browser can do that for its kind. Ask for it, such as "send me the report". The app keeps its own copy under `state/sent`, so it stays as it was sent, and is removed with the chat. A copy is made only while a device is signed in.
 - The files made in a chat are listed below it, those of a task run included, to be saved as they are now.
 

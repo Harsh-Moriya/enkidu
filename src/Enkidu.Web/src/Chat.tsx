@@ -120,7 +120,7 @@ export function Chat({
 function Line({ item, conversationId }: { item: Item; conversationId: string }) {
   switch (item.kind) {
     case 'user': {
-      const { text, files } = received(item.text);
+      const { text, files } = received(item.text, item.images.length);
       return (
         <div className="me">
           {item.images.map(image => (

@@ -8,6 +8,8 @@ import { about } from './names';
 import { NewChat, NewChatSheet } from './NewChat';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
+import { Tasks } from './Tasks';
+import { Today } from './Today';
 import { useData } from './useData';
 
 export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut: () => void }) {
@@ -15,11 +17,12 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   const visible = useVisible();
   // A computer's width holds the list beside the chat; a phone shows one at a time.
   const wide = useMedia('(min-width: 900px)');
-  const { chats, waiting, agents, spaces, refresh } = useData(visible);
+  const { chats, waiting, planned, finished, agents, spaces, refresh } = useData(visible);
   const [choosing, setChoosing] = useState(false);
 
+  // A screen of lists is read again whenever it is come to.
   useEffect(() => {
-    if (route.view === 'list') {
+    if (route.view !== 'chat' && route.view !== 'new') {
       refresh();
     }
   }, [route.view, refresh]);
@@ -33,10 +36,17 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       open={route.view === 'chat' ? route.id : null}
       wide={wide}
       onNew={() => setChoosing(true)}
-      onAnswered={refresh}
     />
   );
-  const more = <More status={status} onSignedOut={onSignedOut} />;
+  // The screens that stand by themselves; the others are about chats.
+  const place =
+    route.view === 'today' ? (
+      <Today chats={chats} waiting={waiting} planned={planned} finished={finished} onAnswered={refresh} />
+    ) : route.view === 'tasks' ? (
+      <Tasks planned={planned} />
+    ) : route.view === 'more' ? (
+      <More status={status} wide={wide} onSignedOut={onSignedOut} />
+    ) : null;
   let screen = null;
   if (route.view === 'chat') {
     const chat = chats?.find(one => one.id === route.id);
@@ -63,22 +73,26 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     );
   }
 
+  const at = place ? route.view : 'list';
   const places = (
     <nav className={wide ? 'rail' : 'tabs'} aria-label="Places">
       {wide && <Sign className="mark" />}
-      <a href="#/" aria-current={route.view === 'more' ? undefined : 'page'}>
-        <span className="pill">
-          <Icon name="chat" />
-        </span>
-        Chats
-        {waiting.length > 0 && <span className="count">{waiting.length}</span>}
-      </a>
-      <a href="#/more" aria-current={route.view === 'more' ? 'page' : undefined}>
-        <span className="pill">
-          <Icon name="grid" />
-        </span>
-        More
-      </a>
+      {(
+        [
+          ['today', '#/', 'home', 'Today'],
+          ['list', '#/chats', 'chat', 'Chats'],
+          ['tasks', '#/tasks', 'clock', 'Tasks'],
+          ['more', '#/more', 'grid', 'More'],
+        ] as const
+      ).map(([view, href, icon, label]) => (
+        <a key={view} href={href} aria-current={at === view ? 'page' : undefined}>
+          <span className="pill">
+            <Icon name={icon} />
+          </span>
+          {label}
+          {view === 'today' && waiting.length > 0 && <span className="count">{waiting.length}</span>}
+        </a>
+      ))}
     </nav>
   );
 
@@ -87,8 +101,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       {wide ? (
         <div className="wide-app">
           {places}
-          {route.view === 'more' ? (
-            <div className="pane">{more}</div>
+          {place ? (
+            <div className="pane">{place}</div>
           ) : (
             <>
               <aside className="listcol">{list}</aside>
@@ -99,7 +113,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       ) : (
         screen ?? (
           <>
-            {route.view === 'more' ? more : list}
+            {place ?? list}
             {places}
           </>
         )

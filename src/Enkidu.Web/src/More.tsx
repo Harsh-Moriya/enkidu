@@ -1,21 +1,40 @@
-import { useState } from 'react';
-import { post, type Status } from './api';
+import { useEffect, useState } from 'react';
+import { devices, post, removeDevice, type Device, type Status } from './api';
+import { when } from './names';
 import { said } from './passkey';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
-const themes: [Theme, string][] = [
-  ['phone', 'As the phone'],
-  ['light', 'Light'],
-  ['dark', 'Dark'],
-];
-
-export function More({ status, onSignedOut }: { status: Status; onSignedOut: () => void }) {
+export function More({ status, wide, onSignedOut }: { status: Status; wide: boolean; onSignedOut: () => void }) {
   const [theme, setTheme] = useState(savedTheme);
+  const [known, setKnown] = useState<Device[]>([]);
+  // The one asked to be removed, until it is confirmed.
+  const [removing, setRemoving] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
+
+  const load = () => devices().then(setKnown, failure => setProblem(said(failure)));
+  useEffect(() => void load(), []);
+
+  const themes: [Theme, string][] = [
+    ['phone', wide ? 'Computer' : 'Phone'],
+    ['light', 'Light'],
+    ['dark', 'Dark'],
+  ];
 
   function choose(chosen: Theme) {
     applyTheme(chosen);
     setTheme(chosen);
+  }
+
+  async function remove(name: string) {
+    setProblem('');
+    try {
+      await removeDevice(name);
+    } catch (failure) {
+      setProblem(said(failure));
+    }
+
+    setRemoving(null);
+    void load();
   }
 
   async function signOut() {
@@ -30,24 +49,48 @@ export function More({ status, onSignedOut }: { status: Status; onSignedOut: () 
   return (
     <>
       <header className="bar">
-        <h1>More</h1>
+        <h1>
+          <span className="sub">Enkidu {status.version.split('+')[0]} · running</span>
+          More
+        </h1>
       </header>
       <main className="scroll">
         <div className="narrow">
-          <section className="card">
-            <h2>Signed in</h2>
-            <p>This device is signed in to Enkidu {status.version.split('+')[0]}. Tasks and files are still in the terminal.</p>
-          </section>
-          <section className="card">
-            <h2>Appearance</h2>
-            <div className="choices">
-              {themes.map(([value, label]) => (
-                <button key={value} type="button" className="btn" aria-pressed={theme === value} onClick={() => choose(value)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </section>
+          <h2 className="group">Appearance</h2>
+          <div className="seg">
+            {themes.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={theme === value} onClick={() => choose(value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <h2 className="group">Signed-in devices</h2>
+          <ul className="list" aria-label="Signed-in devices">
+            {known.map(device => (
+              <li key={device.name} className="row">
+                <span>
+                  <span className="t">{device.name}</span>
+                  <span className="small">{device.current ? `this device · added ${when(device.addedAt)}` : `last used ${when(device.lastUsedAt)}`}</span>
+                </span>
+                {!device.current &&
+                  (removing === device.name ? (
+                    <>
+                      <button type="button" className="danger" onClick={() => void remove(device.name)}>
+                        Confirm
+                      </button>
+                      <button type="button" className="quiet" onClick={() => setRemoving(null)}>
+                        Keep
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" className="danger" onClick={() => setRemoving(device.name)}>
+                      Remove
+                    </button>
+                  ))}
+              </li>
+            ))}
+          </ul>
+          <p className="note">To add a device, run enkidu web pair on the server.</p>
           <button type="button" className="btn" onClick={() => void signOut()}>
             Sign out
           </button>

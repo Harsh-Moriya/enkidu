@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { conversations, type Conversation, type Named, type Pending } from './api';
 import { Icon } from './Icon';
 import { about, when } from './names';
-import { Question } from './Question';
 
 interface Props {
   chats: Conversation[] | null;
@@ -12,10 +11,9 @@ interface Props {
   open: string | null;
   wide: boolean;
   onNew: () => void;
-  onAnswered: () => void;
 }
 
-export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, onAnswered }: Props) {
+export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: Props) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ query: string; chats: Conversation[] } | null>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -52,8 +50,6 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
   }, []);
 
   const listed = words ? (found?.query === words ? found.chats : null) : chats;
-  // The one that is open shows its own questions.
-  const cards = waiting.filter(one => !wide || one.conversationId !== open);
   const title = (chat: Conversation) => chat.title ?? chat.preview ?? 'New chat';
 
   return (
@@ -82,24 +78,6 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
           value={query}
           onChange={event => setQuery(event.target.value)}
         />
-        {cards.length > 0 && <h2 className="group">Waiting for you</h2>}
-        {cards.map(one => {
-          const chat = chats?.find(item => item.id === one.conversationId);
-          return (
-            <Question
-              key={one.approvalId}
-              conversationId={one.conversationId}
-              request={one}
-              from={one.task ?? (chat && title(chat))}
-              onAnswered={onAnswered}
-              more={
-                <a className="btn" href={`#/chat/${one.conversationId}`}>
-                  Open
-                </a>
-              }
-            />
-          );
-        })}
         {listed && listed.length > 0 && (
           <nav className="list" aria-label="Chats">
             {listed.map(chat => (

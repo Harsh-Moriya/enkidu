@@ -55,6 +55,7 @@ export interface Pending extends ApprovalRequest {
   conversationId: string;
   kind: 'approval' | 'question';
   task: string | null;
+  expiresAt: string | null;
 }
 
 export interface Named {
@@ -63,6 +64,38 @@ export interface Named {
   description: string;
   orchestrator?: boolean;
   space?: string | null;
+}
+
+export interface Run {
+  id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed' | 'skipped' | 'stopped';
+  reason: string | null;
+  conversationId: string | null;
+  endedAt: string | null;
+  costUsd: number | null;
+}
+
+export interface Task {
+  id: string;
+  name: string;
+  status: 'held' | 'released' | 'done';
+  cron: string | null;
+  nextDue: string | null;
+  lastRun: Run | null;
+  waitingApprovals: number;
+  missed: boolean;
+}
+
+export interface Tasks {
+  items: Task[];
+  problems: { name: string; reason: string }[];
+}
+
+export interface Device {
+  name: string;
+  addedAt: string;
+  lastUsedAt: string;
+  current: boolean;
 }
 
 export type Answer = 'yes' | 'no' | 'yes_for_chat' | 'reply';
@@ -117,6 +150,17 @@ export const events = (id: string, after: number) => new EventSource(`${chat(id)
 export const imageUrl = (conversationId: string, imageId: string) => `${chat(conversationId)}/images/${imageId}`;
 
 export const pending = async () => (await get<{ items: Pending[] }>('/v1/approvals?pending')).items;
+
+export const tasks = () => get<Tasks>('/v1/tasks');
+
+export const runsEndedAfter = async (time: Date) =>
+  (await get<{ items: { task: string; run: Run }[] }>(`/v1/runs?endedAfter=${encodeURIComponent(time.toISOString())}`)).items;
+
+export const devices = async () => (await get<{ devices: Device[] }>('/v1/web')).devices;
+
+export async function removeDevice(name: string): Promise<void> {
+  await read(await fetch(`/v1/web/devices?name=${encodeURIComponent(name)}`, { method: 'DELETE' }));
+}
 
 export const agents = async (spaceId: string | null) =>
   (await get<{ items: Named[] }>(`/v1/agents${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;

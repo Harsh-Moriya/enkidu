@@ -124,6 +124,9 @@ public sealed class EnkiduService : IAsyncDisposable
             files.Reconcile();
             var events = new EventLog(database, time);
             var images = new ImageFiles(paths.AttachmentsDirectory);
+            var sent = new SentFiles(paths.SentDirectory);
+            var webStore = new WebStore(database, time);
+            var phone = new PhoneFiles(sent, () => config.Web is not null && webStore.AnySignedIn(), () => telegram);
             var conversations = new ConversationStore(database, events, time, images);
             // Only a service that died mid-reply leaves a turn running, and clients must not see it as alive.
             conversations.InterruptRunningTurns();
@@ -146,9 +149,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 MemoryTool.Create(paths, changes),
                 ReadKnowledgeTool.Create(paths),
                 // The bot is made below, from parts that are made from these tools.
-                SendFileTool.Create(sandbox, paths, (path, caption, cancellationToken) => telegram is { } bot
-                    ? bot.SendFileAsync(path, caption, cancellationToken)
-                    : throw new ToolException("No phone is paired with Enkidu, so the file cannot be sent.")),
+                SendFileTool.Create(sandbox, paths, phone.SendAsync),
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
@@ -223,7 +224,7 @@ public sealed class EnkiduService : IAsyncDisposable
                     error is OperationCanceledException ? "it did not answer in time." : error.Message),
                 provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
             var sideModel = new SideModel(config.CheapModel, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
-            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, time, images);
+            var library = new ConversationLibrary(database, paths.ToolOutputDirectory, time, images, sent);
             var usage = new UsageLog(database, time);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
             var namer = titleModel ?? providers;
@@ -286,7 +287,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId),
                 conversationId => taskRuns?.InRun(conversationId) == true,
                 conversationId => taskRuns?.InReview(conversationId) == true,
-                () => telegram?.Status().Paired == true);
+                () => phone.Reachable);
             turns = new TurnRunner(
                 conversations,
                 agent,
@@ -347,7 +348,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 time,
                 logger,
                 TimeSpan.FromSeconds(2));
-            var web = new WebParts(config.Web, new WebStore(database, time), new PairingCodes(time));
+            var web = new WebParts(config.Web, webStore, new PairingCodes(time));
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -372,7 +373,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 knowledgeEditor,
                 changes,
                 suggestions,
-                files,
+                files, sent,
                 usage,
                 mcp,
                 secrets,
@@ -617,6 +618,7 @@ public sealed class EnkiduService : IAsyncDisposable
         ChangeLog changes,
         Suggestions suggestions,
         FileCatalog files,
+        SentFiles sent,
         UsageLog usage,
         McpServers mcp,
         Secrets secrets,
@@ -693,7 +695,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);
         app.MapChanges(changes);
         app.MapSuggestions(suggestions, paths, taskEditor);
-        app.MapFiles(files);
+        app.MapFiles(files, sent);
         app.MapBackup(paths, database, time);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);
         app.MapCustomTools(paths, builtInTools, trusted);

@@ -129,6 +129,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>Holds the images sent with messages, one folder per conversation.</summary>
     public string AttachmentsDirectory => Path.Combine(StateDirectory, "attachments");
 
+    /// <summary>Holds the copies of the files sent to the user, which the web app serves.</summary>
+    public string SentDirectory => Path.Combine(StateDirectory, "sent");
+
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
     /// <summary>The sign-ins the user stored, apart from the home folder as the secrets are.</summary>

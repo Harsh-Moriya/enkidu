@@ -260,6 +260,11 @@ public static class ApiV1
 
     public static string Image(Guid conversationId, Guid imageId) => $"{Conversations}/{conversationId}/images/{imageId}";
 
+    /// <summary>GET serves a file that was sent to the user, as a download.</summary>
+    public const string SentRoute = "/v1/sent/{id:guid}";
+
+    public static string Sent(Guid id) => $"/v1/sent/{id}";
+
     /// <summary>A server-sent event stream. <c>Last-Event-ID</c>, or else <c>?after=</c>, names the last event already seen.</summary>
     public const string EventsRoute = Conversations + "/{conversationId:guid}/events";
 

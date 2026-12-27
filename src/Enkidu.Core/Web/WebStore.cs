@@ -230,6 +230,14 @@ public sealed class WebStore(Database database, TimeProvider time)
         return row is null ? null : Subscription(row);
     }
 
+    /// <summary>Whether any device is signed in now.</summary>
+    public bool AnySignedIn()
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM web_sessions WHERE last_used_at > @ended)", new { ended = time.GetUtcNow() - SessionLife });
+    }
+
     /// <summary>The subscriptions of the devices that are still signed in.</summary>
     public IReadOnlyList<WebSubscription> Subscribers()
     {

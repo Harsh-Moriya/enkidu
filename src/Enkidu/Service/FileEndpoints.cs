@@ -7,7 +7,7 @@ namespace Enkidu.Service;
 
 internal static class FileEndpoints
 {
-    public static void MapFiles(this WebApplication app, FileCatalog catalog)
+    public static void MapFiles(this WebApplication app, FileCatalog catalog, SentFiles sent)
     {
         app.MapGet(ApiV1.Files, IResult (Guid? spaceId, Guid? taskId, Guid? runId, Guid? conversationId, string? state) =>
             Answer(() => TypedResults.Ok(new AgentFileList(catalog.List(new FileFilter(spaceId, taskId, runId, conversationId, state))))));
@@ -19,15 +19,25 @@ internal static class FileEndpoints
             Answer(() =>
             {
                 var content = catalog.Content(id);
-                // A page or script in a file must not run with the service's origin when a browser opens it.
-                context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
-                context.Response.Headers.XContentTypeOptions = "nosniff";
-                return TypedResults.PhysicalFile(content.FullPath, content.MediaType, content.Name);
+                return Download(context, content.FullPath, content.MediaType, content.Name);
             }));
+
+        app.MapGet(ApiV1.SentRoute, IResult (Guid id, HttpContext context) =>
+            sent.Find(id) is { } file
+                ? Download(context, file.FullPath, file.MediaType, file.Name)
+                : ApiProblems.Result(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"There is no sent file with the id {id}."));
 
         app.MapPatch(ApiV1.FileRoute, IResult (Guid id, AgentFileChange request) => Answer(() => TypedResults.Ok(catalog.Change(id, request))));
 
         app.MapDelete(ApiV1.FileRoute, IResult (Guid id) => Answer(() => TypedResults.Ok(catalog.Remove(id))));
+    }
+
+    private static IResult Download(HttpContext context, string path, string mediaType, string name)
+    {
+        // A page or script in a file must not run with the service's origin when a browser opens it.
+        context.Response.Headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return TypedResults.PhysicalFile(path, mediaType, name);
     }
 
     private static IResult Answer(Func<IResult> action)

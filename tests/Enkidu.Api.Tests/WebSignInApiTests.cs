@@ -94,10 +94,10 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
                     new HttpMethod(method),
                     path,
                     change: request => request.Headers.Authorization = token ? new("Bearer", _host.Token) : null);
-                // The gate answers with the general code; a route that was reached and found nothing says what it looked for.
+                // The gate says nothing about why; a route that was reached and found nothing says what it looked for.
                 var refused = response.StatusCode == HttpStatusCode.Unauthorized
                     || (response.StatusCode == HttpStatusCode.NotFound
-                        && (await response.Content.ReadAsStringAsync(Cancellation)).Contains($"\"{ErrorCodes.NotFound}\"", StringComparison.Ordinal));
+                        && !(await response.Content.ReadAsStringAsync(Cancellation)).Contains("\"detail\"", StringComparison.Ordinal));
                 if (!refused)
                 {
                     reached.Add($"{name} {method} {route}");
@@ -112,6 +112,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.ImageRoute}", $"GET {ApiV1.Approvals}", $"GET {ApiV1.Notices}", $"GET {ApiV1.Agents}", $"GET {ApiV1.Spaces}",
             $"GET {ApiV1.Tasks}", $"GET {ApiV1.Runs}", $"GET {ApiV1.Web}", $"DELETE {ApiV1.WebDevices}",
             $"GET {ApiV1.WebPush}", $"PUT {ApiV1.WebPush}", $"DELETE {ApiV1.WebPush}",
+            $"GET {ApiV1.SentRoute}", $"GET {ApiV1.Files}", $"GET {ApiV1.FileContentRoute}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());

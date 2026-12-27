@@ -338,6 +338,9 @@ public sealed class WebAppTests : IDisposable
         await page.GetByLabel("Message").FillAsync("write it down");
         await send.ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Img, new() { Name = "Sent with the message" })).ToBeVisibleAsync();
+        // The picture is a file the agent can use as well, and is not named beside itself.
+        Assert.True(File.Exists(Path.Combine(folder, "received", "dot.png")));
+        await Assertions.Expect(page.Locator(".me").Last).Not.ToContainTextAsync("dot.png");
         var made = page.GetByRole(AriaRole.Region, new() { Name = "Files made in this chat" });
         await page.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
         await Assertions.Expect(made).ToContainTextAsync("summary.md");

@@ -23,36 +23,58 @@ vi.stubGlobal(
 const picture = new File(['x'], 'dot.png', { type: 'image/png' });
 const note = new File(['x'], 'a.txt', { type: 'text/plain' });
 
+const kept = (name: string) => `[Received file: received/${name} (1 KB)]`;
+const image = { mediaType: 'image/png', data: 'AAAA' };
+
 describe('sending with files', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('sends pictures with the message and keeps other files first', async () => {
+  it('keeps every file, and sends pictures with the message too', async () => {
     await sendWith('c', 'look', [picture, note]);
 
-    expect(send).toHaveBeenCalledExactlyOnceWith('c', 'look\n\n[Received file: received/a.txt (1 KB)]', [{ mediaType: 'image/png', data: 'AAAA' }]);
-    expect(upload).toHaveBeenCalledExactlyOnceWith('c', note);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledExactlyOnceWith('c', `look\n\n${kept('dot.png')}\n${kept('a.txt')}`, [image]);
   });
 
-  it('keeps the pictures as files when the model cannot be sent them', async () => {
+  it('leaves the pictures as files alone when the model cannot be sent them', async () => {
     vi.mocked(send).mockRejectedValueOnce(new Refusal('no pictures'));
 
     await sendWith('c', 'look', [picture]);
 
-    expect(send).toHaveBeenLastCalledWith('c', 'look\n\n[Received file: received/dot.png (1 KB)]');
+    expect(send).toHaveBeenLastCalledWith('c', `look\n\n${kept('dot.png')}`);
+    expect(upload).toHaveBeenCalledOnce();
   });
 
-  it('keeps nothing extra when the message could not be sent at all', async () => {
+  it('does not send the message again when it could not be sent at all', async () => {
     vi.mocked(send).mockRejectedValueOnce(new TypeError('offline'));
 
     await expect(sendWith('c', 'look', [picture])).rejects.toThrow('offline');
 
-    expect(upload).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it('keeps more pictures than a message can carry as files', async () => {
     await sendWith('c', '', Array.from({ length: 9 }, () => new File(['x'], 'dot.png', { type: 'image/png' })));
 
+    expect(upload).toHaveBeenCalledTimes(9);
     expect(vi.mocked(send).mock.calls[0]![2]).toHaveLength(8);
-    expect(upload).toHaveBeenCalledOnce();
+  });
+
+  it('still sends a picture that the chat has nowhere to keep, but not another file', async () => {
+    vi.mocked(upload).mockRejectedValue(new Refusal('no folder'));
+
+    await sendWith('c', 'look', [picture]);
+    await expect(sendWith('c', 'look', [note])).rejects.toThrow('no folder');
+
+    expect(send).toHaveBeenCalledExactlyOnceWith('c', 'look', [image]);
+  });
+
+  it('says why when a picture can be neither kept nor sent', async () => {
+    vi.mocked(upload).mockRejectedValueOnce(new Refusal('no folder'));
+    vi.mocked(send).mockRejectedValueOnce(new Refusal('no pictures'));
+
+    await expect(sendWith('c', 'look', [picture])).rejects.toThrow('no pictures');
+
+    expect(send).toHaveBeenCalledOnce();
   });
 });

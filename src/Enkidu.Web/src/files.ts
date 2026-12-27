@@ -25,8 +25,11 @@ export function compose(text: string, notes: string[]): string {
   return text.trim() ? `${text}\n\n${notes.join('\n')}` : `${notes.join('\n')}\n${noWords}`;
 }
 
-/** A sent message's own words, and the names of the files that went with it. */
-export function received(message: string): { text: string; files: string[] } {
+/**
+ * A sent message's own words, and the names of the files that went with it, without the pictures it shows itself: they are
+ * the first of its picture files, as many as it has pictures.
+ */
+export function received(message: string, shown = 0): { text: string; files: string[] } {
   const files: string[] = [];
   const rest = message.split('\n').filter(line => {
     const path = receivedLine.exec(line)?.[1];
@@ -36,7 +39,15 @@ export function received(message: string): { text: string; files: string[] } {
 
     return !path;
   });
-  return files.length === 0 ? { text: message, files } : { text: rest.filter(line => line !== noWords).join('\n').trim(), files };
+  if (files.length === 0) {
+    return { text: message, files };
+  }
+
+  let hidden = shown;
+  return {
+    text: rest.filter(line => line !== noWords).join('\n').trim(),
+    files: files.filter(name => !(typeOf(name)?.startsWith('image/') && hidden-- > 0)),
+  };
 }
 
 export const sizeOf = (bytes: number) =>

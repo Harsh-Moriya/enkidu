@@ -25,29 +25,39 @@ async function asImage(picture: File): Promise<{ mediaType: string; data: string
   return { mediaType: blob.type, data: url.slice(url.indexOf(',') + 1) };
 }
 
-/** Sends a message with what was attached: pictures go with it, and other files are kept in the chat's folder first. */
+/**
+ * Sends a message with what was attached. Every file is kept in the chat's folder, where the agent's tools can use it, and
+ * pictures go with the message as well, for the model to see.
+ */
 export async function sendWith(id: string, text: string, files: File[]): Promise<void> {
   const pictures = files.filter(file => pictureTypes.includes(file.type)).slice(0, mostPictures);
   const notes: string[] = [];
-  for (const file of files.filter(file => !pictures.includes(file))) {
-    notes.push(await upload(id, file));
+  let unkept = false;
+  for (const file of files) {
+    try {
+      notes.push(await upload(id, file));
+    } catch (failure) {
+      // A picture still reaches the model from a chat that has no folder to keep it in.
+      if (!(failure instanceof Refusal && pictures.includes(file))) {
+        throw failure;
+      }
+
+      unkept = true;
+    }
   }
 
+  const message = compose(text, notes);
   if (pictures.length > 0) {
     try {
-      await send(id, compose(text, notes), await Promise.all(pictures.map(asImage)));
+      await send(id, message, await Promise.all(pictures.map(asImage)));
       return;
     } catch (failure) {
-      if (!(failure instanceof Refusal)) {
+      // A model that cannot be sent pictures still has them as files, if they were all kept.
+      if (!(failure instanceof Refusal) || unkept) {
         throw failure;
       }
     }
-
-    // A model that cannot be sent pictures is told of them as files.
-    for (const file of pictures) {
-      notes.push(await upload(id, file));
-    }
   }
 
-  await send(id, compose(text, notes));
+  await send(id, message);
 }

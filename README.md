@@ -1591,7 +1591,15 @@ enkidu web status                Say where it is served
 enkidu web off                   Stop serving it
 ```
 
-A browser signs in only over HTTPS, so the name has to be yours and lead to the server, and a program there has to serve HTTPS for it and forward to `127.0.0.1:47319`, which is the only address enkidu listens on for the app. It has to pass the name on as the `Host` header and add the visitor's address to `X-Forwarded-For`, as [Caddy](https://caddyserver.com) does without being told. To try the app on the computer the service runs on, use `enkidu web on localhost` and open `http://localhost:47319`. `on` and `off` restart the service, which stops a reply in progress. With `--remote`, the commands work on the server.
+A browser signs in only over HTTPS, so the name has to be yours and lead to the server. On a server with apt, one command sets up HTTPS for it, run as an administrator once a DNS record points the name there:
+
+```
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/web-setup.sh | sudo sh -s -- app.example.com
+```
+
+It installs [Caddy](https://caddyserver.com) from Caddy's own apt repository, which gets and renews the certificate, and writes `/etc/caddy/enkidu.caddy`, which forwards the name to `127.0.0.1:47319`. A second word names another port, the same one you give `enkidu web on`. It stops without changing anything if another web server holds port 80 or 443, keeps the other sites of a Caddy that is there, and opens both ports in `ufw` if that firewall is on. A firewall at your provider, such as a network security group on Azure, is yours to open. It can be run again, such as for another name.
+
+To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which is the only address enkidu listens on for the app, pass the name on as the `Host` header and add the visitor's address to `X-Forwarded-For`. To try the app on the computer the service runs on, use `enkidu web on localhost` and open `http://localhost:47319`. `on` and `off` restart the service, which stops a reply in progress. With `--remote`, the commands work on the server.
 
 **To add a device**, open the address on it, run `enkidu web pair`, type the code, give the device a name and confirm with your fingerprint or screen lock. The device makes a [passkey](https://passkeys.dev), and only its public half is kept. The code works once, for 10 minutes, and five wrong guesses end it. A passkey belongs to the name it was made for: after you change the address, add each device again.
 

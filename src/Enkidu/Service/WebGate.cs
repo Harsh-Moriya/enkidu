@@ -102,6 +102,9 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.Runs),
         ("GET", ApiV1.Web),
         ("DELETE", ApiV1.WebDevices),
+        ("GET", ApiV1.WebPush),
+        ("PUT", ApiV1.WebPush),
+        ("DELETE", ApiV1.WebPush),
     ];
 
     private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(

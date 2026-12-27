@@ -243,6 +243,7 @@ public static class CustomToolLibrary
         && (char.IsAsciiLetter(name[0]) || name[0] == '_')
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
         && name != Secrets.ApiTokenName
+        && name != Secrets.PushKeyName
         && !ProviderTable.IsKeyName(name);
 
     private static string? Scalar(YamlMappingNode map, string key) =>

@@ -29,6 +29,49 @@ public sealed class WebStoreTests : IDisposable
     }
 
     [Fact]
+    public void Only_a_device_that_is_still_signed_in_is_sent_to_and_each_address_once()
+    {
+        var phone = _web.Add("phone", Passkey(1));
+        var tablet = _web.Add("tablet", Passkey(2));
+        var again = _web.Add("phone again", Passkey(3));
+        var sessions = new[] { _web.StartSession(phone.Id), _web.StartSession(tablet.Id), _web.StartSession(again.Id) };
+        _web.Subscribe(phone.Id, "https://push.example/one", "key", "auth", details: true);
+        var added = _clock.Now;
+        _clock.Now += TimeSpan.FromDays(1);
+        _web.Subscribe(phone.Id, "https://push.example/two", "key2", "auth2", details: false);
+        _web.Subscribe(tablet.Id, "https://push.example/tablet", "key", "auth", details: true);
+
+        var changed = _web.SubscriptionOf(phone.Id);
+        _web.Gone(phone.Id, "https://push.example/one");
+        var stillThere = _web.SubscriptionOf(phone.Id);
+        _web.Subscribe(again.Id, "https://push.example/two", "key3", "auth3", details: true);
+        var moved = _web.Subscribers().Select(subscription => subscription.DeviceId).Order();
+        _web.EndSession(sessions[1]);
+        var afterSignOut = _web.SubscriptionOf(tablet.Id);
+        _clock.Now += WebStore.SessionLife;
+        var afterThirtyDays = _web.Subscribers();
+        _web.Gone(again.Id, "https://push.example/two");
+
+        Assert.Equal(new WebSubscription(phone.Id, "https://push.example/two", "key2", "auth2", false, added), changed);
+        Assert.Equal(changed, stillThere);
+        Assert.Equal(new[] { tablet.Id, again.Id }.Order(), moved);
+        Assert.Null(afterSignOut);
+        Assert.Empty(afterThirtyDays);
+        Assert.Null(_web.SubscriptionOf(again.Id));
+    }
+
+    [Fact]
+    public void Removing_a_device_takes_its_subscription_with_it()
+    {
+        var phone = _web.Add("phone", Passkey());
+        _web.Subscribe(phone.Id, "https://push.example/one", "key", "auth", details: true);
+
+        _web.Remove("phone");
+
+        Assert.Null(_web.SubscriptionOf(phone.Id));
+    }
+
+    [Fact]
     public void A_name_that_is_taken_gets_a_number()
     {
         var names = new[] { _web.Add("phone", Passkey(1)), _web.Add("Phone", Passkey(2)), _web.Add("phone", Passkey(3)) };

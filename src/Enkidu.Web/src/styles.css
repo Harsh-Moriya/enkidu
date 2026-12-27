@@ -769,6 +769,30 @@ td {
     display: block;
   }
 
+  /* An offer is one line: the words, then buttons no wider than what they say. */
+  .offer {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+  }
+
+  .offer > p:first-child {
+    flex: 1;
+  }
+
+  .offer .acts {
+    align-items: center;
+  }
+
+  .offer .acts .btn {
+    flex: none;
+  }
+
+  .offer .problem {
+    width: 100%;
+  }
+
   /* The list is beside the chat, so there is nothing to go back to. */
   .wide-app .bar .mark {
     display: none;

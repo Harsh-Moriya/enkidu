@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   agents,
   conversations,
+  follow,
   pending,
   runsEndedAfter,
   spaces,
-  status,
   tasks,
   type Conversation,
   type Named,
@@ -49,17 +49,7 @@ export function useData(visible: boolean) {
       ([allAgents, allSpaces]) => setNames({ agents: allAgents, spaces: allSpaces }),
       () => {},
     );
-    const source = new EventSource('/v1/notices');
-    for (const type of notices) {
-      source.addEventListener(type, refresh);
-    }
-
-    source.onerror = () => {
-      if (source.readyState === EventSource.CLOSED) {
-        void status().catch(() => {});
-      }
-    };
-    return () => source.close();
+    return follow(() => '/v1/notices', notices, refresh);
   }, [visible, refresh]);
 
   // A task that starts or is released, and a reply that ends in a chat that is open, send no notice, so the app looks again.

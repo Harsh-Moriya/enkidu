@@ -168,7 +168,43 @@ export const stop = (id: string, turnId: string) => post(`${chat(id)}/turns/${tu
 export const answer = (id: string, approvalId: string, choice: Answer, text?: string) =>
   post(`${chat(id)}/approvals/${approvalId}`, { answer: choice, text });
 
-export const events = (id: string, after: number) => new EventSource(`${chat(id)}/events?after=${after}`);
+export const eventsUrl = (id: string, after: number) => `${chat(id)}/events?after=${after}`;
+
+/**
+ * Follows an event stream until the returned function is called. The browser tries a broken connection again by itself, but
+ * gives up on a refusal, which what serves HTTPS answers with while the service restarts, so that is tried again here.
+ * The address is asked for each time, to say what was already seen.
+ */
+export function follow(
+  url: () => string,
+  types: string[],
+  take: (event: MessageEvent<string>) => void,
+  offline?: (now: boolean) => void,
+): () => void {
+  let source: EventSource;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  const open = () => {
+    source = new EventSource(url());
+    for (const type of types) {
+      source.addEventListener(type, take);
+    }
+
+    source.onopen = () => offline?.(false);
+    source.onerror = () => {
+      offline?.(true);
+      if (source.readyState === EventSource.CLOSED) {
+        // Asking says whether it is the sign-in that ended, which leaves this screen.
+        void status().catch(() => {});
+        again = setTimeout(open, 5000);
+      }
+    };
+  };
+  open();
+  return () => {
+    clearTimeout(again);
+    source.close();
+  };
+}
 
 export const imageUrl = (conversationId: string, imageId: string) => `${chat(conversationId)}/images/${imageId}`;
 

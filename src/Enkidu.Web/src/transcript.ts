@@ -43,9 +43,12 @@ export const eventTypes = [
 
 const unfinished = 'it did not finish';
 
+// Only a tool that sends is read, since another's result could hold such a line from a file or a page.
+const sends = ['send_file', 'delegate', 'spawn'];
+
 // Left out when there are none, as for nearly every call.
-const filesIn = (result: string) => {
-  const files = sentIn(result);
+const filesIn = (name: string, result: string) => {
+  const files = sends.includes(name) ? sentIn(result) : [];
   return files.length > 0 ? files : undefined;
 };
 
@@ -82,7 +85,7 @@ export function fromDetail(detail: Detail): Transcript {
       }
 
       if (call) {
-        call.files = filesIn(message.content);
+        call.files = filesIn(call.name, message.content);
       }
     }
   }
@@ -139,7 +142,7 @@ export function apply(before: Transcript, event: ChatEvent): Transcript {
                 ...item,
                 state: data.failed ? 'failed' : 'done',
                 why: data.failed ? firstLine(data.content) : undefined,
-                files: filesIn(data.content),
+                files: filesIn(item.name, data.content),
               }
             : item,
         ),

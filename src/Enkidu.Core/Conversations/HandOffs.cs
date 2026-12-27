@@ -102,11 +102,17 @@ public sealed class HandOffs(
             : throw new ToolException($"The sub-agent did not finish, in chat {conversationId}. {error ?? "It was interrupted."}{sent}");
     }
 
-    // The files the work sent to the user, named again for the chat that asked, which is the one the user sees.
+    // The files the work sent to the user, named again for the chat that asked, which is the one the user sees. Only the
+    // results of tools that send are read, since another's could hold such a line from a file or a page.
     private string SentBy(Guid conversationId, Guid turnId)
     {
-        var lines = conversations.History(conversationId, turnId)
-            .Where(message => message.Role == MessageRoles.Tool)
+        var history = conversations.History(conversationId, turnId);
+        var sends = history.SelectMany(message => message.ToolCalls)
+            .Where(call => call.Name is SendFileTool.Name or DelegateTool.Name or SpawnTool.Name)
+            .Select(call => call.Id)
+            .ToHashSet();
+        var lines = history
+            .Where(message => message.ToolCallId is { } call && sends.Contains(call))
             .SelectMany(message => SentFiles.Lines().Matches(message.Content).Select(match => match.Value))
             .ToList();
         return lines.Count == 0 ? "" : $"\n\nFiles sent to the user:\n{string.Join('\n', lines)}";

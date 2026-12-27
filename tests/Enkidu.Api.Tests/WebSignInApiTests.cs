@@ -142,8 +142,10 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         Assert.False(await RunningAsync(device, chat));
     }
 
-    [Fact]
-    public async Task Removing_a_device_ends_the_streams_it_has_open_and_no_others()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_device_that_is_removed_or_signs_out_has_its_streams_ended_and_no_others(bool signsOut)
     {
         await StartAsync();
         var (phone, tablet) = (Browser(), Browser());
@@ -157,7 +159,14 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         await ReadPastReadyAsync(phoneReader);
         await ReadPastReadyAsync(tabletReader);
 
-        using var removed = await _host.Client.DeleteAsync($"{ApiV1.WebDevices}?name=phone", Cancellation);
+        if (signsOut)
+        {
+            await phone.StatusAsync(HttpMethod.Post, "/auth/signout");
+        }
+        else
+        {
+            using var removed = await _host.Client.DeleteAsync($"{ApiV1.WebDevices}?name=phone", Cancellation);
+        }
 
         using var soon = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         soon.CancelAfter(TimeSpan.FromSeconds(10));

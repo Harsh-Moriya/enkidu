@@ -175,15 +175,17 @@ public sealed class WebStore(Database database, TimeProvider time)
     }
 
     /// <summary>Signs a device out, which also ends its notifications.</summary>
-    public void EndSession(string token)
+    /// <returns>The device signed out; null when the value was of no session.</returns>
+    public Guid? EndSession(string token)
     {
         using var connection = database.Open();
-        connection.Execute(
+        var deviceId = connection.QuerySingleOrDefault<string>(
             """
             DELETE FROM push_subscriptions WHERE passkey_id IN (SELECT passkey_id FROM web_sessions WHERE token_hash = @hash);
-            DELETE FROM web_sessions WHERE token_hash = @hash;
+            DELETE FROM web_sessions WHERE token_hash = @hash RETURNING passkey_id;
             """,
             new { hash = Hash(token) });
+        return deviceId is null ? null : Guid.Parse(deviceId);
     }
 
     /// <summary>Keeps where a device's notifications go, in place of what it gave before.</summary>

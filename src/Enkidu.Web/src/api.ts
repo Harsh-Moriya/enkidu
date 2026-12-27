@@ -1,33 +1,138 @@
 /** What the service said was wrong, written for the user. */
 export class Refusal extends Error {}
 
+/** Sent on the window when the service says the browser is no longer signed in. */
+export const signedOut = 'signed-out';
+
 export interface Status {
   version: string;
 }
+
+export interface Conversation {
+  id: string;
+  title: string | null;
+  preview: string | null;
+  updatedAt: string;
+  model: string | null;
+  snippet: string | null;
+  agentId: string | null;
+  spaceId: string | null;
+  running: boolean;
+}
+
+export interface Image {
+  id: string;
+  mediaType: string;
+}
+
+export interface Message {
+  id: string;
+  turnId: string;
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  toolCalls?: { id: string; name: string; arguments: string }[] | null;
+  failed?: boolean;
+  images?: Image[] | null;
+}
+
+export interface Detail {
+  summary: Conversation;
+  messages: Message[];
+  lastEventSeq: number;
+  active: { turnId: string; followAfter: number } | null;
+}
+
+export interface ApprovalRequest {
+  approvalId: string;
+  tool: string;
+  summary: string;
+  agent?: string | null;
+  canGrant: boolean;
+}
+
+/** A question waiting for the user anywhere in the service. */
+export interface Pending extends ApprovalRequest {
+  conversationId: string;
+  kind: 'approval' | 'question';
+  task: string | null;
+}
+
+export interface Named {
+  id: string;
+  name: string;
+  description: string;
+  orchestrator?: boolean;
+  space?: string | null;
+}
+
+export type Answer = 'yes' | 'no' | 'yes_for_chat' | 'reply';
+
+/** The tool whose "approval" is a question, answered in words. */
+export const askUser = 'ask_user';
+
+const chat = (id: string) => `/v1/conversations/${id}`;
 
 /** The status of the service, or null when this browser is not signed in. */
 export async function status(): Promise<Status | null> {
   const response = await fetch('/v1/status');
   if (response.status === 401) {
+    window.dispatchEvent(new Event(signedOut));
     return null;
   }
 
   return (await read(response)) as Status;
 }
 
-export async function post(path: string, body?: unknown): Promise<unknown> {
-  return read(
+async function get<T>(path: string): Promise<T> {
+  return (await read(await fetch(path))) as T;
+}
+
+export async function post<T = unknown>(path: string, body?: unknown): Promise<T> {
+  return (await read(
     await fetch(path, {
       method: 'POST',
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
-  );
+  )) as T;
 }
+
+export const conversations = async (query = '') =>
+  (await get<{ items: Conversation[] }>(`/v1/conversations${query ? `?query=${encodeURIComponent(query)}` : ''}`)).items;
+
+export const conversation = (id: string) => get<Detail>(chat(id));
+
+export const create = (spaceId: string | null, agentId: string | null) =>
+  post<{ id: string }>('/v1/conversations', { spaceId, agentId });
+
+export const send = (id: string, content: string) => post(`${chat(id)}/messages`, { content });
+
+export const stop = (id: string, turnId: string) => post(`${chat(id)}/turns/${turnId}/cancel`);
+
+export const answer = (id: string, approvalId: string, choice: Answer, text?: string) =>
+  post(`${chat(id)}/approvals/${approvalId}`, { answer: choice, text });
+
+export const events = (id: string, after: number) => new EventSource(`${chat(id)}/events?after=${after}`);
+
+export const imageUrl = (conversationId: string, imageId: string) => `${chat(conversationId)}/images/${imageId}`;
+
+export const pending = async () => (await get<{ items: Pending[] }>('/v1/approvals?pending')).items;
+
+export const agents = async (spaceId: string | null) =>
+  (await get<{ items: Named[] }>(`/v1/agents${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
+
+export const spaces = async () => (await get<{ items: Named[] }>('/v1/spaces')).items;
 
 async function read(response: Response): Promise<unknown> {
   if (response.ok) {
-    return response.status === 204 ? undefined : response.json();
+    // A change that was taken may answer with nothing.
+    const text = await response.text();
+    return text ? (JSON.parse(text) as unknown) : undefined;
+  }
+
+  if (response.status === 401) {
+    window.dispatchEvent(new Event(signedOut));
+    throw new Refusal('Signed out. Sign in again.');
   }
 
   if (response.status === 429) {

@@ -149,6 +149,8 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
     {
         await StartAsync();
         var browser = Browser();
+        // As a synced passkey does, so that only the answer being taken once stands against sending it again.
+        browser.Authenticator.Counts = false;
         await browser.PairAsync((await CodeAsync()).Code);
         browser.Cookie = null;
 
@@ -166,6 +168,23 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         Assert.Equal(
             (HttpStatusCode.NoContent, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest),
             (first.StatusCode, replayed.StatusCode, phished, refused.StatusCode));
+    }
+
+    [Fact]
+    public async Task A_touch_without_the_fingerprint_or_screen_lock_is_not_enough()
+    {
+        await StartAsync();
+        var browser = Browser();
+        var code = (await CodeAsync()).Code;
+
+        browser.Authenticator.Verifies = false;
+        var added = await browser.PairAsync(code);
+        browser.Authenticator.Verifies = true;
+        var verified = await browser.PairAsync(code);
+        browser.Authenticator.Verifies = false;
+        var signedIn = await browser.SignInAsync();
+
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.NoContent, HttpStatusCode.BadRequest), (added, verified, signedIn));
     }
 
     [Fact]

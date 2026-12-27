@@ -816,7 +816,9 @@ td {
 .listcol .top {
   display: flex;
   flex-direction: column;
-  padding: 14px 14px 0;
+  gap: 10px;
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid var(--line);
 }
 
 .listcol .row:hover {

@@ -51,14 +51,27 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
 
   const listed = words ? (found?.query === words ? found.chats : null) : chats;
   const title = (chat: Conversation) => chat.title ?? chat.preview ?? 'New chat';
+  const box = (
+    <input
+      ref={search}
+      type="search"
+      className="input"
+      aria-label="Search"
+      placeholder={wide ? 'Search what was said (Ctrl K)' : 'Search what was said'}
+      value={query}
+      onChange={event => setQuery(event.target.value)}
+    />
+  );
 
   return (
     <>
+      {/* On a computer the search stays put as well, with the chats scrolling under it. */}
       {wide ? (
         <div className="top">
           <button type="button" className="btn go" onClick={onNew}>
             New chat
           </button>
+          {box}
         </div>
       ) : (
         <header className="bar">
@@ -69,15 +82,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
         </header>
       )}
       <div className="scroll">
-        <input
-          ref={search}
-          type="search"
-          className="input"
-          aria-label="Search"
-          placeholder={wide ? 'Search what was said (Ctrl K)' : 'Search what was said'}
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-        />
+        {!wide && box}
         {listed && listed.length > 0 && (
           <nav className="list" aria-label="Chats">
             {listed.map(chat => (

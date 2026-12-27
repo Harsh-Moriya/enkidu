@@ -39,7 +39,8 @@ internal sealed class PushSender : IAsyncDisposable
     private readonly CancellationTokenSource _stopping = new();
     // One thing is told at a time, in the order it happened.
     private readonly Channel<Func<Task>> _work = Channel.CreateUnbounded<Func<Task>>();
-    private readonly HashSet<Guid> _asked = [];
+    // A question or run that is both caught up on and announced is told once.
+    private readonly HashSet<Guid> _told = [];
     private Task _following = Task.CompletedTask;
     private Task _sending = Task.CompletedTask;
 
@@ -186,7 +187,7 @@ internal sealed class PushSender : IAsyncDisposable
 
     private async Task AskAsync(PendingApproval question)
     {
-        if (_asked.Contains(question.ApprovalId) || _web.Store.Subscribers().Count == 0)
+        if (_told.Contains(question.ApprovalId) || _web.Store.Subscribers().Count == 0)
         {
             return;
         }
@@ -205,13 +206,13 @@ internal sealed class PushSender : IAsyncDisposable
             "Enkidu", asking ? "You are asked a question." : "Something waits for your approval.", question.ConversationId, null, tag);
         var left = question.ExpiresAt is { } expires ? expires - _time.GetUtcNow() : Kept;
         await SendAsync(full, bare, left > TimeSpan.FromMinutes(1) ? left : TimeSpan.FromMinutes(1), PushMessageUrgency.High);
-        _asked.Add(question.ApprovalId);
+        _told.Add(question.ApprovalId);
     }
 
     private async Task ReportAsync(TaskRunReport report)
     {
         var run = report.Run;
-        if (_web.Store.Subscribers().Count == 0)
+        if (_web.Store.Subscribers().Count == 0 || !_told.Add(run.Id))
         {
             return;
         }

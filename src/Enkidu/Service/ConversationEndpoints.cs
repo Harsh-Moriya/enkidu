@@ -6,6 +6,7 @@ using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Telegram;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -222,6 +223,41 @@ internal static class ConversationEndpoints
             library.Detail(conversationId) is { } detail
                 ? TypedResults.Text(ConversationExport.ToMarkdown(detail), "text/markdown; charset=utf-8")
                 : UnknownConversation(conversationId));
+
+        // Kept where Telegram keeps what it is sent, for the message that follows to name.
+        app.MapPost(ApiV1.UploadRoute, async Task<IResult> (
+            Guid conversationId, string? name, HttpContext context, CancellationToken cancellationToken) =>
+        {
+            if (library.Summary(conversationId) is not { } chat)
+            {
+                return UnknownConversation(conversationId);
+            }
+
+            if (chat.WorkingDirectory is not { } folder)
+            {
+                return Invalid("This chat has no folder to keep files in.");
+            }
+
+            if (context.Request.ContentLength is not { } length || length > ReceivedFile.Largest)
+            {
+                return ApiProblems.Result(
+                    StatusCodes.Status413PayloadTooLarge,
+                    ErrorCodes.InvalidRequest,
+                    $"A file of at most {ReceivedFile.Largest / (1024 * 1024)} MB can be sent.");
+            }
+
+            var content = new byte[length];
+            await context.Request.Body.ReadExactlyAsync(content, cancellationToken);
+            try
+            {
+                var path = await ReceivedFiles.SaveAsync(folder, ReceivedFiles.SafeName(name), content, cancellationToken);
+                return TypedResults.Ok(new ReceivedFile(ReceivedFiles.Note(path, length)));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return Invalid("That file could not be saved in the chat's folder.");
+            }
+        });
 
         app.MapPost(ApiV1.MessagesRoute, async Task<IResult> (
             Guid conversationId, PostMessageRequest request, HttpContext context, CancellationToken cancellationToken) =>

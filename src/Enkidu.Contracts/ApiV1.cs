@@ -260,6 +260,15 @@ public static class ApiV1
 
     public static string Image(Guid conversationId, Guid imageId) => $"{Conversations}/{conversationId}/images/{imageId}";
 
+    /// <summary>
+    /// POST keeps the request's body, a file named by <c>?name=</c>, in the chat's working folder, and answers with a
+    /// <see cref="ReceivedFile"/>.
+    /// </summary>
+    public const string UploadRoute = Conversations + "/{conversationId:guid}/files";
+
+    public static string Upload(Guid conversationId, string name) =>
+        $"{Conversations}/{conversationId}/files?name={Uri.EscapeDataString(name)}";
+
     /// <summary>GET serves a file that was sent to the user, as a download.</summary>
     public const string SentRoute = "/v1/sent/{id:guid}";
 

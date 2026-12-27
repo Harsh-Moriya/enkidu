@@ -199,4 +199,38 @@ public sealed class WebFilesApiTests : IAsyncLifetime
         Assert.Equal("notes.md", file.Name);
         Assert.Equal("# Notes", await got.Content.ReadAsStringAsync(Cancellation));
     }
+
+    private static async Task<(HttpStatusCode Status, string? Note)> UploadAsync(WebClient phone, Guid chat, string name, byte[] content)
+    {
+        using var response = await phone.SendAsync(HttpMethod.Post, ApiV1.Upload(chat, name), change: request =>
+        {
+            request.Content = new ByteArrayContent(content);
+            // What is refused for its size is then never sent.
+            request.Headers.ExpectContinue = true;
+        });
+        return (response.StatusCode, response.IsSuccessStatusCode
+            ? (await response.Content.ReadFromJsonAsync<ReceivedFile>(Cancellation))!.Note
+            : null);
+    }
+
+    [Fact]
+    public async Task A_file_from_the_app_is_kept_in_the_chats_folder_under_a_safe_name_beside_any_of_the_same()
+    {
+        await StartAsync(new ListedModel(ListedModel.Says("Hello.")));
+        var phone = await PhoneAsync();
+        var chat = await ChatAsync(phone);
+        var folder = Path.Combine(_host.Paths.FilesDirectory, "chat");
+
+        var first = await UploadAsync(phone, chat, "../../my notes?.txt", "one"u8.ToArray());
+        var second = await UploadAsync(phone, chat, "../../my notes?.txt", "two"u8.ToArray());
+        var tooLarge = await UploadAsync(phone, chat, "large.bin", new byte[ReceivedFile.Largest + 1]);
+        var nowhere = await UploadAsync(phone, Guid.NewGuid(), "lost.txt", "x"u8.ToArray());
+
+        Assert.Equal((HttpStatusCode.OK, "[Received file: received/my notes_.txt (1 KB)]"), first);
+        Assert.Equal((HttpStatusCode.OK, "[Received file: received/my notes_-2.txt (1 KB)]"), second);
+        Assert.Equal("one", File.ReadAllText(Path.Combine(folder, "received", "my notes_.txt")));
+        Assert.Equal(["my notes_-2.txt", "my notes_.txt"], Directory.GetFiles(Path.Combine(folder, "received")).Select(Path.GetFileName).Order());
+        Assert.Equal((HttpStatusCode.RequestEntityTooLarge, null), tooLarge);
+        Assert.Equal((HttpStatusCode.NotFound, null), nowhere);
+    }
 }

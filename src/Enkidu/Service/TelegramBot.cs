@@ -495,7 +495,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
                 return;
             }
 
-            var note = $"[Received file: {path} ({(file.Length + 1023) / 1024} KB)]";
+            var note = ReceivedFiles.Note(path, file.Length);
             text = text.Length > 0 ? $"{text}\n\n{note}" : $"{note}\nNo message came with it, so ask the user what to do with it.";
         }
 

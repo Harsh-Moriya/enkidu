@@ -97,6 +97,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("POST", ApiV1.Conversations),
         ("GET", ApiV1.ConversationRoute),
         ("POST", ApiV1.MessagesRoute),
+        ("POST", ApiV1.UploadRoute),
         ("GET", ApiV1.EventsRoute),
         ("POST", ApiV1.CancelTurnRoute),
         ("POST", ApiV1.ApprovalRoute),

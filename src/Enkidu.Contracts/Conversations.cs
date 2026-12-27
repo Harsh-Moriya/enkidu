@@ -115,3 +115,10 @@ public sealed record ConversationDetail(
 /// <param name="Tokens">An estimate of what the finished turns and the summary of earlier ones come to, from the length of the text. It leaves out the instructions and tool descriptions that go with every request.</param>
 /// <param name="Window">The most tokens the model takes in one request, or the figure used where it is not known.</param>
 public sealed record ContextUsage(int Tokens, int Window);
+
+/// <summary>A file kept for a chat. The message that goes with it carries <paramref name="Note"/>, which says where it is.</summary>
+public sealed record ReceivedFile(string Note)
+{
+    /// <summary>The most bytes a file may have.</summary>
+    public const int Largest = 20 * 1024 * 1024;
+}

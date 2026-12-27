@@ -16,12 +16,13 @@ internal sealed class StubOpenRouter : IDisposable
 {
     private readonly HttpListener _listener = new();
 
-    public StubOpenRouter(int port, string reply, Func<string, (string Name, string Arguments)?>? calls = null)
+    public StubOpenRouter(int port, string reply, Func<string, (string Name, string Arguments)?>? calls = null, bool sees = false)
     {
         Address = $"http://localhost:{port}/api/v1";
         _listener.Prefixes.Add($"http://localhost:{port}/");
         _listener.Start();
-        _ = ServeAsync(reply, calls);
+        // The built-in model is said to take pictures only when a test sends one.
+        _ = ServeAsync(reply, calls, sees ? Models.Replace("\"context_length\":1048576,", "\"context_length\":1048576,\"architecture\":{\"input_modalities\":[\"text\",\"image\"]},", StringComparison.Ordinal) : Models);
     }
 
     public string Address { get; }
@@ -68,7 +69,7 @@ internal sealed class StubOpenRouter : IDisposable
         return Encoding.UTF8.GetBytes($"data: {chunk}\n\ndata: [DONE]\n\n");
     }
 
-    private async Task ServeAsync(string reply, Func<string, (string Name, string Arguments)?>? calls)
+    private async Task ServeAsync(string reply, Func<string, (string Name, string Arguments)?>? calls, string models)
     {
         var anthropic = Encoding.UTF8.GetBytes(
             "data: " + """{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}""" + "\n\n"
@@ -88,7 +89,7 @@ internal sealed class StubOpenRouter : IDisposable
                 {
                     context.Response.ContentType = "application/json";
                     var isAnthropic = context.Request.Headers["anthropic-version"] is not null;
-                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(isAnthropic ? AnthropicModels : Models));
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(isAnthropic ? AnthropicModels : models));
                     context.Response.Close();
                     continue;
                 }

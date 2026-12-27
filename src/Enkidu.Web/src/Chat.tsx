@@ -1,7 +1,10 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { activity } from './activity';
-import { imageUrl, send, stop } from './api';
+import { imageUrl, madeIn, stop, type Made } from './api';
+import { sendWith } from './attach';
 import { Composer } from './Composer';
+import { FileCard } from './FileCard';
+import { received } from './files';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
 import { Question } from './Question';
@@ -39,9 +42,22 @@ export function Chat({
   // Something says that a reply is coming when nothing else does.
   const thinking = current && last?.kind !== 'approval' && !(last?.kind === 'tool' && last.state === 'running') && last?.kind !== 'reply';
 
-  async function post(text: string) {
+  // What the agent made here, read again when a reply ends.
+  const [made, setMade] = useState<Made[]>([]);
+  useEffect(() => {
+    let wanted = true;
+    madeIn(id).then(
+      files => wanted && setMade(files.filter(file => file.state === 'present')),
+      () => {},
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [id, current]);
+
+  async function post(text: string, files: File[]) {
     atEnd.current = true;
-    await send(id, text);
+    await sendWith(id, text, files);
     onChanged();
   }
 
@@ -67,6 +83,14 @@ export function Chat({
       >
         <div className="thread">
           {items?.map(item => <Line key={item.key} item={item} conversationId={id} />)}
+          {made.length > 0 && (
+            <section className="made" aria-label="Files made in this chat">
+              <h2 className="group">Made in this chat</h2>
+              {made.map(file => (
+                <FileCard key={file.id} url={`/v1/files/${file.id}/content`} name={file.name} size={file.sizeBytes} />
+              ))}
+            </section>
+          )}
           {thinking && (
             <p className="tool">
               <span className="dot live" />
@@ -85,15 +109,23 @@ export function Chat({
 
 function Line({ item, conversationId }: { item: Item; conversationId: string }) {
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      const { text, files } = received(item.text);
       return (
         <div className="me">
           {item.images.map(image => (
             <img key={image.id} src={imageUrl(conversationId, image.id)} alt="Sent with the message" />
           ))}
-          {item.text}
+          {files.map((name, index) => (
+            <span key={index} className="with">
+              <Icon name="file" />
+              {name}
+            </span>
+          ))}
+          {text}
         </div>
       );
+    }
     case 'reply':
       return (
         <div className="it">
@@ -103,15 +135,36 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
     case 'tool': {
       const words = activity(item.name, item.args);
       return (
-        <p className={`tool ${item.state}`}>
-          {item.state === 'running' ? <span className="dot live" /> : <Icon name={item.state === 'failed' ? 'cross' : 'check'} />}
-          <span>{item.state === 'running' ? words.active : item.state === 'failed' ? `${words.active} failed: ${item.why}` : words.done}</span>
-        </p>
+        <>
+          <p className={`tool ${item.state}`}>
+            {item.state === 'running' ? <span className="dot live" /> : <Icon name={item.state === 'failed' ? 'cross' : 'check'} />}
+            <span>{item.state === 'running' ? words.active : item.state === 'failed' ? `${words.active} failed: ${item.why}` : words.done}</span>
+          </p>
+          {item.files?.map(file => (
+            <FileCard
+              key={file.id}
+              url={`/v1/sent/${file.id}`}
+              name={file.name}
+              size={file.size}
+              caption={item.name === 'send_file' ? captionOf(item.args) : undefined}
+            />
+          ))}
+        </>
       );
     }
     case 'approval':
       return <Question conversationId={conversationId} request={item.request} />;
     case 'note':
       return <p className={item.bad ? 'note problem' : 'note'}>{item.text}</p>;
+  }
+}
+
+// The call's arguments are the model's own text, so they may not be what the tool asked for.
+function captionOf(args: string): string | undefined {
+  try {
+    const { caption } = JSON.parse(args) as { caption?: unknown };
+    return typeof caption === 'string' ? caption : undefined;
+  } catch {
+    return undefined;
   }
 }

@@ -1,26 +1,55 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { largest } from './files';
 import { Icon } from './Icon';
 import { said } from './passkey';
 
 /** Where a message is written. While a reply is being written and nothing is typed, its button stops the reply. */
-export function Composer({ onSend, onStop }: { onSend: (text: string) => Promise<unknown>; onStop?: () => void }) {
+export function Composer({ onSend, onStop }: { onSend: (text: string, files: File[]) => Promise<unknown>; onStop?: () => void }) {
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const choose = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState('');
-  const stops = onStop && !text.trim();
+  const empty = !text.trim() && files.length === 0;
+  const stops = onStop && empty;
   // With a keyboard of its own, Enter sends. On a phone it starts a line, and the button sends.
   const keyboard = matchMedia('(pointer: fine)').matches;
 
+  function add(more: Iterable<File>) {
+    const chosen = [...more];
+    const tooLarge = chosen.find(file => file.size > largest);
+    setProblem(tooLarge ? `${tooLarge.name} is over 20 MB.` : '');
+    setFiles(before => [...before, ...chosen.filter(file => file.size <= largest)]);
+  }
+
+  // A file dropped anywhere on the chat is attached, rather than opened by the browser in place of the app.
+  useEffect(() => {
+    const over = (event: DragEvent) => event.dataTransfer?.types.includes('Files') && event.preventDefault();
+    const drop = (event: DragEvent) => {
+      if (event.dataTransfer?.files.length) {
+        event.preventDefault();
+        add(event.dataTransfer.files);
+      }
+    };
+    addEventListener('dragover', over);
+    addEventListener('drop', drop);
+    return () => {
+      removeEventListener('dragover', over);
+      removeEventListener('drop', drop);
+    };
+  }, []);
+
   async function submit() {
-    if (!text.trim() || sending) {
+    if (empty || sending) {
       return;
     }
 
     setSending(true);
     setProblem('');
     try {
-      await onSend(text);
+      await onSend(text, files);
       setText('');
+      setFiles([]);
     } catch (failure) {
       // The words stay where they are, to be sent again.
       setProblem(said(failure));
@@ -41,13 +70,38 @@ export function Composer({ onSend, onStop }: { onSend: (text: string) => Promise
       <p className="problem" role="alert">
         {problem}
       </p>
+      {files.length > 0 && (
+        <ul className="attached" aria-label="Attached">
+          {files.map((file, index) => (
+            <li key={index}>
+              <span>{file.name}</span>
+              <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter(other => other !== file))}>
+                <Icon name="cross" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="field">
+        <button type="button" className="attach" aria-label="Attach a file" onClick={() => choose.current!.click()}>
+          <Icon name="attach" />
+        </button>
+        <input
+          ref={choose}
+          type="file"
+          multiple
+          hidden
+          onChange={event => {
+            add(event.target.files!);
+            event.target.value = '';
+          }}
+        />
         <textarea rows={1} aria-label="Message" placeholder="Message Enkidu" value={text} onChange={event => setText(event.target.value)} onKeyDown={key} />
         <button
           type="button"
           className="send"
           aria-label={stops ? 'Stop' : 'Send'}
-          disabled={!stops && (sending || !text.trim())}
+          disabled={!stops && (sending || empty)}
           onClick={() => (stops ? onStop() : void submit())}
         >
           <Icon name={stops ? 'stop' : 'send'} />

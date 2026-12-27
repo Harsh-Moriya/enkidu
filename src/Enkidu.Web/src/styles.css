@@ -57,6 +57,8 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* A word longer than the screen breaks instead of widening it. */
+  overflow-wrap: anywhere;
 }
 
 #root {
@@ -260,5 +262,6 @@ code {
 }
 
 .choices .btn {
-  flex: 1;
+  flex: auto;
+  white-space: nowrap;
 }

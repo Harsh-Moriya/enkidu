@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Enkidu.Core;
 using Enkidu.Core.Tests;
 using Microsoft.Playwright;
@@ -54,7 +55,7 @@ public sealed class WebAppTests : IDisposable
         var on = await RunAsync("web", "on", "localhost", "--port", $"{webPort}");
         var code = (await RunAsync("web", "pair")).Split('\n').Single(line => line.StartsWith("    ", StringComparison.Ordinal)).Trim();
 
-        var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, ColorScheme = ColorScheme.Light });
+        var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 360, Height = 800 }, ColorScheme = ColorScheme.Light });
         var page = await context.NewPageAsync();
         var refused = new List<string>();
         page.Console += (_, message) =>
@@ -72,6 +73,10 @@ public sealed class WebAppTests : IDisposable
         await page.GetByLabel("Pairing code").FillAsync(code.ToLowerInvariant());
         await page.GetByRole(AriaRole.Button, new() { Name = "Continue with fingerprint" }).ClickAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
+        // Nothing is wider than the phone, which would let the screen be dragged sideways.
+        Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
+        // The release's number, without the commit it was built from.
+        await Assertions.Expect(page.Locator("main")).ToContainTextAsync(new Regex(@"signed in to Enkidu \d+\.\d+\.\d+\. "));
         await page.ReloadAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
 

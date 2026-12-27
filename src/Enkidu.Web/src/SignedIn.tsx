@@ -37,7 +37,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       <main className="scroll">
         <section className="card">
           <h2>Signed in</h2>
-          <p>This phone is signed in to Enkidu {status.version}. Chats and tasks are still in the terminal.</p>
+          <p>This phone is signed in to Enkidu {status.version.split('+')[0]}. Chats and tasks are still in the terminal.</p>
         </section>
         <section className="card">
           <h2>Appearance</h2>

@@ -109,6 +109,8 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
             return null;
         }
 
+        // One view of the database: a reply stored between these reads would be numbered as seen and be in neither.
+        using var reading = connection.BeginTransaction(deferred: true);
         // In turn order, as the model is given them, because a message queued behind a reply is stored before it.
         var messages = connection
             .Query<(string Id, string TurnId, string Role, string Content, DateTimeOffset CreatedAt, string? Data)>(
@@ -119,21 +121,24 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
                 WHERE m.conversation_id = @conversationId
                 ORDER BY t.rowid, m.rowid
                 """,
-                new { conversationId })
+                new { conversationId },
+                reading)
             .Select(Stored)
             .ToArray();
         var last = connection.ExecuteScalar<long>(
-            "SELECT IFNULL(MAX(seq), 0) FROM events WHERE conversation_id = @conversationId", new { conversationId });
+            "SELECT IFNULL(MAX(seq), 0) FROM events WHERE conversation_id = @conversationId", new { conversationId }, reading);
         var waiting = connection.QueryFirstOrDefault<string>(
             "SELECT id FROM turns WHERE conversation_id = @conversationId AND status IN (@queued, @running) ORDER BY rowid LIMIT 1",
-            new { conversationId, queued = TurnStatuses.Queued, running = TurnStatuses.Running });
+            new { conversationId, queued = TurnStatuses.Queued, running = TurnStatuses.Running },
+            reading);
         ActiveTurn? active = null;
         if (waiting is not null)
         {
             // The turn's first event is its user message, which the client shows with the rest, so it follows from there.
             var first = connection.ExecuteScalar<long>(
                 "SELECT IFNULL(MIN(seq), 0) FROM events WHERE conversation_id = @conversationId AND data ->> 'turnId' = @waiting",
-                new { conversationId, waiting });
+                new { conversationId, waiting },
+                reading);
             active = new ActiveTurn(Guid.Parse(waiting), first);
         }
 

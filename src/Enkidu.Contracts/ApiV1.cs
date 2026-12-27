@@ -8,6 +8,15 @@ public static class ApiV1
     public const string Status = "/v1/status";
 
     /// <summary>
+    /// GET answers with a <see cref="WebState"/>. PUT with a <see cref="SetWebRequest"/> saves where the web app is served, and
+    /// DELETE turns it off; both answer with what was saved, which applies when the service next starts.
+    /// </summary>
+    public const string Web = "/v1/web";
+
+    /// <summary>DELETE with <c>?name=</c> removes a device and signs it out.</summary>
+    public const string WebDevices = "/v1/web/devices";
+
+    /// <summary>
     /// POST makes the code a new device adds its passkey with, which replaces any that was valid, and answers with a
     /// <see cref="WebPairingCode"/>. It is a 409 while the web app is off.
     /// </summary>

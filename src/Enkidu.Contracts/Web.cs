@@ -2,6 +2,17 @@ using System.Text.Json;
 
 namespace Enkidu.Contracts;
 
+/// <param name="Url">The address the web app is served at; null while it is off.</param>
+/// <param name="Port">The loopback port what serves HTTPS forwards to.</param>
+/// <param name="Devices">The devices that can sign in, oldest first.</param>
+public sealed record WebState(string? Url, int? Port, IReadOnlyList<WebDeviceInfo> Devices);
+
+public sealed record WebDeviceInfo(string Name, DateTimeOffset AddedAt, DateTimeOffset LastUsedAt);
+
+/// <param name="Domain">The host name the browser will use.</param>
+/// <param name="Port">The loopback port to listen on; the one set before, or the usual one, when null.</param>
+public sealed record SetWebRequest(string? Domain, int? Port);
+
 /// <summary>A new device asks to add its passkey.</summary>
 /// <param name="Code">The code <c>enkidu web pair</c> showed.</param>
 /// <param name="Name">What the device is to be called.</param>

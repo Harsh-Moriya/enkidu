@@ -12,7 +12,7 @@ using Serilog.Core;
 
 namespace Enkidu.Service;
 
-/// <summary>Adding a device to the web app and signing it in, and the code that lets a device be added.</summary>
+/// <summary>Adding a device to the web app and signing it in.</summary>
 internal static class SignInEndpoints
 {
     private const int LongestName = 40;
@@ -32,19 +32,6 @@ internal static class SignInEndpoints
 
     public static void MapSignIn(this WebApplication app, WebParts web, TimeProvider time, Logger logger)
     {
-        app.MapPost(ApiV1.WebPairing, IResult () =>
-        {
-            if (web.Settings is not { } settings)
-            {
-                return ApiProblems.Result(
-                    StatusCodes.Status409Conflict, ErrorCodes.InvalidRequest, "The web app is off. Turn it on with: enkidu web on <domain>");
-            }
-
-            var (code, expiresAt) = web.Pairing.Make();
-            logger.Information("A web pairing code was made");
-            return TypedResults.Ok(new WebPairingCode(code, expiresAt, settings.Url));
-        });
-
         if (web.Settings is null)
         {
             return;

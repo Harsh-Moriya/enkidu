@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Models;
+using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
 
@@ -21,11 +23,11 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         await _host.DisposeAsync();
     }
 
-    private async Task StartAsync(string domain = "localhost")
+    private async Task StartAsync(string domain = "localhost", IChatModel? model = null)
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {WebClient.FreePort()}\n");
-        await _host.StartAsync();
+        await _host.StartAsync(model);
     }
 
     private WebClient Browser(string domain = "localhost")
@@ -88,19 +90,92 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             var path = Placeholder().Replace(route, Guid.Empty.ToString());
             foreach (var (name, browser, token) in new[] { ("stranger", stranger, false), ("token", stranger, true), ("device", device, false) })
             {
-                var status = await browser.StatusAsync(
+                using var response = await browser.SendAsync(
                     new HttpMethod(method),
                     path,
                     change: request => request.Headers.Authorization = token ? new("Bearer", _host.Token) : null);
-                if (status is not (HttpStatusCode.Unauthorized or HttpStatusCode.NotFound))
+                // The gate answers with the general code; a route that was reached and found nothing says what it looked for.
+                var refused = response.StatusCode == HttpStatusCode.Unauthorized
+                    || (response.StatusCode == HttpStatusCode.NotFound
+                        && (await response.Content.ReadAsStringAsync(Cancellation)).Contains($"\"{ErrorCodes.NotFound}\"", StringComparison.Ordinal));
+                if (!refused)
                 {
-                    reached.Add($"{name} {method} {route} {(int)status}");
+                    reached.Add($"{name} {method} {route}");
                 }
             }
         }
 
+        string[] open =
+        [
+            $"GET {ApiV1.Status}", $"GET {ApiV1.Conversations}", $"POST {ApiV1.Conversations}", $"GET {ApiV1.ConversationRoute}",
+            $"POST {ApiV1.MessagesRoute}", $"GET {ApiV1.EventsRoute}", $"POST {ApiV1.CancelTurnRoute}", $"POST {ApiV1.ApprovalRoute}",
+            $"GET {ApiV1.ImageRoute}", $"GET {ApiV1.Approvals}", $"GET {ApiV1.Notices}", $"GET {ApiV1.Agents}", $"GET {ApiV1.Spaces}",
+        ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
-        Assert.Equal([$"device GET {ApiV1.Status} 200"], reached);
+        Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());
+    }
+
+    [Fact]
+    public async Task A_device_chats_and_the_list_says_while_a_reply_is_being_written()
+    {
+        var model = new ScriptedModel();
+        await StartAsync(model: model);
+        var device = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+
+        using var made = await device.SendAsync(HttpMethod.Post, ApiV1.Conversations);
+        var chat = (await made.Content.ReadFromJsonAsync<Conversation>(Cancellation))!.Id;
+        var posted = await device.StatusAsync(HttpMethod.Post, ApiV1.Messages(chat), new PostMessageRequest("hello"));
+        var during = await RunningAsync(device, chat);
+        using var stream = await device.SendAsync(HttpMethod.Get, ApiV1.Events(chat));
+        model.Answer("hello", "Hello to you.");
+        using var reader = new StreamReader(await stream.Content.ReadAsStreamAsync(Cancellation));
+        while (await reader.ReadLineAsync(Cancellation) is { } line && line != $"event: {EventTypes.TurnCompleted}")
+        {
+        }
+
+        Assert.Equal(HttpStatusCode.Accepted, posted);
+        Assert.True(during);
+        Assert.False(await RunningAsync(device, chat));
+    }
+
+    [Fact]
+    public async Task Removing_a_device_ends_the_streams_it_has_open_and_no_others()
+    {
+        await StartAsync();
+        var (phone, tablet) = (Browser(), Browser());
+        await phone.PairAsync((await CodeAsync()).Code, "phone");
+        await tablet.PairAsync((await CodeAsync()).Code, "tablet");
+        using var ofPhone = await phone.SendAsync(HttpMethod.Get, ApiV1.Notices);
+        using var ofTablet = await tablet.SendAsync(HttpMethod.Get, ApiV1.Notices);
+        using var phoneReader = new StreamReader(await ofPhone.Content.ReadAsStreamAsync(Cancellation));
+        using var tabletReader = new StreamReader(await ofTablet.Content.ReadAsStreamAsync(Cancellation));
+        // Each says it is ready before anything else happens.
+        await ReadPastReadyAsync(phoneReader);
+        await ReadPastReadyAsync(tabletReader);
+
+        using var removed = await _host.Client.DeleteAsync($"{ApiV1.WebDevices}?name=phone", Cancellation);
+
+        using var soon = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        soon.CancelAfter(TimeSpan.FromSeconds(10));
+        var ended = await Record.ExceptionAsync(async () => Assert.Null(await phoneReader.ReadLineAsync(soon.Token)));
+        Assert.True(ended is null or IOException or HttpRequestException, $"{ended}");
+        var still = tabletReader.ReadLineAsync(Cancellation).AsTask();
+        Assert.NotSame(still, await Task.WhenAny(still, Task.Delay(500, Cancellation)));
+    }
+
+    private static async Task ReadPastReadyAsync(StreamReader reader)
+    {
+        while (await reader.ReadLineAsync(Cancellation) is { Length: > 0 })
+        {
+        }
+    }
+
+    private static async Task<bool> RunningAsync(WebClient device, Guid chat)
+    {
+        using var response = await device.SendAsync(HttpMethod.Get, ApiV1.Conversations);
+        var listed = (await response.Content.ReadFromJsonAsync<ConversationList>(Cancellation))!;
+        return listed.Items.Single(item => item.Id == chat).Running;
     }
 
     [Fact]

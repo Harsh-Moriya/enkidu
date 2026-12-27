@@ -9,16 +9,19 @@ namespace Enkidu.EndToEnd.Tests;
 /// Stands where OpenRouter would, answering every request with the same streamed reply. A request to the path of Anthropic's
 /// Messages API is answered as Anthropic would.
 /// </summary>
+/// <param name="calls">
+/// Given what the user said last in a request that offers tools, the call to answer it with; null for the reply.
+/// </param>
 internal sealed class StubOpenRouter : IDisposable
 {
     private readonly HttpListener _listener = new();
 
-    public StubOpenRouter(int port, string reply)
+    public StubOpenRouter(int port, string reply, Func<string, (string Name, string Arguments)?>? calls = null)
     {
         Address = $"http://localhost:{port}/api/v1";
         _listener.Prefixes.Add($"http://localhost:{port}/");
         _listener.Start();
-        _ = ServeAsync(reply);
+        _ = ServeAsync(reply, calls);
     }
 
     public string Address { get; }
@@ -48,7 +51,24 @@ internal sealed class StubOpenRouter : IDisposable
           "capabilities":{"image_input":{"supported":true},"effort":{"supported":true,"low":{"supported":true},"high":{"supported":true}}}}]}
         """;
 
-    private async Task ServeAsync(string reply)
+    private static byte[]? Called(string request, Func<string, (string Name, string Arguments)?> calls)
+    {
+        using var document = JsonDocument.Parse(request);
+        if (!document.RootElement.TryGetProperty("tools", out _)
+            || !document.RootElement.TryGetProperty("messages", out var messages)
+            || messages[messages.GetArrayLength() - 1] is var last && last.GetProperty("role").GetString() != "user"
+            || calls(last.GetProperty("content").GetRawText()) is not { } call)
+        {
+            return null;
+        }
+
+        var chunk = """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":NAME,"arguments":ARGUMENTS}}]},"finish_reason":"tool_calls"}]}"""
+            .Replace("NAME", JsonSerializer.Serialize(call.Name))
+            .Replace("ARGUMENTS", JsonSerializer.Serialize(call.Arguments));
+        return Encoding.UTF8.GetBytes($"data: {chunk}\n\ndata: [DONE]\n\n");
+    }
+
+    private async Task ServeAsync(string reply, Func<string, (string Name, string Arguments)?>? calls)
     {
         var anthropic = Encoding.UTF8.GetBytes(
             "data: " + """{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}""" + "\n\n"
@@ -74,9 +94,12 @@ internal sealed class StubOpenRouter : IDisposable
                 }
 
                 using var body = new StreamReader(context.Request.InputStream, Encoding.UTF8);
-                Requests.Enqueue((context.Request.Headers["Authorization"] ?? context.Request.Headers["x-api-key"], await body.ReadToEndAsync()));
+                var asked = await body.ReadToEndAsync();
+                Requests.Enqueue((context.Request.Headers["Authorization"] ?? context.Request.Headers["x-api-key"], asked));
                 context.Response.ContentType = "text/event-stream";
-                await context.Response.OutputStream.WriteAsync(context.Request.Url!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal) ? anthropic : events);
+                var isMessages = context.Request.Url!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal);
+                var called = !isMessages && calls is not null ? Called(asked, calls) : null;
+                await context.Response.OutputStream.WriteAsync(isMessages ? anthropic : called ?? events);
                 context.Response.Close();
             }
         }

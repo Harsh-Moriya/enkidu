@@ -1,0 +1,90 @@
+import { useEffect, useState } from 'react';
+
+/** The screen being shown, kept in the address so that the phone's back button goes back a screen. */
+export type Route =
+  | { view: 'list' }
+  | { view: 'chat'; id: string }
+  | { view: 'new'; agentId: string | null; spaceId: string | null }
+  | { view: 'more' };
+
+export function parseRoute(hash: string): Route {
+  const [path, query] = hash.replace(/^#\/?/, '').split('?');
+  const [view, id] = (path ?? '').split('/');
+  if (view === 'chat' && id) {
+    return { view, id };
+  }
+
+  if (view === 'new') {
+    const chosen = new URLSearchParams(query);
+    return { view, agentId: chosen.get('agent'), spaceId: chosen.get('space') };
+  }
+
+  return view === 'more' ? { view } : { view: 'list' };
+}
+
+export function useRoute(): Route {
+  const [hash, setHash] = useState(location.hash);
+  useEffect(() => {
+    const changed = () => {
+      mark();
+      setHash(location.hash);
+    };
+    mark();
+    addEventListener('hashchange', changed);
+    return () => removeEventListener('hashchange', changed);
+  }, []);
+  return parseRoute(hash);
+}
+
+// Each entry of the history remembers how far into the app it is, so that the back arrow never leaves it.
+let depth = -1;
+
+function mark() {
+  const state = history.state as { depth?: number } | null;
+  if (state?.depth === undefined) {
+    depth += 1;
+    history.replaceState({ depth }, '');
+  } else {
+    depth = state.depth;
+  }
+}
+
+export const go = (to: string) => {
+  location.hash = to;
+};
+
+/** Goes to another screen in place of this one, which back then does not return to. */
+export function goInstead(to: string) {
+  history.replaceState(history.state, '', `#${to}`);
+  dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
+export function back() {
+  if (depth > 0) {
+    history.back();
+  } else {
+    goInstead('/');
+  }
+}
+
+export function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const list = matchMedia(query);
+    const changed = () => setMatches(list.matches);
+    list.addEventListener('change', changed);
+    return () => list.removeEventListener('change', changed);
+  }, [query]);
+  return matches;
+}
+
+/** Whether the app is on the screen. Its streams are closed while it is not, so that the service knows nobody is looking. */
+export function useVisible(): boolean {
+  const [visible, setVisible] = useState(document.visibilityState === 'visible');
+  useEffect(() => {
+    const changed = () => setVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
+  return visible;
+}

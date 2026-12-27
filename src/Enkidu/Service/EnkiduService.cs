@@ -641,7 +641,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.UseExceptionHandler();
         app.UseStatusCodePages();
         app.UseRouting();
-        var gate = web.Settings is { } served ? new WebGate(served, web.Store, logger) : null;
+        var gate = web.Settings is { } served ? new WebGate(served, web.Store, web.Open, logger) : null;
         if (gate is not null)
         {
             app.Lifetime.ApplicationStopped.Register(gate.Dispose);

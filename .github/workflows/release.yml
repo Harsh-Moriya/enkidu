@@ -52,7 +52,7 @@ jobs:
 
       # Before the publish, which puts the built app inside the program.
       - name: Build the web app
-        run: npm ci && npm run build
+        run: npm ci && npm test && npm run build
         working-directory: src/Enkidu.Web
 
       - name: Publish

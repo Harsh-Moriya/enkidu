@@ -56,6 +56,7 @@ internal static class WebEndpoints
                 return ApiProblems.Result(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"There is no device named `{name}`.");
             }
 
+            web.Open.End(device.Id);
             logger.Information("The web device {DeviceId} was removed", device.Id);
             return TypedResults.NoContent();
         });

@@ -24,10 +24,11 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
 {
     // A message sent with only images has no words to show, so it is shown as what it was.
     private const string Columns =
-        """
+        $"""
         c.id, c.title, c.created_at, c.updated_at, c.archived_at, c.working_dir AS working_directory, c.model, c.reasoning, c.agent_id, c.space_id, c.kind, c.parent_id,
         (SELECT IIF(content = '', '[image]', substr(content, 1, 200)) FROM messages WHERE conversation_id = c.id AND role = 'user'
-         ORDER BY rowid LIMIT 1) AS preview
+         ORDER BY rowid LIMIT 1) AS preview,
+        EXISTS (SELECT 1 FROM turns WHERE conversation_id = c.id AND status IN ('{TurnStatuses.Queued}', '{TurnStatuses.Running}')) AS running
         """;
 
     // A conversation and every one it handed work to, directly or not.
@@ -378,7 +379,9 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
 
         public Guid? ParentId { get; set; }
 
+        public bool Running { get; set; }
+
         public ConversationSummary ToSummary() =>
-            new(Id, Title, Preview, CreatedAt, UpdatedAt, ArchivedAt, WorkingDirectory, Model, Snippet, Reasoning, AgentId, SpaceId, Kind, ParentId);
+            new(Id, Title, Preview, CreatedAt, UpdatedAt, ArchivedAt, WorkingDirectory, Model, Snippet, Reasoning, AgentId, SpaceId, Kind, ParentId, Running);
     }
 }

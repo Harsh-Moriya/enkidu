@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { status as readStatus, type Status } from './api';
+import { signedOut, status as readStatus, type Status } from './api';
 import { said } from './passkey';
 import { SignedIn } from './SignedIn';
 import { SignedOut } from './SignedOut';
@@ -19,6 +19,11 @@ export function App() {
   }, []);
 
   useEffect(() => void load(), [load]);
+  useEffect(() => {
+    const out = () => setState({ kind: 'out' });
+    addEventListener(signedOut, out);
+    return () => removeEventListener(signedOut, out);
+  }, []);
 
   switch (state.kind) {
     case 'loading':

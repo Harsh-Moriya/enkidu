@@ -59,7 +59,8 @@ internal sealed class WebClient : IDisposable
         }
 
         change?.Invoke(request);
-        var response = await _http.SendAsync(request, ApiTestHost.Cancellation);
+        // A stream of events has no end to wait for.
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ApiTestHost.Cancellation);
         if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
         {
             SetCookie = cookies.Single();

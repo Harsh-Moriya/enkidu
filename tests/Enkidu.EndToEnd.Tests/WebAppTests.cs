@@ -209,6 +209,114 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    // A browser with no screen has no push service, so it is given a subscription as one would make it.
+    private const string StandInSubscription = """
+        let current = null;
+        PushManager.prototype.subscribe = async ({ applicationServerKey }) => {
+          const key = atob(applicationServerKey.replaceAll('-', '+').replaceAll('_', '/'));
+          current = {
+            options: { applicationServerKey: Uint8Array.from(key, letter => letter.charCodeAt(0)).buffer },
+            toJSON: () => ({ endpoint: 'https://push.invalid/phone', keys: { p256dh: 'B' + 'A'.repeat(86), auth: 'A'.repeat(22) } }),
+            unsubscribe: async () => ((current = null), true),
+          };
+          return current;
+        };
+        PushManager.prototype.getSubscription = async () => current;
+        """;
+
+    [Fact]
+    public async Task Notifications_are_turned_on_and_an_approval_is_answered_from_one()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(), "Restarted it.", said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""") : null);
+        var (_, page, refused, webPort) = await PairAsync(browser, model);
+        var origin = $"http://localhost:{webPort}";
+        await page.Context.GrantPermissionsAsync(["notifications"], new() { Origin = origin });
+        await page.AddInitScriptAsync(StandInSubscription);
+        await page.ReloadAsync();
+        var offer = page.GetByRole(AriaRole.Button, new() { Name = "Turn on notifications" });
+        var onThisPhone = page.GetByRole(AriaRole.Switch, new() { Name = "On this phone" });
+        var details = page.GetByRole(AriaRole.Switch, new() { Name = "Show what is asked" });
+
+        await offer.ClickAsync();
+        await Assertions.Expect(offer).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Assertions.Expect(onThisPhone).ToBeCheckedAsync();
+        await details.ClickAsync();
+        await Assertions.Expect(details).Not.ToBeCheckedAsync();
+        Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Please restart it");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
+        var approval = page.GetByRole(AriaRole.Region, new() { Name = "Approval" });
+        await Assertions.Expect(approval).ToContainTextAsync("echo restarted");
+        var chat = page.Url;
+        var waiting = await page.EvaluateAsync<string[]>(
+            "async () => { const [call] = (await (await fetch('/v1/approvals?pending')).json()).items; return [call.conversationId, call.approvalId]; }");
+
+        // The app is shut, and the browser is pushed a message, which its worker shows.
+        using var worker = await PushAsync(browser, page, origin, $$"""
+            {"title":"Approve · a chat","body":"echo restarted","tag":"one","conversationId":"{{waiting[0]}}","approvalId":"{{waiting[1]}}"}
+            """);
+        var shown = await worker.EvaluateAsync("""
+            (async () => {
+              let found;
+              while (!(found = await self.registration.getNotifications()).length) await new Promise(done => setTimeout(done, 50));
+              return found.map(n => [n.title, n.body, ...n.actions.map(a => a.title)].join('|')).join();
+            })()
+            """);
+        Assert.Equal("Approve · a chat|echo restarted|Yes|No", shown);
+
+        // Pressing Yes there is taken by the service, which the reply in the chat shows.
+        await worker.EvaluateAsync("""
+            (async () => {
+              const [notification] = await self.registration.getNotifications();
+              self.dispatchEvent(new NotificationEvent('notificationclick', { notification, action: 'yes' }));
+            })()
+            """);
+        await page.GotoAsync(chat);
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Restarted it."]);
+        await Assertions.Expect(approval).ToHaveCountAsync(0);
+
+        await page.GotoAsync($"{origin}/#/more");
+        await onThisPhone.ClickAsync();
+        await Assertions.Expect(onThisPhone).Not.ToBeCheckedAsync();
+        await Assertions.Expect(details).ToHaveCountAsync(0);
+        await page.ReloadAsync();
+        await Assertions.Expect(onThisPhone).Not.ToBeCheckedAsync();
+        Assert.Empty(refused);
+    }
+
+    // Leaves the app and delivers a push message to its worker, which is then reached through the browser's own tools.
+    private static async Task<WorkerSession> PushAsync(IBrowser browser, IPage page, string origin, string message)
+    {
+        var devtools = await page.Context.NewCDPSessionAsync(page);
+        var registration = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        devtools.Event("ServiceWorker.workerRegistrationUpdated").OnEvent += (_, updated) =>
+        {
+            foreach (var found in updated!.Value.GetProperty("registrations").EnumerateArray())
+            {
+                registration.TrySetResult(found.GetProperty("registrationId").GetString()!);
+            }
+        };
+        await devtools.SendAsync("ServiceWorker.enable");
+        var id = await registration.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        await page.GotoAsync("about:blank");
+        await devtools.SendAsync("ServiceWorker.deliverPushMessage", new Dictionary<string, object>
+        {
+            ["origin"] = origin,
+            ["registrationId"] = id,
+            ["data"] = message,
+        });
+        return await WorkerSession.AttachAsync(browser, $"{origin}/sw.js");
+    }
+
     private static void SkipWithoutTheApp() => Assert.SkipUnless(
         Environment.GetEnvironmentVariable("ENKIDU_TEST_PROGRAM") is { Length: > 0 }
             || Directory.Exists(Path.Combine(PublishedProgram.RepositoryRoot, "src", "Enkidu.Web", "dist")),

@@ -33,7 +33,8 @@ internal static class ConversationEndpoints
         ContextCompactor compactor,
         ImageFiles imageFiles,
         EnkiduPaths paths,
-        string? chatFolder)
+        string? chatFolder,
+        WebParts web)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
         {
@@ -222,7 +223,8 @@ internal static class ConversationEndpoints
                 ? TypedResults.Text(ConversationExport.ToMarkdown(detail), "text/markdown; charset=utf-8")
                 : UnknownConversation(conversationId));
 
-        app.MapPost(ApiV1.MessagesRoute, async Task<IResult> (Guid conversationId, PostMessageRequest request, CancellationToken cancellationToken) =>
+        app.MapPost(ApiV1.MessagesRoute, async Task<IResult> (
+            Guid conversationId, PostMessageRequest request, HttpContext context, CancellationToken cancellationToken) =>
         {
             var content = request.Content ?? "";
             if (string.IsNullOrWhiteSpace(content) && request.Images is not { Count: > 0 })
@@ -260,6 +262,8 @@ internal static class ConversationEndpoints
             try
             {
                 saved.AddRange(decoded.Select(image => imageFiles.Save(conversationId, image.MediaType, image.Data)));
+                // Noted first, so that the turn cannot end before it is.
+                web.FromApp[conversationId] = WebGate.DeviceOf(context) is not null;
                 posted = conversations.PostMessage(conversationId, content, saved);
             }
             catch

@@ -22,6 +22,12 @@ public static class ApiV1
     /// </summary>
     public const string WebPairing = "/v1/web/pairing";
 
+    /// <summary>
+    /// The notifications of the device that asks, so only a signed-in device of the web app has them. GET answers with a
+    /// <see cref="WebPushState"/>, PUT takes a <see cref="SubscribePushRequest"/> and DELETE turns them off.
+    /// </summary>
+    public const string WebPush = "/v1/web/push";
+
     public const string StopService = "/v1/service/stop";
 
     /// <summary>PUT sets or unsets the time zone from a <see cref="SetTimeZoneRequest"/>. <see cref="Status"/> says which it is.</summary>

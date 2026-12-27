@@ -937,3 +937,37 @@ ul.list {
     scrollbar-color: color-mix(in srgb, var(--dim) 35%, transparent) transparent;
   }
 }
+
+/* ##### Switches ##### */
+
+button.row {
+  text-align: left;
+}
+
+.row > span.toggle {
+  flex: none;
+  width: 44px;
+  height: 26px;
+  border-radius: 99px;
+  background: var(--line);
+  padding: 3px;
+  transition: background 0.15s;
+}
+
+.toggle::after {
+  content: '';
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform 0.15s;
+}
+
+[aria-checked='true'] > span.toggle {
+  background: var(--accent);
+}
+
+[aria-checked='true'] > .toggle::after {
+  transform: translateX(18px);
+}

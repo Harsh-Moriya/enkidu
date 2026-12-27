@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Sockets;
 using Enkidu.Contracts;
@@ -11,8 +12,56 @@ namespace Enkidu.Service;
 /// <summary>Managing the web app from the API: where it is served, the devices that sign in and the code that adds one.</summary>
 internal static class WebEndpoints
 {
-    public static void MapWeb(this WebApplication app, EnkiduPaths paths, WebParts web, Logger logger)
+    // Longer than any push service gives.
+    private const int LongestEndpoint = 2048;
+
+    public static void MapWeb(this WebApplication app, EnkiduPaths paths, WebParts web, Secrets secrets, Logger logger)
     {
+        app.MapGet(ApiV1.WebPush, IResult (HttpContext context) =>
+        {
+            if (WebGate.DeviceOf(context) is not { } device)
+            {
+                return NotADevice();
+            }
+
+            var saved = web.Store.SubscriptionOf(device);
+            return TypedResults.Ok(new WebPushState(secrets.GetOrCreatePushKeys().Public, saved is not null, saved?.Details ?? true));
+        });
+
+        app.MapPut(ApiV1.WebPush, IResult (HttpContext context, SubscribePushRequest request) =>
+        {
+            if (WebGate.DeviceOf(context) is not { } device)
+            {
+                return NotADevice();
+            }
+
+            // The service sends to this address, so it is one of a push service: encrypted, unless the app itself is on this computer.
+            if (request.Endpoint is not { Length: <= LongestEndpoint } endpoint
+                || !Uri.TryCreate(endpoint, UriKind.Absolute, out var address)
+                || !(address.Scheme == Uri.UriSchemeHttps || (web.Settings is { IsLocal: true } && address.Scheme == Uri.UriSchemeHttp && address.IsLoopback))
+                || !IsKey(request.P256dh, 65)
+                || !IsKey(request.Auth, 16))
+            {
+                return Invalid("That is not a push subscription.");
+            }
+
+            web.Store.Subscribe(device, endpoint, request.P256dh!, request.Auth!, request.Details);
+            logger.Information("Notifications were turned on for the web device {DeviceId}", device);
+            return TypedResults.NoContent();
+        });
+
+        app.MapDelete(ApiV1.WebPush, IResult (HttpContext context) =>
+        {
+            if (WebGate.DeviceOf(context) is not { } device)
+            {
+                return NotADevice();
+            }
+
+            web.Store.Unsubscribe(device);
+            logger.Information("Notifications were turned off for the web device {DeviceId}", device);
+            return TypedResults.NoContent();
+        });
+
         app.MapGet(ApiV1.Web, (HttpContext context) => TypedResults.Ok(State(web, EnkiduConfig.Load(paths).Web, WebGate.DeviceOf(context))));
 
         app.MapPut(ApiV1.Web, IResult (SetWebRequest request) =>
@@ -94,6 +143,12 @@ internal static class WebEndpoints
             return false;
         }
     }
+
+    private static bool IsKey(string? given, int length) =>
+        given is not null && Base64Url.IsValid(given, out var decoded) && decoded == length;
+
+    private static IResult NotADevice() => ApiProblems.Result(
+        StatusCodes.Status409Conflict, ErrorCodes.InvalidRequest, "Notifications belong to a device that is signed in to the web app.");
 
     private static IResult Invalid(string detail) =>
         ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, detail);

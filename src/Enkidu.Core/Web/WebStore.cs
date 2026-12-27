@@ -27,6 +27,11 @@ public sealed record WebPasskey(
 /// <param name="Extended">Whether this use moved the end of the session, so that the cookie has to be sent again.</param>
 public sealed record WebSession(Guid DeviceId, bool Extended);
 
+/// <summary>Where a device's notifications go, as its browser gave it.</summary>
+/// <param name="Details">Whether a notification says what is asked, or only that something is.</param>
+/// <param name="AddedAt">When the device first asked for them.</param>
+public sealed record WebSubscription(Guid DeviceId, string Endpoint, string P256dh, string Auth, bool Details, DateTimeOffset AddedAt);
+
 /// <summary>The devices of the web app and who of them is signed in.</summary>
 public sealed class WebStore(Database database, TimeProvider time)
 {
@@ -37,6 +42,8 @@ public sealed class WebStore(Database database, TimeProvider time)
     private static readonly TimeSpan Noted = TimeSpan.FromHours(1);
 
     private const string DeviceColumns = "id, name, added_at, last_used_at";
+
+    private const string SubscriptionColumns = "passkey_id, endpoint, p256dh, auth, details, added_at";
 
     private const string PasskeyColumns =
         "credential_id, public_key, sign_count, transports, user_verified, backup_eligible, backed_up, attestation_object, client_data_json, added_at";
@@ -167,11 +174,80 @@ public sealed class WebStore(Database database, TimeProvider time)
         return new WebSession(deviceId, Extended: true);
     }
 
+    /// <summary>Signs a device out, which also ends its notifications.</summary>
     public void EndSession(string token)
     {
         using var connection = database.Open();
-        connection.Execute("DELETE FROM web_sessions WHERE token_hash = @hash", new { hash = Hash(token) });
+        connection.Execute(
+            """
+            DELETE FROM push_subscriptions WHERE passkey_id IN (SELECT passkey_id FROM web_sessions WHERE token_hash = @hash);
+            DELETE FROM web_sessions WHERE token_hash = @hash;
+            """,
+            new { hash = Hash(token) });
     }
+
+    /// <summary>Keeps where a device's notifications go, in place of what it gave before.</summary>
+    public void Subscribe(Guid deviceId, string endpoint, string p256dh, string auth, bool details)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        // A browser that was paired again keeps its address, and is one device to send to.
+        connection.Execute(
+            "DELETE FROM push_subscriptions WHERE endpoint = @endpoint AND passkey_id <> @deviceId",
+            new { endpoint, deviceId },
+            transaction);
+        connection.Execute(
+            """
+            INSERT INTO push_subscriptions (passkey_id, endpoint, p256dh, auth, details, added_at)
+            VALUES (@deviceId, @endpoint, @p256dh, @auth, @details, @now)
+            ON CONFLICT (passkey_id) DO UPDATE SET
+              endpoint = excluded.endpoint, p256dh = excluded.p256dh, auth = excluded.auth, details = excluded.details
+            """,
+            new { deviceId, endpoint, p256dh, auth, details, now = time.GetUtcNow() },
+            transaction);
+        transaction.Commit();
+    }
+
+    public void Unsubscribe(Guid deviceId)
+    {
+        using var connection = database.Open();
+        connection.Execute("DELETE FROM push_subscriptions WHERE passkey_id = @deviceId", new { deviceId });
+    }
+
+    /// <summary>Removes a subscription its push service says is gone, unless the device has given another since.</summary>
+    public void Gone(Guid deviceId, string endpoint)
+    {
+        using var connection = database.Open();
+        connection.Execute(
+            "DELETE FROM push_subscriptions WHERE passkey_id = @deviceId AND endpoint = @endpoint", new { deviceId, endpoint });
+    }
+
+    public WebSubscription? SubscriptionOf(Guid deviceId)
+    {
+        using var connection = database.Open();
+        var row = connection.QuerySingleOrDefault<SubscriptionRow>(
+            $"SELECT {SubscriptionColumns} FROM push_subscriptions WHERE passkey_id = @deviceId", new { deviceId });
+        return row is null ? null : Subscription(row);
+    }
+
+    /// <summary>The subscriptions of the devices that are still signed in.</summary>
+    public IReadOnlyList<WebSubscription> Subscribers()
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection.Query<SubscriptionRow>(
+                $"""
+                SELECT {SubscriptionColumns} FROM push_subscriptions AS subscription
+                WHERE EXISTS (SELECT 1 FROM web_sessions AS session
+                              WHERE session.passkey_id = subscription.passkey_id AND session.last_used_at > @ended)
+                """,
+                new { ended = time.GetUtcNow() - SessionLife }).Select(Subscription),
+        ];
+    }
+
+    private static WebSubscription Subscription(SubscriptionRow row) =>
+        new(Guid.Parse(row.PasskeyId), row.Endpoint, row.P256dh, row.Auth, row.Details, row.AddedAt);
 
     // The value is long and random, so one hash without salt is enough to make a copy of the database useless for signing in.
     private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
@@ -223,6 +299,21 @@ public sealed class WebStore(Database database, TimeProvider time)
         public byte[] AttestationObject { get; set; } = [];
 
         public byte[] ClientDataJson { get; set; } = [];
+
+        public DateTimeOffset AddedAt { get; set; }
+    }
+
+    private sealed class SubscriptionRow
+    {
+        public string PasskeyId { get; set; } = "";
+
+        public string Endpoint { get; set; } = "";
+
+        public string P256dh { get; set; } = "";
+
+        public string Auth { get; set; } = "";
+
+        public bool Details { get; set; }
 
         public DateTimeOffset AddedAt { get; set; }
     }

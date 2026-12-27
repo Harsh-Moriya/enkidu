@@ -1,5 +1,6 @@
 import type { Conversation, Pending, Tasks } from './api';
 import { cost, due, momentOf, when } from './names';
+import { Offers } from './Offers';
 import { Question } from './Question';
 import { Sign } from './Sign';
 import type { Finished } from './useData';
@@ -10,12 +11,14 @@ export function Today({
   waiting,
   planned,
   finished,
+  wide,
   onAnswered,
 }: {
   chats: Conversation[] | null;
   waiting: Pending[];
   planned: Tasks | null;
   finished: Finished[];
+  wide: boolean;
   onAnswered: () => void;
 }) {
   const running = chats?.filter(chat => chat.running) ?? [];
@@ -35,6 +38,7 @@ export function Today({
         <Sign className="mark" />
       </header>
       <main className="scroll">
+        <Offers wide={wide} />
         <div className="cols">
           <section className="col" aria-label="Needs you">
             <h2 className="group wide-only">Needs you</h2>

@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat, answer what is asked of you and see your tasks; files and settings, and doing anything to a task, are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat, answer what is asked of you, see your tasks and be notified; files and settings, and doing anything to a task, are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1607,13 +1607,25 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, what is running, which tasks come next and what finished today.
 - **Tasks** lists your tasks by where they stand: released with the next time, held, and done. Each opens the chat of its latest run.
-- **More** has light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** has this device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did. A reply can be stopped, and a message sent while one is being written waits its turn.
 - Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere.
 - On a phone it shows one screen at a time. On a computer Today has three columns and the list stays beside the chat; `Enter` sends, `Shift+Enter` starts a line and `Ctrl+K` searches.
 
-A reply is shown without any HTML in it, and a picture in it is a link, so that nothing is fetched from elsewhere. While the app is in the background it stops following the chat, so a question then reaches [Telegram](#telegram) if you have paired it; the app does not send notifications of its own yet.
+A reply is shown without any HTML in it, and a picture in it is a link, so that nothing is fetched from elsewhere. While the app is in the background it stops following the chat, so what the chat asks then comes as a notification, and to [Telegram](#telegram) if you have paired it.
+
+**Notifications** reach a phone or computer while the app is closed. Turn them on for a device from the card on Today or under More, and let the browser allow them. They are sent for:
+
+- a call that needs a yes, or a question: at once when a task run asks it, and for another chat when nothing is showing the chat, or when the last thing showing it leaves;
+- a task run that ends;
+- a finished reply to a message you sent from the app, when nothing is showing the chat.
+
+A call has **Yes** and **No** on its notification; pressing the notification itself opens the chat, where **Yes, for this chat** is. A question is answered in the chat. A call that was answered elsewhere in the meantime says so when you press. Nothing pops up on a device while the app is on its screen.
+
+Notifications show the command or the question. With **Show what is asked** off they say only that something waits or finished, and have no Yes or No. A notification travels through the push service of the device's browser (Google's, for Chrome), encrypted so that only the device can read it, so the server has to be able to reach that service over HTTPS. A device stops being sent anything when you sign it out or remove it, and when its sign-in runs out. A task's report counts as having reached your phone when a notification or Telegram took it, so with both on you get both.
+
+**To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
 A device stays signed in for 30 days after it was last used. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
@@ -1632,7 +1644,7 @@ A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settin
 
 What it leaves out:
 
-- **Keys.** The API keys and the service's token live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault). After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts.
+- **Keys.** The API keys, the service's token and the key that notifications are signed with live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault). After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts. A new notification key is made too, and each device takes it up the next time the app is opened on it.
 - What only a running service needs: its logs, its lock and record, and the state of the `claude` program.
 - Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it.
 

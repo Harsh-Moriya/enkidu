@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Security.Cryptography;
 using Enkidu.Core.Models;
 
@@ -12,6 +13,9 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     public const string ApiTokenName = "ENKIDU_API_TOKEN";
 
     public const string TelegramTokenName = "ENKIDU_TELEGRAM_TOKEN";
+
+    /// <summary>The pair of keys the web app's notifications are signed with, as <c>public.private</c>.</summary>
+    public const string PushKeyName = "ENKIDU_PUSH_KEY";
 
     private const int ShortestSecret = ProviderTable.ShortestKey;
 
@@ -59,6 +63,25 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         return token;
     }
 
+    /// <summary>The keys notifications are signed with, in the form a browser takes them, making and saving a pair if there is none.</summary>
+    public (string Public, string Private) GetOrCreatePushKeys()
+    {
+        // Two devices asking at once must be given the same pair.
+        lock (WriteLock)
+        {
+            if (Find(PushKeyName)?.Split('.') is [var savedPublic, var savedPrivate])
+            {
+                return (savedPublic, savedPrivate);
+            }
+
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var made = key.ExportParameters(includePrivateParameters: true);
+            var (publicKey, privateKey) = (Base64Url.EncodeToString([4, .. made.Q.X!, .. made.Q.Y!]), Base64Url.EncodeToString(made.D));
+            Set(PushKeyName, $"{publicKey}.{privateKey}");
+            return (publicKey, privateKey);
+        }
+    }
+
     /// <summary>Whether an environment variable holds the secret, which then wins over any line of the file.</summary>
     public bool IsFromEnvironment(string name) => !string.IsNullOrWhiteSpace(environment(name));
 
@@ -74,7 +97,8 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     /// <summary>The names under which secrets may be found in the environment of a program.</summary>
     public IReadOnlyList<string> Names() =>
     [
-        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(TelegramTokenName).Concat(ProviderTable.KeyNames).Distinct(),
+        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(TelegramTokenName).Append(PushKeyName)
+            .Concat(ProviderTable.KeyNames).Distinct(),
     ];
 
     /// <summary>The text with each secret value in it replaced, wherever the text came from.</summary>
@@ -87,6 +111,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         var values = FileEntries().Select(entry => entry.Value)
             .Append(Find(ApiTokenName))
             .Append(Find(TelegramTokenName))
+            .Append(Find(PushKeyName))
             .Concat(ProviderTable.KeyNames.Select(Find));
         foreach (var value in values)
         {

@@ -12,6 +12,9 @@ import { back } from './route';
 import type { Item } from './transcript';
 import { useChat } from './useChat';
 
+// How many of a chat's files are listed until the rest are asked for.
+const newest = 10;
+
 export function Chat({
   id,
   title,
@@ -27,6 +30,9 @@ export function Chat({
 }) {
   const { chat, problem, offline } = useChat(id, visible, onChanged);
   const thread = useRef<HTMLDivElement>(null);
+  // What the agent made here, read again when a reply ends.
+  const [made, setMade] = useState<Made[]>([]);
+  const [all, setAll] = useState(false);
   // New words are followed down, unless the reader has gone back up.
   const atEnd = useRef(true);
   const items = chat?.transcript.items;
@@ -35,15 +41,13 @@ export function Chat({
     if (atEnd.current && thread.current) {
       thread.current.scrollTop = thread.current.scrollHeight;
     }
-  }, [items]);
+  }, [items, made]);
 
   const current = chat?.transcript.turns[0];
   const last = items?.at(-1);
   // Something says that a reply is coming when nothing else does.
   const thinking = current && last?.kind !== 'approval' && !(last?.kind === 'tool' && last.state === 'running') && last?.kind !== 'reply';
 
-  // What the agent made here, read again when a reply ends.
-  const [made, setMade] = useState<Made[]>([]);
   useEffect(() => {
     let wanted = true;
     madeIn(id).then(
@@ -83,12 +87,18 @@ export function Chat({
       >
         <div className="thread">
           {items?.map(item => <Line key={item.key} item={item} conversationId={id} />)}
-          {made.length > 0 && (
+          {/* Out of the way while a reply is written, so that it stays at the end. */}
+          {!current && made.length > 0 && (
             <section className="made" aria-label="Files made in this chat">
               <h2 className="group">Made in this chat</h2>
-              {made.map(file => (
+              {(all ? made : made.slice(0, newest)).map(file => (
                 <FileCard key={file.id} url={`/v1/files/${file.id}/content`} name={file.name} size={file.sizeBytes} />
               ))}
+              {!all && made.length > newest && (
+                <button type="button" className="link" onClick={() => setAll(true)}>
+                  Show all {made.length}
+                </button>
+              )}
             </section>
           )}
           {thinking && (

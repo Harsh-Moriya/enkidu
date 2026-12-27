@@ -352,9 +352,12 @@ public sealed class WebAppTests : IDisposable
 
         // On a computer a file dropped on the chat is attached.
         await page.SetViewportSizeAsync(1280, 800);
+        // The wider layout draws the chat afresh, so the drop waits for that one to be there.
+        var thread = page.Locator(".wide-app .thread");
+        await Assertions.Expect(thread.Locator(".file").First).ToBeVisibleAsync();
         var dropped = await page.EvaluateHandleAsync(
             "() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'dropped.txt', { type: 'text/plain' })); return data; }");
-        await page.Locator(".thread").DispatchEventAsync("drop", new { dataTransfer = dropped });
+        await thread.DispatchEventAsync("drop", new { dataTransfer = dropped });
         await Assertions.Expect(attached).ToContainTextAsync("dropped.txt");
         await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-wide-files.png") });
         Assert.Empty(refused);

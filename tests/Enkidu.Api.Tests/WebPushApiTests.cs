@@ -105,14 +105,14 @@ public sealed class WebPushApiTests : IAsyncLifetime
     }
 
     // Whether the run's report is noted as having reached the phone, waiting for either that or a problem.
-    private async Task<(bool Reached, string? Problem)> ReportedAsync(string task)
+    private async Task<(bool Reached, string? Problem)> ReportedAsync(string task, string? earlier = null)
     {
         using var database = new Database(_host.Paths.DatabaseFile);
         var tasks = new TaskStore(database, TimeProvider.System);
         for (var attempt = 0; attempt < 600; attempt++)
         {
             var runs = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns(task), Cancellation))!;
-            if (runs.Items is [var run, ..] && tasks.ReportOf(run.Id) is var (reached, problem) && (reached is not null || problem is not null))
+            if (runs.Items is [var run, ..] && tasks.ReportOf(run.Id) is var (reached, problem) && (reached is not null || (problem is not null && problem != earlier)))
             {
                 return (reached is not null, problem);
             }
@@ -270,7 +270,8 @@ public sealed class WebPushApiTests : IAsyncLifetime
 
         Assert.Equal((false, "The push service answered 503."), before);
         Assert.Equal("lost is done", after.Title);
-        Assert.Equal((true, null), await ReportedAsync("lost"));
+        // The earlier failure stays noted until the new delivery is.
+        Assert.Equal((true, null), await ReportedAsync("lost", before.Problem));
     }
 
     [Fact]

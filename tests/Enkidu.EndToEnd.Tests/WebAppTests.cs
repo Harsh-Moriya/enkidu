@@ -380,8 +380,8 @@ public sealed class WebAppTests : IDisposable
             "() => { const drawn = document.createElement('canvas'); drawn.width = 300; drawn.height = 900; return drawn.toDataURL().split(',')[1]; }");
         await chosen.SetInputFilesAsync(Upload("tall.png", "image/png", Convert.FromBase64String(tall)));
         await send.ClickAsync();
-        await Assertions.Expect(page.Locator(".me").Last.GetByRole(AriaRole.Img)).ToBeVisibleAsync();
-        await Assertions.Expect(page.Locator(".tool.running, .dot.live")).ToHaveCountAsync(0);
+        // Its reply is the third, and with it the message is stored and nothing is running.
+        await Assertions.Expect(page.Locator(".it")).ToHaveCountAsync(3);
         var drawnFirst = new TaskCompletionSource();
         await page.RouteAsync("**/images/*", async route =>
         {

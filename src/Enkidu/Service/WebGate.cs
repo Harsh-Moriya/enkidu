@@ -1,4 +1,5 @@
 using System.Threading.RateLimiting;
+using Enkidu.Contracts;
 using Enkidu.Core;
 using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Http;
@@ -11,7 +12,53 @@ namespace Enkidu.Service;
 
 /// <summary>What the parts of the web app share.</summary>
 /// <param name="Settings">Where it is served; null while it is off.</param>
-internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCodes Pairing);
+internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCodes Pairing)
+{
+    public OpenRequests Open { get; } = new();
+}
+
+/// <summary>The requests each device has going, so that removing one ends its streams and not only its later requests.</summary>
+internal sealed class OpenRequests
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<HttpContext, Guid> _going = [];
+    private readonly HashSet<Guid> _removed = [];
+
+    /// <returns>False when the device was removed while its session was being looked up.</returns>
+    public bool TryAdd(Guid device, HttpContext context)
+    {
+        lock (_lock)
+        {
+            if (_removed.Contains(device))
+            {
+                return false;
+            }
+
+            _going.Add(context, device);
+            return true;
+        }
+    }
+
+    public void Remove(HttpContext context)
+    {
+        lock (_lock)
+        {
+            _going.Remove(context);
+        }
+    }
+
+    public void End(Guid device)
+    {
+        lock (_lock)
+        {
+            _removed.Add(device);
+            foreach (var (context, _) in _going.Where(entry => entry.Value == device))
+            {
+                context.Abort();
+            }
+        }
+    }
+}
 
 /// <summary>Marks an endpoint of the web app's listener as open to anyone, which is only what signing in takes.</summary>
 internal sealed class OpenToAll
@@ -24,7 +71,7 @@ internal sealed class OpenToAll
 /// Nothing answers without a session but the app's own files and signing in, and a signed-in device reaches only the routes
 /// listed here: a route added elsewhere is closed to it until it is listed.
 /// </summary>
-internal sealed class WebGate(WebSettings settings, WebStore store, Logger logger) : IDisposable
+internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests open, Logger logger) : IDisposable
 {
     public const string Cookie = "__Host-enkidu";
 
@@ -35,7 +82,19 @@ internal sealed class WebGate(WebSettings settings, WebStore store, Logger logge
 
     private static readonly HashSet<(string Method, string Route)> SignedIn =
     [
-        ("GET", Contracts.ApiV1.Status),
+        ("GET", ApiV1.Status),
+        ("GET", ApiV1.Conversations),
+        ("POST", ApiV1.Conversations),
+        ("GET", ApiV1.ConversationRoute),
+        ("POST", ApiV1.MessagesRoute),
+        ("GET", ApiV1.EventsRoute),
+        ("POST", ApiV1.CancelTurnRoute),
+        ("POST", ApiV1.ApprovalRoute),
+        ("GET", ApiV1.ImageRoute),
+        ("GET", ApiV1.Approvals),
+        ("GET", ApiV1.Notices),
+        ("GET", ApiV1.Agents),
+        ("GET", ApiV1.Spaces),
     ];
 
     private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(
@@ -132,7 +191,20 @@ internal sealed class WebGate(WebSettings settings, WebStore store, Logger logge
         }
 
         headers.CacheControl = "no-store";
-        await next(context);
+        if (!open.TryAdd(session.DeviceId, context))
+        {
+            Refuse(context, StatusCodes.Status401Unauthorized, "not signed in");
+            return;
+        }
+
+        try
+        {
+            await next(context);
+        }
+        finally
+        {
+            open.Remove(context);
+        }
     }
 
     // What serves HTTPS adds the address it was reached from at the end; what a client wrote itself comes before it.

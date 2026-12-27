@@ -127,9 +127,10 @@ internal static class SignInEndpoints
 
         auth.MapPost("/signout", (HttpContext context) =>
         {
-            if (context.Request.Cookies[WebGate.Cookie] is { } token)
+            // Another tab of the browser must not go on being shown the chat.
+            if (context.Request.Cookies[WebGate.Cookie] is { } token && web.Store.EndSession(token) is { } device)
             {
-                web.Store.EndSession(token);
+                web.Open.Abort(device);
             }
 
             WebGate.DeleteCookie(context);

@@ -24,7 +24,9 @@ internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCo
     public ConcurrentDictionary<Guid, bool> FromApp { get; } = new();
 }
 
-/// <summary>The requests each device has going, so that removing one ends its streams and not only its later requests.</summary>
+/// <summary>
+/// The requests each device has going, so that removing it or signing it out ends its streams and not only its later requests.
+/// </summary>
 internal sealed class OpenRequests
 {
     private readonly Lock _lock = new();
@@ -54,11 +56,21 @@ internal sealed class OpenRequests
         }
     }
 
+    /// <summary>Ends what the device has going, and takes nothing more from it: it was removed.</summary>
     public void End(Guid device)
     {
         lock (_lock)
         {
             _removed.Add(device);
+            Abort(device);
+        }
+    }
+
+    /// <summary>Ends what the device has going. A stream whose session still holds is opened again by the browser.</summary>
+    public void Abort(Guid device)
+    {
+        lock (_lock)
+        {
             foreach (var (context, _) in _going.Where(entry => entry.Value == device))
             {
                 context.Abort();

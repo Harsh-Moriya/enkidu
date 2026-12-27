@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { activity } from './activity';
 import { imageUrl, madeIn, stop, type Made } from './api';
 import { sendWith } from './attach';
@@ -21,12 +21,14 @@ export function Chat({
   about,
   visible,
   onChanged,
+  notice,
 }: {
   id: string;
   title: string | null;
   about: string;
   visible: boolean;
   onChanged: () => void;
+  notice: ReactNode;
 }) {
   const { chat, problem, offline } = useChat(id, visible, onChanged);
   const thread = useRef<HTMLDivElement>(null);
@@ -37,11 +39,12 @@ export function Chat({
   const atEnd = useRef(true);
   const items = chat?.transcript.items;
 
-  useLayoutEffect(() => {
+  const toEnd = () => {
     if (atEnd.current && thread.current) {
       thread.current.scrollTop = thread.current.scrollHeight;
     }
-  }, [items, made]);
+  };
+  useLayoutEffect(toEnd, [items, made]);
 
   const current = chat?.transcript.turns[0];
   const last = items?.at(-1);
@@ -77,9 +80,12 @@ export function Chat({
         </h1>
       </header>
       {offline && <p className="banner">No connection. Trying again…</p>}
+      {notice}
       <div
         className="scroll"
         ref={thread}
+        // A picture takes its room only once it has arrived.
+        onLoadCapture={toEnd}
         onScroll={event => {
           const box = event.currentTarget;
           atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;

@@ -1,16 +1,28 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { said } from './api';
 import { largest } from './files';
 import { Icon } from './Icon';
-import { said } from './passkey';
 
-/** Where a message is written. While a reply is being written and nothing is typed, its button stops the reply. */
-export function Composer({ onSend, onStop }: { onSend: (text: string, files: File[]) => Promise<unknown>; onStop?: () => void }) {
+/**
+ * Where a message is written. While a reply is being written and nothing is typed, its button stops the reply. Where sending
+ * leads to another screen, `holds` keeps words from being written there while it goes, as they would be lost.
+ */
+export function Composer({
+  onSend,
+  onStop,
+  holds,
+}: {
+  onSend: (text: string, files: File[]) => Promise<unknown>;
+  onStop?: () => void;
+  holds?: boolean;
+}) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const choose = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState('');
   const empty = !text.trim() && files.length === 0;
+  const held = holds && sending;
   const stops = onStop && empty;
   // With a keyboard of its own, Enter sends. On a phone it starts a line, and the button sends.
   const keyboard = matchMedia('(pointer: fine)').matches;
@@ -48,8 +60,9 @@ export function Composer({ onSend, onStop }: { onSend: (text: string, files: Fil
     setProblem('');
     try {
       await onSend(text, files);
-      setText('');
-      setFiles([]);
+      // What was typed or attached while it was going is for the next message.
+      setText(now => (now.startsWith(text) ? now.slice(text.length).trimStart() : now));
+      setFiles(now => now.filter(file => !files.includes(file)));
     } catch (failure) {
       // The words stay where they are, to be sent again.
       setProblem(said(failure));
@@ -83,7 +96,7 @@ export function Composer({ onSend, onStop }: { onSend: (text: string, files: Fil
         </ul>
       )}
       <div className="field">
-        <button type="button" className="attach" aria-label="Attach a file" onClick={() => choose.current!.click()}>
+        <button type="button" className="attach" aria-label="Attach a file" disabled={held} onClick={() => choose.current!.click()}>
           <Icon name="attach" />
         </button>
         <input
@@ -96,7 +109,15 @@ export function Composer({ onSend, onStop }: { onSend: (text: string, files: Fil
             event.target.value = '';
           }}
         />
-        <textarea rows={1} aria-label="Message" placeholder="Message Enkidu" value={text} onChange={event => setText(event.target.value)} onKeyDown={key} />
+        <textarea
+          rows={1}
+          aria-label="Message"
+          placeholder="Message Enkidu"
+          value={text}
+          readOnly={held}
+          onChange={event => setText(event.target.value)}
+          onKeyDown={key}
+        />
         <button
           type="button"
           className="send"

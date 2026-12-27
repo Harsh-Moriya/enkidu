@@ -1,4 +1,4 @@
-import { post, Refusal } from './api';
+import { post, said } from './api';
 
 interface Challenge<Options> {
   ceremony: string;
@@ -22,12 +22,8 @@ export async function signIn(): Promise<void> {
   await finish('/auth/signin/finish', asked.ceremony, used);
 }
 
-/** What to tell the user about a failure to pair or sign in. */
-export function said(failure: unknown): string {
-  if (failure instanceof Refusal) {
-    return failure.message;
-  }
-
+/** What to tell the user about a failure to pair or sign in, where the browser's errors are about the passkey. */
+export function saidOfPasskey(failure: unknown): string {
   if (failure instanceof DOMException) {
     if (failure.name === 'NotAllowedError') {
       return 'The fingerprint prompt was closed or timed out. Try again.';
@@ -36,11 +32,9 @@ export function said(failure: unknown): string {
     if (failure.name === 'InvalidStateError') {
       return 'This device is already added. Sign in instead.';
     }
-
-    return failure.message;
   }
 
-  return 'Enkidu cannot be reached. Check the connection and try again.';
+  return said(failure);
 }
 
 async function finish(path: string, ceremony: string, credential: Credential | null): Promise<void> {

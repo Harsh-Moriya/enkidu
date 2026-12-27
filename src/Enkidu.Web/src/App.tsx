@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { signedOut, status as readStatus, type Status } from './api';
-import { said } from './passkey';
+import { said, signedOut, status as readStatus, type Status } from './api';
 import { SignedIn } from './SignedIn';
 import { SignedOut } from './SignedOut';
 

@@ -7,6 +7,15 @@ public sealed record WebSettings(string Domain, int Port)
 {
     public const int DefaultPort = 47319;
 
+    /// <summary>Whether it is used on this computer itself, where nothing serves HTTPS in front of the listener.</summary>
+    public bool IsLocal => Domain == "localhost";
+
+    /// <summary>What a browser names in the Host header.</summary>
+    public string Host => IsLocal ? $"localhost:{Port}" : Domain;
+
+    /// <summary>The address to open, which is also the only origin a request may come from.</summary>
+    public string Url => IsLocal ? $"http://{Host}" : $"https://{Host}";
+
     /// <summary>
     /// Whether a passkey can be bound to this: a name with a dot, or <c>localhost</c>. An address, a scheme or a port cannot.
     /// </summary>

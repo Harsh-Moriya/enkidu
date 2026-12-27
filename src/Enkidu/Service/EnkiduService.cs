@@ -15,6 +15,7 @@ using Enkidu.Core.Telegram;
 using Enkidu.Core.Team;
 using Enkidu.Core.Tools;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,7 +62,18 @@ public sealed class EnkiduService : IAsyncDisposable
         _instanceLock = instanceLock;
     }
 
-    public Uri Address => new(_app.Urls.Single());
+    public Uri Address => new(_app.Urls.First());
+
+    /// <summary>Where the web app's listener is; null while the web app is off.</summary>
+    internal Uri? WebAddress => _app.Urls.Count > 1 ? new(_app.Urls.Last()) : null;
+
+    /// <summary>Every route there is, for checking what each listener refuses.</summary>
+    internal IReadOnlyList<(string Method, string Route)> Routes =>
+    [
+        .. ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .SelectMany(endpoint => endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["GET"],
+                (endpoint, method) => (method, endpoint.RoutePattern.RawText!)),
+    ];
 
     /// <param name="paths">The home folder and config directory to serve.</param>
     /// <param name="environment">Looks up environment variables.</param>
@@ -369,9 +381,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 database,
                 time,
                 telegram,
-                token => new TelegramApi(ProviderHttp, telegramAddress, () => token));
+                token => new TelegramApi(ProviderHttp, telegramAddress, () => token),
+                new WebParts(config.Web, new WebStore(database, time), new PairingCodes(time)));
             await app.StartAsync(cancellationToken);
-            listening = new Uri(app.Urls.Single());
+            listening = new Uri(app.Urls.First());
             // Queued turns run only once the service is sure to stay up.
             foreach (var conversationId in conversations.ConversationsWithQueuedTurns())
             {
@@ -594,7 +607,8 @@ public sealed class EnkiduService : IAsyncDisposable
         Database database,
         ZonedTime time,
         TelegramBot telegram,
-        Func<string, TelegramApi> telegramProbe)
+        Func<string, TelegramApi> telegramProbe,
+        WebParts web)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -602,6 +616,11 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.WebHost.UseKestrelCore().ConfigureKestrel(kestrel =>
         {
             kestrel.Listen(IPAddress.Loopback, port);
+            // What serves HTTPS in front forwards here, so it is loopback too. The first address is the API's.
+            if (web.Settings is { } settings)
+            {
+                kestrel.Listen(IPAddress.Loopback, settings.Port, WebGate.Mark);
+            }
             // A message may carry the most images at the most size, as base64 inside JSON.
             kestrel.Limits.MaxRequestBodySize = MostRequestBody;
         });
@@ -612,12 +631,23 @@ public sealed class EnkiduService : IAsyncDisposable
         builder.Services.AddProblemDetails(options => options.CustomizeProblemDetails = ApiProblems.AddCode);
         builder.Services.AddSingleton<IHostedService>(new ConversationShutdown(turns, taskSchedule, taskRuns, events, titles));
         builder.Services.AddToolSchemas(schemas);
+        if (web.Settings is not null)
+        {
+            builder.Services.AddPasskeys(web);
+        }
         builder.Services.AddSingleton<IHostedService>(new McpShutdown(mcp));
 
         var app = builder.Build();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
-        app.RequireBearerToken(token, schemas);
+        app.UseRouting();
+        var gate = web.Settings is { } served ? new WebGate(served, web.Store, logger) : null;
+        if (gate is not null)
+        {
+            app.Lifetime.ApplicationStopped.Register(gate.Dispose);
+        }
+
+        app.RequireBearerToken(token, schemas, gate);
 
         app.MapGet(ApiV1.Status, () => new ServiceStatus(
             ProductVersion.Current, ApiV1.Version, Environment.ProcessId, StatusOf(sandbox), paths.RealHome, TimeZoneEndpoints.Of(time)));
@@ -651,6 +681,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, notices, time);
         app.MapUsage(usage, paths, time);
         app.MapTimeZone(paths, time, logger);
+        app.MapSignIn(web, time, logger);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths, chatFolder);
         return app;
     }

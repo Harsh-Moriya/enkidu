@@ -1,0 +1,150 @@
+using System.Threading.RateLimiting;
+using Enkidu.Core;
+using Microsoft.AspNetCore.Connections.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Serilog.Core;
+
+namespace Enkidu.Service;
+
+/// <summary>What the parts of the web app share.</summary>
+/// <param name="Settings">Where it is served; null while it is off.</param>
+internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCodes Pairing);
+
+/// <summary>Marks an endpoint of the web app's listener as open to anyone, which is only what signing in takes.</summary>
+internal sealed class OpenToAll
+{
+    public static readonly OpenToAll Instance = new();
+}
+
+/// <summary>
+/// What stands before every request on the web app's listener, which the internet reaches through what serves HTTPS.
+/// Nothing answers without a session but the app's own files and signing in, and a signed-in device reaches only the routes
+/// listed here: a route added elsewhere is closed to it until it is listed.
+/// </summary>
+internal sealed class WebGate(WebSettings settings, WebStore store, Logger logger) : IDisposable
+{
+    public const string Cookie = "__Host-enkidu";
+
+    private const string Listener = "enkidu.web";
+
+    // Signing in sends little; the API's own limit is for images.
+    private const int MostSignInBody = 64 * 1024;
+
+    private static readonly HashSet<(string Method, string Route)> SignedIn =
+    [
+        ("GET", Contracts.ApiV1.Status),
+    ];
+
+    private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(
+        client => RateLimitPartition.GetFixedWindowLimiter(
+            client, _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+
+    public static void Mark(ListenOptions listen) => listen.Use(next => connection =>
+    {
+        connection.Items[Listener] = true;
+        return next(connection);
+    });
+
+    /// <summary>Whether the request came to the web app's listener.</summary>
+    public static bool IsWeb(HttpContext context) =>
+        context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(Listener) == true;
+
+    public static void SetCookie(HttpContext context, string token) => context.Response.Cookies.Append(Cookie, token, Options(WebStore.SessionLife));
+
+    public static void DeleteCookie(HttpContext context) => context.Response.Cookies.Delete(Cookie, Options(null));
+
+    private static CookieOptions Options(TimeSpan? life) =>
+        new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Strict, Path = "/", MaxAge = life, IsEssential = true };
+
+    public void Dispose() => _attempts.Dispose();
+
+    public async Task InvokeAsync(HttpContext context, RequestDelegate next)
+    {
+        var request = context.Request;
+        var headers = context.Response.Headers;
+        // Nothing from elsewhere is loaded, so that text a model wrote cannot make the device ask another server for anything.
+        headers.ContentSecurityPolicy =
+            "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+        headers.XContentTypeOptions = "nosniff";
+        headers["Referrer-Policy"] = "no-referrer";
+        if (!settings.IsLocal)
+        {
+            headers.StrictTransportSecurity = "max-age=31536000";
+        }
+
+        // A name that only happens to lead here, as in DNS rebinding, is not answered.
+        if (!string.Equals(request.Host.Value, settings.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            Refuse(context, StatusCodes.Status421MisdirectedRequest, "another host was named");
+            return;
+        }
+
+        if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method) && request.Headers.Origin != settings.Url)
+        {
+            Refuse(context, StatusCodes.Status403Forbidden, "it did not come from the app's own address");
+            return;
+        }
+
+        var endpoint = context.GetEndpoint();
+        if (endpoint?.Metadata.GetMetadata<OpenToAll>() is not null)
+        {
+            using var lease = _attempts.AttemptAcquire(ClientOf(context));
+            if (!lease.IsAcquired)
+            {
+                Refuse(context, StatusCodes.Status429TooManyRequests, "too many attempts");
+                return;
+            }
+
+            if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body)
+            {
+                body.MaxRequestBodySize = MostSignInBody;
+            }
+
+            headers.CacheControl = "no-store";
+            await next(context);
+            return;
+        }
+
+        if (endpoint is null)
+        {
+            await WebFiles.ServeAsync(context);
+            return;
+        }
+
+        if (endpoint is not RouteEndpoint route || !SignedIn.Contains((request.Method, route.RoutePattern.RawText!)))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        if (request.Cookies[Cookie] is not { } token || store.UseSession(token) is not { } session)
+        {
+            Refuse(context, StatusCodes.Status401Unauthorized, "not signed in");
+            return;
+        }
+
+        if (session.Extended)
+        {
+            SetCookie(context, token);
+        }
+
+        headers.CacheControl = "no-store";
+        await next(context);
+    }
+
+    // What serves HTTPS adds the address it was reached from at the end; what a client wrote itself comes before it.
+    private static string ClientOf(HttpContext context) =>
+        context.Request.Headers["X-Forwarded-For"].ToString().Split(',')[^1].Trim() is { Length: > 0 } forwarded
+            ? forwarded
+            : context.Connection.RemoteIpAddress?.ToString() ?? "";
+
+    private void Refuse(HttpContext context, int status, string reason)
+    {
+        logger.Warning(
+            "Refused {Method} {Path} from {Client}: {Reason}", context.Request.Method, context.Request.Path.Value, ClientOf(context), reason);
+        context.Response.StatusCode = status;
+    }
+}

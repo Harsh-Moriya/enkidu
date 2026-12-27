@@ -13,10 +13,17 @@ internal static class BearerToken
     /// Rejects every request without the token, including requests for paths that do not exist. The tool schemas are asked
     /// for by the claude program with a token of its reply, which the API does not take, as the API's token does not open them.
     /// </summary>
-    public static void RequireBearerToken(this WebApplication app, Func<string> currentToken, ToolSchemas schemas)
+    public static void RequireBearerToken(this WebApplication app, Func<string> currentToken, ToolSchemas schemas, WebGate? web)
     {
         app.Use(async (context, next) =>
         {
+            // The web app's listener takes a passkey sign-in and never the token, and only it does.
+            if (WebGate.IsWeb(context))
+            {
+                await web!.InvokeAsync(context, next);
+                return;
+            }
+
             var presented = ToolSchemaEndpoint.TokenOf(context.Request);
             if (presented is not null
                 && (context.Request.Path.StartsWithSegments(ToolSchemas.EndpointPath)

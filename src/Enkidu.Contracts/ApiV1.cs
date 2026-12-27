@@ -7,6 +7,12 @@ public static class ApiV1
 
     public const string Status = "/v1/status";
 
+    /// <summary>
+    /// POST makes the code a new device adds its passkey with, which replaces any that was valid, and answers with a
+    /// <see cref="WebPairingCode"/>. It is a 409 while the web app is off.
+    /// </summary>
+    public const string WebPairing = "/v1/web/pairing";
+
     public const string StopService = "/v1/service/stop";
 
     /// <summary>PUT sets or unsets the time zone from a <see cref="SetTimeZoneRequest"/>. <see cref="Status"/> says which it is.</summary>

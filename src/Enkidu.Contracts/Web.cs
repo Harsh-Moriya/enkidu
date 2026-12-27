@@ -7,7 +7,8 @@ namespace Enkidu.Contracts;
 /// <param name="Devices">The devices that can sign in, oldest first.</param>
 public sealed record WebState(string? Url, int? Port, IReadOnlyList<WebDeviceInfo> Devices);
 
-public sealed record WebDeviceInfo(string Name, DateTimeOffset AddedAt, DateTimeOffset LastUsedAt);
+/// <param name="Current">Whether this is the device that is asking.</param>
+public sealed record WebDeviceInfo(string Name, DateTimeOffset AddedAt, DateTimeOffset LastUsedAt, bool Current = false);
 
 /// <param name="Domain">The host name the browser will use.</param>
 /// <param name="Port">The loopback port to listen on; the one set before, or the usual one, when null.</param>

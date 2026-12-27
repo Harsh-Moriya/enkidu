@@ -110,6 +110,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.Status}", $"GET {ApiV1.Conversations}", $"POST {ApiV1.Conversations}", $"GET {ApiV1.ConversationRoute}",
             $"POST {ApiV1.MessagesRoute}", $"GET {ApiV1.EventsRoute}", $"POST {ApiV1.CancelTurnRoute}", $"POST {ApiV1.ApprovalRoute}",
             $"GET {ApiV1.ImageRoute}", $"GET {ApiV1.Approvals}", $"GET {ApiV1.Notices}", $"GET {ApiV1.Agents}", $"GET {ApiV1.Spaces}",
+            $"GET {ApiV1.Tasks}", $"GET {ApiV1.Runs}", $"GET {ApiV1.Web}", $"DELETE {ApiV1.WebDevices}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());
@@ -162,6 +163,33 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         Assert.True(ended is null or IOException or HttpRequestException, $"{ended}");
         var still = tabletReader.ReadLineAsync(Cancellation).AsTask();
         Assert.NotSame(still, await Task.WhenAny(still, Task.Delay(500, Cancellation)));
+    }
+
+    [Fact]
+    public async Task A_device_sees_which_of_the_devices_it_is_and_can_remove_another()
+    {
+        await StartAsync();
+        var (phone, tablet) = (Browser(), Browser());
+        await phone.PairAsync((await CodeAsync()).Code, "phone");
+        await tablet.PairAsync((await CodeAsync()).Code, "tablet");
+
+        var seen = await DevicesAsync(tablet);
+        var removed = await phone.StatusAsync(HttpMethod.Delete, $"{ApiV1.WebDevices}?name=tablet");
+
+        Assert.Equal([("phone", false), ("tablet", true)], seen);
+        Assert.Equal(HttpStatusCode.NoContent, removed);
+        Assert.Equal(HttpStatusCode.Unauthorized, await tablet.StatusAsync(HttpMethod.Get, ApiV1.Status));
+        Assert.Equal([("phone", true)], await DevicesAsync(phone));
+        // The command line is no device of its own.
+        var listed = await _host.Client.GetFromJsonAsync<WebState>(ApiV1.Web, Cancellation);
+        Assert.DoesNotContain(listed!.Devices, device => device.Current);
+    }
+
+    private static async Task<IEnumerable<(string, bool)>> DevicesAsync(WebClient device)
+    {
+        using var response = await device.SendAsync(HttpMethod.Get, ApiV1.Web);
+        var state = (await response.Content.ReadFromJsonAsync<WebState>(Cancellation))!;
+        return [.. state.Devices.Select(listed => (listed.Name, listed.Current))];
     }
 
     private static async Task ReadPastReadyAsync(StreamReader reader)

@@ -43,3 +43,9 @@ public sealed record WebPushState(string PublicKey, bool On, bool Details);
 /// <param name="Auth">Its secret for the encryption, in base64url.</param>
 /// <param name="Details">Whether notifications are to say what is asked.</param>
 public sealed record SubscribePushRequest(string? Endpoint, string? P256dh, string? Auth, bool Details);
+
+/// <summary>What a notification carries to the app, which shows it.</summary>
+/// <param name="ConversationId">The chat that pressing it opens.</param>
+/// <param name="ApprovalId">The call that its Yes and No answer; null when it has none.</param>
+/// <param name="Tag">A later notification with the same one takes its place.</param>
+public sealed record PushNotice(string Title, string Body, Guid? ConversationId, Guid? ApprovalId, string Tag);

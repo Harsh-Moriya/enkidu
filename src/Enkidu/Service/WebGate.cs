@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Threading.RateLimiting;
 using Enkidu.Contracts;
 using Enkidu.Core;
@@ -15,6 +16,12 @@ namespace Enkidu.Service;
 internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCodes Pairing)
 {
     public OpenRequests Open { get; } = new();
+
+    /// <summary>
+    /// The chats written to since the service started, and whether the last message came from the app, whose replies are
+    /// then announced. No turn outlives the service, so it is not stored.
+    /// </summary>
+    public ConcurrentDictionary<Guid, bool> FromApp { get; } = new();
 }
 
 /// <summary>The requests each device has going, so that removing one ends its streams and not only its later requests.</summary>

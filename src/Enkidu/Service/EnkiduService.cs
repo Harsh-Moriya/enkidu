@@ -48,12 +48,15 @@ public sealed class EnkiduService : IAsyncDisposable
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
     private readonly TelegramBot _telegram;
+    private readonly PushSender? _push;
     private readonly NoticeFeed _notices;
 
     private EnkiduService(
-        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock, TelegramBot telegram, NoticeFeed notices)
+        EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock, TelegramBot telegram,
+        PushSender? push, NoticeFeed notices)
     {
         _telegram = telegram;
+        _push = push;
         _notices = notices;
         _paths = paths;
         _app = app;
@@ -102,6 +105,7 @@ public sealed class EnkiduService : IAsyncDisposable
         WebApplication? app = null;
         TelegramBot? telegram = null;
         NoticeFeed? notices = null;
+        PushSender? push = null;
         try
         {
             // What a service that died left behind must not be taken for this one.
@@ -343,6 +347,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 time,
                 logger,
                 TimeSpan.FromSeconds(2));
+            var web = new WebParts(config.Web, new WebStore(database, time), new PairingCodes(time));
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -382,7 +387,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 time,
                 telegram,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token),
-                new WebParts(config.Web, new WebStore(database, time), new PairingCodes(time)));
+                web);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.First());
             // Queued turns run only once the service is sure to stay up.
@@ -391,9 +396,17 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns.Wake(conversationId);
             }
 
+            // Listening before anything can end or ask.
+            if (web.Settings is not null)
+            {
+                push = new PushSender(
+                    web, secrets.GetOrCreatePushKeys(), notices, events, waiting, library, taskRuns, taskStates, time, logger, ProviderHttp);
+                push.Start();
+            }
+
             taskSchedule.Start();
             telegram.Start();
-            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram, notices);
+            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram, push, notices);
             new ServiceRecord(service.Address, Environment.ProcessId).Save(paths);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
@@ -408,6 +421,11 @@ public sealed class EnkiduService : IAsyncDisposable
             if (telegram is not null)
             {
                 await telegram.DisposeAsync();
+            }
+
+            if (push is not null)
+            {
+                await push.DisposeAsync();
             }
 
             if (notices is not null)
@@ -427,6 +445,11 @@ public sealed class EnkiduService : IAsyncDisposable
     {
         // The bot is a client of the API, so it stops before the API does.
         await _telegram.DisposeAsync();
+        if (_push is not null)
+        {
+            await _push.DisposeAsync();
+        }
+
         // Stopping ends the running turns, which write to the database, before anything is released.
         await _app.StopAsync();
         await _notices.DisposeAsync();
@@ -683,7 +706,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapTimeZone(paths, time, logger);
         app.MapSignIn(web, time, logger);
         app.MapWeb(paths, web, secrets, logger);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths, chatFolder);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths, chatFolder, web);
         return app;
     }
 }

@@ -76,4 +76,5 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(SetWebRequest))]
 [JsonSerializable(typeof(WebPushState))]
 [JsonSerializable(typeof(SubscribePushRequest))]
+[JsonSerializable(typeof(PushNotice))]
 public sealed partial class ContractsJsonContext : JsonSerializerContext;

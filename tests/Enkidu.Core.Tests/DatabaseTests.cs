@@ -52,9 +52,11 @@ public sealed class DatabaseTests : IDisposable
                 "trusted_tools",
                 "turns",
                 "usage",
+                "web_passkeys",
+                "web_sessions",
             ],
             tables);
-        Assert.Equal(19, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(20, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 

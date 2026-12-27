@@ -1,5 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Enkidu/Enkidu.csproj" />
     <ProjectReference Include="../Enkidu.StubSsh/Enkidu.StubSsh.csproj" />
     <Compile Include="../Enkidu.Core.Tests/TemporaryHome.cs" Link="TemporaryHome.cs" />

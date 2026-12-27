@@ -146,6 +146,7 @@ public static class CliApp
         {
             remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput),
             TimeZoneCommands.Create(installation, OpenOutput),
+            WebCommands.Create(installation, OpenOutput, () => RestartAsync(installation)),
             chat, Chats(installation), Models(installation), Providers(installation), VaultCommands.Create(installation, OpenOutput, Terminal()), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), AnswerCommand.Create(installation), Tools(installation), Knowledge(installation), ChangeCommands.Changes(installation, OpenOutput), ChangeCommands.Undo(installation, OpenOutput), SuggestionCommands.Create(installation, OpenOutput), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
@@ -779,6 +780,13 @@ public static class CliApp
         }
 
         return Console.Out;
+    }
+
+    // Stops the running service and starts it again, so that a setting it reads at its start applies.
+    private static async Task RestartAsync(Installation installation)
+    {
+        await StopAsync(installation);
+        using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
     }
 
     private static async Task<int> StopAsync(Installation installation)

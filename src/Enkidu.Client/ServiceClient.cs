@@ -201,6 +201,69 @@ internal sealed class ServiceClient : IDisposable
     private void Keep(TimeZoneSetting? setting) =>
         Zone = setting is { Set: true } && TimeZoneInfo.TryFindSystemTimeZoneById(setting.Id, out var zone) ? zone : TimeZoneInfo.Local;
 
+    /// <summary>Where the web app is served and the devices that sign in to it.</summary>
+    public async Task<WebState> GetWebAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Web, cancellationToken);
+        return await WebStateOfAsync(response, cancellationToken);
+    }
+
+    /// <summary>Saves where the web app is served, which applies when the service next starts.</summary>
+    /// <exception cref="ServiceException">The domain or port cannot be used.</exception>
+    public async Task<WebState> SetWebAsync(string domain, int? port, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PutAsJsonAsync(ApiV1.Web, new SetWebRequest(domain, port), Json.SetWebRequest, cancellationToken);
+        return await WebStateOfAsync(response, cancellationToken);
+    }
+
+    public async Task<WebState> TurnWebOffAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.DeleteAsync(ApiV1.Web, cancellationToken);
+        return await WebStateOfAsync(response, cancellationToken);
+    }
+
+    /// <summary>Makes the code a new device adds its passkey with.</summary>
+    /// <exception cref="ServiceException">The web app is off.</exception>
+    public async Task<WebPairingCode> MakeWebPairingCodeAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsync(ApiV1.WebPairing, content: null, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.Conflict)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.WebPairingCode, cancellationToken))!;
+    }
+
+    /// <exception cref="ServiceException">There is no device with that name.</exception>
+    public async Task RemoveWebDeviceAsync(string name, CancellationToken cancellationToken)
+    {
+        using var response = await _http.DeleteAsync($"{ApiV1.WebDevices}?name={Uri.EscapeDataString(name)}", cancellationToken);
+        if (response.StatusCode is HttpStatusCode.NotFound)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        Require(response);
+    }
+
+    private async Task<WebState> WebStateOfAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+        {
+            throw new ServiceException(await ProblemOfAsync(response, cancellationToken));
+        }
+
+        if (response.StatusCode is HttpStatusCode.NotFound)
+        {
+            throw new ServiceException("The running service is older than this command. Restart it with: enkidu stop");
+        }
+
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.WebState, cancellationToken))!;
+    }
+
     /// <summary>The questions about calls that are waiting for an answer, in every chat.</summary>
     public async Task<PendingApprovalList> ListPendingApprovalsAsync(CancellationToken cancellationToken)
     {

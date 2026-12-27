@@ -84,6 +84,8 @@ dotnet publish src/Enkidu -c Release -r linux-x64 -o publish
 
 The result is one file, `publish/enkidu` (`enkidu.exe` for Windows), of about 55 MB. On its first run it unpacks the SQLite library into `~/.net/enkidu` on Linux, or `%TEMP%\.net\enkidu` on Windows. The end-to-end tests run against such a file when the environment variable `ENKIDU_TEST_PROGRAM` holds its full path.
 
+The [web app](#web-app) is in `src/Enkidu.Web`, and is put inside the program when it has been built before publishing, with Node 24: run `npm ci` and `npm run build` in that folder. A program built without it says so to a browser. Building and testing need no Node; the test that uses the web app in a browser is passed over without a built app, or without Chrome or Edge.
+
 The file contains other people's software. After publishing, `dotnet run build/ThirdPartyNotices.cs THIRD-PARTY-NOTICES.txt` writes the licences that have to go with it, and stops if a package has a licence whose text is not in `build/licenses`.
 
 To make a release, set `<Version>` in `Directory.Build.props`, commit and push that, then push a tag of the same number:
@@ -1573,6 +1575,29 @@ A few things differ, because the service is not on your computer:
 - `enkidu serve` and `enkidu startup` work on one computer only and refuse `--remote`: run them on the server.
 
 If the ssh connection drops while a chat is open, the chat says that it lost the connection. The service goes on with what it was doing, and `--resume` brings the chat back.
+
+## Web app
+
+The service can also be used from a browser, such as the one on your phone. It is being built: so far a device can be added, signed in and removed, and chats and tasks are still in the terminal.
+
+It is off until you give it an address:
+
+```
+enkidu web on app.example.com    Serve the web app at that name (--port for another port than 47319)
+enkidu web pair                  Make the code that adds a device
+enkidu web devices               List the devices that can sign in
+enkidu web remove "My phone"     Remove one and sign it out
+enkidu web status                Say where it is served
+enkidu web off                   Stop serving it
+```
+
+A browser signs in only over HTTPS, so the name has to be yours and lead to the server, and a program there has to serve HTTPS for it and forward to `127.0.0.1:47319`, which is the only address enkidu listens on for the app. It has to pass the name on as the `Host` header and add the visitor's address to `X-Forwarded-For`, as [Caddy](https://caddyserver.com) does without being told. To try the app on the computer the service runs on, use `enkidu web on localhost` and open `http://localhost:47319`. `on` and `off` restart the service, which stops a reply in progress. With `--remote`, the commands work on the server.
+
+**To add a device**, open the address on it, run `enkidu web pair`, type the code, give the device a name and confirm with your fingerprint or screen lock. The device makes a [passkey](https://passkeys.dev), and only its public half is kept. The code works once, for 10 minutes, and five wrong guesses end it. A passkey belongs to the name it was made for: after you change the address, add each device again.
+
+A device stays signed in for 30 days after it was last used. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
+
+The app has a listener of its own, which never accepts the service's token, and the service's own listener never accepts a sign-in. The address is kept as `web` in `config.yaml`, with `domain` and `port`.
 
 ## Backup and restore
 

@@ -215,4 +215,53 @@ public sealed class EnkiduConfigTests : IDisposable
 
         Assert.Contains(_home.Paths.ConfigFile, exception.Message);
     }
+
+    [Fact]
+    public void The_web_app_is_off_until_a_domain_is_set_and_setting_it_keeps_the_rest_of_the_file()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        const string Own = "# mine\nmodel:\n  reasoning: off\ntimezone: Europe/London\n";
+        File.WriteAllText(_home.Paths.ConfigFile, Own);
+        var untouched = EnkiduConfig.Load(_home.Paths).Web;
+
+        EnkiduConfig.SaveWeb(_home.Paths, new WebSettings("app.example.com", 47319));
+        EnkiduConfig.SaveWeb(_home.Paths, new WebSettings("chat.example.com", 5000));
+        var set = EnkiduConfig.Load(_home.Paths).Web;
+        var written = File.ReadAllText(_home.Paths.ConfigFile);
+        EnkiduConfig.SaveWeb(_home.Paths, null);
+
+        Assert.Null(untouched);
+        Assert.Equal(new WebSettings("chat.example.com", 5000), set);
+        Assert.Equal(Own + "web:\n  domain: chat.example.com\n  port: 5000\n", written);
+        Assert.Equal(Own, File.ReadAllText(_home.Paths.ConfigFile));
+    }
+
+    [Fact]
+    public void A_web_section_written_by_hand_is_replaced_whole_and_no_port_means_the_usual_one()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, "web:\n  # where\n\n  domain: App.Example.com\ncaps:\n  daily_usd: 1\n");
+
+        var read = EnkiduConfig.Load(_home.Paths).Web;
+        EnkiduConfig.SaveWeb(_home.Paths, null);
+
+        Assert.Equal(new WebSettings("app.example.com", WebSettings.DefaultPort), read);
+        Assert.Equal("caps:\n  daily_usd: 1\n", File.ReadAllText(_home.Paths.ConfigFile));
+    }
+
+    [Theory]
+    [InlineData("web:\n  port: 5000", "web.domain")]
+    [InlineData("web:\n  domain: 203.0.113.7", "web.domain")]
+    [InlineData("web:\n  domain: https://app.example.com", "web.domain")]
+    [InlineData("web:\n  domain: app.example.com:443", "web.domain")]
+    [InlineData("web:\n  domain: intranet", "web.domain")]
+    [InlineData("web:\n  domain: app.example.com\n  port: 0", "web.port")]
+    [InlineData("web:\n  domain: app.example.com\n  port: 47318", "web.port")]
+    public void Web_settings_that_cannot_be_used_are_refused(string yaml, string setting)
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, yaml);
+
+        Assert.Contains(setting, Assert.Throws<InvalidDataException>(() => EnkiduConfig.Load(_home.Paths)).Message);
+    }
 }

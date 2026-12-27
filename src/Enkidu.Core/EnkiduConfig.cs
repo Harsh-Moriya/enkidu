@@ -15,6 +15,7 @@ namespace Enkidu.Core;
 /// <param name="DailyCapUsd">The most all task runs may spend in a local day, in dollars; null for no limit.</param>
 /// <param name="ChatFolder">Where a chat works when its client names no folder and it is in no space; null for the chat folder among the files.</param>
 /// <param name="TimeZone">The time zone times are read and shown in; null for the computer's.</param>
+/// <param name="Web">Where the web app is served; null when it is off.</param>
 public sealed partial record EnkiduConfig(
     int ServicePort,
     string DefaultModel,
@@ -25,7 +26,8 @@ public sealed partial record EnkiduConfig(
     SandboxSettings? Sandbox = null,
     double? DailyCapUsd = null,
     string? ChatFolder = null,
-    string? TimeZone = null)
+    string? TimeZone = null,
+    WebSettings? Web = null)
 {
     public const int DefaultServicePort = 47318;
 
@@ -76,7 +78,8 @@ public sealed partial record EnkiduConfig(
             SandboxOf(document?.Sandbox, paths),
             document?.Caps?.DailyUsd,
             chatFolder,
-            timeZone);
+            timeZone,
+            WebOf(document?.Web, port, paths));
     }
 
     /// <summary>
@@ -84,12 +87,24 @@ public sealed partial record EnkiduConfig(
     /// </summary>
     /// <param name="zone">A zone the computer knows; null takes the line out.</param>
     /// <exception cref="InvalidDataException">The file could not be read with the line in it; it is left as it was.</exception>
-    public static void SaveTimeZone(EnkiduPaths paths, string? zone)
+    public static void SaveTimeZone(EnkiduPaths paths, string? zone) =>
+        Save(paths, TimeZoneLine(), newline => zone is null ? "" : $"timezone: {zone}{newline}");
+
+    /// <summary>
+    /// Sets or takes out the <c>web</c> section of <c>config.yaml</c>, leaving the rest of the file as it was written.
+    /// </summary>
+    /// <param name="web">Where the web app is to be served; null takes the section out.</param>
+    /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
+    public static void SaveWeb(EnkiduPaths paths, WebSettings? web) =>
+        Save(paths, WebSection(), newline => web is null ? "" : $"web:{newline}  domain: {web.Domain}{newline}  port: {web.Port}{newline}");
+
+    // Puts the text in place of what matches, or at the end, and keeps the file as it was when it cannot then be read.
+    private static void Save(EnkiduPaths paths, Regex setting, Func<string, string> text)
     {
         var before = File.Exists(paths.ConfigFile) ? File.ReadAllText(paths.ConfigFile) : "";
         var newline = before.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var line = zone is null ? "" : $"timezone: {zone}{newline}";
-        var after = TimeZoneLine().IsMatch(before) ? TimeZoneLine().Replace(before, line, 1)
+        var line = text(newline);
+        var after = setting.IsMatch(before) ? setting.Replace(before, line, 1)
             : line.Length == 0 || before.Length == 0 || before.EndsWith('\n') ? before + line
             : before + newline + line;
 
@@ -108,6 +123,34 @@ public sealed partial record EnkiduConfig(
     // A key at the start of a line is the setting: an indented one belongs to a section, and one after # is a comment.
     [GeneratedRegex(@"^timezone[ \t]*:.*(\n|$)", RegexOptions.Multiline)]
     private static partial Regex TimeZoneLine();
+
+    // The line that opens the section and every indented line under it, with the blank lines between them.
+    [GeneratedRegex(@"^web[ \t]*:[^\n]*(\n|$)((\r?\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
+    private static partial Regex WebSection();
+
+    private static WebSettings? WebOf(WebDocument? section, int servicePort, EnkiduPaths paths)
+    {
+        if (section is null)
+        {
+            return null;
+        }
+
+        var domain = section.Domain?.Trim().ToLowerInvariant() ?? "";
+        if (!WebSettings.IsDomain(domain))
+        {
+            throw new InvalidDataException(
+                $"web.domain in {paths.ConfigFile} must be a host name, such as app.example.com, or localhost, not \"{section.Domain}\".");
+        }
+
+        var port = section.Port ?? WebSettings.DefaultPort;
+        if (port is < 1 or > 65535 || port == servicePort)
+        {
+            throw new InvalidDataException(
+                $"web.port in {paths.ConfigFile} must be between 1 and 65535 and not the port of the service, not {port}.");
+        }
+
+        return new WebSettings(domain, port);
+    }
 
     /// <summary>Whether a model is asked to answer without reasoning first.</summary>
     // Unless the file says, only the built-in model is, since some models refuse to answer that way.
@@ -182,6 +225,15 @@ public sealed partial record EnkiduConfig(
         public ChatsSection? Chats { get; set; }
 
         public string? Timezone { get; set; }
+
+        public WebDocument? Web { get; set; }
+    }
+
+    private sealed class WebDocument
+    {
+        public string? Domain { get; set; }
+
+        public int? Port { get; set; }
     }
 
     private sealed class ChatsSection

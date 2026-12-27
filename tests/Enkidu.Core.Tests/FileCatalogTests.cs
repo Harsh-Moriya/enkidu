@@ -211,6 +211,22 @@ public sealed class FileCatalogTests : IDisposable
         Assert.Null(byName["old.txt"].ConversationId);
     }
 
+    [Fact]
+    public void A_file_the_user_sent_for_a_turn_is_not_credited_to_the_chat_as_its_work()
+    {
+        var folder = Folder("job");
+        var chat = _store.Conversations.Create(null, folder).Id;
+        Put("files/job/received/notes.txt", "sent with the message");
+        _store.Conversations.PostMessage(chat, "Read it.");
+        Put("files/job/made.txt", "made in the turn");
+
+        _catalog.ReconcileChat(chat);
+
+        var byName = _catalog.List(new FileFilter()).ToDictionary(file => file.Name);
+        Assert.Equal(chat, byName["made.txt"].ConversationId);
+        Assert.Null(byName["notes.txt"].ConversationId);
+    }
+
     // A file system dates a file by a clock that moves in steps, so a file made as a turn begins can read as older than the turn.
     [Fact]
     public void A_file_dated_a_step_of_the_file_systems_clock_before_the_turn_is_still_credited_to_it()

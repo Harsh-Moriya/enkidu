@@ -7,7 +7,8 @@ namespace Enkidu.Core.Telegram;
 /// <summary>Keeps the files a person sent in a chat's working folder.</summary>
 public static partial class ReceivedFiles
 {
-    private const string Folder = "received";
+    /// <summary>The folder, in a chat's working folder, for what the user sends.</summary>
+    public const string Folder = "received";
 
     private const int LongestName = 100;
 

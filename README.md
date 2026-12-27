@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and answer what is asked of you; tasks, files and settings are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat, answer what is asked of you and see your tasks; files and settings, and doing anything to a task, are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1605,10 +1605,13 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 **What it does.**
 
+- **Today** shows what waits for you, with when a call is declined if nobody answers, what is running, which tasks come next and what finished today.
+- **Tasks** lists your tasks by where they stand: released with the next time, held, and done. Each opens the chat of its latest run.
+- **More** has light or dark, the devices that can sign in, with removing another one, and signing out.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did. A reply can be stopped, and a message sent while one is being written waits its turn.
-- Puts a call that needs a yes, or a question, in its chat and above the list of chats, including those of tasks. Answering one anywhere takes it away everywhere.
-- On a phone it shows one screen at a time. On a computer the list stays beside the chat; `Enter` sends, `Shift+Enter` starts a line and `Ctrl+K` searches.
+- Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere.
+- On a phone it shows one screen at a time. On a computer Today has three columns and the list stays beside the chat; `Enter` sends, `Shift+Enter` starts a line and `Ctrl+K` searches.
 
 A reply is shown without any HTML in it, and a picture in it is a link, so that nothing is fetched from elsewhere. While the app is in the background it stops following the chat, so a question then reaches [Telegram](#telegram) if you have paired it; the app does not send notifications of its own yet.
 

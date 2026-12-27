@@ -13,7 +13,7 @@ internal static class WebEndpoints
 {
     public static void MapWeb(this WebApplication app, EnkiduPaths paths, WebParts web, Logger logger)
     {
-        app.MapGet(ApiV1.Web, () => TypedResults.Ok(State(web, EnkiduConfig.Load(paths).Web)));
+        app.MapGet(ApiV1.Web, (HttpContext context) => TypedResults.Ok(State(web, EnkiduConfig.Load(paths).Web, WebGate.DeviceOf(context))));
 
         app.MapPut(ApiV1.Web, IResult (SetWebRequest request) =>
         {
@@ -76,10 +76,10 @@ internal static class WebEndpoints
         });
     }
 
-    private static WebState State(WebParts web, WebSettings? settings) => new(
+    private static WebState State(WebParts web, WebSettings? settings, Guid? asking = null) => new(
         settings?.Url,
         settings?.Port,
-        [.. web.Store.Devices().Select(device => new WebDeviceInfo(device.Name, device.AddedAt, device.LastUsedAt))]);
+        [.. web.Store.Devices().Select(device => new WebDeviceInfo(device.Name, device.AddedAt, device.LastUsedAt, device.Id == asking))]);
 
     private static bool IsFree(int port)
     {

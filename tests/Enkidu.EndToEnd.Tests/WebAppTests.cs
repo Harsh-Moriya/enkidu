@@ -56,6 +56,12 @@ public sealed class WebAppTests : IDisposable
         var approval = page.GetByRole(AriaRole.Region, new() { Name = "Approval" });
         var replies = page.Locator(".it");
 
+        var places = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" });
+        Task Open(string place) => places.GetByRole(AriaRole.Link, new() { Name = place }).ClickAsync();
+        ILocator Heading(string name) => page.GetByRole(AriaRole.Heading, new() { Name = name });
+        ILocator Part(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
+
+        await Open("Chats");
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
         await message.FillAsync("Please restart it");
@@ -63,11 +69,15 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(approval).ToContainTextAsync("echo restarted");
         await Assertions.Expect(page.Locator(".me")).ToHaveTextAsync("Please restart it");
 
-        // The same question waits above the list, and is answered there.
+        // The same question waits on Today, and is answered there.
         await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
-        await Assertions.Expect(page.GetByText("Waiting for you")).ToBeVisibleAsync();
+        await Open("Today");
+        await Assertions.Expect(Heading("1 thing for you")).ToBeVisibleAsync();
+        await Assertions.Expect(Part("Running now")).ToContainTextAsync("waiting for you");
         await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
         await Assertions.Expect(approval).ToHaveCountAsync(0);
+        await Assertions.Expect(Heading("All clear")).ToBeVisibleAsync();
+        await Open("Chats");
         await page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).GetByRole(AriaRole.Link).ClickAsync();
         await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command"]);
         await Assertions.Expect(replies).ToContainTextAsync(["All done."]);
@@ -107,14 +117,28 @@ public sealed class WebAppTests : IDisposable
         await page.EvaluateAsync(
             "() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }");
 
-        // A question a task asks reaches the list by itself.
+        // A question a task asks reaches Today by itself.
         await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await Open("Today");
         await RunAsync("tasks", "add", "which", "--title", "Which project", "--prompt", "ask me which project", "--release");
         var question = page.GetByRole(AriaRole.Region, new() { Name = "Question" });
         await Assertions.Expect(question).ToContainTextAsync("Which project?");
         await question.GetByLabel("Your answer").FillAsync("The garden one");
         await question.GetByRole(AriaRole.Button, new() { Name = "Send answer" }).ClickAsync();
         await Assertions.Expect(question).ToHaveCountAsync(0);
+        await Assertions.Expect(Part("Finished today")).ToContainTextAsync("which");
+
+        // Tasks are listed by where they stand, and what is released says when it comes next.
+        await RunAsync("tasks", "add", "nightly", "--title", "Nightly", "--prompt", "tidy up", "--cron", "0 2 * * *");
+        await Open("Tasks");
+        await Assertions.Expect(Part("Held")).ToContainTextAsync("not released · every day");
+        await Assertions.Expect(Part("Done")).ToContainTextAsync("which");
+        await RunAsync("tasks", "release", "nightly");
+        await Open("Today");
+        await Assertions.Expect(Part("Next up")).ToContainTextAsync(new Regex("nightly(today|tonight|tomorrow) "));
+        Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
+        await Open("Tasks");
+        await Assertions.Expect(Part("Released")).ToContainTextAsync("nightly");
 
         // At a computer's width the list stays beside the chat.
         await page.SetViewportSizeAsync(1280, 800);
@@ -124,6 +148,13 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).Locator("[aria-current=page]")).ToHaveCountAsync(1);
         await page.Keyboard.PressAsync("Control+k");
         await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToBeFocusedAsync();
+
+        // And Today has its three columns side by side.
+        await Open("Today");
+        await Assertions.Expect(Heading("Needs you")).ToBeVisibleAsync();
+        var needs = (await Part("Needs you").BoundingBoxAsync())!;
+        var done = (await Part("Finished today").BoundingBoxAsync())!;
+        Assert.True(done.X > needs.X + needs.Width, "The columns are not side by side.");
 
         Assert.Contains(model.Requests, request => request.Body.Contains("The garden one", StringComparison.Ordinal));
         Assert.Empty(refused);
@@ -136,13 +167,13 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         var (on, page, refused, webPort) = await PairAsync(browser);
-        var signedIn = page.GetByRole(AriaRole.Heading, new() { Name = "Signed in" });
+        var signedIn = page.GetByRole(AriaRole.Heading, new() { Name = "More" });
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
         // Nothing is wider than the phone, which would let the screen be dragged sideways.
         Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
         // The release's number, without the commit it was built from.
-        await Assertions.Expect(page.Locator("main")).ToContainTextAsync(new Regex(@"signed in to Enkidu \d+\.\d+\.\d+\. "));
+        await Assertions.Expect(page.Locator("header")).ToContainTextAsync(new Regex(@"Enkidu \d+\.\d+\.\d+ · running"));
         await page.ReloadAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
 
@@ -154,6 +185,20 @@ public sealed class WebAppTests : IDisposable
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign in with fingerprint" }).ClickAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
+
+        // Another device is added, seen here and removed here, which signs it out where it is.
+        var devices = page.GetByRole(AriaRole.List, new() { Name = "Signed-in devices" }).GetByRole(AriaRole.Listitem);
+        await Assertions.Expect(devices).ToContainTextAsync(["this device"]);
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove" })).ToHaveCountAsync(0);
+        var tablet = await OpenAsync(browser, webPort, "Tablet", refused);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Today" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Assertions.Expect(devices).ToHaveCountAsync(2);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Confirm" }).ClickAsync();
+        await Assertions.Expect(devices).ToHaveCountAsync(1);
+        await Assertions.Expect(tablet.GetByRole(AriaRole.Button, new() { Name = "Sign in with fingerprint" }))
+            .ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         await RunAsync("web", "remove", "My phone");
         await page.ReloadAsync();
@@ -185,11 +230,17 @@ public sealed class WebAppTests : IDisposable
         await File.WriteAllTextAsync(_home.Paths.ConfigFile, $"service:\n  port: {servicePort}\nsandbox:\n  mode: off\n", Cancellation);
         // Starts the service, saves the address and starts it again with the web app on.
         var on = await RunAsync("web", "on", "localhost", "--port", $"{webPort}");
-        var code = (await RunAsync("web", "pair")).Split('\n').Single(line => line.StartsWith("    ", StringComparison.Ordinal)).Trim();
+        var refused = new List<string>();
+        var page = await OpenAsync(browser, webPort, name: null, refused);
+        return (on, page, refused, webPort);
+    }
 
+    /// <summary>A phone's browser that adds itself with a new code, by the given name or the one offered.</summary>
+    private async Task<IPage> OpenAsync(IBrowser browser, int webPort, string? name, List<string> refused)
+    {
+        var code = (await RunAsync("web", "pair")).Split('\n').Single(line => line.StartsWith("    ", StringComparison.Ordinal)).Trim();
         var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 360, Height = 800 }, ColorScheme = ColorScheme.Light });
         var page = await context.NewPageAsync();
-        var refused = new List<string>();
         page.Console += (_, message) =>
         {
             if (message.Text.Contains("Content Security Policy", StringComparison.Ordinal))
@@ -203,9 +254,14 @@ public sealed class WebAppTests : IDisposable
 
         await page.GotoAsync($"http://localhost:{webPort}/");
         await page.GetByLabel("Pairing code").FillAsync(code.ToLowerInvariant());
+        if (name is not null)
+        {
+            await page.GetByLabel("Name this phone").FillAsync(name);
+        }
+
         await page.GetByRole(AriaRole.Button, new() { Name = "Continue with fingerprint" }).ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Chats" })).ToBeVisibleAsync();
-        return (on, page, refused, webPort);
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "All clear" })).ToBeVisibleAsync();
+        return page;
     }
 
     private static async Task AddAuthenticatorAsync(IBrowserContext context, IPage page)

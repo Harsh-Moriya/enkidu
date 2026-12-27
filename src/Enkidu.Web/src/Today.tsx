@@ -1,0 +1,138 @@
+import type { Conversation, Pending, Tasks } from './api';
+import { cost, due, momentOf, when } from './names';
+import { Question } from './Question';
+import { Sign } from './Sign';
+import type { Finished } from './useData';
+
+/** What waits for the user, what runs, what comes next and what was finished today. */
+export function Today({
+  chats,
+  waiting,
+  planned,
+  finished,
+  onAnswered,
+}: {
+  chats: Conversation[] | null;
+  waiting: Pending[];
+  planned: Tasks | null;
+  finished: Finished[];
+  onAnswered: () => void;
+}) {
+  const running = chats?.filter(chat => chat.running) ?? [];
+  const next = (planned?.items ?? [])
+    .filter(task => task.status === 'released' && task.nextDue)
+    .sort((one, other) => Date.parse(one.nextDue!) - Date.parse(other.nextDue!))
+    .slice(0, 5);
+  const title = (chat: Conversation) => chat.title ?? chat.preview ?? 'New chat';
+
+  return (
+    <>
+      <header className="bar">
+        <h1>
+          <span className="sub">{momentOf()}</span>
+          {waiting.length === 0 ? 'All clear' : `${waiting.length} ${waiting.length === 1 ? 'thing' : 'things'} for you`}
+        </h1>
+        <Sign className="mark" />
+      </header>
+      <main className="scroll">
+        <div className="cols">
+          <section className="col" aria-label="Needs you">
+            <h2 className="group wide-only">Needs you</h2>
+            {waiting.length === 0 && <p className="card wide-only">Nothing is waiting.</p>}
+            {waiting.map(one => {
+              const chat = chats?.find(item => item.id === one.conversationId);
+              return (
+                <Question
+                  key={one.approvalId}
+                  conversationId={one.conversationId}
+                  request={one}
+                  from={one.task ?? (chat && title(chat))}
+                  until={one.expiresAt && `by ${due(one.expiresAt).replace(/^(today|tonight) /, '')}`}
+                  onAnswered={onAnswered}
+                  more={
+                    <a className="btn" href={`#/chat/${one.conversationId}`}>
+                      Open
+                    </a>
+                  }
+                />
+              );
+            })}
+          </section>
+          <div className="col">
+            {running.length > 0 && (
+              <section className="col" aria-label="Running now">
+                <h2 className="group">Running now</h2>
+                <div className="list">
+                  {running.map(chat => (
+                    <a key={chat.id} className="row" href={`#/chat/${chat.id}`}>
+                      <span className="dot live" />
+                      <span>
+                        <span className="t">{title(chat)}</span>
+                        <span className="small">{waiting.some(one => one.conversationId === chat.id) ? 'waiting for you' : 'working'}</span>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              </section>
+            )}
+            <section className="col" aria-label="Next up">
+              <h2 className="group">Next up</h2>
+              {next.length === 0 ? (
+                <p className="note">No task is scheduled.</p>
+              ) : (
+                <div className="list">
+                  {next.map(task => (
+                    <a key={task.id} className="row" href="#/tasks">
+                      <span className="dot" />
+                      <span>
+                        <span className="t">{task.name}</span>
+                        <span className="small">{due(task.nextDue!)}</span>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+          <section className="col" aria-label="Finished today">
+            <h2 className="group">Finished today</h2>
+            {finished.length === 0 ? (
+              <p className="note">No task has run yet today.</p>
+            ) : (
+              <div className="list">
+                {[...finished].reverse().map(({ task, run }) => {
+                  const said = [
+                    run.endedAt && when(run.endedAt),
+                    run.status === 'completed' ? null : run.status,
+                    run.status === 'completed' ? cost(run.costUsd) : run.reason,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const inside = (
+                    <>
+                      <span className={run.status === 'completed' ? 'dot ok' : 'dot warn'} />
+                      <span>
+                        <span className="t">{task}</span>
+                        <span className="small">{said}</span>
+                      </span>
+                    </>
+                  );
+                  // A run whose chat was deleted has nothing to open.
+                  return run.conversationId ? (
+                    <a key={run.id} className="row" href={`#/chat/${run.conversationId}`}>
+                      {inside}
+                    </a>
+                  ) : (
+                    <div key={run.id} className="row">
+                      {inside}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}

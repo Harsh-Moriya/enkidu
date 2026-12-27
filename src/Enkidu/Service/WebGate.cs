@@ -77,6 +77,9 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
 
     private const string Listener = "enkidu.web";
 
+    // Under which a signed-in request notes its device.
+    private static readonly object DeviceKey = new();
+
     // Signing in sends little; the API's own limit is for images.
     private const int MostSignInBody = 64 * 1024;
 
@@ -95,6 +98,10 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.Notices),
         ("GET", ApiV1.Agents),
         ("GET", ApiV1.Spaces),
+        ("GET", ApiV1.Tasks),
+        ("GET", ApiV1.Runs),
+        ("GET", ApiV1.Web),
+        ("DELETE", ApiV1.WebDevices),
     ];
 
     private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(
@@ -110,6 +117,9 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
     /// <summary>Whether the request came to the web app's listener.</summary>
     public static bool IsWeb(HttpContext context) =>
         context.Features.Get<IConnectionItemsFeature>()?.Items.ContainsKey(Listener) == true;
+
+    /// <summary>The signed-in device the request came from; null for one that came to the API's listener.</summary>
+    public static Guid? DeviceOf(HttpContext context) => context.Items.TryGetValue(DeviceKey, out var device) ? (Guid?)device : null;
 
     public static void SetCookie(HttpContext context, string token) => context.Response.Cookies.Append(Cookie, token, Options(WebStore.SessionLife));
 
@@ -197,6 +207,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
             return;
         }
 
+        context.Items[DeviceKey] = session.DeviceId;
         try
         {
             await next(context);

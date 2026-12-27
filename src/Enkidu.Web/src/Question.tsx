@@ -7,6 +7,7 @@ export function Question({
   conversationId,
   request,
   from,
+  until,
   more,
   onAnswered,
 }: {
@@ -14,6 +15,8 @@ export function Question({
   request: ApprovalRequest;
   /** Who asks, when that is not plain from where this is shown. */
   from?: string | null;
+  /** When it is declined if nobody answers. */
+  until?: string | null;
   more?: ReactNode;
   onAnswered?: () => void;
 }) {
@@ -44,7 +47,7 @@ export function Question({
     <section className="card wait" aria-label={inWords ? 'Question' : 'Approval'}>
       <div className="label">
         <span>{inWords ? 'Question' : 'Approve'}</span>
-        <span>{from ?? request.agent}</span>
+        <span>{[from ?? request.agent, until].filter(Boolean).join(' · ')}</span>
       </div>
       {inWords ? (
         <form className="asked" onSubmit={reply}>

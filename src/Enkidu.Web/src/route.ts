@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 
 /** The screen being shown, kept in the address so that the phone's back button goes back a screen. */
 export type Route =
+  | { view: 'today' }
   | { view: 'list' }
+  | { view: 'tasks' }
   | { view: 'chat'; id: string }
   | { view: 'new'; agentId: string | null; spaceId: string | null }
   | { view: 'more' };
@@ -19,7 +21,11 @@ export function parseRoute(hash: string): Route {
     return { view, agentId: chosen.get('agent'), spaceId: chosen.get('space') };
   }
 
-  return view === 'more' ? { view } : { view: 'list' };
+  if (view === 'chats') {
+    return { view: 'list' };
+  }
+
+  return view === 'tasks' || view === 'more' ? { view } : { view: 'today' };
 }
 
 export function useRoute(): Route {
@@ -63,7 +69,7 @@ export function back() {
   if (depth > 0) {
     history.back();
   } else {
-    goInstead('/');
+    goInstead('/chats');
   }
 }
 

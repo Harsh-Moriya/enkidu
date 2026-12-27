@@ -114,7 +114,7 @@ export function NewChat({
       </header>
       {notice}
       <div className="scroll" />
-      <Composer onSend={post} />
+      <Composer onSend={post} holds />
     </>
   );
 }

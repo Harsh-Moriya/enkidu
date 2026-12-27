@@ -330,7 +330,11 @@ public sealed class WebAppTests : IDisposable
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove mistake.txt" }).ClickAsync();
         await Assertions.Expect(attached).ToHaveCountAsync(1);
         await page.GetByLabel("Message").FillAsync("Here are the notes, send me the report");
+        // A new chat's screen gives way to the chat once its first message has gone, so nothing is written there meanwhile.
+        var held = await HoldUploadsAsync(page);
         await send.ClickAsync();
+        await Assertions.Expect(page.GetByLabel("Message")).Not.ToBeEditableAsync();
+        held.SetResult();
 
         await Assertions.Expect(page.Locator(".me")).ToContainTextAsync("meeting notes.txt");
         await Assertions.Expect(page.Locator(".me")).Not.ToContainTextAsync("Received file");
@@ -345,7 +349,16 @@ public sealed class WebAppTests : IDisposable
         await chosen.SetInputFilesAsync(Upload("dot.png", "image/png", Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")));
         await page.GetByLabel("Message").FillAsync("write it down");
+        // In a chat that is there already, what is written and attached while a file goes is for the next message.
+        held = await HoldUploadsAsync(page);
         await send.ClickAsync();
+        await page.GetByLabel("Message").FillAsync("write it down and then stop");
+        await chosen.SetInputFilesAsync(Upload("later.txt", "text/plain", "later"u8));
+        held.SetResult();
+        await Assertions.Expect(page.GetByLabel("Message")).ToHaveValueAsync("and then stop");
+        await Assertions.Expect(attached).ToHaveTextAsync(["later.txt"]);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove later.txt" }).ClickAsync();
+        await page.GetByLabel("Message").FillAsync("");
         await Assertions.Expect(page.GetByRole(AriaRole.Img, new() { Name = "Sent with the message" })).ToBeVisibleAsync();
         // The picture is a file the agent can use as well, and is not named beside itself.
         Assert.True(File.Exists(Path.Combine(folder, "received", "dot.png")));
@@ -376,6 +389,19 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(attached).ToContainTextAsync(["kept.txt", "dropped.txt"]);
         await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-wide-files.png") });
         Assert.Empty(refused);
+    }
+
+    // Keeps files from arriving until the result is set.
+    private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
+    {
+        var held = new TaskCompletionSource();
+        await page.UnrouteAsync("**/files?name=*");
+        await page.RouteAsync("**/files?name=*", async route =>
+        {
+            await held.Task;
+            await route.ContinueAsync();
+        });
+        return held;
     }
 
     private static FilePayload Upload(string name, string type, ReadOnlySpan<byte> content) =>

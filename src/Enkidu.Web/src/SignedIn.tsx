@@ -99,28 +99,19 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     </nav>
   );
 
+  // A screen of its own is not a main element already, as the others' insides are.
+  const Pane = place ? 'div' : 'main';
   return (
     <>
-      {wide ? (
-        <div className="wide-app">
-          {places}
-          {place ? (
-            <div className="pane">{place}</div>
-          ) : (
-            <>
-              <aside className="listcol">{list}</aside>
-              <main className="pane">{screen ?? <p className="center">Choose a chat, or start one.</p>}</main>
-            </>
-          )}
-        </div>
-      ) : (
-        screen ?? (
-          <>
-            {place ?? list}
-            {places}
-          </>
-        )
-      )}
+      {/* The same elements at every width, each in its own place, so that turning a phone keeps what was typed and attached. */}
+      <div className={wide ? 'wide-app' : 'narrow-app'}>
+        {wide && places}
+        {!place && (wide || !screen) && <div className="listcol">{list}</div>}
+        {(wide || place || screen) && (
+          <Pane className="pane">{place ?? screen ?? <p className="center">Choose a chat, or start one.</p>}</Pane>
+        )}
+        {!wide && !screen && places}
+      </div>
       {choosing && <NewChatSheet spaces={spaces} onClose={() => setChoosing(false)} />}
     </>
   );

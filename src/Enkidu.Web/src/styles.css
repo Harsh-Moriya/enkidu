@@ -815,6 +815,13 @@ td {
   min-height: 0;
 }
 
+/* On a phone the wrappers take no part in the layout: what is in them stands on the page itself. */
+.narrow-app,
+.narrow-app > .listcol,
+.narrow-app > .pane {
+  display: contents;
+}
+
 .rail {
   width: 88px;
   flex-direction: column;

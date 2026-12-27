@@ -353,15 +353,18 @@ public sealed class WebAppTests : IDisposable
         Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
         await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-files.png") });
 
-        // On a computer a file dropped on the chat is attached.
+        // What is typed and attached stays when the screen turns to a computer's width, where a dropped file is attached.
+        await page.GetByLabel("Message").FillAsync("half written");
+        await chosen.SetInputFilesAsync(Upload("kept.txt", "text/plain", "kept"u8));
         await page.SetViewportSizeAsync(1280, 800);
-        // The wider layout draws the chat afresh, so the drop waits for that one to be there.
         var thread = page.Locator(".wide-app .thread");
         await Assertions.Expect(thread.Locator(".file").First).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByLabel("Message")).ToHaveValueAsync("half written");
+        await Assertions.Expect(attached).ToContainTextAsync("kept.txt");
         var dropped = await page.EvaluateHandleAsync(
             "() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'dropped.txt', { type: 'text/plain' })); return data; }");
         await thread.DispatchEventAsync("drop", new { dataTransfer = dropped });
-        await Assertions.Expect(attached).ToContainTextAsync("dropped.txt");
+        await Assertions.Expect(attached).ToContainTextAsync(["kept.txt", "dropped.txt"]);
         await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-wide-files.png") });
         Assert.Empty(refused);
     }

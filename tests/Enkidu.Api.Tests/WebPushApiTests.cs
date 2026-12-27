@@ -193,18 +193,40 @@ public sealed class WebPushApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_reply_to_a_message_written_elsewhere_is_not_announced()
+    public async Task No_reply_is_announced_to_a_message_written_elsewhere_or_in_a_chat_that_is_being_looked_at()
     {
-        var (_, keys) = await SubscribedAsync(new ListedModel(ListedModel.Says("Hello."), ListedModel.Says("All tidy.")));
-        var chat = await _host.CreateConversationAsync();
+        var (phone, keys) = await SubscribedAsync(new ListedModel(ListedModel.Says("Hello."), ListedModel.Says("All tidy.")));
+        var elsewhere = await _host.CreateConversationAsync();
+        var watched = await ChatAsync(phone);
 
-        using var followed = await _host.FollowAsync(chat);
-        await _host.PostAsync(chat, "hello");
-        await followed.UntilAsync(EventTypes.TurnCompleted);
-        followed.Dispose();
+        await _host.PostAsync(elsewhere, "hello");
+        await RepliedAsync(elsewhere);
+        using (await phone.SendAsync(HttpMethod.Get, ApiV1.Events(watched)))
+        {
+            await SayAsync(phone, watched, "hello");
+            await RepliedAsync(watched);
+        }
+
         await ReleaseAsync("nightly");
 
+        // A reply that was announced would have come before this.
         Assert.Equal("nightly is done", keys.Read((await _push!.NextAsync()).Body).Title);
+    }
+
+    private async Task RepliedAsync(Guid chat)
+    {
+        for (var attempt = 0; attempt < 600; attempt++)
+        {
+            var detail = (await _host.Client.GetFromJsonAsync<ConversationDetail>(ApiV1.Conversation(chat), Cancellation))!;
+            if (detail.Active is null && detail.Messages.Any(message => message.Role == MessageRoles.Assistant))
+            {
+                return;
+            }
+
+            await Task.Delay(50, Cancellation);
+        }
+
+        throw new TimeoutException("No reply came.");
     }
 
     [Fact]

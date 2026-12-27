@@ -250,6 +250,45 @@ public sealed class ConversationLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_chat_read_while_a_reply_is_stored_has_it_or_says_where_to_follow_from()
+    {
+        var chat = Conversations.Create(spaceId: null).Id;
+        void Turn()
+        {
+            var turn = Conversations.PostMessage(chat, "question")!.TurnId;
+            Conversations.StartTurn(chat, turn, "p:m");
+            Conversations.CompleteTurn(chat, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "answer"), usage: null);
+        }
+
+        Turn();
+        // Every turn appends as many events as this one, so the number of the last says how many replies are stored.
+        var perTurn = Library.Detail(chat)!.LastEventSeq;
+        var writing = Task.Run(
+            () =>
+            {
+                for (var i = 0; i < 300; i++)
+                {
+                    Turn();
+                }
+            },
+            TestContext.Current.CancellationToken);
+
+        var torn = new List<(long, int)>();
+        while (!writing.IsCompleted)
+        {
+            var detail = Library.Detail(chat)!;
+            // With no turn to follow, the reader goes on from the last event, so everything up to it has to be there.
+            if (detail.Active is null && detail.LastEventSeq != perTurn * (detail.Messages.Count / 2))
+            {
+                torn.Add((detail.LastEventSeq, detail.Messages.Count));
+            }
+        }
+
+        await writing;
+        Assert.Empty(torn);
+    }
+
+    [Fact]
     public void A_chat_is_read_with_its_messages_in_turn_order_tool_calls_and_results_included()
     {
         var chat = Conversations.Create(null, workingDirectory: null).Id;

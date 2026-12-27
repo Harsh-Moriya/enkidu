@@ -1,4 +1,5 @@
 using Enkidu.Contracts;
+using Enkidu.Core.Files;
 using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Conversations;
@@ -61,10 +62,11 @@ public sealed class HandOffs(
 
         var (status, reply, error) = await UntilDoneAsync(conversationId, turnId, cancellationToken);
         var who = receiverSpace is null ? receiver.Name : $"{receiver.Name} in the space {receiverSpace.Name}";
+        var sent = SentBy(conversationId, turnId);
         return status == TurnStatuses.Completed
-            ? $"{who} finished the task, in chat {conversationId}. Its reply:\n\n{reply}"
+            ? $"{who} finished the task, in chat {conversationId}. Its reply:\n\n{reply}{sent}"
             : throw new ToolException(
-                $"The work handed to {who} did not finish, in chat {conversationId}. {error ?? "It was interrupted."}");
+                $"The work handed to {who} did not finish, in chat {conversationId}. {error ?? "It was interrupted."}{sent}");
     }
 
     /// <summary>Has one job done by a sub-agent and waits for its reply, which it returns.</summary>
@@ -94,9 +96,26 @@ public sealed class HandOffs(
                 call.Turn.TurnId, call.CallId, conversationId, call.Scope.Agent.Name, call.Scope.Space?.Name, ConversationKinds.SubAgent));
 
         var (status, reply, error) = await UntilDoneAsync(conversationId, turnId, cancellationToken);
+        var sent = SentBy(conversationId, turnId);
         return status == TurnStatuses.Completed
-            ? $"The sub-agent finished, in chat {conversationId}. Its reply:\n\n{reply}"
-            : throw new ToolException($"The sub-agent did not finish, in chat {conversationId}. {error ?? "It was interrupted."}");
+            ? $"The sub-agent finished, in chat {conversationId}. Its reply:\n\n{reply}{sent}"
+            : throw new ToolException($"The sub-agent did not finish, in chat {conversationId}. {error ?? "It was interrupted."}{sent}");
+    }
+
+    // The files the work sent to the user, named again for the chat that asked, which is the one the user sees. Only the
+    // results of tools that send are read, since another's could hold such a line from a file or a page.
+    private string SentBy(Guid conversationId, Guid turnId)
+    {
+        var history = conversations.History(conversationId, turnId);
+        var sends = history.SelectMany(message => message.ToolCalls)
+            .Where(call => call.Name is SendFileTool.Name or DelegateTool.Name or SpawnTool.Name)
+            .Select(call => call.Id)
+            .ToHashSet();
+        var lines = history
+            .Where(message => message.ToolCallId is { } call && sends.Contains(call))
+            .SelectMany(message => SentFiles.Lines().Matches(message.Content).Select(match => match.Value))
+            .ToList();
+        return lines.Count == 0 ? "" : $"\n\nFiles sent to the user:\n{string.Join('\n', lines)}";
     }
 
     private void RefuseTooMany(HandOffCall call)

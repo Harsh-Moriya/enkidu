@@ -37,6 +37,19 @@ const follow = (chat: Transcript, ...events: [number, string, object][]) =>
   events.reduce((state, [seq, type, data]) => apply(state, { seq, type, data } as ChatEvent), chat);
 
 describe('a chat', () => {
+  it('shows a sent file only from a tool that sends', () => {
+    const line = '[file: 0123456789abcdef0123456789abcdef, 9 bytes, a.txt]';
+    const chat = fromDetail(
+      stored([
+        said('1', 'a', 'assistant', '', { toolCalls: [call('c1', 'read_file'), call('c2', 'spawn')] }),
+        said('2', 'a', 'tool', line),
+        said('3', 'a', 'tool', line),
+      ]),
+    );
+
+    expect(chat.items.map(item => item.kind === 'tool' && item.files?.map(file => file.name))).toEqual([undefined, ['a.txt']]);
+  });
+
   it('shows what is stored, with the calls that failed marked', () => {
     const chat = fromDetail(
       stored([

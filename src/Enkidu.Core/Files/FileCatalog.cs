@@ -7,6 +7,7 @@ using Enkidu.Core.Spaces;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Tools;
+using Enkidu.Core.Telegram;
 using Microsoft.Data.Sqlite;
 
 namespace Enkidu.Core.Files;
@@ -161,7 +162,9 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                     }
 
                     seen.Add(relative);
-                    Sync(connection, relative, file, known.GetValueOrDefault(relative), credit, force: false, spaces);
+                    // What the user sent arrives just before the turn it is for, and is not the chat's work.
+                    var sent = prefix is not null && relative.StartsWith($"{prefix}{ReceivedFiles.Folder}/", StringComparison.Ordinal);
+                    Sync(connection, relative, file, known.GetValueOrDefault(relative), sent ? null : credit, force: false, spaces);
                 }
             }
 

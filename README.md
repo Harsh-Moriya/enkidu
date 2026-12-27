@@ -322,7 +322,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `sign_in` | Signs in on the page open in a [browser for signing in](#signing-in) with a sign-in of your [vault](#password-vault), without the model seeing the password. It is offered only when there is such a browser and a stored sign-in, and never to sub-agents. An agent limited to some tools has it only if it lists `sign_in` |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
-| `send_file` | Sends a file of up to 50 MB to your phone through [Telegram](#telegram), with a few words if asked. It is offered only while a phone is paired, and only that chat gets it. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
+| `send_file` | Sends a file of up to 50 MB to your phone, with a few words if asked: to the [web app](#web-app), where it shows in the chat, and through [Telegram](#telegram) to the paired chat only. It is offered while either is set up, a device signed in to the app or a phone paired with the bot, and goes to each that is. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
 
@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat, answer what is asked of you, see your tasks and be notified; files and settings, and doing anything to a task, are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat, send and get files, answer what is asked of you, see your tasks and be notified; settings, and managing files or tasks, are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1615,6 +1615,12 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 A reply is shown without any HTML in it, and a picture in it is a link, so that nothing is fetched from elsewhere. While the app is in the background it stops following the chat, so what the chat asks then comes as a notification, and to [Telegram](#telegram) if you have paired it.
 
+**Files** go both ways.
+
+- Attach them with the paperclip, or on a computer drop them on the chat, up to 20 MB each. A PNG, JPEG, GIF or WebP picture goes with the message for the model to see, up to 8 to a message, and one over 5 MB is made smaller. Other files, and pictures for a model that takes none, are saved in `received/` in the chat's working folder, as those sent over [Telegram](#telegram) are, and the message says where.
+- A file the agent sends with [`send_file`](#approvals) shows in the chat, where you can save it, or share it to another app where the browser can do that for its kind. Ask for it, such as "send me the report". The app keeps its own copy under `state/sent`, so it stays as it was sent, and is removed with the chat. A copy is made only while a device is signed in.
+- The files made in a chat are listed below it, those of a task run included, to be saved as they are now.
+
 **Notifications** reach a phone or computer while the app is closed. Turn them on for a device from the card on Today or under More, and let the browser allow them. They are sent for:
 
 - a call that needs a yes, or a question: at once when a task run asks it, and for another chat when nothing is showing the chat, or when the last thing showing it leaves;
@@ -1640,7 +1646,7 @@ enkidu restore <file.zip>           Put a backup in place of this computer's hom
 enkidu restore <file.zip> --replace Set the home folder that is there aside first
 ```
 
-A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settings, `ENKIDU.md` and `USER.md`, agents, spaces, skills, tools, knowledge, tasks, the files agents made and the images sent in chats, and the database with every chat and the usage, as one consistent copy made while the service goes on. It holds `backup.json` too, which says which enkidu made it and with which version of the database.
+A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settings, `ENKIDU.md` and `USER.md`, agents, spaces, skills, tools, knowledge, tasks, the files agents made, the images sent in chats and the files sent to the web app, and the database with every chat and the usage, as one consistent copy made while the service goes on. It holds `backup.json` too, which says which enkidu made it and with which version of the database.
 
 What it leaves out:
 
@@ -1739,6 +1745,7 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/state/` | Database, lock file, the running service's address and process id, and logs (JSON lines, one file per day, the latest 14 kept). Each run of a custom tool and each start and call of an MCP server is logged with its name, space, how it ended and how long it took, never with its arguments or output |
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
+| `~/.enkidu/state/sent/` | The copies of files sent to the [web app](#web-app), in one folder per chat. Deleting a chat deletes its folder |
 | `~/.enkidu/state/claude/` | The empty folder the `claude` program runs in, and, while a reply is made, files holding the system prompt and the conversation |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your provider keys, which [`enkidu providers`](#provider-keys) sets. You need not edit it |
 | `vault.yaml` beside `secrets.env` | The sign-ins of the [vault](#password-vault), passwords included, which [`enkidu vault`](#password-vault) sets |
@@ -1807,6 +1814,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
 | `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image and may have at most 200,000 characters. See [Images](#images-in-the-api) |
+| `POST /v1/conversations/{id}/files?name=<name>` | `200` with `note`, the line that says in a message where the file is, after saving the request's body as a file of that name in `received/` of the chat's working folder, beside any of the same name. `413` over 20 MB or without a `Content-Length`, `400` for a chat with no working folder |
+| `GET /v1/sent/{id}` | The copy of a file that [`send_file`](#approvals) sent to the web app, as a download. Its result names it in a line `[file: <id>, <size> bytes, <name>]`. `404` when there is none |
 | `GET /v1/conversations/{id}/images/{imageId}` | `200` with the picture as it was sent. `404` with `image_not_found` for a picture not in that chat |
 | `GET /v1/conversations/{id}/events` | The conversation as a stream of server-sent events |
 | `POST /v1/conversations/{id}/turns/{turnId}/cancel` | `202`, and the turn ends as `interrupted`. A turn already over is left as it is |

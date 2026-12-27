@@ -104,6 +104,14 @@ export interface PushState {
   details: boolean;
 }
 
+/** A file an agent made. */
+export interface Made {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  state: string;
+}
+
 export type Answer = 'yes' | 'no' | 'yes_for_chat' | 'reply';
 
 /** The tool whose "approval" is a question, answered in words. */
@@ -144,7 +152,16 @@ export const conversation = (id: string) => get<Detail>(chat(id));
 export const create = (spaceId: string | null, agentId: string | null) =>
   post<{ id: string }>('/v1/conversations', { spaceId, agentId });
 
-export const send = (id: string, content: string) => post(`${chat(id)}/messages`, { content });
+export const send = (id: string, content: string, images?: { mediaType: string; data: string }[]) =>
+  post(`${chat(id)}/messages`, { content, images });
+
+/** Keeps a file in the chat's folder, and gives the line a message carries to say where it is. */
+export async function upload(id: string, file: File): Promise<string> {
+  const response = await fetch(`${chat(id)}/files?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
+  return ((await read(response)) as { note: string }).note;
+}
+
+export const madeIn = async (id: string) => (await get<{ items: Made[] }>(`/v1/files?conversationId=${id}`)).items;
 
 export const stop = (id: string, turnId: string) => post(`${chat(id)}/turns/${turnId}/cancel`);
 

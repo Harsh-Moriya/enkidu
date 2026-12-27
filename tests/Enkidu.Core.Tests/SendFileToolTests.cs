@@ -129,7 +129,7 @@ public sealed class SendFileToolTests : IDisposable
 
         Assert.Equal($"There is no file {Path.Combine(_folder, "missing.txt")}.", (await SendAsync(new { path = "missing.txt" })).Output);
         Assert.Equal($"{_folder} is a folder, not a file.", (await SendAsync(new { path = _folder })).Output);
-        Assert.Equal($"{empty} is empty, and Telegram does not take an empty file.", (await SendAsync(new { path = "empty.txt" })).Output);
+        Assert.Equal($"{empty} is empty, so there is nothing to send.", (await SendAsync(new { path = "empty.txt" })).Output);
         Assert.Equal($"{big} is larger than 50 MB, too large to send.", (await SendAsync(new { path = "big.bin" })).Output);
         Assert.StartsWith("caption", (await SendAsync(new { path = "big.bin", caption = new string('x', 1025) })).Output);
         Assert.Empty(_sent);
@@ -145,10 +145,10 @@ public sealed class SendFileToolTests : IDisposable
     private Task<ToolResult> SendAsync(object arguments, SandboxMode? mode = null)
     {
         var sandbox = Sandbox.ForTests(new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], []);
-        var tool = SendFileTool.Create(sandbox, _home.Paths, (path, caption, _) =>
+        var tool = SendFileTool.Create(sandbox, _home.Paths, (path, caption, _, _) =>
         {
             _sent.Add((path, caption));
-            return Task.CompletedTask;
+            return Task.FromResult($"Sent {Path.GetFileName(path)} to the user's phone.");
         });
         var registry = new ToolRegistry([tool], new Secrets(_home.Paths, _ => null), _home.Paths.ToolOutputDirectory);
         return registry.RunAsync(

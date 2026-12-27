@@ -7,8 +7,10 @@ namespace Enkidu.Core.Tools;
 /// <summary>Sends a file to the user's phone.</summary>
 /// <param name="fullPath">The file, with every link followed.</param>
 /// <param name="caption">What goes with it; null for none.</param>
+/// <param name="conversationId">The chat it is sent from; null outside one.</param>
+/// <returns>What the model is told.</returns>
 /// <exception cref="ToolException">It could not be sent.</exception>
-public delegate Task SendToPhone(string fullPath, string? caption, CancellationToken cancellationToken);
+public delegate Task<string> SendToPhone(string fullPath, string? caption, Guid? conversationId, CancellationToken cancellationToken);
 
 /// <summary>The tool <c>send_file</c>: a file of this computer, to the user's phone.</summary>
 public static class SendFileTool
@@ -19,7 +21,8 @@ public static class SendFileTool
 
     private static readonly ToolDefinition Definition = new(
         Name,
-        "Sends a file to the user's phone, through Telegram. A relative path is taken from the conversation's working "
+        "Sends a file to the user's phone: to the web app, where it shows in this chat, and to Telegram, whichever the "
+        + "user has set up. A relative path is taken from the conversation's working "
         + "folder. Use it when the user asks to be sent a file. A file in a files folder, such as one an MCP server "
         + "saved there, is sent by its full path, even when the shell and the file tools cannot reach it: there is no "
         + "need to copy it first. The files a task run writes in a files folder go with its report already, so send "
@@ -55,7 +58,7 @@ public static class SendFileTool
 
             if (found.Length == 0)
             {
-                throw new ToolException($"{file} is empty, and Telegram does not take an empty file.");
+                throw new ToolException($"{file} is empty, so there is nothing to send.");
             }
 
             if (found.Length > TelegramApi.UploadLimit)
@@ -63,8 +66,7 @@ public static class SendFileTool
                 throw new ToolException($"{file} is larger than {TelegramApi.UploadLimit / (1024 * 1024)} MB, too large to send.");
             }
 
-            await send(target, caption, cancellationToken);
-            return $"Sent {Path.GetFileName(file)} to the user's phone.";
+            return await send(target, caption, context.ConversationId, cancellationToken);
         });
 
     private static ToolIntent Examine(JsonElement arguments, ToolContext context, Sandbox sandbox, EnkiduPaths paths)

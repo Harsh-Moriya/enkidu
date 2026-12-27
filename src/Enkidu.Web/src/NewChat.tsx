@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { agents as readAgents, create, send, type Named } from './api';
+import { agents as readAgents, create, type Named } from './api';
+import { sendWith } from './attach';
 import { Composer } from './Composer';
 import { Icon } from './Icon';
 import { about, agentName } from './names';
@@ -91,9 +92,9 @@ export function NewChat({
   // A message that could not be sent is tried again in the same chat.
   const made = useRef<string | null>(null);
 
-  async function post(text: string) {
+  async function post(text: string, files: File[]) {
     made.current ??= (await create(spaceId, agentId)).id;
-    await send(made.current, text);
+    await sendWith(made.current, text, files);
     onChanged();
     goInstead(`/chat/${made.current}`);
   }

@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Dapper;
 using Enkidu.Contracts;
+using Enkidu.Core.Files;
 using Enkidu.Core.Models;
 using Enkidu.Core.Storage;
 
@@ -20,7 +21,8 @@ public enum DeleteOutcome
 /// <summary>Finding, reading, naming, archiving and deleting the conversations that were had.</summary>
 /// <param name="toolOutputDirectory">Where the whole of long tool output is kept, which goes with its conversation.</param>
 /// <param name="images">Where the images sent with messages are kept, which go with their conversation; null where none can have been sent.</param>
-public sealed class ConversationLibrary(Database database, string toolOutputDirectory, TimeProvider time, ImageFiles? images = null)
+public sealed class ConversationLibrary(
+    Database database, string toolOutputDirectory, TimeProvider time, ImageFiles? images = null, SentFiles? sent = null)
 {
     // A message sent with only images has no words to show, so it is shown as what it was.
     private const string Columns =
@@ -289,6 +291,7 @@ public sealed class ConversationLibrary(Database database, string toolOutputDire
         foreach (var id in family)
         {
             images?.RemoveAll(id);
+            sent?.RemoveAll(id);
         }
 
         return DeleteOutcome.Deleted;

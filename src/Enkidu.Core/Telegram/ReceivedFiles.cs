@@ -7,7 +7,8 @@ namespace Enkidu.Core.Telegram;
 /// <summary>Keeps the files a person sent in a chat's working folder.</summary>
 public static partial class ReceivedFiles
 {
-    private const string Folder = "received";
+    /// <summary>The folder, in a chat's working folder, for what the user sends.</summary>
+    public const string Folder = "received";
 
     private const int LongestName = 100;
 
@@ -17,6 +18,9 @@ public static partial class ReceivedFiles
     // Names that Windows keeps for devices, whatever their extension.
     [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\.|$)", RegexOptions.IgnoreCase)]
     private static partial Regex Device();
+
+    /// <summary>The line that tells the agent, in the message, where a file it was sent is.</summary>
+    public static string Note(string path, long bytes) => $"[Received file: {path} ({(bytes + 1023) / 1024} KB)]";
 
     /// <summary>The name a file is kept under, made from the one its sender gave it.</summary>
     public static string SafeName(string? name)

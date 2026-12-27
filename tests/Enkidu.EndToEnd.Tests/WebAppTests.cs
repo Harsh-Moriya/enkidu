@@ -293,6 +293,76 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_file_goes_from_the_app_to_the_agent_and_one_comes_back_to_be_saved()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Done.",
+            said => said.Contains("send me", StringComparison.Ordinal) ? ("send_file", """{"path":"report.txt","caption":"This week's"}""")
+                : said.Contains("write it", StringComparison.Ordinal) ? ("write_file", """{"path":"summary.md","content":"# Summary"}""")
+                : null,
+            sees: true);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "report.txt"), "the report", Cancellation);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        var chosen = page.Locator("input[type=file]");
+        var attached = page.GetByRole(AriaRole.List, new() { Name = "Attached" }).GetByRole(AriaRole.Listitem);
+        var send = page.GetByRole(AriaRole.Button, new() { Name = "Send" });
+
+        // A file alone is a message, and one added by mistake is taken off again.
+        await chosen.SetInputFilesAsync([Upload("meeting notes.txt", "text/plain", "what was said"u8), Upload("mistake.txt", "text/plain", "x"u8)]);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove mistake.txt" }).ClickAsync();
+        await Assertions.Expect(attached).ToHaveCountAsync(1);
+        await page.GetByLabel("Message").FillAsync("Here are the notes, send me the report");
+        await send.ClickAsync();
+
+        await Assertions.Expect(page.Locator(".me")).ToContainTextAsync("meeting notes.txt");
+        await Assertions.Expect(page.Locator(".me")).Not.ToContainTextAsync("Received file");
+        Assert.Equal("what was said", await File.ReadAllTextAsync(Path.Combine(folder, "received", "meeting notes.txt"), Cancellation));
+        var report = page.Locator(".file").Filter(new() { HasText = "report.txt" });
+        await Assertions.Expect(report).ToContainTextAsync("This week's");
+        var download = await page.RunAndWaitForDownloadAsync(() => report.GetByRole(AriaRole.Link, new() { Name = "Save" }).ClickAsync());
+        Assert.Equal("report.txt", download.SuggestedFilename);
+        Assert.Equal("the report", await File.ReadAllTextAsync(await download.PathAsync(), Cancellation));
+
+        // A picture goes with its message, and what the agent writes is listed below.
+        await chosen.SetInputFilesAsync(Upload("dot.png", "image/png", Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")));
+        await page.GetByLabel("Message").FillAsync("write it down");
+        await send.ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Img, new() { Name = "Sent with the message" })).ToBeVisibleAsync();
+        var made = page.GetByRole(AriaRole.Region, new() { Name = "Files made in this chat" });
+        await page.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
+        await Assertions.Expect(made).ToContainTextAsync("summary.md");
+        await Assertions.Expect(made).Not.ToContainTextAsync("meeting notes.txt");
+
+        // What is stored shows the same as what was watched.
+        await page.ReloadAsync();
+        await Assertions.Expect(report).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".me").First).ToContainTextAsync("meeting notes.txt");
+        Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-files.png") });
+
+        // On a computer a file dropped on the chat is attached.
+        await page.SetViewportSizeAsync(1280, 800);
+        var dropped = await page.EvaluateHandleAsync(
+            "() => { const data = new DataTransfer(); data.items.add(new File(['x'], 'dropped.txt', { type: 'text/plain' })); return data; }");
+        await page.Locator(".thread").DispatchEventAsync("drop", new { dataTransfer = dropped });
+        await Assertions.Expect(attached).ToContainTextAsync("dropped.txt");
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-wide-files.png") });
+        Assert.Empty(refused);
+    }
+
+    private static FilePayload Upload(string name, string type, ReadOnlySpan<byte> content) =>
+        new() { Name = name, MimeType = type, Buffer = content.ToArray() };
+
     // Leaves the app and delivers a push message to its worker, which is then reached through the browser's own tools.
     private static async Task<WorkerSession> PushAsync(IBrowser browser, IPage page, string origin, string message)
     {

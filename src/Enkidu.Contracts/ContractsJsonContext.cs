@@ -11,6 +11,7 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(CreateConversationRequest))]
 [JsonSerializable(typeof(Conversation))]
 [JsonSerializable(typeof(PostMessageRequest))]
+[JsonSerializable(typeof(ReceivedFile))]
 [JsonSerializable(typeof(PostMessageResponse))]
 [JsonSerializable(typeof(ConversationEvent))]
 [JsonSerializable(typeof(MessageData))]

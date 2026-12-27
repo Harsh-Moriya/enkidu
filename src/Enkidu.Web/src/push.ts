@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { pushState, Refusal, removePush, savePush, type PushState } from './api';
-import { said } from './passkey';
+import { pushState, Refusal, removePush, said, savePush, type PushState } from './api';
 
 export const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 

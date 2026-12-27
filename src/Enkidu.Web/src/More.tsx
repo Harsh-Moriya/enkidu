@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { devices, post, removeDevice, type Device, type Status } from './api';
+import { devices, post, removeDevice, said, type Device, type Status } from './api';
 import { when } from './names';
-import { said } from './passkey';
 import { supported, usePush } from './push';
 import { applyTheme, savedTheme, type Theme } from './theme';
 

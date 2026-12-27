@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { conversation, eventsUrl, follow, type Detail } from './api';
-import { said } from './passkey';
+import { conversation, eventsUrl, follow, said, type Detail } from './api';
 import { apply, eventTypes, fromDetail, type ChatEvent, type Transcript } from './transcript';
 
 /** A chat and what happens in it, followed while the app is on the screen. */

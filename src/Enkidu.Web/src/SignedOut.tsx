@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { pair, said, signIn } from './passkey';
+import { pair, saidOfPasskey, signIn } from './passkey';
 import { Sign } from './Sign';
 
 // Remembered so that a device that was added is asked to sign in, and a new one for its code.
@@ -20,7 +20,7 @@ export function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
       localStorage.setItem(added, 'yes');
       onSignedIn();
     } catch (failure) {
-      setProblem(said(failure));
+      setProblem(saidOfPasskey(failure));
       setBusy(false);
     }
   }

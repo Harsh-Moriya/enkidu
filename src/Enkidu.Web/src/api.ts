@@ -1,6 +1,16 @@
 /** What the service said was wrong, written for the user. */
 export class Refusal extends Error {}
 
+/** What to tell the user about a failure. */
+export function said(failure: unknown): string {
+  // The browser's own words for what it could not do, such as to read a picture.
+  if (failure instanceof Refusal || failure instanceof DOMException) {
+    return failure.message;
+  }
+
+  return 'Enkidu cannot be reached. Check the connection and try again.';
+}
+
 /** Sent on the window when the service says the browser is no longer signed in. */
 export const signedOut = 'signed-out';
 

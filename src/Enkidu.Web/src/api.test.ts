@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { follow } from './api';
+import { follow, said } from './api';
+import { saidOfPasskey } from './passkey';
 
 // An event stream as far as the app reaches for one, which the test opens and breaks.
 class Stream {
@@ -34,6 +35,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('what a failure is said to be', () => {
+  it('speaks of the passkey only where one was being used', () => {
+    const failure = new DOMException('The source image could not be decoded.', 'InvalidStateError');
+
+    expect(said(failure)).toBe('The source image could not be decoded.');
+    expect(saidOfPasskey(failure)).toBe('This device is already added. Sign in instead.');
+    expect(saidOfPasskey(new TypeError('offline'))).toMatch(/cannot be reached/);
+  });
 });
 
 describe('a followed stream', () => {

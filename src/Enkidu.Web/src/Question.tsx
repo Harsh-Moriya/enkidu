@@ -1,6 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { answer, askUser, type Answer, type ApprovalRequest } from './api';
-import { said } from './passkey';
+import { answer, askUser, said, type Answer, type ApprovalRequest } from './api';
 
 /** A call waiting for a yes, or a question waiting for words. */
 export function Question({

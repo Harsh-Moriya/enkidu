@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { said } from './api';
 import { largest } from './files';
 import { Icon } from './Icon';
-import { said } from './passkey';
 
 /**
  * Where a message is written. While a reply is being written and nothing is typed, its button stops the reply. Where sending

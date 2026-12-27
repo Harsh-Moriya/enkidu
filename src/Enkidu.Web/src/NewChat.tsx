@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { agents as readAgents, create, type Named } from './api';
 import { sendWith } from './attach';
 import { Composer } from './Composer';
@@ -82,12 +82,14 @@ export function NewChat({
   agents,
   spaces,
   onChanged,
+  notice,
 }: {
   agentId: string | null;
   spaceId: string | null;
   agents: Named[];
   spaces: Named[];
   onChanged: () => void;
+  notice: ReactNode;
 }) {
   // A message that could not be sent is tried again in the same chat.
   const made = useRef<string | null>(null);
@@ -110,6 +112,7 @@ export function NewChat({
           <span className="sub">{about({ agentId, spaceId }, agents, spaces)}</span>
         </h1>
       </header>
+      {notice}
       <div className="scroll" />
       <Composer onSend={post} />
     </>

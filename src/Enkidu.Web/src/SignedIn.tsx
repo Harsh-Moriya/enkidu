@@ -50,6 +50,13 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     ) : route.view === 'more' ? (
       <More status={status} wide={wide} onSignedOut={onSignedOut} />
     ) : null;
+  // A phone's chat has no bar of places to count what waits, so it says so itself for what waits elsewhere.
+  const elsewhere = waiting.filter(one => route.view !== 'chat' || one.conversationId !== route.id).length;
+  const notice = !wide && elsewhere > 0 && (
+    <a className="banner" href="#/">
+      {elsewhere === 1 ? '1 thing waits for you' : `${elsewhere} things wait for you`}
+    </a>
+  );
   let screen = null;
   if (route.view === 'chat') {
     const chat = chats?.find(one => one.id === route.id);
@@ -61,6 +68,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         about={chat ? about(chat, agents, spaces) : ''}
         visible={visible}
         onChanged={refresh}
+        notice={notice}
       />
     );
   } else if (route.view === 'new') {
@@ -72,6 +80,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         agents={agents}
         spaces={spaces}
         onChanged={refresh}
+        notice={notice}
       />
     );
   }

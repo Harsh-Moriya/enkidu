@@ -69,6 +69,15 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(approval).ToContainTextAsync("echo restarted");
         await Assertions.Expect(page.Locator(".me")).ToHaveTextAsync("Please restart it");
 
+        // A phone's other chats say that something waits, and the one that asks does not say it twice.
+        var waits = page.GetByRole(AriaRole.Link, new() { Name = "1 thing waits for you" });
+        await Assertions.Expect(waits).ToHaveCountAsync(0);
+        var asking = page.Url;
+        await page.GotoAsync(new Uri(new Uri(asking), "/#/new").ToString());
+        await Assertions.Expect(waits).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await Assertions.Expect(approval).ToContainTextAsync("echo restarted");
+
         // The same question waits on Today, and is answered there.
         await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
         await Open("Today");

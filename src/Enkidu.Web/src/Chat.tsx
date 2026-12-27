@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { activity } from './activity';
 import { imageUrl, madeIn, stop, type Made } from './api';
 import { sendWith } from './attach';
@@ -21,12 +21,14 @@ export function Chat({
   about,
   visible,
   onChanged,
+  notice,
 }: {
   id: string;
   title: string | null;
   about: string;
   visible: boolean;
   onChanged: () => void;
+  notice: ReactNode;
 }) {
   const { chat, problem, offline } = useChat(id, visible, onChanged);
   const thread = useRef<HTMLDivElement>(null);
@@ -77,6 +79,7 @@ export function Chat({
         </h1>
       </header>
       {offline && <p className="banner">No connection. Trying again…</p>}
+      {notice}
       <div
         className="scroll"
         ref={thread}

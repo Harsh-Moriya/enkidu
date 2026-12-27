@@ -1,0 +1,116 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { agents as readAgents, create, send, type Named } from './api';
+import { Composer } from './Composer';
+import { Icon } from './Icon';
+import { about, agentName } from './names';
+import { back, go, goInstead } from './route';
+
+/** Asks who the next chat is with and where. */
+export function NewChatSheet({ spaces, onClose }: { spaces: Named[]; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [spaceId, setSpaceId] = useState<string | null>(null);
+  const [agentId, setAgentId] = useState<string | null>(null);
+  const [agents, setAgents] = useState<Named[]>([]);
+
+  useLayoutEffect(() => dialog.current?.showModal(), []);
+  useEffect(() => {
+    let current = true;
+    readAgents(spaceId).then(
+      items => current && setAgents(spaceId ? items : items.filter(agent => !agent.space)),
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [spaceId]);
+
+  function start() {
+    const chosen = new URLSearchParams();
+    if (agentId) {
+      chosen.set('agent', agentId);
+    }
+
+    if (spaceId) {
+      chosen.set('space', spaceId);
+    }
+
+    onClose();
+    go(`/new?${chosen}`);
+  }
+
+  const choice = (name: string, detail: string, chosen: boolean, choose: () => void) => (
+    <button key={name} type="button" className="row" aria-pressed={chosen} onClick={choose}>
+      <span className={chosen ? 'dot ok' : 'dot'} />
+      <span>
+        <span className="t">{name}</span>
+        {detail && <span className="small">{detail}</span>}
+      </span>
+    </button>
+  );
+
+  return (
+    <dialog ref={dialog} className="sheet" aria-label="New chat" onClose={onClose} onClick={event => event.target === dialog.current && onClose()}>
+      <div className="inner">
+        <h2 className="group">New chat with</h2>
+        <div className="list">
+          {agents.map(agent =>
+            choice(agentName(agent), agent.description, agentId ? agent.id === agentId : !spaceId && !!agent.orchestrator, () => setAgentId(agent.id)),
+          )}
+        </div>
+        <h2 className="group">In</h2>
+        <div className="list">
+          {[{ id: null, name: 'No space' }, ...spaces].map(space =>
+            choice(space.name, '', space.id === spaceId, () => {
+              setSpaceId(space.id);
+              setAgentId(null);
+            }),
+          )}
+        </div>
+        <button type="button" className="btn go" onClick={start}>
+          Start chat
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+/** A chat nothing has been said in. It is made when the first message is sent. */
+export function NewChat({
+  agentId,
+  spaceId,
+  agents,
+  spaces,
+  onChanged,
+}: {
+  agentId: string | null;
+  spaceId: string | null;
+  agents: Named[];
+  spaces: Named[];
+  onChanged: () => void;
+}) {
+  // A message that could not be sent is tried again in the same chat.
+  const made = useRef<string | null>(null);
+
+  async function post(text: string) {
+    made.current ??= (await create(spaceId, agentId)).id;
+    await send(made.current, text);
+    onChanged();
+    goInstead(`/chat/${made.current}`);
+  }
+
+  return (
+    <>
+      <header className="bar chat">
+        <button type="button" className="icon back" aria-label="Back" onClick={back}>
+          <Icon name="back" />
+        </button>
+        <h1>
+          New chat
+          <span className="sub">{about({ agentId, spaceId }, agents, spaces)}</span>
+        </h1>
+      </header>
+      <div className="scroll" />
+      <Composer onSend={post} />
+    </>
+  );
+}

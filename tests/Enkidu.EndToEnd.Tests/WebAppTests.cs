@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Enkidu.Core;
+using Enkidu.Core.Models;
 using Enkidu.Core.Tests;
 using Microsoft.Playwright;
 
@@ -18,6 +19,8 @@ public sealed class WebAppTests : IDisposable
     private readonly TemporaryHome _home = new();
     private readonly string _program = Path.Combine(
         Directory.CreateTempSubdirectory("enkidu-web-").FullName, OperatingSystem.IsWindows() ? "enkidu.exe" : "enkidu");
+
+    private StubOpenRouter? _model;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -34,44 +37,107 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
-    public async Task A_device_is_added_with_a_code_signs_in_again_and_is_signed_out_when_removed()
+    public async Task A_chat_is_held_and_what_it_asks_is_answered_from_the_app()
     {
-        Assert.SkipUnless(
-            Environment.GetEnvironmentVariable("ENKIDU_TEST_PROGRAM") is { Length: > 0 }
-                || Directory.Exists(Path.Combine(PublishedProgram.RepositoryRoot, "src", "Enkidu.Web", "dist")),
-            "The web app is not built.");
+        SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        await File.WriteAllBytesAsync(_program, await PublishedProgram.ReadAsync(), Cancellation);
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(_program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        // What a model could write to run script here, or to have the browser fetch from elsewhere.
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "All **done**. <img src=x onerror=alert(1)> ![chart](http://example.invalid/chart.png)",
+            said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""")
+                : said.Contains("ask me", StringComparison.Ordinal) ? ("ask_user", """{"question":"Which project?"}""")
+                : null);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var fetched = new List<string>();
+        page.Request += (_, request) => fetched.Add(request.Url);
+        var message = page.GetByLabel("Message");
+        var approval = page.GetByRole(AriaRole.Region, new() { Name = "Approval" });
+        var replies = page.Locator(".it");
 
-        var (servicePort, webPort) = (FreePort(), FreePort());
-        Directory.CreateDirectory(_home.Paths.Home);
-        await File.WriteAllTextAsync(_home.Paths.ConfigFile, $"service:\n  port: {servicePort}\nsandbox:\n  mode: off\n", Cancellation);
-        // Starts the service, saves the address and starts it again with the web app on.
-        var on = await RunAsync("web", "on", "localhost", "--port", $"{webPort}");
-        var code = (await RunAsync("web", "pair")).Split('\n').Single(line => line.StartsWith("    ", StringComparison.Ordinal)).Trim();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        await message.FillAsync("Please restart it");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
+        await Assertions.Expect(approval).ToContainTextAsync("echo restarted");
+        await Assertions.Expect(page.Locator(".me")).ToHaveTextAsync("Please restart it");
 
-        var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 360, Height = 800 }, ColorScheme = ColorScheme.Light });
-        var page = await context.NewPageAsync();
-        var refused = new List<string>();
-        page.Console += (_, message) =>
+        // The same question waits above the list, and is answered there.
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await Assertions.Expect(page.GetByText("Waiting for you")).ToBeVisibleAsync();
+        await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
+        await Assertions.Expect(approval).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).GetByRole(AriaRole.Link).ClickAsync();
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command"]);
+        await Assertions.Expect(replies).ToContainTextAsync(["All done."]);
+
+        // And one answered in the chat itself, which was open all along.
+        await message.FillAsync("restart it once more");
+        await message.PressAsync("Enter");
+        await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
+        await Assertions.Expect(replies).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command", "Ran a command"]);
+        Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
+
+        // The model's HTML is not taken and its picture is not fetched.
+        await Assertions.Expect(page.Locator(".it img")).ToHaveCountAsync(0);
+        await Assertions.Expect(replies.First.GetByRole(AriaRole.Link, new() { Name = "Picture: chart" })).ToBeVisibleAsync();
+        Assert.DoesNotContain(fetched, url => url.Contains("example.invalid", StringComparison.Ordinal));
+
+        // Opened afresh, what is stored reads the same.
+        var chat = page.Url;
+        await page.ReloadAsync();
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command", "Ran a command"]);
+        await Assertions.Expect(page.Locator(".me")).ToHaveCountAsync(2);
+        await Assertions.Expect(replies).ToHaveCountAsync(2);
+
+        // Out of sight, the app stops following the chat, so that the service sends its questions elsewhere.
+        var left = new TaskCompletionSource();
+        page.RequestFailed += (_, request) =>
         {
-            if (message.Text.Contains("Content Security Policy", StringComparison.Ordinal))
+            if (request.Url.Contains("/events", StringComparison.Ordinal))
             {
-                refused.Add(message.Text);
+                left.TrySetResult();
             }
         };
-        page.PageError += (_, error) => refused.Add(error);
-        await AddAuthenticatorAsync(context, page);
-        var signedIn = page.GetByRole(AriaRole.Heading, new() { Name = "Signed in" });
+        await page.EvaluateAsync(
+            "() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }");
+        await left.Task.WaitAsync(TimeSpan.FromSeconds(10), Cancellation);
+        await page.EvaluateAsync(
+            "() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }");
 
-        await page.GotoAsync($"http://localhost:{webPort}/");
-        await page.GetByLabel("Pairing code").FillAsync(code.ToLowerInvariant());
-        await page.GetByRole(AriaRole.Button, new() { Name = "Continue with fingerprint" }).ClickAsync();
+        // A question a task asks reaches the list by itself.
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await RunAsync("tasks", "add", "which", "--title", "Which project", "--prompt", "ask me which project", "--release");
+        var question = page.GetByRole(AriaRole.Region, new() { Name = "Question" });
+        await Assertions.Expect(question).ToContainTextAsync("Which project?");
+        await question.GetByLabel("Your answer").FillAsync("The garden one");
+        await question.GetByRole(AriaRole.Button, new() { Name = "Send answer" }).ClickAsync();
+        await Assertions.Expect(question).ToHaveCountAsync(0);
+
+        // At a computer's width the list stays beside the chat.
+        await page.SetViewportSizeAsync(1280, 800);
+        await page.GotoAsync(chat);
+        await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToBeVisibleAsync();
+        await Assertions.Expect(replies).ToHaveCountAsync(2);
+        await Assertions.Expect(page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).Locator("[aria-current=page]")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync("Control+k");
+        await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToBeFocusedAsync();
+
+        Assert.Contains(model.Requests, request => request.Body.Contains("The garden one", StringComparison.Ordinal));
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task A_device_is_added_with_a_code_signs_in_again_and_is_signed_out_when_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var (on, page, refused, webPort) = await PairAsync(browser);
+        var signedIn = page.GetByRole(AriaRole.Heading, new() { Name = "Signed in" });
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
         // Nothing is wider than the phone, which would let the screen be dragged sideways.
         Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
@@ -96,6 +162,50 @@ public sealed class WebAppTests : IDisposable
 
         Assert.Contains($"http://localhost:{webPort}", on);
         Assert.Empty(refused);
+    }
+
+    private static void SkipWithoutTheApp() => Assert.SkipUnless(
+        Environment.GetEnvironmentVariable("ENKIDU_TEST_PROGRAM") is { Length: > 0 }
+            || Directory.Exists(Path.Combine(PublishedProgram.RepositoryRoot, "src", "Enkidu.Web", "dist")),
+        "The web app is not built.");
+
+    /// <summary>A service with the web app on, and a phone's browser that has just added itself.</summary>
+    private async Task<(string On, IPage Page, List<string> Refused, int Port)> PairAsync(IBrowser browser, StubOpenRouter? model = null)
+    {
+        await File.WriteAllBytesAsync(_program, await PublishedProgram.ReadAsync(), Cancellation);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(_program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        // The service is started by the first command, and takes where its model is from it.
+        _model = model;
+        var (servicePort, webPort) = (FreePort(), FreePort());
+        Directory.CreateDirectory(_home.Paths.Home);
+        await File.WriteAllTextAsync(_home.Paths.ConfigFile, $"service:\n  port: {servicePort}\nsandbox:\n  mode: off\n", Cancellation);
+        // Starts the service, saves the address and starts it again with the web app on.
+        var on = await RunAsync("web", "on", "localhost", "--port", $"{webPort}");
+        var code = (await RunAsync("web", "pair")).Split('\n').Single(line => line.StartsWith("    ", StringComparison.Ordinal)).Trim();
+
+        var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 360, Height = 800 }, ColorScheme = ColorScheme.Light });
+        var page = await context.NewPageAsync();
+        var refused = new List<string>();
+        page.Console += (_, message) =>
+        {
+            if (message.Text.Contains("Content Security Policy", StringComparison.Ordinal))
+            {
+                refused.Add(message.Text);
+            }
+        };
+        page.PageError += (_, error) => refused.Add(error);
+        page.Dialog += (_, dialog) => refused.Add(dialog.Message);
+        await AddAuthenticatorAsync(context, page);
+
+        await page.GotoAsync($"http://localhost:{webPort}/");
+        await page.GetByLabel("Pairing code").FillAsync(code.ToLowerInvariant());
+        await page.GetByRole(AriaRole.Button, new() { Name = "Continue with fingerprint" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Chats" })).ToBeVisibleAsync();
+        return (on, page, refused, webPort);
     }
 
     private static async Task AddAuthenticatorAsync(IBrowserContext context, IPage page)
@@ -145,6 +255,20 @@ public sealed class WebAppTests : IDisposable
         start.Environment["ENKIDU_HOME"] = _home.Paths.Home;
         start.Environment["ENKIDU_CONFIG_DIR"] = _home.Paths.ConfigDirectory;
         start.Environment.Remove(Secrets.ApiTokenName);
+        // No model is reached, and no key from the environment this runs in is used.
+        foreach (var provider in ProviderTable.All)
+        {
+            start.Environment[provider.AddressVariable] = _model?.Address ?? "http://127.0.0.1:1/";
+            if (provider.KeyName is { } keyName)
+            {
+                start.Environment.Remove(keyName);
+            }
+        }
+
+        if (_model is not null)
+        {
+            start.Environment[ProviderTable.OpenRouterKeyName] = "sk-or-stand-in";
+        }
         using var process = Process.Start(start)!;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);

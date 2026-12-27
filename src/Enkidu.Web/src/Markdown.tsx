@@ -1,0 +1,31 @@
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+
+/** A reply as the model wrote it. Its HTML is not taken, and nothing in it is fetched: a picture is shown as a link. */
+export function Markdown({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => (
+          <a href={href} target="_blank" rel="noreferrer">
+            {children}
+          </a>
+        ),
+        img: ({ src, alt }) => (
+          <a href={typeof src === 'string' ? src : undefined} target="_blank" rel="noreferrer">
+            Picture: {alt || 'no description'}
+          </a>
+        ),
+        // A wide table scrolls by itself instead of widening the screen.
+        table: ({ children }) => (
+          <div className="wide">
+            <table>{children}</table>
+          </div>
+        ),
+      }}
+    >
+      {text}
+    </ReactMarkdown>
+  );
+}

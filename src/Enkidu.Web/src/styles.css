@@ -70,7 +70,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
   background: none;
@@ -87,7 +88,8 @@ button:disabled {
 }
 
 button:focus-visible,
-input:focus-visible {
+input:focus-visible,
+a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -100,9 +102,12 @@ input:focus-visible {
 }
 
 .bar h1 {
+  flex: 1;
+  min-width: 0;
   font-size: 26px;
   font-weight: 650;
   letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .mark {
@@ -118,6 +123,10 @@ input:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.scroll > * {
+  flex: none;
 }
 
 .center {
@@ -264,4 +273,545 @@ code {
 .choices .btn {
   flex: auto;
   white-space: nowrap;
+}
+
+a {
+  color: var(--accent);
+}
+
+a.btn,
+a.row,
+.tabs a,
+.rail a {
+  color: inherit;
+  text-decoration: none;
+}
+
+a.btn {
+  display: inline-grid;
+  place-items: center;
+}
+
+.icon-shape {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  flex: none;
+}
+
+.icon:hover {
+  background: var(--raised);
+}
+
+.bar.chat {
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bar.chat h1 {
+  font-size: 17px;
+  letter-spacing: 0;
+}
+
+.title {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  letter-spacing: 0;
+}
+
+/* ##### Places ##### */
+
+.tabs,
+.rail {
+  display: flex;
+  background: var(--surface);
+  flex: none;
+}
+
+.tabs {
+  justify-content: space-around;
+  border-top: 1px solid var(--line);
+  padding: 8px 0 10px;
+}
+
+.tabs a,
+.rail a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 11.5px;
+  color: var(--dim);
+  position: relative;
+  min-width: 72px;
+}
+
+.pill {
+  padding: 4px 18px;
+  border-radius: 99px;
+}
+
+.tabs a[aria-current='page'],
+.rail a[aria-current='page'] {
+  color: var(--accent);
+  font-weight: 650;
+}
+
+a[aria-current='page'] > .pill {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.count {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  background: var(--accent);
+  color: var(--on);
+  border-radius: 99px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 6px;
+  line-height: 17px;
+}
+
+/* ##### Lists ##### */
+
+h2.group {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin: 8px 4px 0;
+}
+
+.list {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.row > span:last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.row .t,
+.row .small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row .t {
+  font-weight: 550;
+}
+
+.row .small {
+  color: var(--dim);
+}
+
+.row[aria-current='page'] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+  opacity: 0.5;
+  flex: none;
+}
+
+.dot.ok,
+.dot.live {
+  background: var(--accent);
+  opacity: 1;
+}
+
+.dot.warn {
+  background: #d29922;
+  opacity: 1;
+}
+
+.note {
+  align-self: center;
+  font-size: 13px;
+  color: var(--dim);
+  text-align: center;
+}
+
+.note.problem {
+  color: var(--bad);
+}
+
+/* ##### A chat ##### */
+
+.thread {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.me {
+  align-self: flex-end;
+  max-width: 84%;
+  background: var(--accent);
+  color: var(--on);
+  padding: 10px 14px;
+  border-radius: 20px 20px 6px 20px;
+  white-space: pre-wrap;
+}
+
+.me img {
+  display: block;
+  max-width: 100%;
+  border-radius: 12px;
+  margin-bottom: 6px;
+}
+
+.it {
+  align-self: flex-start;
+  max-width: 92%;
+  min-width: 0;
+  background: var(--surface);
+  padding: 11px 15px;
+  border-radius: 20px 20px 20px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.it ul,
+.it ol {
+  padding-left: 20px;
+}
+
+.it h1,
+.it h2,
+.it h3 {
+  font-size: 16px;
+}
+
+.it blockquote {
+  border-left: 3px solid var(--line);
+  padding-left: 10px;
+  color: var(--dim);
+}
+
+pre {
+  background: var(--raised);
+  border-radius: 12px;
+  padding: 9px 11px;
+  font: 12.5px ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  max-height: 320px;
+  overflow: auto;
+}
+
+pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.wide {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 13px;
+  overflow-wrap: normal;
+}
+
+th,
+td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  text-align: left;
+}
+
+.tool {
+  align-self: flex-start;
+  max-width: 100%;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--dim);
+  background: var(--raised);
+  border-radius: 16px;
+  padding: 5px 12px;
+}
+
+.tool .icon-shape {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+
+.tool.failed .icon-shape {
+  color: var(--bad);
+}
+
+.banner {
+  background: var(--raised);
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+  padding: 6px 12px;
+}
+
+.box {
+  flex: none;
+  width: 100%;
+  max-width: 808px;
+  margin: 0 auto;
+  padding: 8px 12px 12px;
+}
+
+.box .problem {
+  font-size: 13px;
+  padding: 0 8px 6px;
+}
+
+.field {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 5px 6px 5px 16px;
+}
+
+.field:focus-within {
+  border-color: var(--accent);
+}
+
+.field textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  outline: 0;
+  line-height: 24px;
+  padding: 6px 0;
+  field-sizing: content;
+  max-height: 160px;
+}
+
+.send {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on);
+}
+
+.send .icon-shape {
+  width: 18px;
+  height: 18px;
+}
+
+.hint {
+  font-size: 11.5px;
+  color: var(--dim);
+  text-align: center;
+  padding-top: 6px;
+}
+
+/* ##### Questions ##### */
+
+.card.wait {
+  border-color: var(--accent);
+}
+
+.label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.label span + span {
+  color: var(--dim);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.asked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.acts .btn {
+  flex: 1;
+  white-space: nowrap;
+}
+
+/* ##### The new chat sheet ##### */
+
+.sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: 85%;
+  margin: auto auto 0;
+  border: 1px solid var(--line);
+  border-radius: 24px 24px 0 0;
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.sheet .inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+
+.sheet .list {
+  flex: none;
+}
+
+/* ##### A computer's width ##### */
+
+.narrow {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 900px) {
+  #root {
+    max-width: none;
+  }
+
+  /* The list is beside the chat, so there is nothing to go back to. */
+  .icon.back {
+    display: none;
+  }
+
+  .sheet {
+    max-width: 440px;
+    margin: auto;
+    border-radius: 24px;
+  }
+}
+
+.wide-app {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.rail {
+  width: 88px;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 0;
+  border-right: 1px solid var(--line);
+}
+
+.rail .count {
+  right: 16px;
+}
+
+.listcol {
+  width: 320px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+}
+
+.listcol .top {
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px 0;
+}
+
+.listcol .row:hover {
+  background: var(--raised);
+}
+
+.pane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }

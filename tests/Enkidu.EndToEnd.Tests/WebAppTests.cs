@@ -289,6 +289,17 @@ public sealed class WebAppTests : IDisposable
               self.dispatchEvent(new NotificationEvent('notificationclick', { notification, action: 'yes' }));
             })()
             """);
+        // Opening the app gives the service the subscription again. Turned off while that is under way, it stays off.
+        await page.RouteAsync("**/v1/web/push", async route =>
+        {
+            if (route.Request.Method == "PUT")
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), Cancellation);
+            }
+
+            await route.ContinueAsync();
+        });
+        var givenAgain = page.WaitForResponseAsync(response => response.Request.Method == "PUT" && response.Url.EndsWith("/v1/web/push", StringComparison.Ordinal));
         await page.GotoAsync(chat);
         await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Restarted it."]);
         await Assertions.Expect(approval).ToHaveCountAsync(0);
@@ -297,6 +308,7 @@ public sealed class WebAppTests : IDisposable
         await onThisPhone.ClickAsync();
         await Assertions.Expect(onThisPhone).Not.ToBeCheckedAsync();
         await Assertions.Expect(details).ToHaveCountAsync(0);
+        await givenAgain;
         await page.ReloadAsync();
         await Assertions.Expect(onThisPhone).Not.ToBeCheckedAsync();
         Assert.Empty(refused);

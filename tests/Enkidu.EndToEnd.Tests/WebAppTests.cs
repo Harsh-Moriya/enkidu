@@ -375,6 +375,29 @@ public sealed class WebAppTests : IDisposable
         Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
         await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-files.png") });
 
+        // A chat whose pictures arrive after its words still opens at its end.
+        var tall = await page.EvaluateAsync<string>(
+            "() => { const drawn = document.createElement('canvas'); drawn.width = 300; drawn.height = 900; return drawn.toDataURL().split(',')[1]; }");
+        await chosen.SetInputFilesAsync(Upload("tall.png", "image/png", Convert.FromBase64String(tall)));
+        await send.ClickAsync();
+        await Assertions.Expect(page.Locator(".me").Last.GetByRole(AriaRole.Img)).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator(".tool.running, .dot.live")).ToHaveCountAsync(0);
+        var drawnFirst = new TaskCompletionSource();
+        await page.RouteAsync("**/images/*", async route =>
+        {
+            await drawnFirst.Task;
+            await route.ContinueAsync();
+        });
+        await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
+        await Assertions.Expect(made).ToContainTextAsync("summary.md");
+        drawnFirst.SetResult();
+        await page.WaitForFunctionAsync(
+            "() => document.images.length > 1 && [...document.images].every(image => image.complete && image.naturalHeight > 0)");
+        await page.WaitForFunctionAsync(
+            "() => { const box = document.querySelector('.scroll'); return box.scrollHeight - box.scrollTop - box.clientHeight < 2; }",
+            null,
+            new() { Timeout = 5000 });
+
         // What is typed and attached stays when the screen turns to a computer's width, where a dropped file is attached.
         await page.GetByLabel("Message").FillAsync("half written");
         await chosen.SetInputFilesAsync(Upload("kept.txt", "text/plain", "kept"u8));

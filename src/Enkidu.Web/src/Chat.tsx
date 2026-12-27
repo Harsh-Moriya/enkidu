@@ -39,11 +39,12 @@ export function Chat({
   const atEnd = useRef(true);
   const items = chat?.transcript.items;
 
-  useLayoutEffect(() => {
+  const toEnd = () => {
     if (atEnd.current && thread.current) {
       thread.current.scrollTop = thread.current.scrollHeight;
     }
-  }, [items, made]);
+  };
+  useLayoutEffect(toEnd, [items, made]);
 
   const current = chat?.transcript.turns[0];
   const last = items?.at(-1);
@@ -83,6 +84,8 @@ export function Chat({
       <div
         className="scroll"
         ref={thread}
+        // A picture takes its room only once it has arrived.
+        onLoadCapture={toEnd}
         onScroll={event => {
           const box = event.currentTarget;
           atEnd.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;

@@ -98,6 +98,12 @@ export interface Device {
   current: boolean;
 }
 
+export interface PushState {
+  publicKey: string;
+  on: boolean;
+  details: boolean;
+}
+
 export type Answer = 'yes' | 'no' | 'yes_for_chat' | 'reply';
 
 /** The tool whose "approval" is a question, answered in words. */
@@ -160,6 +166,22 @@ export const devices = async () => (await get<{ devices: Device[] }>('/v1/web'))
 
 export async function removeDevice(name: string): Promise<void> {
   await read(await fetch(`/v1/web/devices?name=${encodeURIComponent(name)}`, { method: 'DELETE' }));
+}
+
+export const pushState = () => get<PushState>('/v1/web/push');
+
+export async function savePush(subscription: PushSubscriptionJSON, details: boolean): Promise<void> {
+  await read(
+    await fetch('/v1/web/push', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: subscription.endpoint, ...subscription.keys, details }),
+    }),
+  );
+}
+
+export async function removePush(): Promise<void> {
+  await read(await fetch('/v1/web/push', { method: 'DELETE' }));
 }
 
 export const agents = async (spaceId: string | null) =>

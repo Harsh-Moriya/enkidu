@@ -9,6 +9,7 @@ import { NewChat, NewChatSheet } from './NewChat';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
 import { Tasks } from './Tasks';
+import { keep } from './push';
 import { Today } from './Today';
 import { useData } from './useData';
 
@@ -18,6 +19,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   // A computer's width holds the list beside the chat; a phone shows one at a time.
   const wide = useMedia('(min-width: 900px)');
   const { chats, waiting, planned, finished, agents, spaces, refresh } = useData(visible);
+  // A failure here is tried again the next time the app is opened.
+  useEffect(() => void keep().catch(() => {}), []);
   const [choosing, setChoosing] = useState(false);
 
   // A screen of lists is read again whenever it is come to.
@@ -41,7 +44,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   // The screens that stand by themselves; the others are about chats.
   const place =
     route.view === 'today' ? (
-      <Today chats={chats} waiting={waiting} planned={planned} finished={finished} onAnswered={refresh} />
+      <Today chats={chats} waiting={waiting} planned={planned} finished={finished} wide={wide} onAnswered={refresh} />
     ) : route.view === 'tasks' ? (
       <Tasks planned={planned} />
     ) : route.view === 'more' ? (

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { devices, post, removeDevice, type Device, type Status } from './api';
 import { when } from './names';
 import { said } from './passkey';
+import { supported, usePush } from './push';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
 export function More({ status, wide, onSignedOut }: { status: Status; wide: boolean; onSignedOut: () => void }) {
@@ -10,6 +11,7 @@ export function More({ status, wide, onSignedOut }: { status: Status; wide: bool
   // The one asked to be removed, until it is confirmed.
   const [removing, setRemoving] = useState<string | null>(null);
   const [problem, setProblem] = useState('');
+  const push = usePush();
 
   const load = () => devices().then(setKnown, failure => setProblem(said(failure)));
   useEffect(() => void load(), []);
@@ -56,6 +58,30 @@ export function More({ status, wide, onSignedOut }: { status: Status; wide: bool
       </header>
       <main className="scroll">
         <div className="narrow">
+          <h2 className="group">Notifications</h2>
+          {!supported && <p className="note">This browser cannot be sent notifications.</p>}
+          {push.state && (
+            <div className="list">
+              <Switch
+                label={wide ? 'On this computer' : 'On this phone'}
+                hint="approvals, questions, reports and replies"
+                on={push.state.on}
+                onChange={on => void (on ? push.turnOn(push.state!.details) : push.turnOff())}
+              />
+              {push.state.on && (
+                <Switch
+                  label="Show what is asked"
+                  hint="off: only that something is, with no Yes or No"
+                  on={push.state.details}
+                  onChange={details => void push.turnOn(details)}
+                />
+              )}
+            </div>
+          )}
+          {push.blocked && <p className="note">Notifications are blocked for this site in the browser's settings.</p>}
+          <p className="problem" role="alert">
+            {push.problem}
+          </p>
           <h2 className="group">Appearance</h2>
           <div className="seg">
             {themes.map(([value, label]) => (
@@ -100,5 +126,17 @@ export function More({ status, wide, onSignedOut }: { status: Status; wide: bool
         </div>
       </main>
     </>
+  );
+}
+
+function Switch({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className="row" onClick={() => onChange(!on)}>
+      <span>
+        <span className="t">{label}</span>
+        <span className="small">{hint}</span>
+      </span>
+      <span className="toggle" />
+    </button>
   );
 }

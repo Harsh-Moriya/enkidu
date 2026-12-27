@@ -23,6 +23,12 @@
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>
 
+  <!-- The web app, once built by `npm ci && npm run build` in src/Enkidu.Web. Without it the program says that it has none,
+       so that building and testing everything else needs no Node. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../Enkidu.Web/dist/**/*" LogicalName="Web/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Enkidu.Api.Tests" />
   </ItemGroup>

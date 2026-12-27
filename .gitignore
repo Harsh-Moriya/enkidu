@@ -26,3 +26,7 @@ secrets.env
 ##### OS #####
 Thumbs.db
 .DS_Store
+
+##### Web app #####
+node_modules/
+src/Enkidu.Web/dist/

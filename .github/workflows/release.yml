@@ -45,6 +45,16 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+
+      # Before the publish, which puts the built app inside the program.
+      - name: Build the web app
+        run: npm ci && npm run build
+        working-directory: src/Enkidu.Web
+
       - name: Publish
         run: dotnet publish src/Enkidu -c Release -r ${{ matrix.platform }} -o publish
 

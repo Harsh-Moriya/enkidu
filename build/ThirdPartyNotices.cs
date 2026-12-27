@@ -1,6 +1,6 @@
-// Writes the licences of everything inside a published enkidu: its NuGet packages, the .NET runtime and the font that the
-// sign in the banner comes from.
-// Run it after `dotnet publish src/Enkidu -r <platform>`, which records what went in:
+// Writes the licences of everything inside a published enkidu: its NuGet packages, the .NET runtime, the npm packages of
+// the web app and the font that the sign comes from.
+// Run it after the web app is built and `dotnet publish src/Enkidu -r <platform>`, which record what went in:
 //   dotnet run build/ThirdPartyNotices.cs THIRD-PARTY-NOTICES.txt
 
 #:property PublishAot=false
@@ -62,12 +62,34 @@ foreach (var (name, version) in runtimes)
     }
 }
 
+// What the built web app is made of: the packages its lock file does not mark as needed only to build it.
+var web = Path.Combine(here, "../src/Enkidu.Web");
+using var locked = JsonDocument.Parse(File.ReadAllText(Path.Combine(web, "package-lock.json")));
+var shipped = locked.RootElement.GetProperty("packages").EnumerateObject()
+    .Where(entry => entry.Name.Length > 0 && !(entry.Value.TryGetProperty("dev", out var dev) && dev.GetBoolean()))
+    .OrderBy(entry => entry.Name, StringComparer.Ordinal)
+    .ToList();
+foreach (var entry in shipped)
+{
+    var folder = Path.Combine(web, entry.Name);
+    var licence = Directory.EnumerateFiles(folder).SingleOrDefault(
+        path => Path.GetFileName(path).StartsWith("license", StringComparison.OrdinalIgnoreCase));
+    if (licence is null)
+    {
+        Console.Error.WriteLine($"{entry.Name} has no licence file. Run npm ci in src/Enkidu.Web first.");
+        return 1;
+    }
+
+    text.Append($"\n##### {entry.Name.Split("node_modules/")[^1]} {entry.Value.GetProperty("version").GetString()} #####\n\n");
+    text.Append(Clean(File.ReadAllText(licence)));
+}
+
 // Not a package: the banner shows the shape of one character of this font, made from its outline.
-text.Append("\n##### Noto Sans Cuneiform #####\n\nThe sign in the banner is the character U+1202D as this font draws it.\n\n");
+text.Append("\n##### Noto Sans Cuneiform #####\n\nThe sign in the banner and in the web app is the character U+1202D as this font draws it.\n\n");
 text.Append(Clean(File.ReadAllText(Path.Combine(here, "licenses", "OFL-1.1-NotoSansCuneiform.txt"))));
 
 File.WriteAllText(output, text.ToString());
-Console.WriteLine($"Wrote {output}: {packages.Count} packages and {runtimes.Count} runtimes.");
+Console.WriteLine($"Wrote {output}: {packages.Count} NuGet and {shipped.Count} npm packages, and {runtimes.Count} runtimes.");
 return 0;
 
 string FolderOf(string path) => folders.Select(folder => Path.Combine(folder, path)).First(Directory.Exists);

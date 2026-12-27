@@ -1610,7 +1610,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **More** has this device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did. A reply can be stopped, and a message sent while one is being written waits its turn.
-- Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere.
+- Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere. On a phone a chat says when something waits elsewhere.
 - On a phone it shows one screen at a time. On a computer Today has three columns and the list stays beside the chat; `Enter` sends, `Shift+Enter` starts a line and `Ctrl+K` searches.
 
 A reply is shown without any HTML in it, and a picture in it is a link, so that nothing is fetched from elsewhere. While the app is in the background it stops following the chat, so what the chat asks then comes as a notification, and to [Telegram](#telegram) if you have paired it.
@@ -1633,7 +1633,7 @@ Notifications show the command or the question. With **Show what is asked** off 
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
-A device stays signed in for 30 days after it was last used. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
+A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
 The app has a listener of its own, which never accepts the service's token, and the service's own listener never accepts a sign-in. The address is kept as `web` in `config.yaml`, with `domain` and `port`.
 

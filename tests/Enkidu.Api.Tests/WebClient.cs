@@ -108,6 +108,14 @@ internal sealed class WebClient : IDisposable
         return answered.StatusCode;
     }
 
+    /// <summary>Uses the passkey again, as the app asks before what is risky.</summary>
+    public async Task<HttpStatusCode> ConfirmAsync()
+    {
+        var challenge = await ChallengeAsync("/auth/confirm");
+        using var answered = await FinishAsync("/auth/confirm/finish", challenge, Authenticator.Get(challenge.Options));
+        return answered.StatusCode;
+    }
+
     public void Dispose()
     {
         _http.Dispose();

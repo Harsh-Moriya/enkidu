@@ -2,6 +2,8 @@ export interface Model {
   id: string;
   provider: string;
   name: string;
+  contextLength?: number | null;
+  acceptsImages?: boolean;
   /** US dollars for a million tokens; null when not said or not fixed. */
   promptPrice: number | null;
   completionPrice: number | null;

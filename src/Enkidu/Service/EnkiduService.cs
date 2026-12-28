@@ -348,7 +348,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 time,
                 logger,
                 TimeSpan.FromSeconds(2));
-            var web = new WebParts(config.Web, webStore, new PairingCodes(time));
+            var web = new WebParts(config.Web, webStore, new PairingCodes(time), new Confirmations(time));
             app = BuildApp(
                 logger,
                 () => token = secrets.CurrentApiToken(token),
@@ -666,7 +666,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.UseExceptionHandler();
         app.UseStatusCodePages();
         app.UseRouting();
-        var gate = web.Settings is { } served ? new WebGate(served, web.Store, web.Open, logger) : null;
+        var gate = web.Settings is { } served ? new WebGate(served, web.Store, web.Open, web.Confirmed, logger) : null;
         if (gate is not null)
         {
             app.Lifetime.ApplicationStopped.Register(gate.Dispose);

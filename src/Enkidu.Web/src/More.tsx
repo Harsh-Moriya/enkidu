@@ -57,7 +57,10 @@ export function More({
           {row('skills', 'Skills and tools', 'what they can use')}
         </div>
         <h2 className="group">Setup</h2>
-        <div className="list">{row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}</div>
+        <div className="list">
+          {row('models', 'Models and providers', 'what answers, and the keys for it')}
+          {row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}
+        </div>
       </div>
     </>
   );

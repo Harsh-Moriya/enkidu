@@ -1086,6 +1086,39 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_provider_key_is_stored_and_removed_after_the_passkey()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var confirmations = 0;
+        page.Request += (_, request) => confirmations += request.Url.EndsWith("/auth/confirm", StringComparison.Ordinal) ? 1 : 0;
+        var status = page.GetByRole(AriaRole.Status);
+        var secrets = _home.Paths.SecretsFile;
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Models and providers").ClickAsync();
+        await Row("anthropic").ClickAsync();
+        await page.GetByLabel("API key").FillAsync("sk-ant-a-key-for-the-test");
+        await Button("Store the key").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Stored the key.");
+        Assert.Contains("sk-ant-a-key-for-the-test", await File.ReadAllTextAsync(secrets, Cancellation));
+        Assert.Equal(1, confirmations);
+
+        // One check covers the next minutes.
+        await Button("Remove the key").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Removed the key.");
+        Assert.DoesNotContain("sk-ant-a-key-for-the-test", await File.ReadAllTextAsync(secrets, Cancellation));
+        Assert.Equal(1, confirmations);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

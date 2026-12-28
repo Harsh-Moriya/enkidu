@@ -1,6 +1,8 @@
+using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Microsoft.AspNetCore.Builder;
@@ -12,9 +14,13 @@ using Serilog.Core;
 
 namespace Enkidu.Service;
 
-/// <summary>Adding a device to the web app and signing it in.</summary>
+/// <summary>Adding a device to the web app, signing it in and confirming that its user is still the one holding it.</summary>
 internal static class SignInEndpoints
 {
+    public const string Confirm = "/auth/confirm";
+
+    public const string ConfirmFinish = "/auth/confirm/finish";
+
     private const int LongestName = 40;
 
     public static void AddPasskeys(this IServiceCollection services, WebParts web)
@@ -38,9 +44,9 @@ internal static class SignInEndpoints
         }
 
         var ceremonies = new Ceremonies(time);
-        var auth = app.MapGroup("/auth").WithMetadata(OpenToAll.Instance)
-            // Signing in belongs to the app's listener, with all that stands before it there.
-            .AddEndpointFilter(async (context, next) => WebGate.IsWeb(context.HttpContext) ? await next(context) : TypedResults.NotFound());
+        // Kept apart, so that neither can be answered as the other.
+        var confirming = new Ceremonies(time);
+        var auth = app.MapGroup("/auth").WithMetadata(OpenToAll.Instance).AddEndpointFilter(OfTheApp);
 
         auth.MapPost("/pair", async Task<IResult> (PairRequest request, HttpContext context, IPasskeyHandler<Owner> passkeys) =>
         {
@@ -125,6 +131,47 @@ internal static class SignInEndpoints
             return TypedResults.NoContent();
         });
 
+        // These two are for a signed-in device only, which WebGate sees to.
+        app.MapPost(Confirm, async Task<IResult> (HttpContext context, IPasskeyHandler<Owner> passkeys) =>
+        {
+            var options = await passkeys.MakeRequestOptionsAsync(null, context);
+            var id = confirming.Add(new Ceremony(options.AssertionState!, Code: null, Name: null));
+            // Only the passkey of this device is offered, not one it may still hold from before.
+            var passkey = web.Store.PasskeyOf(WebGate.DeviceOf(context)!.Value)!;
+            var request = JsonNode.Parse(options.RequestOptionsJson)!;
+            request["allowCredentials"] = new JsonArray(new JsonObject
+            {
+                ["type"] = "public-key",
+                ["id"] = Base64Url.EncodeToString(passkey.CredentialId),
+            });
+            return TypedResults.Ok(new PasskeyChallenge(id, JsonElement.Parse(request.ToJsonString())));
+        }).AddEndpointFilter(OfTheApp);
+
+        app.MapPost(ConfirmFinish, async Task<IResult> (PasskeyAnswer answer, HttpContext context, IPasskeyHandler<Owner> passkeys) =>
+        {
+            if (confirming.Take(answer.Ceremony) is not { } ceremony || answer.Credential.ValueKind != JsonValueKind.Object)
+            {
+                return TooLate();
+            }
+
+            var result = await passkeys.PerformAssertionAsync(new PasskeyAssertionContext
+            {
+                HttpContext = context, AssertionState = ceremony.State, CredentialJson = answer.Credential.GetRawText(),
+            });
+            var device = WebGate.DeviceOf(context)!.Value;
+            // Another device's passkey does not speak for this one.
+            if (!result.Succeeded || web.Store.DeviceOf(result.Passkey.CredentialId)?.Id != device)
+            {
+                logger.Warning("A confirmation was refused: {Reason}", result.Failure?.Message ?? "the passkey is of another device");
+                return Refused();
+            }
+
+            web.Store.SignedIn(result.Passkey.CredentialId, result.Passkey.SignCount, result.Passkey.IsBackedUp);
+            web.Confirmed.Add(context.Request.Cookies[WebGate.Cookie]!);
+            logger.Information("The web device {DeviceId} confirmed with its passkey", device);
+            return TypedResults.NoContent();
+        }).AddEndpointFilter(OfTheApp);
+
         auth.MapPost("/signout", (HttpContext context) =>
         {
             // Another tab of the browser must not go on being shown the chat.
@@ -137,6 +184,10 @@ internal static class SignInEndpoints
             return TypedResults.NoContent();
         });
     }
+
+    // Signing in belongs to the app's listener, with all that stands before it there.
+    private static async ValueTask<object?> OfTheApp(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
+        WebGate.IsWeb(context.HttpContext) ? await next(context) : TypedResults.NotFound();
 
     private static string NameOf(string? given)
     {

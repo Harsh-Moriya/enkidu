@@ -24,6 +24,8 @@ export type Route =
   | { view: 'docForm'; path: string | null; spaceId: string | null }
   | { view: 'files'; state: string; where: string }
   | { view: 'file'; id: string }
+  | { view: 'models' }
+  | { view: 'provider'; name: string }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -78,6 +80,14 @@ export function parseRoute(hash: string): Route {
 
   if (view === 'file' && id) {
     return { view, id };
+  }
+
+  if (view === 'models') {
+    return { view };
+  }
+
+  if (view === 'provider' && id) {
+    return { view, name: id };
   }
 
   // A document's path has slashes of its own, so it goes in what follows the question mark.

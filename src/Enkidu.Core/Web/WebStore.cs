@@ -69,6 +69,14 @@ public sealed class WebStore(Database database, TimeProvider time)
         return row is null ? null : Passkey(row);
     }
 
+    /// <summary>The passkey of a device; null when there is none of the id.</summary>
+    public WebPasskey? PasskeyOf(Guid deviceId)
+    {
+        using var connection = database.Open();
+        var row = connection.QuerySingleOrDefault<PasskeyRow>($"SELECT {PasskeyColumns} FROM web_passkeys WHERE id = @deviceId", new { deviceId });
+        return row is null ? null : Passkey(row);
+    }
+
     public WebDevice? DeviceOf(byte[] credentialId)
     {
         using var connection = database.Open();

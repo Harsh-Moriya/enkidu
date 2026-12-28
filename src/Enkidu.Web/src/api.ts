@@ -415,6 +415,22 @@ export const changeFile = (id: string, asked: { path?: string; description?: str
 
 export const removeFile = (id: string) => ask<AgentFile>('DELETE', `/v1/files/${id}`);
 
+export interface Provider {
+  name: string;
+  /** The name of its key; null for a provider that needs none. */
+  keyName: string | null;
+  keySource: 'file' | 'environment' | null;
+  untried: boolean;
+}
+
+export const providers = async () => (await get<{ items: Provider[] }>('/v1/providers')).items;
+
+const keyOf = (provider: string) => `/v1/providers/${encodeURIComponent(provider)}/key`;
+
+export const setKey = (provider: string, key: string) => ask<Provider>('PUT', keyOf(provider), { key });
+
+export const removeKey = (provider: string) => ask<Provider>('DELETE', keyOf(provider));
+
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 

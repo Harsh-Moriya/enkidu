@@ -37,6 +37,9 @@ public static class ErrorCodes
     /// <summary>The Telegram bot could not be reached with the token.</summary>
     public const string TelegramUnavailable = "telegram_unavailable";
 
+    /// <summary>The web app asked for what takes the device's passkey again, and it was not used a short while ago.</summary>
+    public const string PasskeyNeeded = "passkey_needed";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

@@ -9,7 +9,8 @@ export type Route =
   | { view: 'taskForm'; id: string | null }
   | { view: 'chat'; id: string }
   | { view: 'new'; agentId: string | null; spaceId: string | null }
-  | { view: 'more' };
+  | { view: 'more' }
+  | { view: 'phone' };
 
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, '').split('?');
@@ -35,7 +36,7 @@ export function parseRoute(hash: string): Route {
     return { view: 'list' };
   }
 
-  return view === 'tasks' || view === 'more' ? { view } : { view: 'today' };
+  return view === 'tasks' || view === 'more' || view === 'phone' ? { view } : { view: 'today' };
 }
 
 export function useRoute(): Route {

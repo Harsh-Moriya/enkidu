@@ -190,13 +190,14 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         var (on, page, refused, webPort) = await PairAsync(browser);
-        var signedIn = page.GetByRole(AriaRole.Heading, new() { Name = "More" });
+        var signedIn = page.GetByRole(AriaRole.Heading, new() { Name = "This phone" });
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
-        await Assertions.Expect(signedIn).ToBeVisibleAsync();
-        // Nothing is wider than the phone, which would let the screen be dragged sideways.
-        Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
         // The release's number, without the commit it was built from.
         await Assertions.Expect(page.Locator("header")).ToContainTextAsync(new Regex(@"Enkidu \d+\.\d+\.\d+ · running"));
+        await page.GetByRole(AriaRole.Link, new() { Name = "This phone" }).ClickAsync();
+        await Assertions.Expect(signedIn).ToBeVisibleAsync();
+        // Nothing is wider than the phone, which would let the screen be dragged sideways.
+        Assert.Equal(0, await page.Locator(".pane .scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
         await page.ReloadAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
 
@@ -214,8 +215,8 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(devices).ToContainTextAsync(["this device"]);
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove" })).ToHaveCountAsync(0);
         var tablet = await OpenAsync(browser, webPort, "Tablet", refused);
-        await page.GetByRole(AriaRole.Link, new() { Name = "Today" }).ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "This phone" }).ClickAsync();
         await Assertions.Expect(devices).ToHaveCountAsync(2);
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Confirm" }).ClickAsync();
@@ -267,11 +268,13 @@ public sealed class WebAppTests : IDisposable
         await offer.ClickAsync();
         await Assertions.Expect(offer).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "This phone" }).ClickAsync();
         await Assertions.Expect(onThisPhone).ToBeCheckedAsync();
         await details.ClickAsync();
         await Assertions.Expect(details).Not.ToBeCheckedAsync();
-        Assert.Equal(0, await page.Locator("main").EvaluateAsync<int>("main => main.scrollWidth - main.clientWidth"));
+        Assert.Equal(0, await page.Locator(".pane .scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
 
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
@@ -318,7 +321,7 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Restarted it."]);
         await Assertions.Expect(approval).ToHaveCountAsync(0);
 
-        await page.GotoAsync($"{origin}/#/more");
+        await page.GotoAsync($"{origin}/#/phone");
         await onThisPhone.ClickAsync();
         await Assertions.Expect(onThisPhone).Not.ToBeCheckedAsync();
         await Assertions.Expect(details).ToHaveCountAsync(0);

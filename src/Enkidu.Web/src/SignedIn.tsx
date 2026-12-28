@@ -5,6 +5,7 @@ import { ChatList } from './ChatList';
 import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
+import { Phone } from './Phone';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
 import { TaskForm } from './TaskForm';
@@ -31,9 +32,12 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     }
   }, [route.view, refresh]);
 
-  // A list and what is open beside it: the tasks, or else the chats.
+  // A list and what is open beside it: the tasks, the places under More, or else the chats.
   const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
-  const list = ofTasks ? (
+  const ofMore = route.view === 'more' || route.view === 'phone';
+  const list = ofMore ? (
+    <More status={status} wide={wide} open="phone" />
+  ) : ofTasks ? (
     <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
   ) : (
     <ChatList
@@ -46,12 +50,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       onNew={() => setChoosing(true)}
     />
   );
-  // The screens that stand by themselves.
+  // The screen that stands by itself.
   const place =
     route.view === 'today' ? (
       <Today chats={chats} waiting={waiting} planned={planned} finished={finished} wide={wide} onAnswered={refresh} />
-    ) : route.view === 'more' ? (
-      <More status={status} wide={wide} onSignedOut={onSignedOut} />
     ) : null;
   // A phone's chat has no bar of places to count what waits, so it says so itself for what waits elsewhere.
   const elsewhere = waiting.filter(one => route.view !== 'chat' || one.conversationId !== route.id).length;
@@ -83,6 +85,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       ) : (
         <TaskPage key={route.id} task={task} loaded={planned !== null} onChanged={reloadTasks} />
       );
+  } else if (route.view === 'phone' || (route.view === 'more' && wide)) {
+    screen = <Phone wide={wide} onSignedOut={onSignedOut} />;
   } else if (route.view === 'new') {
     screen = (
       <NewChat
@@ -97,7 +101,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     );
   }
 
-  const at = place ? route.view : ofTasks ? 'tasks' : 'list';
+  const at = place ? route.view : ofMore ? 'more' : ofTasks ? 'tasks' : 'list';
   const places = (
     <nav className={wide ? 'rail' : 'tabs'} aria-label="Places">
       {wide && <Sign className="mark" />}

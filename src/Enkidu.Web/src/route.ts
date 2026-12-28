@@ -26,6 +26,10 @@ export type Route =
   | { view: 'file'; id: string }
   | { view: 'models' }
   | { view: 'provider'; name: string }
+  | { view: 'vault' }
+  | { view: 'vaultEntry'; name: string }
+  | { view: 'vaultForm'; name: string | null }
+  | { view: 'telegram' }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -82,8 +86,16 @@ export function parseRoute(hash: string): Route {
     return { view, id };
   }
 
-  if (view === 'models') {
+  if (view === 'models' || view === 'vault' || view === 'telegram') {
     return { view };
+  }
+
+  if (view === 'vaultform') {
+    return { view: 'vaultForm', name: id ?? null };
+  }
+
+  if (view === 'vaultentry' && id) {
+    return { view: 'vaultEntry', name: id };
   }
 
   if (view === 'provider' && id) {

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using Enkidu.Core;
 using Enkidu.Core.Models;
@@ -21,6 +22,8 @@ public sealed class WebAppTests : IDisposable
         Directory.CreateTempSubdirectory("enkidu-web-").FullName, OperatingSystem.IsWindows() ? "enkidu.exe" : "enkidu");
 
     private StubOpenRouter? _model;
+
+    private string? _telegram;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -1119,6 +1122,101 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_sign_in_is_stored_replaced_and_removed_in_the_vault()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var (_, page, refused, _) = await PairAsync(browser);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var status = page.GetByRole(AriaRole.Status);
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Vault").ClickAsync();
+        await Button("Add a sign-in").ClickAsync();
+        await page.GetByLabel("Name", new() { Exact = true }).FillAsync("github");
+        await page.GetByLabel("Site").FillAsync("https://github.com");
+        await page.GetByLabel("Username").FillAsync("octo");
+        await page.GetByLabel("Password").FillAsync("a-password-for-the-test");
+        await Button("Store").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Stored the sign-in.");
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("https://github.com");
+
+        await Button("Replace").ClickAsync();
+        await Assertions.Expect(page.GetByLabel("Username")).ToHaveValueAsync("octo");
+        await page.GetByLabel("Username").FillAsync("octocat");
+        await page.GetByLabel("Password").FillAsync("another-password-for-the-test");
+        await Button("Store").ClickAsync();
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("octocat");
+
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(page.GetByText("No sign-ins are stored.")).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task Telegram_is_set_up_paired_and_turned_off()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var stand = StandInTelegram(FreePort());
+        var (_, page, refused, _) = await PairAsync(browser);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var status = page.GetByRole(AriaRole.Status);
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Telegram").ClickAsync();
+        await page.GetByLabel("Bot token").FillAsync("123456:a-token-for-the-test-only-0000000");
+        await Button("Store the token").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Stored the token.");
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("@enkidu_test_bot");
+
+        await Button("Pair a chat").ClickAsync();
+        await Assertions.Expect(page.Locator(".pane code")).ToHaveTextAsync(new Regex("^/pair [0-9]{6}$"));
+
+        await Button("Turn Telegram off").ClickAsync();
+        await Button("Turn it off").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Telegram is off.");
+        Assert.DoesNotContain("123456:", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
+        Assert.Empty(refused);
+    }
+
+    // Telegram as far as this reaches it: the bot is told who it is, and there is never anything new.
+    private HttpListener StandInTelegram(int port)
+    {
+        _telegram = $"http://localhost:{port}/";
+        var listener = new HttpListener();
+        listener.Prefixes.Add(_telegram);
+        listener.Start();
+        _ = Task.Run(async () =>
+        {
+            while (listener.IsListening)
+            {
+                var context = await listener.GetContextAsync();
+                _ = Task.Run(async () =>
+                {
+                    var asked = context.Request.Url!.AbsolutePath;
+                    if (asked.EndsWith("/getUpdates", StringComparison.Ordinal))
+                    {
+                        await Task.Delay(1000);
+                    }
+
+                    var result = asked.EndsWith("/getMe", StringComparison.Ordinal)
+                        ? """{"id":1,"is_bot":true,"username":"enkidu_test_bot"}"""
+                        : asked.EndsWith("/getUpdates", StringComparison.Ordinal) ? "[]" : "true";
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes($$"""{"ok":true,"result":{{result}}}"""));
+                    context.Response.Close();
+                });
+            }
+        });
+        return listener;
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();
@@ -1274,6 +1372,9 @@ public sealed class WebAppTests : IDisposable
         {
             start.Environment[ProviderTable.OpenRouterKeyName] = "sk-or-stand-in";
         }
+
+        // Nor is Telegram reached.
+        start.Environment["ENKIDU_TELEGRAM_ADDRESS"] = _telegram ?? "http://127.0.0.1:1/";
         using var process = Process.Start(start)!;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);

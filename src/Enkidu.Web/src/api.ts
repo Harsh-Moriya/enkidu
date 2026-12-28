@@ -431,6 +431,38 @@ export const setKey = (provider: string, key: string) => ask<Provider>('PUT', ke
 
 export const removeKey = (provider: string) => ask<Provider>('DELETE', keyOf(provider));
 
+/** A sign-in the vault holds, without its password, which is never sent. */
+export interface VaultEntry {
+  name: string;
+  site: string;
+  username: string;
+}
+
+export const vaultEntries = async () => (await get<{ items: VaultEntry[] }>('/v1/vault')).items;
+
+const entryAt = (name: string) => `/v1/vault/${encodeURIComponent(name)}`;
+
+export const storeEntry = ({ name, ...asked }: VaultEntry & { password: string }) => ask<VaultEntry>('PUT', entryAt(name), asked);
+
+export const removeEntry = (name: string) => ask<void>('DELETE', entryAt(name));
+
+export interface TelegramStatus {
+  configured: boolean;
+  source: 'file' | 'environment' | null;
+  bot: string | null;
+  paired: boolean;
+  pairing: { code: string; expiresAt: string } | null;
+  problem: string | null;
+}
+
+export const telegram = () => get<TelegramStatus>('/v1/telegram');
+
+export const setToken = (token: string) => ask<TelegramStatus>('PUT', '/v1/telegram/token', { token });
+
+export const pairTelegram = () => post<TelegramStatus>('/v1/telegram/pairing');
+
+export const turnTelegramOff = () => ask<TelegramStatus>('DELETE', '/v1/telegram');
+
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 

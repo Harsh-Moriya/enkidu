@@ -29,7 +29,11 @@ import { TaskForm } from './TaskForm';
 import { TaskPage } from './TaskPage';
 import { Tasks } from './Tasks';
 import { keep } from './push';
+import { Telegram } from './Telegram';
 import { Today } from './Today';
+import { Vault } from './Vault';
+import { VaultEntryPage } from './VaultEntryPage';
+import { VaultForm } from './VaultForm';
 import { useData } from './useData';
 
 export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut: () => void }) {
@@ -74,9 +78,11 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                     ? 'files'
                     : route.view === 'models' || route.view === 'provider'
                       ? 'models'
-                      : route.view === 'phone'
-                        ? 'phone'
-                        : null;
+                      : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
+                        ? 'vault'
+                        : route.view === 'telegram' || route.view === 'phone'
+                          ? route.view
+                          : null;
   const ofMore = under !== null;
   const list = under !== null ? (
     <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
@@ -170,6 +176,14 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <Providers wide={wide} />;
   } else if (route.view === 'provider') {
     screen = <ProviderPage key={route.name} name={route.name} />;
+  } else if (route.view === 'vault') {
+    screen = <Vault wide={wide} />;
+  } else if (route.view === 'vaultEntry') {
+    screen = <VaultEntryPage key={route.name} name={route.name} />;
+  } else if (route.view === 'vaultForm') {
+    screen = <VaultForm key={route.name} name={route.name} />;
+  } else if (route.view === 'telegram') {
+    screen = <Telegram wide={wide} />;
   } else if (route.view === 'skills') {
     const within = spaces.find(one => one.id === route.spaceId)?.name;
     screen = (

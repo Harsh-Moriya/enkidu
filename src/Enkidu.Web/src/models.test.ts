@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matching, modelName, percent, price, type Model } from './models';
+import { matching, modelName, percent, price, room, type Model } from './models';
 
 const model = (id: string, name: string, available = true): Model => ({
   id,
@@ -26,6 +26,10 @@ describe('models', () => {
   it('says how full the context is', () => {
     expect(percent({ tokens: 84_000, window: 200_000 })).toBe(42);
     expect(percent(null)).toBeNull();
+  });
+
+  it('says a room in thousands or millions of tokens', () => {
+    expect([200_000, 128_000, 1_048_576, 2_097_152].map(room)).toEqual(['200k', '128k', '1M', '2.1M']);
   });
 
   it('says what a model costs, where that is known', () => {

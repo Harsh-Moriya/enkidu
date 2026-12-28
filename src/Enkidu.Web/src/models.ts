@@ -27,5 +27,8 @@ export function matching(models: Model[], words: string): Model[] {
 export const percent = (context: { tokens: number; window: number } | null | undefined) =>
   context && context.window > 0 ? Math.round((context.tokens / context.window) * 100) : null;
 
+/** A count of tokens in the fewest figures that still say it. */
+export const room = (tokens: number) => (tokens < 1_000_000 ? `${Math.round(tokens / 1000)}k` : `${Math.round(tokens / 100_000) / 10}M`);
+
 export const price = (model: Model) =>
   model.promptPrice === null || model.completionPrice === null ? '' : `$${model.promptPrice} in, $${model.completionPrice} out`;

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { change, compact, exportUrl, removeChat, said, type Change, type Compacted, type Conversation, type Detail } from './api';
-import { percent } from './models';
+import { percent, room } from './models';
 import { Sheet } from './Sheet';
 
 /** What is done to a chat as a whole. */
@@ -79,7 +79,7 @@ export function ChatMenu({
             <button type="button" className="row" disabled={busy} onClick={() => void makeRoom()}>
               <span>
                 <span className="t">Make room in the context</span>
-                {full !== null && <span className="small">{`${full}% of ${Math.round(context!.window / 1000)}k used`}</span>}
+                {full !== null && <span className="small">{`${full}% of ${room(context!.window)} used`}</span>}
               </span>
             </button>
             {/* Shut a moment later: a link taken away while it is pressed saves nothing. */}

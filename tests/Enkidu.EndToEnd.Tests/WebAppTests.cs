@@ -654,6 +654,57 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_task_is_made_and_changed_in_its_form()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Done.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
+        var facts = page.Locator(".facts");
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Field(string label) => page.GetByLabel(label, new() { Exact = true });
+        Task<int> Sideways() => page.Locator(".scroll").Last.EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tasks" }).ClickAsync();
+        await Button("New task").ClickAsync();
+        await Field("Name").FillAsync("brief");
+        await Field("What it is, on one line").FillAsync("Morning brief");
+        await Field("What the agent is asked to do").FillAsync("Write what matters today.");
+        await Button("Repeats").ClickAsync();
+        await Field("How often").SelectOptionAsync("week");
+        await Field("On").SelectOptionAsync("5");
+        await Field("At").FillAsync("07:30");
+        await Field("Time zone").FillAsync("Nowhere/Town");
+        Assert.Equal(0, await Sideways());
+
+        // What the service refuses is said, with what was typed kept.
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("not a time zone");
+        await Field("Time zone").FillAsync("Asia/Kolkata");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(heading).ToContainTextAsync("brief");
+        await Assertions.Expect(facts).ToContainTextAsync("every Friday at 07:30");
+        await Assertions.Expect(facts).ToContainTextAsync("Asia/Kolkata");
+        Assert.Equal(0, await Sideways());
+
+        // Changed to run once, the schedule it had is taken out of its file.
+        await Button("Edit").ClickAsync();
+        await Assertions.Expect(Field("On")).ToHaveValueAsync("5");
+        await Button("Once").ClickAsync();
+        await Field("Date and time").FillAsync("2099-01-02T09:00");
+        await Field("Most a run may spend, in dollars").FillAsync("0.5");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(facts).ToContainTextAsync("once at 2099-01-02 09:00");
+        await Assertions.Expect(facts).ToContainTextAsync("$0.5");
+        var file = await File.ReadAllTextAsync(Path.Combine(_home.Paths.TasksDirectoryOf(null), "brief.md"), Cancellation);
+        Assert.DoesNotContain("cron:", file);
+        Assert.Contains("2099-01-02T09:00", file);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

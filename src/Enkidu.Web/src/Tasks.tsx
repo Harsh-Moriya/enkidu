@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { releaseAll, said, type Task, type Tasks as Planned } from './api';
 import { Icon } from './Icon';
 import { cost, due, repeats, when } from './names';
+import { go } from './route';
 import { Sheet } from './Sheet';
 
 const groups: [Task['status'], string][] = [
@@ -40,12 +41,21 @@ export function Tasks({
 
   return (
     <>
-      {!wide && (
+      {wide ? (
+        <div className="top">
+          <button type="button" className="btn go" onClick={() => go('/tasks/new')}>
+            New task
+          </button>
+        </div>
+      ) : (
         <header className="bar">
           <h1>
             <span className="sub">{planned ? `${released} scheduled` : ' '}</span>
             Tasks
           </h1>
+          <button type="button" className="icon" aria-label="New task" onClick={() => go('/tasks/new')}>
+            <Icon name="plus" />
+          </button>
         </header>
       )}
       <div className="scroll">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { devices, post, removeDevice, said, type Device, type Status } from './api';
 import { when } from './names';
 import { supported, usePush } from './push';
+import { Switch } from './Switch';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
 export function More({ status, wide, onSignedOut }: { status: Status; wide: boolean; onSignedOut: () => void }) {
@@ -125,17 +126,5 @@ export function More({ status, wide, onSignedOut }: { status: Status; wide: bool
         </div>
       </main>
     </>
-  );
-}
-
-function Switch({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} className="row" onClick={() => onChange(!on)}>
-      <span>
-        <span className="t">{label}</span>
-        <span className="small">{hint}</span>
-      </span>
-      <span className="toggle" />
-    </button>
   );
 }

@@ -7,6 +7,7 @@ import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
+import { TaskForm } from './TaskForm';
 import { TaskPage } from './TaskPage';
 import { Tasks } from './Tasks';
 import { keep } from './push';
@@ -73,10 +74,15 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         notice={notice}
       />
     );
-  } else if (route.view === 'task') {
-    screen = (
-      <TaskPage key={route.id} task={planned?.items.find(one => one.id === route.id)} loaded={planned !== null} onChanged={reloadTasks} />
-    );
+  } else if (route.view === 'task' || route.view === 'taskForm') {
+    const task = planned?.items.find(one => one.id === route.id);
+    // The form of a task that is there waits until it has been read.
+    screen =
+      route.view === 'taskForm' && (task || route.id === null) ? (
+        <TaskForm key={route.id ?? 'new'} task={task ?? null} spaces={spaces} onChanged={reloadTasks} />
+      ) : (
+        <TaskPage key={route.id} task={task} loaded={planned !== null} onChanged={reloadTasks} />
+      );
   } else if (route.view === 'new') {
     screen = (
       <NewChat

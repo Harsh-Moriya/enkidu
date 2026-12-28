@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { actOnTask, changeTask, removeTask, said, taskRuns, type Run, type Task } from './api';
 import { Icon } from './Icon';
 import { cost, due, when } from './names';
-import { back, goInstead } from './route';
+import { back, go, goInstead } from './route';
 import { scheduleWords } from './schedule';
 import { Sheet } from './Sheet';
 import { standing } from './Tasks';
@@ -121,6 +121,9 @@ export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; 
                 </section>
               )}
               <div className="choices">
+                <button type="button" className="btn" onClick={() => go(`/task/${task.id}/edit`)}>
+                  Edit
+                </button>
                 <button
                   type="button"
                   className="btn"

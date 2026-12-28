@@ -7,6 +7,7 @@ import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
+import { TaskPage } from './TaskPage';
 import { Tasks } from './Tasks';
 import { keep } from './push';
 import { Today } from './Today';
@@ -17,7 +18,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   const visible = useVisible();
   // A computer's width holds the list beside the chat; a phone shows one at a time.
   const wide = useMedia('(min-width: 900px)');
-  const { chats, waiting, planned, finished, agents, spaces, refresh } = useData(visible);
+  const { chats, waiting, planned, finished, agents, spaces, refresh, reloadTasks } = useData(visible);
   // A failure here is tried again the next time the app is opened.
   useEffect(() => void keep().catch(() => {}), []);
   const [choosing, setChoosing] = useState(false);
@@ -29,7 +30,11 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     }
   }, [route.view, refresh]);
 
-  const list = (
+  // A list and what is open beside it: the tasks, or else the chats.
+  const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
+  const list = ofTasks ? (
+    <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
+  ) : (
     <ChatList
       chats={chats}
       waiting={waiting}
@@ -40,12 +45,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       onNew={() => setChoosing(true)}
     />
   );
-  // The screens that stand by themselves; the others are about chats.
+  // The screens that stand by themselves.
   const place =
     route.view === 'today' ? (
       <Today chats={chats} waiting={waiting} planned={planned} finished={finished} wide={wide} onAnswered={refresh} />
-    ) : route.view === 'tasks' ? (
-      <Tasks planned={planned} />
     ) : route.view === 'more' ? (
       <More status={status} wide={wide} onSignedOut={onSignedOut} />
     ) : null;
@@ -70,6 +73,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         notice={notice}
       />
     );
+  } else if (route.view === 'task') {
+    screen = (
+      <TaskPage key={route.id} task={planned?.items.find(one => one.id === route.id)} loaded={planned !== null} onChanged={reloadTasks} />
+    );
   } else if (route.view === 'new') {
     screen = (
       <NewChat
@@ -84,7 +91,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     );
   }
 
-  const at = place ? route.view : 'list';
+  const at = place ? route.view : ofTasks ? 'tasks' : 'list';
   const places = (
     <nav className={wide ? 'rail' : 'tabs'} aria-label="Places">
       {wide && <Sign className="mark" />}
@@ -116,7 +123,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         {wide && places}
         {!place && (wide || !screen) && <div className="listcol">{list}</div>}
         {(wide || place || screen) && (
-          <Pane className="pane">{place ?? screen ?? <p className="center">Choose a chat, or start one.</p>}</Pane>
+          <Pane className="pane">{place ?? screen ?? <p className="center">{ofTasks ? 'Choose a task.' : 'Choose a chat, or start one.'}</p>}</Pane>
         )}
         {!wide && !screen && places}
       </div>

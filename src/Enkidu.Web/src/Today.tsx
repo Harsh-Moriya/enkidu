@@ -87,7 +87,7 @@ export function Today({
               ) : (
                 <div className="list">
                   {next.map(task => (
-                    <a key={task.id} className="row" href="#/tasks">
+                    <a key={task.id} className="row" href={`#/task/${task.id}`}>
                       <span className="dot" />
                       <span>
                         <span className="t">{task.name}</span>

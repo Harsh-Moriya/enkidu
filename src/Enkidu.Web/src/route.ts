@@ -5,15 +5,25 @@ export type Route =
   | { view: 'today' }
   | { view: 'list' }
   | { view: 'tasks' }
+  | { view: 'task'; id: string }
+  | { view: 'taskForm'; id: string | null }
   | { view: 'chat'; id: string }
   | { view: 'new'; agentId: string | null; spaceId: string | null }
   | { view: 'more' };
 
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, '').split('?');
-  const [view, id] = (path ?? '').split('/');
+  const [view, id, more] = (path ?? '').split('/');
   if (view === 'chat' && id) {
     return { view, id };
+  }
+
+  if (view === 'tasks' && id === 'new') {
+    return { view: 'taskForm', id: null };
+  }
+
+  if (view === 'task' && id) {
+    return more === 'edit' ? { view: 'taskForm', id } : { view, id };
   }
 
   if (view === 'new') {
@@ -65,11 +75,11 @@ export function goInstead(to: string) {
   dispatchEvent(new HashChangeEvent('hashchange'));
 }
 
-export function back() {
+export function back(otherwise = '/chats') {
   if (depth > 0) {
     history.back();
   } else {
-    goInstead('/chats');
+    goInstead(otherwise);
   }
 }
 

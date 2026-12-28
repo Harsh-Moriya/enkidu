@@ -892,7 +892,7 @@ public sealed class WebAppTests : IDisposable
         var file = Path.Combine(_home.Paths.AgentsDirectory, "scout", "AGENT.md");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
-        await Row("Agents").ClickAsync();
+        await Row("who does the work").ClickAsync();
         await Button("New agent").ClickAsync();
         await page.GetByLabel("Name").FillAsync("scout");
         await page.GetByLabel("Description").FillAsync("Looks things up.");

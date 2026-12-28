@@ -57,7 +57,14 @@ export function More({
           {row('skills', 'Skills and tools', 'what they can use')}
         </div>
         <h2 className="group">Setup</h2>
-        <div className="list">{row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}</div>
+        <div className="list">
+          {row('models', 'Models and providers', 'what answers, and the keys for it')}
+          {row('vault', 'Vault', 'sign-ins for agents to use')}
+          {row('telegram', 'Telegram', 'the bot and its chat')}
+          {row('usage', 'Usage', 'what the models cost')}
+          {row('server', 'Server', 'status, time zone, backup')}
+          {row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}
+        </div>
       </div>
     </>
   );

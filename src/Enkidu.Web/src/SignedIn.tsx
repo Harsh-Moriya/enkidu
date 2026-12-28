@@ -16,6 +16,10 @@ import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { Phone } from './Phone';
+import { Server } from './Server';
+import { Usage } from './Usage';
+import { ProviderPage } from './ProviderPage';
+import { Providers } from './Providers';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
 import { SpaceForm } from './SpaceForm';
@@ -27,7 +31,11 @@ import { TaskForm } from './TaskForm';
 import { TaskPage } from './TaskPage';
 import { Tasks } from './Tasks';
 import { keep } from './push';
+import { Telegram } from './Telegram';
 import { Today } from './Today';
+import { Vault } from './Vault';
+import { VaultEntryPage } from './VaultEntryPage';
+import { VaultForm } from './VaultForm';
 import { useData } from './useData';
 
 export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut: () => void }) {
@@ -70,9 +78,13 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   ? 'knowledge'
                   : route.view === 'files' || route.view === 'file'
                     ? 'files'
-                    : route.view === 'phone'
-                      ? 'phone'
-                      : null;
+                    : route.view === 'models' || route.view === 'provider'
+                      ? 'models'
+                      : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
+                        ? 'vault'
+                        : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'phone'
+                          ? route.view
+                          : null;
   const ofMore = under !== null;
   const list = under !== null ? (
     <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
@@ -162,6 +174,22 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <FileList key={route.state} state={route.state} where={route.where} spaces={spaces} wide={wide} />;
   } else if (route.view === 'file') {
     screen = <FilePage key={route.id} id={route.id} />;
+  } else if (route.view === 'models') {
+    screen = <Providers wide={wide} />;
+  } else if (route.view === 'provider') {
+    screen = <ProviderPage key={route.name} name={route.name} />;
+  } else if (route.view === 'vault') {
+    screen = <Vault wide={wide} />;
+  } else if (route.view === 'vaultEntry') {
+    screen = <VaultEntryPage key={route.name} name={route.name} />;
+  } else if (route.view === 'vaultForm') {
+    screen = <VaultForm key={route.name} name={route.name} />;
+  } else if (route.view === 'telegram') {
+    screen = <Telegram wide={wide} />;
+  } else if (route.view === 'usage') {
+    screen = <Usage since={route.since} by={route.by} wide={wide} />;
+  } else if (route.view === 'server') {
+    screen = <Server wide={wide} />;
   } else if (route.view === 'skills') {
     const within = spaces.find(one => one.id === route.spaceId)?.name;
     screen = (

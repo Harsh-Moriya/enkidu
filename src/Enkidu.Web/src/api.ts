@@ -26,6 +26,9 @@ export const signedOut = 'signed-out';
 
 export interface Status {
   version: string;
+  home?: string | null;
+  sandbox?: { mode: string; network: boolean; available: boolean; reason: string | null; memoryMb: number } | null;
+  timeZone?: { id: string; set: boolean } | null;
 }
 
 export interface Conversation {
@@ -414,6 +417,83 @@ export const fileOf = (id: string) => get<AgentFile>(`/v1/files/${id}`);
 export const changeFile = (id: string, asked: { path?: string; description?: string }) => ask<AgentFile>('PATCH', `/v1/files/${id}`, asked);
 
 export const removeFile = (id: string) => ask<AgentFile>('DELETE', `/v1/files/${id}`);
+
+export interface Provider {
+  name: string;
+  /** The name of its key; null for a provider that needs none. */
+  keyName: string | null;
+  keySource: 'file' | 'environment' | null;
+  untried: boolean;
+}
+
+export const providers = async () => (await get<{ items: Provider[] }>('/v1/providers')).items;
+
+const keyOf = (provider: string) => `/v1/providers/${encodeURIComponent(provider)}/key`;
+
+export const setKey = (provider: string, key: string) => ask<Provider>('PUT', keyOf(provider), { key });
+
+export const removeKey = (provider: string) => ask<Provider>('DELETE', keyOf(provider));
+
+/** A sign-in the vault holds, without its password, which is never sent. */
+export interface VaultEntry {
+  name: string;
+  site: string;
+  username: string;
+}
+
+export const vaultEntries = async () => (await get<{ items: VaultEntry[] }>('/v1/vault')).items;
+
+const entryAt = (name: string) => `/v1/vault/${encodeURIComponent(name)}`;
+
+export const storeEntry = ({ name, ...asked }: VaultEntry & { password: string }) => ask<VaultEntry>('PUT', entryAt(name), asked);
+
+export const removeEntry = (name: string) => ask<void>('DELETE', entryAt(name));
+
+export interface TelegramStatus {
+  configured: boolean;
+  source: 'file' | 'environment' | null;
+  bot: string | null;
+  paired: boolean;
+  pairing: { code: string; expiresAt: string } | null;
+  problem: string | null;
+}
+
+export const telegram = () => get<TelegramStatus>('/v1/telegram');
+
+export const setToken = (token: string) => ask<TelegramStatus>('PUT', '/v1/telegram/token', { token });
+
+export const pairTelegram = () => post<TelegramStatus>('/v1/telegram/pairing');
+
+export const turnTelegramOff = () => ask<TelegramStatus>('DELETE', '/v1/telegram');
+
+export interface UsageGroup {
+  key: string;
+  /** An agent's name or a chat's title, where it is still known. */
+  label: string | null;
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedTokens: number;
+  costUsd: number | null;
+  unpricedCalls: number;
+}
+
+export interface Usage {
+  from: string;
+  to: string;
+  groups: UsageGroup[];
+  total: UsageGroup;
+}
+
+/** What was spent, grouped by day, agent, model, chat or purpose; the last 30 days when no first day is given. */
+export const usage = (by: string, from: string | null) => get<Usage>(`/v1/usage?${new URLSearchParams(from ? { by, from } : { by })}`);
+
+/** The address the web app is served at. */
+export const webAddress = async () => (await get<{ url: string | null }>('/v1/web')).url;
+
+export const setTimeZone = (timeZone: string | null) => ask<{ id: string; set: boolean }>('PUT', '/v1/timezone', { timeZone });
+
+export const backupUrl = '/v1/backup';
 
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;

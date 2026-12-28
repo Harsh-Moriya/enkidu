@@ -13,7 +13,7 @@ namespace Enkidu.Service;
 
 /// <summary>What the parts of the web app share.</summary>
 /// <param name="Settings">Where it is served; null while it is off.</param>
-internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCodes Pairing)
+internal sealed record WebParts(WebSettings? Settings, WebStore Store, PairingCodes Pairing, Confirmations Confirmed)
 {
     public OpenRequests Open { get; } = new();
 
@@ -89,8 +89,9 @@ internal sealed class OpenToAll
 /// What stands before every request on the web app's listener, which the internet reaches through what serves HTTPS.
 /// Nothing answers without a session but the app's own files and signing in, and a signed-in device reaches only the routes
 /// listed here: a route added elsewhere is closed to it until it is listed.
+/// What could keep a stolen session in, or take everything away, is listed apart and takes the passkey again.
 /// </summary>
-internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests open, Logger logger) : IDisposable
+internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests open, Confirmations confirmed, Logger logger) : IDisposable
 {
     public const string Cookie = "__Host-enkidu";
 
@@ -98,6 +99,8 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
 
     // Under which a signed-in request notes its device.
     private static readonly object DeviceKey = new();
+
+    private static readonly object PasskeyKey = new();
 
     // Signing in sends little; the API's own limit is for images.
     private const int MostSignInBody = 64 * 1024;
@@ -169,6 +172,25 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.WebPush),
         ("PUT", ApiV1.WebPush),
         ("DELETE", ApiV1.WebPush),
+        ("GET", ApiV1.Providers),
+        ("GET", ApiV1.Vault),
+        ("GET", ApiV1.Telegram),
+        ("GET", ApiV1.Usage),
+        ("PUT", ApiV1.TimeZone),
+        ("POST", SignInEndpoints.Confirm),
+        ("POST", SignInEndpoints.ConfirmFinish),
+    ];
+
+    private static readonly HashSet<(string Method, string Route)> PasskeyAgain =
+    [
+        ("PUT", ApiV1.ProviderKeyRoute),
+        ("DELETE", ApiV1.ProviderKeyRoute),
+        ("PUT", ApiV1.VaultEntryRoute),
+        ("DELETE", ApiV1.VaultEntryRoute),
+        ("PUT", ApiV1.TelegramToken),
+        ("POST", ApiV1.TelegramPairing),
+        ("DELETE", ApiV1.Telegram),
+        ("GET", ApiV1.Backup),
     ];
 
     private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(
@@ -187,6 +209,9 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
 
     /// <summary>The signed-in device the request came from; null for one that came to the API's listener.</summary>
     public static Guid? DeviceOf(HttpContext context) => context.Items.TryGetValue(DeviceKey, out var device) ? (Guid?)device : null;
+
+    /// <summary>Whether the request is of the web app and its device has not used its passkey a short while ago.</summary>
+    public static bool LacksPasskey(HttpContext context) => IsWeb(context) && !context.Items.ContainsKey(PasskeyKey);
 
     public static void SetCookie(HttpContext context, string token) => context.Response.Cookies.Append(Cookie, token, Options(WebStore.SessionLife));
 
@@ -250,7 +275,9 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
             return;
         }
 
-        if (endpoint is not RouteEndpoint route || !SignedIn.Contains((request.Method, route.RoutePattern.RawText!)))
+        var asked = endpoint is RouteEndpoint route ? (request.Method, route.RoutePattern.RawText!) : default;
+        var again = PasskeyAgain.Contains(asked);
+        if (!again && !SignedIn.Contains(asked))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
@@ -268,6 +295,19 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         }
 
         headers.CacheControl = "no-store";
+        if (confirmed.Holds(token))
+        {
+            context.Items[PasskeyKey] = true;
+        }
+        else if (again)
+        {
+            logger.Information("{Method} {Path} waits for the passkey of the web device {DeviceId}", request.Method, request.Path.Value, session.DeviceId);
+            await ApiProblems.Result(
+                    StatusCodes.Status403Forbidden, ErrorCodes.PasskeyNeeded, "Confirm it is you with this device's fingerprint or screen lock.")
+                .ExecuteAsync(context);
+            return;
+        }
+
         if (!open.TryAdd(session.DeviceId, context))
         {
             Refuse(context, StatusCodes.Status401Unauthorized, "not signed in");

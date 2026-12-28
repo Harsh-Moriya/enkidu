@@ -1,4 +1,4 @@
-import { post, said } from './api';
+import { post, Refusal, said } from './api';
 
 interface Challenge<Options> {
   ceremony: string;
@@ -14,12 +14,31 @@ export async function pair(code: string, name: string): Promise<void> {
   await finish('/auth/pair/finish', asked.ceremony, made);
 }
 
-export async function signIn(): Promise<void> {
-  const asked = (await post('/auth/signin')) as Challenge<PublicKeyCredentialRequestOptionsJSON>;
+export const signIn = () => use('/auth/signin');
+
+/** Uses this device's passkey again, which the service asks for before what is risky. */
+export const confirm = () => use('/auth/confirm');
+
+/** Makes a request, and where the service asks for the passkey first, uses it and makes the request once more. */
+export async function confirmed<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request();
+  } catch (failure) {
+    if (!(failure instanceof Refusal) || failure.code !== 'passkey_needed') {
+      throw failure;
+    }
+
+    await confirm();
+    return request();
+  }
+}
+
+async function use(path: string): Promise<void> {
+  const asked = (await post(path)) as Challenge<PublicKeyCredentialRequestOptionsJSON>;
   const used = await navigator.credentials.get({
     publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(asked.options),
   });
-  await finish('/auth/signin/finish', asked.ceremony, used);
+  await finish(`${path}/finish`, asked.ceremony, used);
 }
 
 /** What to tell the user about a failure to pair or sign in, where the browser's errors are about the passkey. */

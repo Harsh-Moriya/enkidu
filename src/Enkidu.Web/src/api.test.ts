@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { follow, said, writeDocument } from './api';
-import { saidOfPasskey } from './passkey';
+import { follow, Refusal, said, writeDocument } from './api';
+import { confirmed, saidOfPasskey } from './passkey';
 
 // An event stream as far as the app reaches for one, which the test opens and breaks.
 class Stream {
@@ -86,5 +86,25 @@ describe('a document path', () => {
     }
 
     expect(asked).not.toHaveBeenCalled();
+  });
+});
+
+describe('what takes the passkey again', () => {
+  it('asks for it and makes the request once more, and only then', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('PublicKeyCredential', { parseRequestOptionsFromJSON: (options: unknown) => options });
+    vi.stubGlobal('navigator', { credentials: { get: async () => ({ toJSON: () => ({}) }) } });
+    vi.stubGlobal('fetch', async (path: string) => {
+      asked.push(path);
+      return path === '/auth/confirm' ? new Response('{"ceremony":"c","options":{}}') : new Response(null, { status: 204 });
+    });
+    const refusal = (code: string) => new Refusal('No.', code);
+    const request = vi.fn().mockRejectedValueOnce(refusal('passkey_needed')).mockResolvedValue('done');
+
+    await expect(confirmed(request)).resolves.toBe('done');
+    await expect(confirmed(() => Promise.reject(refusal('not_found')))).rejects.toThrow('No.');
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(asked).toEqual(['/auth/confirm', '/auth/confirm/finish']);
   });
 });

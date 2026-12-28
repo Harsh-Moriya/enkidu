@@ -24,6 +24,14 @@ export type Route =
   | { view: 'docForm'; path: string | null; spaceId: string | null }
   | { view: 'files'; state: string; where: string }
   | { view: 'file'; id: string }
+  | { view: 'models' }
+  | { view: 'provider'; name: string }
+  | { view: 'vault' }
+  | { view: 'vaultEntry'; name: string }
+  | { view: 'vaultForm'; name: string | null }
+  | { view: 'telegram' }
+  | { view: 'usage'; since: string; by: string }
+  | { view: 'server' }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -78,6 +86,27 @@ export function parseRoute(hash: string): Route {
 
   if (view === 'file' && id) {
     return { view, id };
+  }
+
+  if (view === 'usage') {
+    const asked = new URLSearchParams(query);
+    return { view, since: asked.get('since') ?? '30', by: asked.get('by') ?? 'model' };
+  }
+
+  if (view === 'models' || view === 'vault' || view === 'telegram' || view === 'server') {
+    return { view };
+  }
+
+  if (view === 'vaultform') {
+    return { view: 'vaultForm', name: id ?? null };
+  }
+
+  if (view === 'vaultentry' && id) {
+    return { view: 'vaultEntry', name: id };
+  }
+
+  if (view === 'provider' && id) {
+    return { view, name: id };
   }
 
   // A document's path has slashes of its own, so it goes in what follows the question mark.

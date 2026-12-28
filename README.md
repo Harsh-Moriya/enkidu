@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes and be notified; settings are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes, set up providers, the vault and Telegram, see what was spent, download a backup and be notified. Editing settings, permissions, MCP servers, custom tools and memory is still done on the server.
 
 It is off until you give it an address:
 
@@ -1607,7 +1607,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
-- **More** leads to your spaces, **Suggestions**, **Changes**, **Knowledge**, **Files**, **Agents**, **Skills and tools** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to your spaces, **Suggestions**, **Changes**, **Knowledge**, **Files**, **Agents**, **Skills and tools**, **Models and providers**, **Vault**, **Telegram**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
 - **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
 - A [space](#spaces)'s page has its chats, its tasks, its agents, its knowledge and files, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it. **All spaces** makes a new one.
@@ -1615,6 +1615,11 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Knowledge** lists the [documents](#knowledge) of a space, or those in none. One is read as written text, and can be edited, moved or retired; **New document** writes one, and **Set up the librarian** makes the weekly tidying task.
 - **Files** lists what [agents made](#the-list-of-files) and what you put in the files folders, by space or from tasks, with the missing and removed ones apart. A file can be saved or shared, described, renamed, moved within its files folder or removed.
 - **Skills and tools** lists [skills](#skills), [your tools](#custom-tools) with whether you have trusted them, and [MCP servers](#mcp-servers) with whether they run. From a chat's menu it lists what that chat can use. They are added and changed on the server.
+- **Models and providers** lists the providers with where their [keys](#models) stand, and the models that can be used now. A provider's screen stores or removes its key, which is never shown.
+- **Vault** lists the [sign-ins](#password-vault) by site and username, and adds, replaces and removes them. No password is shown.
+- **Telegram** stores the bot's token, makes a [pairing](#telegram) code and turns Telegram off.
+- **Usage** shows what the models were asked and what it cost, for the last 7 or 30 days or since a day, by day, agent, model, chat or purpose.
+- **Server** shows the version, sandbox, address and home folder, sets the time zone and downloads a [backup](#backup-and-restore). Stopping the service and turning the web app off or on are done on the server.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
@@ -1642,6 +1647,8 @@ A call has **Yes** and **No** on its notification; pressing the notification its
 Notifications show the command or the question. With **Show what is asked** off they say only that something waits or finished, and have no Yes or No. A notification travels through the push service of the device's browser (Google's, for Chrome), encrypted so that only the device can read it, so the server has to be able to reach that service over HTTPS. A device stops being sent anything when you sign it out or remove it, and when its sign-in runs out. A task's report counts as having reached your phone when a notification or Telegram took it, so with both on you get both.
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
+
+**Your fingerprint again.** Storing or removing a provider key or a vault sign-in, storing the Telegram token, making a pairing code, turning Telegram off and downloading a backup need the device's passkey once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release tasks and change agents and spaces, so remove a lost device at once.
 
 A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
@@ -1800,7 +1807,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/status` | `200` with the version, API version, process id, `home` (the home folder the service serves), `timeZone` (the `id` of the [time zone](#time-zone) kept, whether it is `set`, and the time there `now`) and `sandbox`: the global `mode` and `network`, whether it is `available` and the `reason` when not, whether `limits` apply, `memoryMb` and `processes` |
 | `PUT /v1/timezone` | `200` with the time zone now kept, as in the status. Body: `{"timeZone": "Europe/London"}`, or `null` to go back to the computer's. `400` for a name that is no time zone |
 | `POST /v1/service/stop` | `202`, then the service shuts down |
-| `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid, and a `problem`. DELETE removes the token and the pairing. The token is never returned |
+| `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid (the web app is given it only within 5 minutes of its passkey), and a `problem`. DELETE removes the token and the pairing. The token is never returned |
 | `PUT /v1/telegram/token` | `200` with the status after the token `{"token": "..."}` was checked with Telegram and stored. `400` for a text that is no token or one Telegram does not accept, `502` when Telegram cannot be reached, `409` when the token comes from the environment |
 | `POST /v1/telegram/pairing` | `200` with a new six-digit pairing code in the status. `400` while there is no token |
 | `GET /v1/notices` | A server-sent event stream of what happens in the service, described under the table |

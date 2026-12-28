@@ -5,6 +5,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tests;
+using Enkidu.Service;
 
 namespace Enkidu.Api.Tests;
 
@@ -23,11 +24,11 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         await _host.DisposeAsync();
     }
 
-    private async Task StartAsync(string domain = "localhost", IChatModel? model = null)
+    private async Task StartAsync(string domain = "localhost", IChatModel? model = null, Func<string, string?>? environment = null)
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {WebClient.FreePort()}\n");
-        await _host.StartAsync(model);
+        await _host.StartAsync(model, environment: environment);
     }
 
     private WebClient Browser(string domain = "localhost")
@@ -84,6 +85,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         await device.PairAsync((await CodeAsync()).Code);
         var routes = _host.Service.Routes.Where(route => !route.Route.StartsWith("/auth", StringComparison.Ordinal)).ToList();
         var reached = new List<string>();
+        var asksAgain = new List<string>();
 
         foreach (var (method, route) in routes)
         {
@@ -94,6 +96,13 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
                     new HttpMethod(method),
                     path,
                     change: request => request.Headers.Authorization = token ? new("Bearer", _host.Token) : null);
+                if (response.StatusCode == HttpStatusCode.Forbidden
+                    && (await response.Content.ReadAsStringAsync(Cancellation)).Contains(ErrorCodes.PasskeyNeeded, StringComparison.Ordinal))
+                {
+                    asksAgain.Add($"{name} {method} {route}");
+                    continue;
+                }
+
                 // The gate says nothing about why; a route that was reached and found nothing says what it looked for.
                 var refused = response.StatusCode == HttpStatusCode.Unauthorized
                     || (response.StatusCode == HttpStatusCode.NotFound
@@ -124,9 +133,86 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.Knowledge}", $"GET {ApiV1.KnowledgeDocumentRoute}", $"POST {ApiV1.KnowledgeDocumentRoute}",
             $"PATCH {ApiV1.KnowledgeDocumentRoute}", $"DELETE {ApiV1.KnowledgeDocumentRoute}", $"POST {ApiV1.KnowledgeLibrarian}",
             $"GET {ApiV1.FileRoute}", $"PATCH {ApiV1.FileRoute}", $"DELETE {ApiV1.FileRoute}",
+            $"GET {ApiV1.Providers}", $"GET {ApiV1.Vault}", $"GET {ApiV1.Telegram}", $"GET {ApiV1.Usage}", $"PUT {ApiV1.TimeZone}",
+        ];
+        string[] behindThePasskey =
+        [
+            $"PUT {ApiV1.ProviderKeyRoute}", $"DELETE {ApiV1.ProviderKeyRoute}", $"PUT {ApiV1.VaultEntryRoute}", $"DELETE {ApiV1.VaultEntryRoute}",
+            $"PUT {ApiV1.TelegramToken}", $"POST {ApiV1.TelegramPairing}", $"DELETE {ApiV1.Telegram}", $"GET {ApiV1.Backup}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());
+        Assert.Equal(behindThePasskey.Select(route => $"device {route}").Order(), asksAgain.Order());
+        Assert.Equal(HttpStatusCode.Unauthorized, await stranger.StatusAsync(HttpMethod.Post, "/auth/confirm"));
+    }
+
+    [Fact]
+    public async Task What_is_risky_takes_the_passkey_of_the_device_again()
+    {
+        await StartAsync();
+        var device = Browser();
+        var other = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        await other.PairAsync((await CodeAsync()).Code, "laptop");
+        var path = ApiV1.ProviderKey("openrouter");
+        var key = new SetKeyRequest("sk-or-a-key-for-the-test");
+        Task<HttpStatusCode> Set(WebClient browser) => browser.StatusAsync(HttpMethod.Put, path, key);
+
+        var before = await Set(device);
+
+        // Neither a touch without the fingerprint nor the passkey of another device will do.
+        device.Authenticator.Verifies = false;
+        var touched = await device.ConfirmAsync();
+        device.Authenticator.Verifies = true;
+        var challenge = await device.ChallengeAsync("/auth/confirm");
+        using var borrowed = await device.FinishAsync("/auth/confirm/finish", challenge, other.Authenticator.Get(challenge.Options));
+        var stillBefore = await Set(device);
+
+        var confirmed = await device.ConfirmAsync();
+        var after = await Set(device);
+        var othersStill = await Set(other);
+
+        // A new sign-in is a new session, which has confirmed nothing.
+        await device.StatusAsync(HttpMethod.Post, "/auth/signout");
+        await device.SignInAsync();
+        var signedInAnew = await Set(device);
+
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.Forbidden),
+            (before, touched, borrowed.StatusCode, stillBefore));
+        Assert.Equal(
+            (HttpStatusCode.NoContent, HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden),
+            (confirmed, after, othersStill, signedInAnew));
+    }
+
+    [Fact]
+    public async Task The_web_app_is_told_a_pairing_code_only_just_after_the_passkey_was_used()
+    {
+        // A bot that has a token and reaches nothing, which is enough to make a code.
+        await StartAsync(environment: name => name switch
+        {
+            Secrets.TelegramTokenName => "123456:a-token-for-the-test-only-0000000",
+            EnkiduService.TelegramAddressVariable => "http://127.0.0.1:1/",
+            _ => null,
+        });
+        var device = Browser();
+        var other = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        await other.PairAsync((await CodeAsync()).Code, "laptop");
+        await device.ConfirmAsync();
+
+        using var made = await device.SendAsync(HttpMethod.Post, ApiV1.TelegramPairing);
+        var code = (await made.Content.ReadFromJsonAsync<TelegramStatus>(Cancellation))!.Pairing!.Code;
+        async Task<string?> Told(WebClient browser)
+        {
+            using var response = await browser.SendAsync(HttpMethod.Get, ApiV1.Telegram);
+            return (await response.Content.ReadFromJsonAsync<TelegramStatus>(Cancellation))!.Pairing?.Code;
+        }
+
+        var (toConfirmed, toAnother) = (await Told(device), await Told(other));
+        var toTerminal = (await _host.Client.GetFromJsonAsync<TelegramStatus>(ApiV1.Telegram, Cancellation))!.Pairing?.Code;
+
+        Assert.Equal((code, null, code), (toConfirmed, toAnother, toTerminal));
     }
 
     [Fact]
@@ -377,12 +463,13 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
 
         using var signIn = await _host.Client.PostAsync("/auth/signin", content: null, Cancellation);
         using var pair = await _host.Client.PostAsJsonAsync("/auth/pair", new PairRequest("AAAA-AAAA", "phone"), Cancellation);
+        using var confirm = await _host.Client.PostAsync("/auth/confirm", content: null, Cancellation);
         using var anonymous = new HttpClient { BaseAddress = _host.Service.Address };
         using var page = await anonymous.GetAsync("/", Cancellation);
 
         Assert.Equal(
-            (HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.Unauthorized),
-            (signIn.StatusCode, pair.StatusCode, page.StatusCode));
+            (HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.Unauthorized),
+            (signIn.StatusCode, pair.StatusCode, confirm.StatusCode, page.StatusCode));
     }
 
     [Fact]

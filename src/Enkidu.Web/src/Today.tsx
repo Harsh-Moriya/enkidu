@@ -3,6 +3,7 @@ import { cost, due, momentOf, when } from './names';
 import { Offers } from './Offers';
 import { Question } from './Question';
 import { Sign } from './Sign';
+import { shown } from './skills';
 import type { Finished } from './useData';
 
 /** What waits for the user, what runs, what comes next and what was finished today. */
@@ -26,7 +27,7 @@ export function Today({
     .filter(task => task.status === 'released' && task.nextDue)
     .sort((one, other) => Date.parse(one.nextDue!) - Date.parse(other.nextDue!))
     .slice(0, 5);
-  const title = (chat: Conversation) => chat.title ?? chat.preview ?? 'New chat';
+  const title = (chat: Conversation) => chat.title ?? shown(chat.preview ?? 'New chat');
 
   return (
     <>

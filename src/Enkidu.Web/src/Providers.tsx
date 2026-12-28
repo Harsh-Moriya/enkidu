@@ -65,7 +65,9 @@ export function Providers({ wide }: { wide: boolean }) {
                 ))}
               </ul>
               {found.length > most && <p className="note">{found.length - most} more. Add words to narrow the list.</p>}
-              {found.length === 0 && <p className="note">No model can be used. A provider's key may be missing.</p>}
+              {found.length === 0 && (
+                <p className="note">{words.trim() ? 'No model matches.' : "No model can be used. A provider's key may be missing."}</p>
+              )}
             </>
           )}
         </div>

@@ -647,7 +647,12 @@ public sealed class WebAppTests : IDisposable
         await Button("Remove it").ClickAsync();
         await Assertions.Expect(page.Locator(".row .t")).ToHaveTextAsync(["notes"]);
 
-        // Every held task is released at once, which one with no time answers by running.
+        // Every held task is released at once, which one with no time answers by running. A failure is shown as one.
+        await page.RouteAsync("**/v1/tasks/release-all", route => route.AbortAsync());
+        await Button("Release all held").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Release", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("cannot be reached");
+        await page.UnrouteAsync("**/v1/tasks/release-all");
         await Button("Release all held").ClickAsync();
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Release", Exact = true }).ClickAsync();
         await Assertions.Expect(Part("Done")).ToContainTextAsync("notes", new() { Timeout = 30_000 });
@@ -1120,6 +1125,8 @@ public sealed class WebAppTests : IDisposable
 
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
         await Row("Models and providers").ClickAsync();
+        await page.GetByLabel("Search models").FillAsync("no-such-model");
+        await Assertions.Expect(page.GetByText("No model matches.")).ToBeVisibleAsync();
         await Row("anthropic").ClickAsync();
         await page.GetByLabel("API key").FillAsync("sk-ant-a-key-for-the-test");
         await Button("Store the key").ClickAsync();

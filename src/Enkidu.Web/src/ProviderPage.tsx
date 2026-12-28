@@ -74,7 +74,7 @@ export function ProviderPage({ name }: { name: string }) {
             </>
           )}
           {provider?.untried && <p className="note">Enkidu has not yet been tried against this provider itself.</p>}
-          <p className="said" role="status">
+          <p className="note said" role="status">
             {done}
           </p>
           <p className="problem" role="alert">

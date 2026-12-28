@@ -125,7 +125,7 @@ export function Server({ wide }: { wide: boolean }) {
               <p className="note">Stopping the service and turning the web app off or on are done on the server.</p>
             </>
           )}
-          <p className="said" role="status">
+          <p className="note said" role="status">
             {done}
           </p>
           <p className="problem" role="alert">

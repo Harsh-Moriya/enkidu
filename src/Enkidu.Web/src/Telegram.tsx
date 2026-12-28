@@ -67,9 +67,11 @@ export function Telegram({ wide }: { wide: boolean }) {
           {status && !status.configured && <p className="note">Off. Make a bot with @BotFather in Telegram and store its token here.</p>}
           {status?.problem && <p className="problem">{status.problem}</p>}
           {status?.pairing && (
-            <p className="card">
-              Send <code>/pair {status.pairing.code}</code> to the bot from your private chat, before {when(status.pairing.expiresAt)}.
-            </p>
+            <div className="card">
+              <p>
+                Send <code>/pair {status.pairing.code}</code> to the bot from your private chat, before {when(status.pairing.expiresAt)}.
+              </p>
+            </div>
           )}
           {status?.configured && (
             <button type="button" className="btn" disabled={busy} onClick={() => void attempt(pairTelegram, '')}>
@@ -96,7 +98,7 @@ export function Telegram({ wide }: { wide: boolean }) {
               Turn Telegram off
             </button>
           )}
-          <p className="said" role="status">
+          <p className="note said" role="status">
             {done}
           </p>
           <p className="problem" role="alert">

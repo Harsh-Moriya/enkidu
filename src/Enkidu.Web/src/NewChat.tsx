@@ -111,7 +111,7 @@ export function NewChat({
   return (
     <>
       <header className="bar chat">
-        <button type="button" className="icon back" aria-label="Back" onClick={back}>
+        <button type="button" className="icon back" aria-label="Back" onClick={() => back()}>
           <Icon name="back" />
         </button>
         <h1>

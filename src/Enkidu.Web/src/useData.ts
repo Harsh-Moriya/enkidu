@@ -29,6 +29,9 @@ export function useData(visible: boolean) {
   const [finished, setFinished] = useState<Finished[]>([]);
   const [names, setNames] = useState<{ agents: Named[]; spaces: Named[] }>({ agents: [], spaces: [] });
 
+  // Waited for after a change to a task, so that the screen that follows shows it.
+  const reloadTasks = useCallback(async () => setPlanned(await tasks()), []);
+
   const refresh = useCallback(() => {
     const midnight = new Date();
     midnight.setHours(0, 0, 0, 0);
@@ -63,5 +66,5 @@ export function useData(visible: boolean) {
     return () => clearInterval(timer);
   }, [visible, running, refresh]);
 
-  return { chats, waiting, planned, finished, ...names, refresh };
+  return { chats, waiting, planned, finished, ...names, refresh, reloadTasks };
 }

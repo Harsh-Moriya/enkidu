@@ -1,5 +1,9 @@
-import type { Task, Tasks as Planned } from './api';
+import { useState } from 'react';
+import { releaseAll, said, type Task, type Tasks as Planned } from './api';
+import { Icon } from './Icon';
 import { cost, due, repeats, when } from './names';
+import { go } from './route';
+import { Sheet } from './Sheet';
 
 const groups: [Task['status'], string][] = [
   ['released', 'Released'],
@@ -9,73 +13,132 @@ const groups: [Task['status'], string][] = [
 
 const working = (task: Task) => task.lastRun?.status === 'running' || task.lastRun?.status === 'queued';
 
-export function Tasks({ planned }: { planned: Planned | null }) {
+export function Tasks({
+  planned,
+  open,
+  wide,
+  onChanged,
+}: {
+  planned: Planned | null;
+  open: string | null;
+  wide: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [done, setDone] = useState('');
   const released = planned?.items.filter(task => task.status === 'released' && task.nextDue).length ?? 0;
+  const held = planned?.items.filter(task => task.status === 'held').length ?? 0;
+
+  async function release() {
+    setAsking(false);
+    try {
+      setDone((await releaseAll()).message);
+      await onChanged();
+    } catch (failure) {
+      setDone(said(failure));
+    }
+  }
+
   return (
     <>
-      <header className="bar">
-        <h1>
-          <span className="sub">{planned ? `${released} scheduled` : ' '}</span>
-          Tasks
-        </h1>
-      </header>
-      <main className="scroll">
-        <div className="narrow">
-          {groups.map(([status, label]) => {
-            const listed = planned?.items.filter(task => task.status === status) ?? [];
-            return (
-              listed.length > 0 && (
-                <section key={status} className="col" aria-label={label}>
-                  <h2 className="group">{label}</h2>
-                  <div className="list">
-                    {listed.map(task => (
-                      <Row key={task.id} task={task} />
-                    ))}
-                  </div>
-                </section>
-              )
-            );
-          })}
-          {planned?.items.length === 0 && <p className="note">No tasks yet.</p>}
-          {planned?.problems.map(problem => (
-            <p key={`${problem.name} ${problem.reason}`} className="note problem">
-              {problem.name}: {problem.reason}
-            </p>
-          ))}
+      {wide ? (
+        <div className="top">
+          <button type="button" className="btn go" onClick={() => go('/tasks/new')}>
+            New task
+          </button>
         </div>
-      </main>
+      ) : (
+        <header className="bar">
+          <h1>
+            <span className="sub">{planned ? `${released} scheduled` : ' '}</span>
+            Tasks
+          </h1>
+          <button type="button" className="icon" aria-label="New task" onClick={() => go('/tasks/new')}>
+            <Icon name="plus" />
+          </button>
+        </header>
+      )}
+      <div className="scroll">
+        {groups.map(([status, label]) => {
+          const listed = planned?.items.filter(task => task.status === status) ?? [];
+          return (
+            listed.length > 0 && (
+              <section key={status} className="col" aria-label={label}>
+                <h2 className="group">{label}</h2>
+                <div className="list">
+                  {listed.map(task => (
+                    <Row key={task.id} task={task} open={task.id === open} />
+                  ))}
+                </div>
+                {status === 'held' && (
+                  <button type="button" className="btn" onClick={() => setAsking(true)}>
+                    Release all held
+                  </button>
+                )}
+              </section>
+            )
+          );
+        })}
+        {done && (
+          <p className="note said" role="status">
+            {done}
+          </p>
+        )}
+        {planned?.items.length === 0 && <p className="note">No tasks yet.</p>}
+        {planned?.problems.map(problem => (
+          <p key={`${problem.name} ${problem.reason}`} className="note problem">
+            {problem.name}: {problem.reason}
+          </p>
+        ))}
+      </div>
+      {asking && (
+        <Sheet label="Release all held" onClose={() => setAsking(false)}>
+          <p>{`Release ${held === 1 ? 'the held task' : `the ${held} held tasks`}? Those with no time start at once.`}</p>
+          <div className="acts">
+            <button type="button" className="btn go" onClick={() => void release()}>
+              Release
+            </button>
+            <button type="button" className="btn" onClick={() => setAsking(false)}>
+              Not now
+            </button>
+          </div>
+        </Sheet>
+      )}
     </>
   );
 }
 
-function Row({ task }: { task: Task }) {
+/** Where a task stands, in the dot and the words of its row. */
+export function standing(task: Task) {
   const run = task.lastRun;
   const waits = task.waitingApprovals > 0;
   const bad = run?.status === 'failed' || run?.status === 'stopped';
-  const schedule = [
+  const words = [
     task.status === 'held' ? 'not released' : null,
     task.status === 'released' && task.nextDue ? due(task.nextDue) : null,
     task.status === 'released' && task.missed ? 'missed its time' : null,
     task.cron ? repeats(task.cron) : null,
     task.status === 'done' && run?.endedAt ? `done ${when(run.endedAt)}` : null,
+    waits ? 'waiting for your answer' : working(task) ? 'running now' : bad ? `last run ${run.status}` : null,
   ];
-  const state = waits ? 'waiting for your answer' : working(task) ? 'running now' : bad ? `last run ${run.status}` : null;
-  const inside = (
-    <>
-      <span className={waits || bad ? 'dot warn' : working(task) ? 'dot live' : task.status === 'released' ? 'dot ok' : 'dot'} />
+  return {
+    dot: waits || bad ? 'dot warn' : working(task) ? 'dot live' : task.status === 'released' ? 'dot ok' : 'dot',
+    words: words.filter(Boolean).join(' · '),
+  };
+}
+
+function Row({ task, open }: { task: Task; open: boolean }) {
+  const { dot, words } = standing(task);
+  const run = task.lastRun;
+  return (
+    <a className="row" href={`#/task/${task.id}`} aria-current={open ? 'page' : undefined}>
+      <span className={dot} />
       <span>
         <span className="t">{task.name}</span>
-        <span className="small">{[...schedule, state].filter(Boolean).join(' · ')}</span>
+        <span className="small">{words}</span>
       </span>
       {run && run.costUsd !== null && <span className="tag">{cost(run.costUsd)}</span>}
-    </>
-  );
-  // What opens is the chat of its latest run, where there is one.
-  return run?.conversationId ? (
-    <a className="row" href={`#/chat/${run.conversationId}`}>
-      {inside}
+      <Icon name="next" />
     </a>
-  ) : (
-    <div className="row">{inside}</div>
   );
 }

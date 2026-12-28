@@ -90,19 +90,55 @@ export interface Run {
   status: 'queued' | 'running' | 'completed' | 'failed' | 'skipped' | 'stopped';
   reason: string | null;
   conversationId: string | null;
+  createdAt: string;
   endedAt: string | null;
   costUsd: number | null;
+  /** Said only where a task's runs are listed. */
+  files?: string[] | null;
 }
 
 export interface Task {
   id: string;
   name: string;
+  title: string;
+  prompt: string;
   status: 'held' | 'released' | 'done';
+  /** By name; null leaves the lead agent to choose. */
+  agent: string | null;
+  space: string | null;
   cron: string | null;
+  /** yyyy-MM-ddTHH:mm:ss in the task's time zone. */
+  at: string | null;
+  /** null is the server's own. */
+  timeZone: string | null;
+  catchUp: 'once' | 'skip' | null;
+  holdHours: number | null;
+  capUsd: number | null;
+  runner: string | null;
+  folder: string | null;
   nextDue: string | null;
   lastRun: Run | null;
   waitingApprovals: number;
   missed: boolean;
+}
+
+/** What to write in a task's file; what is left out stays as it is. */
+export interface TaskChange {
+  name?: string;
+  title?: string;
+  prompt?: string;
+  agent?: string;
+  cron?: string;
+  at?: string;
+  timeZone?: string;
+  catchUp?: 'once' | 'skip';
+  holdHours?: number;
+  capUsd?: number;
+  runner?: string;
+  folder?: string;
+  /** Fields to take out, by the names the file gives them. */
+  unset?: string[];
+  released?: boolean;
 }
 
 export interface Tasks {
@@ -153,15 +189,17 @@ async function get<T>(path: string): Promise<T> {
   return (await read(await fetch(path))) as T;
 }
 
-export async function post<T = unknown>(path: string, body?: unknown): Promise<T> {
+async function ask<T>(method: string, path: string, body?: unknown): Promise<T> {
   return (await read(
     await fetch(path, {
-      method: 'POST',
+      method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
   )) as T;
 }
+
+export const post = <T = unknown>(path: string, body?: unknown) => ask<T>('POST', path, body);
 
 /** The chats of the list, or the archived ones; with words, those of them that say them. */
 export async function conversations(query = '', archived = false): Promise<Conversation[]> {
@@ -185,15 +223,9 @@ export interface Change {
   reasoning?: string;
 }
 
-export async function change(id: string, asked: Change): Promise<Conversation> {
-  return (await read(
-    await fetch(chat(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(asked) }),
-  )) as Conversation;
-}
+export const change = (id: string, asked: Change) => ask<Conversation>('PATCH', chat(id), asked);
 
-export async function removeChat(id: string): Promise<void> {
-  await read(await fetch(chat(id), { method: 'DELETE' }));
-}
+export const removeChat = (id: string) => ask<void>('DELETE', chat(id));
 
 export const exportUrl = (id: string) => `${chat(id)}/export`;
 
@@ -212,6 +244,20 @@ export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 
 export const conversation = (id: string) => get<Detail>(chat(id));
+
+const task = (name: string) => `/v1/tasks/${encodeURIComponent(name)}`;
+
+export const makeTask = (asked: TaskChange) => post('/v1/tasks', asked);
+
+export const changeTask = (name: string, asked: TaskChange) => ask('PATCH', task(name), asked);
+
+export const removeTask = (name: string) => ask('DELETE', task(name));
+
+export const actOnTask = (name: string, action: 'release' | 'hold' | 'run') => post<{ message: string }>(`${task(name)}/${action}`);
+
+export const releaseAll = () => post<{ message: string }>('/v1/tasks/release-all');
+
+export const taskRuns = async (name: string) => (await get<{ items: Run[] }>(`${task(name)}/runs`)).items;
 
 export const create = (spaceId: string | null, agentId: string | null) =>
   post<{ id: string }>('/v1/conversations', { spaceId, agentId });

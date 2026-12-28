@@ -594,6 +594,117 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_task_is_released_run_renamed_and_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Tidied.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var places = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" });
+        var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
+        var sheet = page.GetByRole(AriaRole.Dialog);
+        var done = page.GetByRole(AriaRole.Status);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Part(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
+        Task<int> Sideways() => page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth");
+
+        await RunAsync("tasks", "add", "nightly", "--title", "Nightly", "--prompt", "tidy up", "--cron", "0 2 * * *");
+        await RunAsync("tasks", "add", "notes", "--title", "Notes", "--prompt", "write the notes");
+        await places.GetByRole(AriaRole.Link, new() { Name = "Tasks" }).ClickAsync();
+        await Part("Held").GetByRole(AriaRole.Link).Filter(new() { HasText = "nightly" }).ClickAsync();
+
+        // Its page says what it is, and what is done with it says what happened.
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("every day at 02:00");
+        await Assertions.Expect(page.Locator(".written")).ToHaveTextAsync("tidy up");
+        await Button("Release").ClickAsync();
+        await Assertions.Expect(Button("Hold")).ToBeVisibleAsync();
+        await Assertions.Expect(done).ToBeVisibleAsync();
+        await Button("Run now").ClickAsync();
+        // The run shows with its chat, which opens and comes back.
+        var run = Part("Runs").GetByRole(AriaRole.Link);
+        await Assertions.Expect(run).ToContainTextAsync("completed", new() { Timeout = 30_000 });
+        await run.ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync("Tidied.");
+        await Button("Back").ClickAsync();
+        Assert.Equal(0, await Sideways());
+
+        await Button("Rename").ClickAsync();
+        await sheet.GetByLabel("Name").FillAsync("notes");
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Alert)).ToContainTextAsync("taken");
+        await sheet.GetByLabel("Name").FillAsync("every-night");
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Assertions.Expect(heading).ToContainTextAsync("every-night");
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(page.Locator(".row .t")).ToHaveTextAsync(["notes"]);
+
+        // Every held task is released at once, which one with no time answers by running.
+        await Button("Release all held").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Release", Exact = true }).ClickAsync();
+        await Assertions.Expect(Part("Done")).ToContainTextAsync("notes", new() { Timeout = 30_000 });
+
+        // At a computer's width the list stays beside the open task.
+        await page.SetViewportSizeAsync(1280, 800);
+        await Part("Done").GetByRole(AriaRole.Link).ClickAsync();
+        await Assertions.Expect(page.Locator(".listcol [aria-current=page]")).ToContainTextAsync("notes");
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("Notes");
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task A_task_is_made_and_changed_in_its_form()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Done.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
+        var facts = page.Locator(".facts");
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Field(string label) => page.GetByLabel(label, new() { Exact = true });
+        Task<int> Sideways() => page.Locator(".scroll").Last.EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Tasks" }).ClickAsync();
+        await Button("New task").ClickAsync();
+        await Field("Name").FillAsync("brief");
+        await Field("What it is, on one line").FillAsync("Morning brief");
+        await Field("What the agent is asked to do").FillAsync("Write what matters today.");
+        await Button("Repeats").ClickAsync();
+        await Field("How often").SelectOptionAsync("week");
+        await Field("On").SelectOptionAsync("5");
+        await Field("At").FillAsync("07:30");
+        await Field("Time zone").FillAsync("Nowhere/Town");
+        Assert.Equal(0, await Sideways());
+
+        // What the service refuses is said, with what was typed kept.
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("not a time zone");
+        await Field("Time zone").FillAsync("Asia/Kolkata");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(heading).ToContainTextAsync("brief");
+        await Assertions.Expect(facts).ToContainTextAsync("every Friday at 07:30");
+        await Assertions.Expect(facts).ToContainTextAsync("Asia/Kolkata");
+        Assert.Equal(0, await Sideways());
+
+        // Changed to run once, the schedule it had is taken out of its file.
+        await Button("Edit").ClickAsync();
+        await Assertions.Expect(Field("On")).ToHaveValueAsync("5");
+        await Button("Once").ClickAsync();
+        await Field("Date and time").FillAsync("2099-01-02T09:00");
+        await Field("Most a run may spend, in dollars").FillAsync("0.5");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(facts).ToContainTextAsync("once at 2099-01-02 09:00");
+        await Assertions.Expect(facts).ToContainTextAsync("$0.5");
+        var file = await File.ReadAllTextAsync(Path.Combine(_home.Paths.TasksDirectoryOf(null), "brief.md"), Cancellation);
+        Assert.DoesNotContain("cron:", file);
+        Assert.Contains("2099-01-02T09:00", file);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

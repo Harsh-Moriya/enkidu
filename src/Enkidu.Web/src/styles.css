@@ -748,6 +748,31 @@ a.banner {
   white-space: nowrap;
 }
 
+/* ##### A task ##### */
+
+.facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.facts dt {
+  flex: none;
+  color: var(--dim);
+}
+
+.facts dd {
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What someone wrote, with its own lines. */
+.written {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ##### The new chat sheet ##### */
 
 .sheet {
@@ -976,6 +1001,10 @@ ul.list {
 .lbl .input {
   color: var(--text);
   font-size: 15px;
+}
+
+textarea.input {
+  resize: vertical;
 }
 
 .danger,

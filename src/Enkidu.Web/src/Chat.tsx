@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { activity } from './activity';
 import { change, imageUrl, madeIn, stop, type Change, type Made, type Named } from './api';
 import { sendWith } from './attach';
 import { ChatMenu } from './ChatMenu';
@@ -15,6 +14,7 @@ import { about } from './names';
 import { Question } from './Question';
 import { back, goInstead } from './route';
 import { shown } from './skills';
+import { ToolLine } from './ToolLine';
 import type { Item } from './transcript';
 import { useChat } from './useChat';
 
@@ -143,7 +143,9 @@ export function Chat({
         }}
       >
         <div className="thread">
-          {items?.map(item => <Line key={item.key} item={item} conversationId={id} />)}
+          {items?.map(item => (
+            <Line key={item.key} item={item} conversationId={id} writing={item.turnId === current} />
+          ))}
           {/* Out of the way while a reply is written, so that it stays at the end. */}
           {!current && made.length > 0 && (
             <section className="made" aria-label="Files made in this chat">
@@ -182,7 +184,7 @@ export function Chat({
   );
 }
 
-function Line({ item, conversationId }: { item: Item; conversationId: string }) {
+function Line({ item, conversationId, writing }: { item: Item; conversationId: string; writing: boolean }) {
   switch (item.kind) {
     case 'user': {
       const { text, files } = received(item.text, item.images.length);
@@ -205,16 +207,13 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
       return (
         <div className="it">
           <Markdown text={item.text} />
+          {!writing && <Copy text={item.text} />}
         </div>
       );
-    case 'tool': {
-      const words = activity(item.name, item.args);
+    case 'tool':
       return (
         <>
-          <p className={`tool ${item.state}`}>
-            {item.state === 'running' ? <span className="dot live" /> : <Icon name={item.state === 'failed' ? 'cross' : 'check'} />}
-            <span>{item.state === 'running' ? words.active : item.state === 'failed' ? `${words.active} failed: ${item.why}` : words.done}</span>
-          </p>
+          <ToolLine call={item} />
           {item.files?.map(file => (
             <FileCard
               key={file.id}
@@ -226,12 +225,26 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
           ))}
         </>
       );
-    }
     case 'approval':
       return <Question conversationId={conversationId} request={item.request} />;
     case 'note':
       return <p className={item.bad ? 'note problem' : 'note'}>{item.text}</p>;
   }
+}
+
+/** Puts a reply on the clipboard, as it was written. */
+function Copy({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className="link copy"
+      onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+    >
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
 }
 
 // The call's arguments are the model's own text, so they may not be what the tool asked for.

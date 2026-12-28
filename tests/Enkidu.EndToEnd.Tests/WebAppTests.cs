@@ -61,6 +61,7 @@ public sealed class WebAppTests : IDisposable
         ILocator Heading(string name) => page.GetByRole(AriaRole.Heading, new() { Name = name });
         ILocator Part(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
 
+        const string Ran = "Ran a command · tap for details";
         await Open("Chats");
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
@@ -88,7 +89,7 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(Heading("All clear")).ToBeVisibleAsync();
         await Open("Chats");
         await page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).GetByRole(AriaRole.Link).ClickAsync();
-        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command"]);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran]);
         await Assertions.Expect(replies).ToContainTextAsync(["All done."]);
 
         // And one answered in the chat itself, which was open all along.
@@ -96,8 +97,21 @@ public sealed class WebAppTests : IDisposable
         await message.PressAsync("Enter");
         await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
         await Assertions.Expect(replies).ToHaveCountAsync(2);
-        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command", "Ran a command"]);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran, Ran]);
         Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
+
+        // A tool's line opens what it ran and what came back, and a reply is copied as it was written.
+        var detail = page.GetByRole(AriaRole.Dialog);
+        await page.Locator(".tool").First.ClickAsync();
+        await Assertions.Expect(detail.Locator("pre")).ToHaveCountAsync(2);
+        await Assertions.Expect(detail.Locator("pre").First).ToHaveTextAsync("echo restarted");
+        await Assertions.Expect(detail.Locator("pre").Last).ToContainTextAsync("restarted");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(detail).ToHaveCountAsync(0);
+        await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+        await replies.First.GetByRole(AriaRole.Button, new() { Name = "Copy" }).ClickAsync();
+        await Assertions.Expect(replies.First.GetByRole(AriaRole.Button, new() { Name = "Copied" })).ToBeVisibleAsync();
+        Assert.Contains("All **done**.", await page.EvaluateAsync<string>("() => navigator.clipboard.readText()"), StringComparison.Ordinal);
 
         // The model's HTML is not taken and its picture is not fetched.
         await Assertions.Expect(page.Locator(".it img")).ToHaveCountAsync(0);
@@ -107,7 +121,7 @@ public sealed class WebAppTests : IDisposable
         // Opened afresh, what is stored reads the same.
         var chat = page.Url;
         await page.ReloadAsync();
-        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command", "Ran a command"]);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran, Ran]);
         await Assertions.Expect(page.Locator(".me")).ToHaveCountAsync(2);
         await Assertions.Expect(replies).ToHaveCountAsync(2);
 

@@ -527,6 +527,12 @@ h2.group {
   gap: 8px;
 }
 
+.it .copy {
+  align-self: flex-start;
+  min-height: 28px;
+  font-size: 12.5px;
+}
+
 .it ul,
 .it ol {
   padding-left: 20px;
@@ -588,9 +594,11 @@ td {
   background: var(--raised);
   border-radius: 16px;
   padding: 5px 12px;
+  text-align: left;
 }
 
 .tool .icon-shape {
+  flex: none;
   width: 15px;
   height: 15px;
   color: var(--accent);

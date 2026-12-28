@@ -46,6 +46,11 @@ export function More({
           {row('suggestions', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
           {row('changes', 'Changes', 'what was changed, and undo')}
         </div>
+        <h2 className="group">What it knows and made</h2>
+        <div className="list">
+          {row('knowledge', 'Knowledge', 'documents agents can read')}
+          {row('files', 'Files', 'what agents made, and what you put there')}
+        </div>
         <h2 className="group">Team</h2>
         <div className="list">
           {row('agents', 'Agents', 'who does the work, and with what')}

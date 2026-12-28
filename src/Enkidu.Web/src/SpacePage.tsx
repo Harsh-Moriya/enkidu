@@ -104,6 +104,13 @@ export function SpacePage({
                   {row(`#/changes?space=${space.id}`, 'Changes', 'what was changed here, and undo')}
                 </div>
               </section>
+              <section className="col" aria-label="What it knows and made">
+                <h2 className="group">What it knows and made</h2>
+                <div className="list">
+                  {row(`#/knowledge?space=${space.id}`, 'Knowledge', 'documents its chats can read')}
+                  {row(`#/files?where=${space.id}`, 'Files', 'what was made here')}
+                </div>
+              </section>
               <section className="col" aria-label="Team">
                 <h2 className="group">Team</h2>
                 <div className="list">

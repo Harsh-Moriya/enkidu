@@ -65,6 +65,17 @@ export function momentOf(now = new Date()): string {
   return `${now.toLocaleDateString('en-GB', { weekday: 'long' })} ${part}`;
 }
 
+/** A day written as yyyy-MM-dd, as a person says it; empty for none. */
+export function dayOf(date: string, now = new Date()): string {
+  if (!date) {
+    return '';
+  }
+
+  const then = new Date(`${date}T00:00:00`);
+  const days = daysBetween(then, now);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
+
 /** When something happened, as short as it can be said. */
 export function when(time: string, now = new Date()): string {
   const then = new Date(time);

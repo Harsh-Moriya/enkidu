@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces and agents, answer suggestions, undo changes and be notified; settings, knowledge and files are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes and be notified; settings are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1607,11 +1607,13 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
-- **More** leads to your spaces, **Suggestions**, **Changes**, **Agents**, **Skills and tools** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to your spaces, **Suggestions**, **Changes**, **Knowledge**, **Files**, **Agents**, **Skills and tools** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
 - **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
-- A [space](#spaces)'s page has its chats, its tasks, its agents, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it. **All spaces** makes a new one.
+- A [space](#spaces)'s page has its chats, its tasks, its agents, its knowledge and files, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it. **All spaces** makes a new one.
 - **Agents** lists the [agents](#agents). One shows its instructions, model, reasoning, tools and whom it may hand work to, to change, rename or remove; the lead agent can only be changed. A new one works everywhere or in one space.
+- **Knowledge** lists the [documents](#knowledge) of a space, or those in none. One is read as written text, and can be edited, moved or retired; **New document** writes one, and **Set up the librarian** makes the weekly tidying task.
+- **Files** lists what [agents made](#the-list-of-files) and what you put in the files folders, by space or from tasks, with the missing and removed ones apart. A file can be saved or shared, described, renamed, moved within its files folder or removed.
 - **Skills and tools** lists [skills](#skills), [your tools](#custom-tools) with whether you have trusted them, and [MCP servers](#mcp-servers) with whether they run. From a chat's menu it lists what that chat can use. They are added and changed on the server.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.

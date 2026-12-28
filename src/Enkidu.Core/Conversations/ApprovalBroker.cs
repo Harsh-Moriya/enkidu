@@ -40,13 +40,16 @@ public sealed class ApprovalBroker(
 
     private const string Declined = "The user declined this call.";
 
-    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<Reply> Answer, bool CanGrant, bool IsQuestion)> _waiting = new();
+    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<Reply> Answer, bool CanGrant, bool IsQuestion, bool NeedsPasskey)> _waiting = new();
 
     /// <summary>Whether the question is still waiting in this service for an answer.</summary>
     public bool IsWaiting(Guid approvalId) => _waiting.ContainsKey(approvalId);
 
     /// <summary>Whether allowing the tool for the rest of the chat applies to a question; true for one that is not waiting here.</summary>
     public bool CanGrant(Guid approvalId) => !_waiting.TryGetValue(approvalId, out var waiting) || waiting.CanGrant;
+
+    /// <summary>Whether a yes to the waiting question takes the passkey where it comes from the web app.</summary>
+    public bool NeedsPasskey(Guid approvalId) => _waiting.TryGetValue(approvalId, out var waiting) && waiting.NeedsPasskey;
 
     /// <summary>Waits for an answer, if one is needed, for as long as the question's limit allows, which may be as long as it takes.</summary>
     /// <returns>Null when the call may go ahead, otherwise why not, written for the model.</returns>
@@ -66,7 +69,7 @@ public sealed class ApprovalBroker(
             return null;
         }
 
-        var reply = await WaitAsync(conversationId, turnId, scope, call.Id, call.Name, intent.Summary, !intent.AskEvenIfGranted, cancellationToken);
+        var reply = await WaitAsync(conversationId, turnId, scope, call.Id, call.Name, intent.Summary, !intent.AskEvenIfGranted, cancellationToken, intent.NeedsPasskey);
         return reply.Expired ? NobodyAnswered : reply.Allowed ? null : Declined;
     }
 
@@ -87,14 +90,15 @@ public sealed class ApprovalBroker(
         string tool,
         string summary,
         bool canGrant,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool needsPasskey = false)
     {
         var root = conversations.RootOf(conversationId, turnId);
         var wait = limit(root);
         var approvalId = Guid.CreateVersion7();
         var answer = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Listed before anyone can hear of it, so that even the quickest answer finds it.
-        _waiting[approvalId] = (answer, canGrant, tool == ApprovalTools.AskUser);
+        _waiting[approvalId] = (answer, canGrant, tool == ApprovalTools.AskUser, needsPasskey);
         try
         {
             // Work handed over says who is asking, as the question is read in another agent's chat.

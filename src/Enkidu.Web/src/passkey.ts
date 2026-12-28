@@ -45,7 +45,7 @@ async function use(path: string): Promise<void> {
 export function saidOfPasskey(failure: unknown): string {
   if (failure instanceof DOMException) {
     if (failure.name === 'NotAllowedError') {
-      return 'The fingerprint prompt was closed or timed out. Try again.';
+      return 'The passkey prompt was closed or timed out. Try again.';
     }
 
     if (failure.name === 'InvalidStateError') {

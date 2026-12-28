@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { actOnTask, changeTask, removeTask, said, taskRuns, type Run, type Task } from './api';
+import { actOnTask, changeTask, removeTask, taskRuns, type Run, type Task } from './api';
 import { Icon } from './Icon';
 import { cost, due, when } from './names';
+import { confirmed, saidOfPasskey } from './passkey';
 import { back, go, goInstead } from './route';
 import { scheduleWords } from './schedule';
 import { Sheet } from './Sheet';
@@ -42,7 +43,7 @@ export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; 
       await action();
       setAsking(null);
     } catch (failure) {
-      setProblem(said(failure));
+      setProblem(saidOfPasskey(failure));
     }
 
     setBusy(false);
@@ -57,7 +58,7 @@ export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; 
   function rename(event: FormEvent) {
     event.preventDefault();
     void attempt(async () => {
-      await changeTask(task!.name, { name: name.trim() });
+      await confirmed(() => changeTask(task!.name, { name: name.trim() }));
       await onChanged();
     });
   }

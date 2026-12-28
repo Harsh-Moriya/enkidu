@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Enkidu.Contracts;
 using Enkidu.Core;
@@ -213,6 +214,58 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         var toTerminal = (await _host.Client.GetFromJsonAsync<TelegramStatus>(ApiV1.Telegram, Cancellation))!.Pairing?.Code;
 
         Assert.Equal((code, null, code), (toConfirmed, toAnother, toTerminal));
+    }
+
+    [Fact]
+    public async Task A_task_that_claude_code_does_is_made_or_changed_from_the_web_app_only_with_the_passkey()
+    {
+        await StartAsync();
+        var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "project")).FullName;
+        var device = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        var job = new TaskChange("build", "Build", "Build it.", Runner: "claude-code", Folder: folder);
+        var ordinary = new TaskChange("notes", "Notes", "Write them.");
+
+        var unconfirmed = await device.StatusAsync(HttpMethod.Post, ApiV1.Tasks, job);
+        var other = await device.StatusAsync(HttpMethod.Post, ApiV1.Tasks, ordinary);
+        var otherChanged = await device.StatusAsync(HttpMethod.Patch, ApiV1.Task("notes"), new TaskChange(Title: "My notes"));
+        var turnedIntoAJob = await device.StatusAsync(HttpMethod.Patch, ApiV1.Task("notes"), new TaskChange(Runner: "claude-code", Folder: folder));
+        await device.ConfirmAsync();
+        var confirmed = await device.StatusAsync(HttpMethod.Post, ApiV1.Tasks, job);
+        var another = Browser();
+        await another.PairAsync((await CodeAsync()).Code, "laptop");
+        var changed = await another.StatusAsync(HttpMethod.Patch, ApiV1.Task("build"), new TaskChange(Prompt: "Do something else."));
+
+        Assert.Equal(
+            (HttpStatusCode.Forbidden, HttpStatusCode.Created, HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Created, HttpStatusCode.Forbidden),
+            (unconfirmed, other, otherChanged, turnedIntoAJob, confirmed, changed));
+    }
+
+    [Fact]
+    public async Task An_agents_request_for_a_claude_code_task_is_allowed_from_the_web_app_only_with_the_passkey()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "project")).FullName;
+        var arguments = JsonSerializer.Serialize(new { action = "create", kind = "task", name = "build", title = "Build", prompt = "Build it.", runner = "claude-code", folder });
+        await StartAsync(model: new ListedModel([ListedModel.Calls("1", "manage", arguments), new ReplyEnd("tool_calls", null)], ListedModel.Says("Done.")));
+        var device = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        using var made = await device.SendAsync(HttpMethod.Post, ApiV1.Conversations);
+        var chat = (await made.Content.ReadFromJsonAsync<Conversation>(Cancellation))!.Id;
+        await device.StatusAsync(HttpMethod.Post, ApiV1.Messages(chat), new PostMessageRequest("make it"));
+        PendingApproval? asked = null;
+        for (var attempt = 0; attempt < 600 && asked is null; attempt++)
+        {
+            await Task.Delay(50, Cancellation);
+            asked = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.SingleOrDefault();
+        }
+
+        var path = ApiV1.Approval(chat, asked!.ApprovalId);
+        var unconfirmed = await device.StatusAsync(HttpMethod.Post, path, new AnswerApprovalRequest(ApprovalAnswers.Yes));
+        var stillAsked = (await _host.Client.GetFromJsonAsync<PendingApprovalList>($"{ApiV1.Approvals}?pending", Cancellation))!.Items.Count;
+        await device.ConfirmAsync();
+        var confirmed = await device.StatusAsync(HttpMethod.Post, path, new AnswerApprovalRequest(ApprovalAnswers.Yes));
+
+        Assert.Equal((HttpStatusCode.Forbidden, 1, HttpStatusCode.NoContent), (unconfirmed, stillAsked, confirmed));
     }
 
     [Fact]

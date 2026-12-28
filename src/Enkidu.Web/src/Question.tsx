@@ -1,5 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { answer, askUser, said, type Answer, type ApprovalRequest } from './api';
+import { answer, askUser, type Answer, type ApprovalRequest } from './api';
+import { confirmed, saidOfPasskey } from './passkey';
 
 /** A call waiting for a yes, or a question waiting for words. */
 export function Question({
@@ -28,9 +29,9 @@ export function Question({
     setSent(true);
     setProblem('');
     try {
-      await answer(conversationId, request.approvalId, choice, text);
+      await confirmed(() => answer(conversationId, request.approvalId, choice, text));
     } catch (failure) {
-      setProblem(said(failure));
+      setProblem(saidOfPasskey(failure));
       setSent(false);
     }
 

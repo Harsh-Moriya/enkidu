@@ -213,6 +213,10 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
     /// <summary>Whether the request is of the web app and its device has not used its passkey a short while ago.</summary>
     public static bool LacksPasskey(HttpContext context) => IsWeb(context) && !context.Items.ContainsKey(PasskeyKey);
 
+    /// <summary>The answer to what takes the passkey, which the web app then asks its user for.</summary>
+    public static IResult AsksPasskey() => ApiProblems.Result(
+        StatusCodes.Status403Forbidden, ErrorCodes.PasskeyNeeded, "Confirm it is you with this device's fingerprint or screen lock.");
+
     public static void SetCookie(HttpContext context, string token) => context.Response.Cookies.Append(Cookie, token, Options(WebStore.SessionLife));
 
     public static void DeleteCookie(HttpContext context) => context.Response.Cookies.Delete(Cookie, Options(null));
@@ -302,9 +306,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         else if (again)
         {
             logger.Information("{Method} {Path} waits for the passkey of the web device {DeviceId}", request.Method, request.Path.Value, session.DeviceId);
-            await ApiProblems.Result(
-                    StatusCodes.Status403Forbidden, ErrorCodes.PasskeyNeeded, "Confirm it is you with this device's fingerprint or screen lock.")
-                .ExecuteAsync(context);
+            await AsksPasskey().ExecuteAsync(context);
             return;
         }
 

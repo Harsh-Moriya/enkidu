@@ -78,7 +78,7 @@ export function SignedOut({ onSignedIn }: { onSignedIn: () => void }) {
           </>
         )}
         <button className="btn go" disabled={busy}>
-          {adding ? 'Continue with fingerprint' : 'Sign in with fingerprint'}
+          {adding ? 'Continue with passkey' : 'Sign in with passkey'}
         </button>
       </form>
       <p className="problem" role="alert">

@@ -4,7 +4,6 @@ import { Chat } from './Chat';
 import { ChatList } from './ChatList';
 import { Icon } from './Icon';
 import { More } from './More';
-import { about } from './names';
 import { NewChat, NewChatSheet } from './NewChat';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
@@ -59,13 +58,13 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   );
   let screen = null;
   if (route.view === 'chat') {
-    const chat = chats?.find(one => one.id === route.id);
     screen = (
       <Chat
         key={route.id}
         id={route.id}
-        title={chat?.title ?? null}
-        about={chat ? about(chat, agents, spaces) : ''}
+        title={chats?.find(one => one.id === route.id)?.title ?? null}
+        agents={agents}
+        spaces={spaces}
         visible={visible}
         onChanged={refresh}
         notice={notice}

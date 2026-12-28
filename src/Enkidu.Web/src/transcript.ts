@@ -5,7 +5,7 @@ import { sentIn, type Sent } from './files';
 export type Item = { key: string; turnId: string } & (
   | { kind: 'user'; id: string; text: string; images: Image[] }
   | { kind: 'reply'; id: string; text: string }
-  | { kind: 'tool'; id: string; name: string; args: string; state: 'running' | 'done' | 'failed'; why?: string; files?: Sent[] }
+  | { kind: 'tool'; id: string; name: string; args: string; state: 'running' | 'done' | 'failed'; result?: string; why?: string; files?: Sent[] }
   | { kind: 'approval'; request: ApprovalRequest }
   | { kind: 'note'; text: string; bad?: boolean }
 );
@@ -85,6 +85,7 @@ export function fromDetail(detail: Detail): Transcript {
       }
 
       if (call) {
+        call.result = message.content;
         call.files = filesIn(call.name, message.content);
       }
     }
@@ -141,6 +142,7 @@ export function apply(before: Transcript, event: ChatEvent): Transcript {
             ? {
                 ...item,
                 state: data.failed ? 'failed' : 'done',
+                result: data.content,
                 why: data.failed ? firstLine(data.content) : undefined,
                 files: filesIn(item.name, data.content),
               }

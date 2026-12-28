@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { conversations, type Conversation, type Named, type Pending } from './api';
 import { Icon } from './Icon';
 import { about, when } from './names';
+import { shown } from './skills';
 
 interface Props {
   chats: Conversation[] | null;
@@ -15,28 +16,36 @@ interface Props {
 
 export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: Props) {
   const [query, setQuery] = useState('');
-  const [found, setFound] = useState<{ query: string; chats: Conversation[] } | null>(null);
+  const [archived, setArchived] = useState(false);
+  const [found, setFound] = useState<{ asked: string; chats: Conversation[] } | null>(null);
   const search = useRef<HTMLInputElement>(null);
   // The service looks for words, and takes a query without one for a mistake.
   const words = /[\p{L}\p{N}]/u.test(query) ? query.trim() : '';
 
+  // The chats of the list are read already; a search and the archived ones are asked for.
+  const asked = words || archived ? `${archived} ${words}` : '';
+
   useEffect(() => {
-    if (!words) {
+    if (!asked) {
       return;
     }
 
     let current = true;
-    const timer = setTimeout(() => {
-      conversations(words).then(
-        items => current && setFound({ query: words, chats: items }),
-        () => {},
-      );
-    }, 250);
+    // Words are waited for while they are being typed.
+    const timer = setTimeout(
+      () => {
+        conversations(words, archived).then(
+          items => current && setFound({ asked, chats: items }),
+          () => {},
+        );
+      },
+      words ? 250 : 0,
+    );
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [words]);
+  }, [asked, words, archived, chats]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -49,8 +58,8 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
     return () => removeEventListener('keydown', key);
   }, []);
 
-  const listed = words ? (found?.query === words ? found.chats : null) : chats;
-  const title = (chat: Conversation) => chat.title ?? chat.preview ?? 'New chat';
+  const listed = asked ? (found?.asked === asked ? found.chats : null) : chats;
+  const title = (chat: Conversation) => chat.title ?? shown(chat.preview ?? 'New chat');
   const box = (
     <input
       ref={search}
@@ -62,6 +71,15 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
       onChange={event => setQuery(event.target.value)}
     />
   );
+  const which = (
+    <div className="seg">
+      {[false, true].map(value => (
+        <button key={String(value)} type="button" aria-pressed={archived === value} onClick={() => setArchived(value)}>
+          {value ? 'Archived' : 'Active'}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <>
@@ -72,6 +90,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
             New chat
           </button>
           {box}
+          {which}
         </div>
       ) : (
         <header className="bar">
@@ -83,6 +102,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
       )}
       <div className="scroll">
         {!wide && box}
+        {!wide && which}
         {listed && listed.length > 0 && (
           <nav className="list" aria-label="Chats">
             {listed.map(chat => (
@@ -98,7 +118,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
             ))}
           </nav>
         )}
-        {listed?.length === 0 && <p className="note">{words ? 'No chat says that.' : 'No chats yet.'}</p>}
+        {listed?.length === 0 && <p className="note">{words ? 'No chat says that.' : archived ? 'Nothing is archived.' : 'No chats yet.'}</p>}
       </div>
     </>
   );

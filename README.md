@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat, send and get files, answer what is asked of you, see your tasks and be notified; settings, and managing files or tasks, are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, see your tasks and be notified; settings, and managing files or tasks, are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1609,7 +1609,10 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Tasks** lists your tasks by where they stand: released with the next time, held, and done. Each opens the chat of its latest run.
 - **More** has this device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
-- Shows a reply as it is written, and what each tool did. A reply can be stopped, and a message sent while one is being written waits its turn.
+- Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.
+- A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
+- The name under the message box is the chat's [model](#models): press it for another one, or for how much it reasons. The top of the chat says how full the model's context is, and **Make room in the context** in the menu sums up the earlier turns.
+- Write `/` to run a [skill](#skills) of the chat's space.
 - Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere. On a phone a chat says when something waits elsewhere.
 - On a phone it shows one screen at a time. On a computer Today has three columns and the list stays beside the chat; `Enter` sends, `Shift+Enter` starts a line and `Ctrl+K` searches.
 

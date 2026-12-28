@@ -1,14 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { activity } from './activity';
-import { imageUrl, madeIn, stop, type Made } from './api';
+import { change, imageUrl, madeIn, stop, type Change, type Made, type Named } from './api';
 import { sendWith } from './attach';
+import { ChatMenu } from './ChatMenu';
 import { Composer } from './Composer';
 import { FileCard } from './FileCard';
 import { received } from './files';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { ModelChoice } from './ModelChoice';
+import { ModelSheet } from './ModelSheet';
+import { percent } from './models';
+import { about } from './names';
 import { Question } from './Question';
-import { back } from './route';
+import { back, goInstead } from './route';
+import { shown } from './skills';
+import { ToolLine } from './ToolLine';
 import type { Item } from './transcript';
 import { useChat } from './useChat';
 
@@ -18,19 +24,23 @@ const newest = 10;
 export function Chat({
   id,
   title,
-  about,
+  agents,
+  spaces,
   visible,
   onChanged,
   notice,
 }: {
   id: string;
   title: string | null;
-  about: string;
+  agents: Named[];
+  spaces: Named[];
   visible: boolean;
   onChanged: () => void;
   notice: ReactNode;
 }) {
-  const { chat, problem, offline } = useChat(id, visible, onChanged);
+  const { chat, problem, offline, changed, reread } = useChat(id, visible, onChanged);
+  // Which panel is over the chat.
+  const [over, setOver] = useState<'menu' | 'model' | null>(null);
   const thread = useRef<HTMLDivElement>(null);
   // What the agent made here, read again when a reply ends.
   const [made, setMade] = useState<Made[]>([]);
@@ -62,6 +72,17 @@ export function Chat({
     };
   }, [id, current]);
 
+  const summary = chat?.detail.summary;
+  const full = percent(chat?.detail.context);
+  const usual = agents.find(agent => agent.id === summary?.agentId)?.model ?? null;
+
+  async function choose(asked: Change) {
+    changed(await change(id, asked));
+    // Another model has another amount of room.
+    reread();
+    onChanged();
+  }
+
   async function post(text: string, files: File[]) {
     atEnd.current = true;
     await sendWith(id, text, files);
@@ -75,10 +96,40 @@ export function Chat({
           <Icon name="back" />
         </button>
         <h1>
-          <span className="title">{title ?? chat?.detail.summary.title ?? chat?.detail.summary.preview ?? 'New chat'}</span>
-          <span className="sub">{about}</span>
+          <span className="title">{title ?? summary?.title ?? shown(summary?.preview ?? 'New chat')}</span>
+          <span className="sub">{summary && [about(summary, agents, spaces), full ? `context ${full}%` : ''].filter(Boolean).join(' · ')}</span>
         </h1>
+        {chat && (
+          <button
+            type="button"
+            className="icon"
+            aria-label="Chat menu"
+            onClick={() => {
+              reread();
+              setOver('menu');
+            }}
+          >
+            <Icon name="dots" />
+          </button>
+        )}
       </header>
+      {over === 'menu' && summary && (
+        <ChatMenu
+          chat={summary}
+          context={chat?.detail.context ?? null}
+          onClose={() => setOver(now => (now === 'menu' ? null : now))}
+          onModel={() => setOver('model')}
+          onCompacted={reread}
+          onChange={changedTo => {
+            changed(changedTo);
+            onChanged();
+          }}
+          onGone={() => {
+            onChanged();
+            goInstead('/chats');
+          }}
+        />
+      )}
       {offline && <p className="banner">No connection. Trying again…</p>}
       {notice}
       <div
@@ -92,7 +143,9 @@ export function Chat({
         }}
       >
         <div className="thread">
-          {items?.map(item => <Line key={item.key} item={item} conversationId={id} />)}
+          {items?.map(item => (
+            <Line key={item.key} item={item} conversationId={id} writing={item.turnId === current} />
+          ))}
           {/* Out of the way while a reply is written, so that it stays at the end. */}
           {!current && made.length > 0 && (
             <section className="made" aria-label="Files made in this chat">
@@ -118,12 +171,20 @@ export function Chat({
           </p>
         </div>
       </div>
-      <Composer onSend={post} onStop={current ? () => void stop(id, current).catch(() => {}) : undefined} />
+      {over === 'model' && summary && (
+        <ModelSheet model={summary.model} reasoning={summary.reasoning} fallback={usual} onChoose={choose} onClose={() => setOver(null)} />
+      )}
+      <Composer
+        spaceId={summary?.spaceId ?? null}
+        onSend={post}
+        onStop={current ? () => void stop(id, current).catch(() => {}) : undefined}
+        below={summary && <ModelChoice model={summary.model ?? usual} reasoning={summary.reasoning} onClick={() => setOver('model')} />}
+      />
     </>
   );
 }
 
-function Line({ item, conversationId }: { item: Item; conversationId: string }) {
+function Line({ item, conversationId, writing }: { item: Item; conversationId: string; writing: boolean }) {
   switch (item.kind) {
     case 'user': {
       const { text, files } = received(item.text, item.images.length);
@@ -138,7 +199,7 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
               {name}
             </span>
           ))}
-          {text}
+          {shown(text)}
         </div>
       );
     }
@@ -146,16 +207,13 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
       return (
         <div className="it">
           <Markdown text={item.text} />
+          {!writing && <Copy text={item.text} />}
         </div>
       );
-    case 'tool': {
-      const words = activity(item.name, item.args);
+    case 'tool':
       return (
         <>
-          <p className={`tool ${item.state}`}>
-            {item.state === 'running' ? <span className="dot live" /> : <Icon name={item.state === 'failed' ? 'cross' : 'check'} />}
-            <span>{item.state === 'running' ? words.active : item.state === 'failed' ? `${words.active} failed: ${item.why}` : words.done}</span>
-          </p>
+          <ToolLine call={item} />
           {item.files?.map(file => (
             <FileCard
               key={file.id}
@@ -167,12 +225,26 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
           ))}
         </>
       );
-    }
     case 'approval':
       return <Question conversationId={conversationId} request={item.request} />;
     case 'note':
       return <p className={item.bad ? 'note problem' : 'note'}>{item.text}</p>;
   }
+}
+
+/** Puts a reply on the clipboard, as it was written. */
+function Copy({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  return (
+    <button
+      type="button"
+      className="link copy"
+      onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
+    >
+      {copied ? 'Copied' : 'Copy'}
+    </button>
+  );
 }
 
 // The call's arguments are the model's own text, so they may not be what the tool asked for.

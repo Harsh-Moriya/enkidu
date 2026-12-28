@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { said } from './api';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { said, skillsOf } from './api';
 import { largest } from './files';
 import { Icon } from './Icon';
+import { request, typing, type Skill } from './skills';
 
 /**
  * Where a message is written. While a reply is being written and nothing is typed, its button stops the reply. Where sending
@@ -11,10 +12,16 @@ export function Composer({
   onSend,
   onStop,
   holds,
+  below,
+  spaceId,
 }: {
   onSend: (text: string, files: File[]) => Promise<unknown>;
   onStop?: () => void;
   holds?: boolean;
+  /** What stands under the box, before the word on the keyboard. */
+  below?: ReactNode;
+  /** The chat's space, whose skills "/" offers. */
+  spaceId: string | null;
 }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -26,6 +33,18 @@ export function Composer({
   const stops = onStop && empty;
   // With a keyboard of its own, Enter sends. On a phone it starts a line, and the button sends.
   const keyboard = matchMedia('(pointer: fine)').matches;
+
+  // The skills are read when a slash is first written, so that one added since is offered.
+  const [skills, setSkills] = useState<Skill[]>([]);
+  const command = text.startsWith('/');
+  const part = typing(text);
+  const offered = part === null ? [] : skills.filter(skill => skill.name.startsWith(part));
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (command) {
+      skillsOf(spaceId).then(setSkills, () => {});
+    }
+  }, [command, spaceId]);
 
   function add(more: Iterable<File>) {
     const chosen = [...more];
@@ -59,7 +78,7 @@ export function Composer({
     setSending(true);
     setProblem('');
     try {
-      await onSend(text, files);
+      await onSend(command ? request(text, await skillsOf(spaceId)) : text, files);
       // What was typed or attached while it was going is for the next message.
       setText(now => (now.startsWith(text) ? now.slice(text.length).trimStart() : now));
       setFiles(now => now.filter(file => !files.includes(file)));
@@ -95,6 +114,26 @@ export function Composer({
           ))}
         </ul>
       )}
+      {offered.length > 0 && (
+        <div className="list offered" aria-label="Skills">
+          {offered.map(skill => (
+            <button
+              key={skill.name}
+              type="button"
+              className="row"
+              onClick={() => {
+                setText(`/${skill.name} `);
+                box.current!.focus();
+              }}
+            >
+              <span>
+                <span className="t">/{skill.name}</span>
+                <span className="small">{skill.description}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="field">
         <button type="button" className="attach" aria-label="Attach a file" disabled={held} onClick={() => choose.current!.click()}>
           <Icon name="attach" />
@@ -110,6 +149,7 @@ export function Composer({
           }}
         />
         <textarea
+          ref={box}
           rows={1}
           aria-label="Message"
           placeholder="Message Enkidu"
@@ -128,7 +168,10 @@ export function Composer({
           <Icon name={stops ? 'stop' : 'send'} />
         </button>
       </div>
-      {keyboard && <p className="hint">Enter sends, Shift+Enter starts a line</p>}
+      <div className="hint">
+        {below}
+        {keyboard && <span>Enter sends, Shift+Enter starts a line</span>}
+      </div>
     </div>
   );
 }

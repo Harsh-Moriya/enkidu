@@ -1,19 +1,20 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { agents as readAgents, create, type Named } from './api';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { agents as readAgents, change, create, type Change, type Named } from './api';
 import { sendWith } from './attach';
 import { Composer } from './Composer';
 import { Icon } from './Icon';
+import { ModelChoice } from './ModelChoice';
+import { ModelSheet } from './ModelSheet';
 import { about, agentName } from './names';
 import { back, go, goInstead } from './route';
+import { Sheet } from './Sheet';
 
 /** Asks who the next chat is with and where. */
 export function NewChatSheet({ spaces, onClose }: { spaces: Named[]; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [agents, setAgents] = useState<Named[]>([]);
 
-  useLayoutEffect(() => dialog.current?.showModal(), []);
   useEffect(() => {
     let current = true;
     readAgents(spaceId).then(
@@ -50,28 +51,26 @@ export function NewChatSheet({ spaces, onClose }: { spaces: Named[]; onClose: ()
   );
 
   return (
-    <dialog ref={dialog} className="sheet" aria-label="New chat" onClose={onClose} onClick={event => event.target === dialog.current && onClose()}>
-      <div className="inner">
-        <h2 className="group">New chat with</h2>
-        <div className="list">
-          {agents.map(agent =>
-            choice(agentName(agent), agent.description, agentId ? agent.id === agentId : !spaceId && !!agent.orchestrator, () => setAgentId(agent.id)),
-          )}
-        </div>
-        <h2 className="group">In</h2>
-        <div className="list">
-          {[{ id: null, name: 'No space' }, ...spaces].map(space =>
-            choice(space.name, '', space.id === spaceId, () => {
-              setSpaceId(space.id);
-              setAgentId(null);
-            }),
-          )}
-        </div>
-        <button type="button" className="btn go" onClick={start}>
-          Start chat
-        </button>
+    <Sheet label="New chat" onClose={onClose}>
+      <h2 className="group">New chat with</h2>
+      <div className="list">
+        {agents.map(agent =>
+          choice(agentName(agent), agent.description, agentId ? agent.id === agentId : !spaceId && !!agent.orchestrator, () => setAgentId(agent.id)),
+        )}
       </div>
-    </dialog>
+      <h2 className="group">In</h2>
+      <div className="list">
+        {[{ id: null, name: 'No space' }, ...spaces].map(space =>
+          choice(space.name, '', space.id === spaceId, () => {
+            setSpaceId(space.id);
+            setAgentId(null);
+          }),
+        )}
+      </div>
+      <button type="button" className="btn go" onClick={start}>
+        Start chat
+      </button>
+    </Sheet>
   );
 }
 
@@ -93,9 +92,17 @@ export function NewChat({
 }) {
   // A message that could not be sent is tried again in the same chat.
   const made = useRef<string | null>(null);
+  // Chosen before there is a chat to hold it, so given to the chat once it is made.
+  const [chosen, setChosen] = useState<Change>({});
+  const [choosing, setChoosing] = useState(false);
+  const usual = agents.find(agent => (agentId ? agent.id === agentId : !spaceId && agent.orchestrator))?.model ?? null;
 
   async function post(text: string, files: File[]) {
     made.current ??= (await create(spaceId, agentId)).id;
+    if (chosen.model || chosen.reasoning) {
+      await change(made.current, chosen);
+    }
+
     await sendWith(made.current, text, files);
     onChanged();
     goInstead(`/chat/${made.current}`);
@@ -114,7 +121,22 @@ export function NewChat({
       </header>
       {notice}
       <div className="scroll" />
-      <Composer onSend={post} holds />
+      {choosing && (
+        <ModelSheet
+          model={chosen.model || null}
+          reasoning={chosen.reasoning || null}
+          fallback={usual}
+          // Another model is asked for without the level chosen for the one before, as the service does.
+          onChoose={async asked => setChosen(now => (asked.model === undefined ? { ...now, ...asked } : asked))}
+          onClose={() => setChoosing(false)}
+        />
+      )}
+      <Composer
+        spaceId={spaceId}
+        onSend={post}
+        holds
+        below={<ModelChoice model={chosen.model || usual} reasoning={chosen.reasoning || null} onClick={() => setChoosing(true)} />}
+      />
     </>
   );
 }

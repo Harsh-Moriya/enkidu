@@ -141,6 +141,20 @@ describe('a chat', () => {
   });
 });
 
+describe('what a tool gave back', () => {
+  it('is kept, whether it was stored or is followed', () => {
+    const chat = follow(
+      fromDetail(
+        stored([said('1', 'a', 'assistant', '', { toolCalls: [call('c1', 'shell')] }), said('2', 'a', 'tool', 'Exit code 0\n81% full')]),
+      ),
+      [11, 'tool.started', { turnId: 'b', callId: 'c2', name: 'read_file', arguments: '{}' }],
+      [12, 'tool.completed', { turnId: 'b', callId: 'c2', content: 'the log', failed: false }],
+    );
+
+    expect(chat.items.map(item => item.kind === 'tool' && item.result)).toEqual(['Exit code 0\n81% full', 'the log']);
+  });
+});
+
 describe('a tool call', () => {
   it.each([
     ['read_file', '{"path":"/srv/site/notes.txt"}', 'Read notes.txt'],

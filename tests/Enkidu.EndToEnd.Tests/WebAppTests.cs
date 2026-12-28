@@ -61,6 +61,7 @@ public sealed class WebAppTests : IDisposable
         ILocator Heading(string name) => page.GetByRole(AriaRole.Heading, new() { Name = name });
         ILocator Part(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
 
+        const string Ran = "Ran a command · tap for details";
         await Open("Chats");
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
@@ -88,7 +89,7 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(Heading("All clear")).ToBeVisibleAsync();
         await Open("Chats");
         await page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).GetByRole(AriaRole.Link).ClickAsync();
-        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command"]);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran]);
         await Assertions.Expect(replies).ToContainTextAsync(["All done."]);
 
         // And one answered in the chat itself, which was open all along.
@@ -96,8 +97,21 @@ public sealed class WebAppTests : IDisposable
         await message.PressAsync("Enter");
         await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
         await Assertions.Expect(replies).ToHaveCountAsync(2);
-        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command", "Ran a command"]);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran, Ran]);
         Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
+
+        // A tool's line opens what it ran and what came back, and a reply is copied as it was written.
+        var detail = page.GetByRole(AriaRole.Dialog);
+        await page.Locator(".tool").First.ClickAsync();
+        await Assertions.Expect(detail.Locator("pre")).ToHaveCountAsync(2);
+        await Assertions.Expect(detail.Locator("pre").First).ToHaveTextAsync("echo restarted");
+        await Assertions.Expect(detail.Locator("pre").Last).ToContainTextAsync("restarted");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(detail).ToHaveCountAsync(0);
+        await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+        await replies.First.GetByRole(AriaRole.Button, new() { Name = "Copy" }).ClickAsync();
+        await Assertions.Expect(replies.First.GetByRole(AriaRole.Button, new() { Name = "Copied" })).ToBeVisibleAsync();
+        Assert.Contains("All **done**.", await page.EvaluateAsync<string>("() => navigator.clipboard.readText()"), StringComparison.Ordinal);
 
         // The model's HTML is not taken and its picture is not fetched.
         await Assertions.Expect(page.Locator(".it img")).ToHaveCountAsync(0);
@@ -107,7 +121,7 @@ public sealed class WebAppTests : IDisposable
         // Opened afresh, what is stored reads the same.
         var chat = page.Url;
         await page.ReloadAsync();
-        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync(["Ran a command", "Ran a command"]);
+        await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran, Ran]);
         await Assertions.Expect(page.Locator(".me")).ToHaveCountAsync(2);
         await Assertions.Expect(replies).ToHaveCountAsync(2);
 
@@ -427,6 +441,159 @@ public sealed class WebAppTests : IDisposable
     }
 
     // Keeps files from arriving until the result is set.
+    [Fact]
+    public async Task A_chat_is_managed_from_its_menu()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var places = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" });
+        var chats = page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" });
+        var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        async Task Menu(string row)
+        {
+            await Button("Chat menu").ClickAsync();
+            await Button(row).ClickAsync();
+        }
+
+        async Task StartAsync(string said)
+        {
+            await Button("New chat").ClickAsync();
+            await Button("Start chat").ClickAsync();
+            await page.GetByLabel("Message").FillAsync(said);
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(page.Locator(".it")).ToContainTextAsync("Noted.");
+        }
+
+        async Task RenameAsync(string title)
+        {
+            await Menu("Rename");
+            await page.GetByLabel("Title").FillAsync(title);
+            await Button("Save").ClickAsync();
+            await Assertions.Expect(heading).ToContainTextAsync(title);
+        }
+
+        await places.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await StartAsync("Remember the tide table");
+        await RenameAsync("Tides");
+
+        await Button("Chat menu").ClickAsync();
+        Assert.Equal(0, await page.Locator("dialog").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
+        var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Export" }).ClickAsync());
+        Assert.Equal("Tides.md", download.SuggestedFilename);
+        Assert.Contains("Remember the tide table", await File.ReadAllTextAsync((await download.PathAsync())!, Cancellation));
+
+        // Put away, it leaves the list and is found with the archived ones, from where it is brought back.
+        await Menu("Archive");
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+        await Button("Archived").ClickAsync();
+        await chats.GetByRole(AriaRole.Link, new() { Name = "Tides" }).ClickAsync();
+        await Assertions.Expect(heading).ToContainTextAsync("Enkidu");
+        await Menu("Unarchive");
+        await Button("Back").ClickAsync();
+        await Button("Active").ClickAsync();
+        await chats.GetByRole(AriaRole.Link, new() { Name = "Tides" }).ClickAsync();
+
+        // Deleting asks first.
+        await Menu("Delete chat");
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+
+        // At a computer's width the list beside the chat follows.
+        await page.SetViewportSizeAsync(1280, 800);
+        await StartAsync("And the moon");
+        await RenameAsync("Moon");
+        await Assertions.Expect(chats).ToContainTextAsync("Moon");
+        await Menu("Delete chat");
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("Choose a chat, or start one.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task A_chat_is_given_a_model_and_looked_into()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var replies = page.Locator(".it");
+        var header = page.Locator(".bar.chat");
+        var sheet = page.GetByRole(AriaRole.Dialog);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        Task<int> Sideways(string selector) => page.Locator(selector).EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth");
+        async Task SendAsync(string said, int reply)
+        {
+            await page.GetByLabel("Message").FillAsync(said);
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(replies).ToHaveCountAsync(reply);
+        }
+
+        bool Asked(string words, string name, string? effort) => model.Requests.Any(request =>
+            request.Body.Contains(words, StringComparison.Ordinal)
+            && request.Body.Contains($"\"model\":\"{name}\"", StringComparison.Ordinal)
+            && (effort is null || request.Body.Contains($"\"effort\":\"{effort}\"", StringComparison.Ordinal)));
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+
+        // Chosen before the first message, the model answers that one already. One without tools is not offered.
+        await Button("Model: Default model").ClickAsync();
+        // Each says who serves it, since two may serve a model of one name.
+        ILocator Served(string name) => sheet.Locator(".row").Filter(new() { HasText = name }).Filter(new() { HasText = "openrouter" });
+        await Assertions.Expect(Served("thinker")).ToHaveCountAsync(1);
+        await Assertions.Expect(Served("talker")).ToHaveCountAsync(0);
+        await Served("thinker").ClickAsync();
+        Assert.Equal(0, await Sideways("dialog"));
+        await Button("Done").ClickAsync();
+        await SendAsync("First words", 1);
+        Assert.True(Asked("First words", "vendor/thinker", effort: null), "The first message did not go to the model chosen.");
+
+        // And a level chosen in the chat goes with the next.
+        await Button("Model: thinker").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "low", Exact = true }).ClickAsync();
+        await Button("Done").ClickAsync();
+        await Assertions.Expect(Button("Model: thinker · low")).ToBeVisibleAsync();
+        await SendAsync("Second words", 2);
+        Assert.True(Asked("Second words", "vendor/thinker", "low"), "The level chosen did not go with the message.");
+        Assert.Equal(0, await Sideways(".box"));
+
+        // The menu says how full the model's room is, and makes room by summing up the earlier turns, once.
+        await Button("Chat menu").ClickAsync();
+        await Assertions.Expect(sheet).ToContainTextAsync("of 200k used");
+        var room = sheet.Locator(".row").Filter(new() { HasText = "Make room in the context" });
+        await room.ClickAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Status)).ToContainTextAsync("Summarized 2 earlier turns: about ");
+        await room.ClickAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Status)).ToHaveTextAsync("There is nothing to summarize yet.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(sheet).ToHaveCountAsync(0);
+
+        // A skill is offered once a slash is written, and asked for in the terminal's words; the chat shows what was written.
+        var skill = Directory.CreateDirectory(Path.Combine(_home.Paths.SkillsDirectory, "tide-table")).FullName;
+        await File.WriteAllTextAsync(
+            Path.Combine(skill, "SKILL.md"), "---\nname: tide-table\ndescription: The tides of a day\n---\nList them.\n", Cancellation);
+        var message = page.GetByLabel("Message");
+        await message.FillAsync("/ti");
+        await page.GetByRole(AriaRole.Button, new() { Name = "/tide-table The tides of a day" }).ClickAsync();
+        await Assertions.Expect(message).ToHaveValueAsync("/tide-table ");
+        await message.PressSequentiallyAsync("for Sunday");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".me").Last).ToHaveTextAsync("/tide-table for Sunday");
+        await Assertions.Expect(replies).ToHaveCountAsync(3);
+        Assert.Contains(model.Requests, request => request.Body.Contains(
+            "Use the skill tide-table now: call load_skill with that name first, then follow it. What it is for this time: for Sunday",
+            StringComparison.Ordinal));
+        await Assertions.Expect(header).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

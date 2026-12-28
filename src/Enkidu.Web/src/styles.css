@@ -527,6 +527,12 @@ h2.group {
   gap: 8px;
 }
 
+.it .copy {
+  align-self: flex-start;
+  min-height: 28px;
+  font-size: 12.5px;
+}
+
 .it ul,
 .it ol {
   padding-left: 20px;
@@ -588,9 +594,11 @@ td {
   background: var(--raised);
   border-radius: 16px;
   padding: 5px 12px;
+  text-align: left;
 }
 
 .tool .icon-shape {
+  flex: none;
   width: 15px;
   height: 15px;
   color: var(--accent);
@@ -619,6 +627,16 @@ a.banner {
   max-width: 808px;
   margin: 0 auto;
   padding: 8px 12px 12px;
+}
+
+.offered {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.offered .row {
+  flex: none;
 }
 
 .box .problem {
@@ -668,10 +686,22 @@ a.banner {
 }
 
 .hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 14px;
   font-size: 11.5px;
   color: var(--dim);
   text-align: center;
   padding-top: 6px;
+}
+
+.hint .model {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
 }
 
 /* ##### Questions ##### */
@@ -928,6 +958,24 @@ ul.list {
   border-radius: 99px;
   padding: 2px 9px;
   color: var(--dim);
+}
+
+.btn.bad {
+  color: var(--bad);
+}
+
+/* A field with its name over it. */
+.lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.lbl .input {
+  color: var(--text);
+  font-size: 15px;
 }
 
 .danger,

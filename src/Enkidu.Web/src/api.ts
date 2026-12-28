@@ -1,3 +1,6 @@
+import type { Models } from './models';
+import type { Skill } from './skills';
+
 /** What the service said was wrong, written for the user. */
 export class Refusal extends Error {}
 
@@ -28,6 +31,8 @@ export interface Conversation {
   agentId: string | null;
   spaceId: string | null;
   running: boolean;
+  archivedAt: string | null;
+  reasoning: string | null;
 }
 
 export interface Image {
@@ -50,6 +55,8 @@ export interface Detail {
   messages: Message[];
   lastEventSeq: number;
   active: { turnId: string; followAfter: number } | null;
+  /** How full the model's room is; said only when one chat is read. */
+  context?: { tokens: number; window: number } | null;
 }
 
 export interface ApprovalRequest {
@@ -74,6 +81,8 @@ export interface Named {
   description: string;
   orchestrator?: boolean;
   space?: string | null;
+  /** An agent's own model; null where it takes the default. */
+  model?: string | null;
 }
 
 export interface Run {
@@ -154,8 +163,53 @@ export async function post<T = unknown>(path: string, body?: unknown): Promise<T
   )) as T;
 }
 
-export const conversations = async (query = '') =>
-  (await get<{ items: Conversation[] }>(`/v1/conversations${query ? `?query=${encodeURIComponent(query)}` : ''}`)).items;
+/** The chats of the list, or the archived ones; with words, those of them that say them. */
+export async function conversations(query = '', archived = false): Promise<Conversation[]> {
+  const asked = new URLSearchParams();
+  if (query) {
+    asked.set('query', query);
+  }
+
+  if (archived) {
+    asked.set('archived', 'only');
+  }
+
+  return (await get<{ items: Conversation[] }>(`/v1/conversations${asked.size ? `?${asked}` : ''}`)).items;
+}
+
+/** What to change of a chat; an empty model or level goes back to the default. */
+export interface Change {
+  title?: string;
+  archived?: boolean;
+  model?: string;
+  reasoning?: string;
+}
+
+export async function change(id: string, asked: Change): Promise<Conversation> {
+  return (await read(
+    await fetch(chat(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(asked) }),
+  )) as Conversation;
+}
+
+export async function removeChat(id: string): Promise<void> {
+  await read(await fetch(chat(id), { method: 'DELETE' }));
+}
+
+export const exportUrl = (id: string) => `${chat(id)}/export`;
+
+export interface Compacted {
+  compacted: boolean;
+  turns: number;
+  tokensBefore: number;
+  tokensAfter: number;
+}
+
+export const compact = (id: string) => post<Compacted>(`${chat(id)}/compact`);
+
+export const models = () => get<Models>('/v1/models');
+
+export const skillsOf = async (spaceId: string | null) =>
+  (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 
 export const conversation = (id: string) => get<Detail>(chat(id));
 

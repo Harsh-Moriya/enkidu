@@ -7,6 +7,9 @@ import { go } from './route';
 import { shown } from './skills';
 import { standing } from './Tasks';
 
+/** How its own space names an agent: without the space. */
+const ownName = (agent: Named) => agentName(agent).slice(agentName(agent).indexOf(':') + 1);
+
 /** One space and what is in it: its chats, tasks, suggestions, changes and agents. */
 export function SpacePage({
   space,
@@ -97,8 +100,8 @@ export function SpacePage({
               <section className="col" aria-label="Team">
                 <h2 className="group">Team</h2>
                 <div className="list">
-                  {lead && row(`#/agent/${lead.id}`, agentName(lead), 'answers its chats', 'lead')}
-                  {own.map(agent => row(`#/agent/${agent.id}`, agent.name.slice(agent.name.indexOf(':') + 1), agent.description))}
+                  {lead && row(`#/agent/${lead.id}`, ownName(lead), 'answers its chats', 'lead')}
+                  {own.map(agent => row(`#/agent/${agent.id}`, ownName(agent), agent.description))}
                   {row(`#/skills?space=${space.id}`, 'Skills and tools', 'what a chat here can use')}
                 </div>
                 <button type="button" className="btn" onClick={() => go(`/agents/new?space=${space.name}`)}>

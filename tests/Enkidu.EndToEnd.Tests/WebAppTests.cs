@@ -933,6 +933,51 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task Skills_and_tools_are_listed_for_the_chat_they_are_opened_from()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Group(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
+        void Write(string folder, string file, string text)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, file), text);
+        }
+
+        Write(Path.Combine(_home.Paths.SkillsDirectoryOf(null), "standup"), "SKILL.md", "---\nname: standup\ndescription: Says what was done.\n---\nList it.");
+        Write(Path.Combine(_home.Paths.SkillsDirectoryOf("work"), "oncall"), "SKILL.md", "---\nname: oncall\ndescription: Takes a page.\n---\nTake it.");
+        Write(Path.Combine(_home.Paths.SpacesDirectory, "work"), "SPACE.md", "---\nname: work\ndescription: Job search.\n---\n");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await page.Locator(".row").Filter(new() { HasText = "Skills and tools" }).ClickAsync();
+        await Assertions.Expect(Group("Skills")).ToContainTextAsync("Says what was done.");
+        // A space's own are listed where its chats are.
+        await Assertions.Expect(Group("Skills")).Not.ToContainTextAsync("/oncall");
+        await Assertions.Expect(Group("Your tools")).ToContainTextAsync("No tools of your own.");
+        await Assertions.Expect(Group("MCP servers")).ToContainTextAsync("No MCP servers connected.");
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/spaces").ToString());
+        await page.Locator(".row").Filter(new() { HasText = "Job search." }).ClickAsync();
+        await Button("New chat here").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+
+        await Button("Chat menu").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Skills and tools" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".pane header .sub")).ToHaveTextAsync("what this chat can use");
+        await Assertions.Expect(Group("Skills")).ToContainTextAsync("/oncall");
+        await Assertions.Expect(Group("Skills")).ToContainTextAsync("/standup");
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

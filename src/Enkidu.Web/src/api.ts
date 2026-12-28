@@ -322,6 +322,35 @@ export const compact = (id: string) => post<Compacted>(`${chat(id)}/compact`);
 
 export const models = () => get<Models>('/v1/models');
 
+interface Described {
+  name: string;
+  description: string;
+  /** The space it belongs to; null for one that works everywhere. */
+  space: string | null;
+}
+
+export interface SkillsThere {
+  items: Described[];
+  problems: { folder: string; reason: string }[];
+}
+
+export interface ToolsThere {
+  /** trust is trusted, new or changed: a call asks first unless it is trusted. */
+  items: (Described & { trust: string; secrets: string[] })[];
+  problems: { folder: string; reason: string }[];
+}
+
+export interface ServersThere {
+  items: (Described & { kind: string; state: string; tools: number | null; error: string | null })[];
+  problems: { source: string; reason: string }[];
+}
+
+const there = <T>(what: 'skills' | 'tools' | 'mcp', spaceId: string | null) =>
+  get<T>(`/v1/${what}${spaceId ? `?spaceId=${spaceId}` : ''}`);
+
+export const inventory = (spaceId: string | null) =>
+  Promise.all([there<SkillsThere>('skills', spaceId), there<ToolsThere>('tools', spaceId), there<ServersThere>('mcp', spaceId)]);
+
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 

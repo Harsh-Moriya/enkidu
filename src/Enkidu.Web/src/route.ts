@@ -18,6 +18,7 @@ export type Route =
   | { view: 'spaces' }
   | { view: 'space'; id: string }
   | { view: 'spaceForm'; id: string | null }
+  | { view: 'skills'; spaceId: string | null; chatId: string | null }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -54,6 +55,11 @@ export function parseRoute(hash: string): Route {
 
   if (view === 'agent' && id) {
     return { view: 'agentForm', id, space: null };
+  }
+
+  if (view === 'skills') {
+    const asked = new URLSearchParams(query);
+    return { view, spaceId: asked.get('space'), chatId: asked.get('chat') };
   }
 
   if (view === 'suggestions' || view === 'changes') {

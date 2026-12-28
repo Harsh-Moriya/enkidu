@@ -6,6 +6,7 @@ import { ChangePage } from './ChangePage';
 import { Changes } from './Changes';
 import { Chat } from './Chat';
 import { ChatList } from './ChatList';
+import { Inventory } from './Inventory';
 import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
@@ -56,9 +57,13 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
             ? 'spaces'
             : route.view === 'agents' || route.view === 'agentForm'
               ? 'agents'
-              : route.view === 'phone'
-                ? 'phone'
-                : null;
+              : route.view === 'skills' && !route.chatId
+                ? route.spaceId
+                  ? `space/${route.spaceId}`
+                  : 'skills'
+                : route.view === 'phone'
+                  ? 'phone'
+                  : null;
   const ofMore = under !== null;
   const list = under !== null ? (
     <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
@@ -70,7 +75,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       waiting={waiting}
       agents={agents}
       spaces={spaces}
-      open={route.view === 'chat' ? route.id : null}
+      open={route.view === 'chat' ? route.id : route.view === 'skills' ? route.chatId : null}
       wide={wide}
       onNew={() => setChoosing(true)}
     />
@@ -136,6 +141,17 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       space || route.id === null ? (
         <SpaceForm key={route.id ?? 'new'} space={space ?? null} agents={agents} onChanged={reloadNames} />
       ) : null;
+  } else if (route.view === 'skills') {
+    const within = spaces.find(one => one.id === route.spaceId)?.name;
+    screen = (
+      <Inventory
+        key={`${route.spaceId} ${route.chatId}`}
+        spaceId={route.spaceId}
+        chatId={route.chatId}
+        within={within}
+        wide={wide}
+      />
+    );
   } else if (route.view === 'agents') {
     screen = <Agents wide={wide} />;
   } else if (route.view === 'agentForm') {

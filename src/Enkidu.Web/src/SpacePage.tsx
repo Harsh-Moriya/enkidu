@@ -99,6 +99,7 @@ export function SpacePage({
                 <div className="list">
                   {lead && row(`#/agent/${lead.id}`, agentName(lead), 'answers its chats', 'lead')}
                   {own.map(agent => row(`#/agent/${agent.id}`, agent.name.slice(agent.name.indexOf(':') + 1), agent.description))}
+                  {row(`#/skills?space=${space.id}`, 'Skills and tools', 'what a chat here can use')}
                 </div>
                 <button type="button" className="btn" onClick={() => go(`/agents/new?space=${space.name}`)}>
                   New agent here

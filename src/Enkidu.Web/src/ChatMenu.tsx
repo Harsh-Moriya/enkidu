@@ -76,6 +76,12 @@ export function ChatMenu({
           <div className="list">
             {row('Rename', () => setStep('rename'))}
             {row('Model and reasoning', onModel)}
+            <a className="row" href={`#/skills?chat=${chat.id}${chat.spaceId ? `&space=${chat.spaceId}` : ''}`}>
+              <span>
+                <span className="t">Skills and tools</span>
+                <span className="small">what this chat can use</span>
+              </span>
+            </a>
             <button type="button" className="row" disabled={busy} onClick={() => void makeRoom()}>
               <span>
                 <span className="t">Make room in the context</span>

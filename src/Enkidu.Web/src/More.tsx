@@ -47,7 +47,10 @@ export function More({
           {row('changes', 'Changes', 'what was changed, and undo')}
         </div>
         <h2 className="group">Team</h2>
-        <div className="list">{row('agents', 'Agents', 'who does the work, and with what')}</div>
+        <div className="list">
+          {row('agents', 'Agents', 'who does the work, and with what')}
+          {row('skills', 'Skills and tools', 'what they can use')}
+        </div>
         <h2 className="group">Setup</h2>
         <div className="list">{row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}</div>
       </div>

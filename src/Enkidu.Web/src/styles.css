@@ -989,6 +989,10 @@ ul.list {
   color: var(--dim);
 }
 
+.tag.bad {
+  color: var(--bad);
+}
+
 .btn.bad {
   color: var(--bad);
 }

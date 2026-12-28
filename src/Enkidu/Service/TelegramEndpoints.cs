@@ -14,7 +14,12 @@ internal static class TelegramEndpoints
     public static void MapTelegram(
         this WebApplication app, TelegramBot bot, Secrets secrets, Func<string, TelegramApi> probe, Logger logger)
     {
-        app.MapGet(ApiV1.Telegram, () => TypedResults.Ok(bot.Status()));
+        // The code moves the bot to whoever sends it there, so the web app is told it only just after the passkey was used.
+        app.MapGet(ApiV1.Telegram, (HttpContext context) =>
+        {
+            var status = bot.Status();
+            return TypedResults.Ok(WebGate.LacksPasskey(context) ? status with { Pairing = null } : status);
+        });
 
         app.MapPut(ApiV1.TelegramToken, async Task<IResult> (SetTelegramTokenRequest request, CancellationToken cancellationToken) =>
         {

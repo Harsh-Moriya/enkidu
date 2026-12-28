@@ -5,6 +5,7 @@ using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tests;
+using Enkidu.Service;
 
 namespace Enkidu.Api.Tests;
 
@@ -23,11 +24,11 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         await _host.DisposeAsync();
     }
 
-    private async Task StartAsync(string domain = "localhost", IChatModel? model = null)
+    private async Task StartAsync(string domain = "localhost", IChatModel? model = null, Func<string, string?>? environment = null)
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {WebClient.FreePort()}\n");
-        await _host.StartAsync(model);
+        await _host.StartAsync(model, environment: environment);
     }
 
     private WebClient Browser(string domain = "localhost")
@@ -182,6 +183,36 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         Assert.Equal(
             (HttpStatusCode.NoContent, HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Forbidden),
             (confirmed, after, othersStill, signedInAnew));
+    }
+
+    [Fact]
+    public async Task The_web_app_is_told_a_pairing_code_only_just_after_the_passkey_was_used()
+    {
+        // A bot that has a token and reaches nothing, which is enough to make a code.
+        await StartAsync(environment: name => name switch
+        {
+            Secrets.TelegramTokenName => "123456:a-token-for-the-test-only-0000000",
+            EnkiduService.TelegramAddressVariable => "http://127.0.0.1:1/",
+            _ => null,
+        });
+        var device = Browser();
+        var other = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        await other.PairAsync((await CodeAsync()).Code, "laptop");
+        await device.ConfirmAsync();
+
+        using var made = await device.SendAsync(HttpMethod.Post, ApiV1.TelegramPairing);
+        var code = (await made.Content.ReadFromJsonAsync<TelegramStatus>(Cancellation))!.Pairing!.Code;
+        async Task<string?> Told(WebClient browser)
+        {
+            using var response = await browser.SendAsync(HttpMethod.Get, ApiV1.Telegram);
+            return (await response.Content.ReadFromJsonAsync<TelegramStatus>(Cancellation))!.Pairing?.Code;
+        }
+
+        var (toConfirmed, toAnother) = (await Told(device), await Told(other));
+        var toTerminal = (await _host.Client.GetFromJsonAsync<TelegramStatus>(ApiV1.Telegram, Cancellation))!.Pairing?.Code;
+
+        Assert.Equal((code, null, code), (toConfirmed, toAnother, toTerminal));
     }
 
     [Fact]

@@ -100,6 +100,8 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
     // Under which a signed-in request notes its device.
     private static readonly object DeviceKey = new();
 
+    private static readonly object PasskeyKey = new();
+
     // Signing in sends little; the API's own limit is for images.
     private const int MostSignInBody = 64 * 1024;
 
@@ -208,6 +210,9 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
     /// <summary>The signed-in device the request came from; null for one that came to the API's listener.</summary>
     public static Guid? DeviceOf(HttpContext context) => context.Items.TryGetValue(DeviceKey, out var device) ? (Guid?)device : null;
 
+    /// <summary>Whether the request is of the web app and its device has not used its passkey a short while ago.</summary>
+    public static bool LacksPasskey(HttpContext context) => IsWeb(context) && !context.Items.ContainsKey(PasskeyKey);
+
     public static void SetCookie(HttpContext context, string token) => context.Response.Cookies.Append(Cookie, token, Options(WebStore.SessionLife));
 
     public static void DeleteCookie(HttpContext context) => context.Response.Cookies.Delete(Cookie, Options(null));
@@ -290,7 +295,11 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         }
 
         headers.CacheControl = "no-store";
-        if (again && !confirmed.Holds(token))
+        if (confirmed.Holds(token))
+        {
+            context.Items[PasskeyKey] = true;
+        }
+        else if (again)
         {
             logger.Information("{Method} {Path} waits for the passkey of the web device {DeviceId}", request.Method, request.Path.Value, session.DeviceId);
             await ApiProblems.Result(

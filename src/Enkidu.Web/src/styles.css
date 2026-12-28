@@ -265,6 +265,10 @@ code {
   min-width: 0;
 }
 
+.prose > .small {
+  color: var(--dim);
+}
+
 /* A card's own headings are small labels; a document's are its own. */
 .card.prose h2 {
   font-size: 16px;
@@ -1170,6 +1174,11 @@ button.row {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* On a file's own screen the card is as wide as the rest of it. */
+.narrow > .file {
+  width: 100%;
 }
 
 .file img {

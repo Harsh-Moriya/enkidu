@@ -876,6 +876,63 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task An_agent_is_made_chatted_with_changed_and_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var said = page.GetByRole(AriaRole.Status);
+        var file = Path.Combine(_home.Paths.AgentsDirectory, "scout", "AGENT.md");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Agents").ClickAsync();
+        await Button("New agent").ClickAsync();
+        await page.GetByLabel("Name").FillAsync("scout");
+        await page.GetByLabel("Description").FillAsync("Looks things up.");
+        await page.GetByLabel("Instructions").FillAsync("Always say where a fact came from.");
+        await Button("Make the agent").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("scout");
+
+        // A list of none is not the same as leaving it out.
+        await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("named");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Changed the agent scout");
+        Assert.Contains("tools: []", await File.ReadAllTextAsync(file, Cancellation));
+        await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("It has every tool");
+        Assert.DoesNotContain("tools:", await File.ReadAllTextAsync(file, Cancellation));
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
+        await Button("New chat").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "scout" }).ClickAsync();
+        await Button("Start chat").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+        Assert.Contains(model.Requests, request => request.Body.Contains("where a fact came from", StringComparison.Ordinal));
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/agents").ToString());
+        await Row("scout").ClickAsync();
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("Agents");
+        await Assertions.Expect(Row("scout")).ToHaveCountAsync(0);
+        Assert.False(File.Exists(file));
+
+        // The lead agent cannot be renamed or removed.
+        await Row("Enkidu").ClickAsync();
+        await Assertions.Expect(Button("Save")).ToBeVisibleAsync();
+        await Assertions.Expect(Button("Remove")).ToHaveCountAsync(0);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

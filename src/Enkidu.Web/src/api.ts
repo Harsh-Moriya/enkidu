@@ -92,6 +92,10 @@ export interface Named {
   model?: string | null;
 }
 
+export interface Agent extends Named {
+  reasoning: string | null;
+}
+
 export interface Space extends Named {
   lead: string | null;
   workingDirectory: string | null;

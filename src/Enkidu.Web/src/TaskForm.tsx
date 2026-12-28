@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { agents as readAgents, changeTask, makeTask, said, tasks, type Named, type Task } from './api';
+import { Field } from './Field';
 import { Icon } from './Icon';
 import { agentName } from './names';
 import { back, goInstead } from './route';
@@ -73,12 +74,10 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
     }
   }
 
-  // A label stands beside its control, so that the control is named by the label alone and not by its choices too.
   const field = (label: string, id: keyof Fields, control: ReactNode) => (
-    <div className="lbl">
-      <label htmlFor={id}>{label}</label>
+    <Field key={id} label={label} id={id}>
       {control}
-    </div>
+    </Field>
   );
   const text = (label: string, key: 'name' | 'title' | 'at' | 'time' | 'day' | 'cron' | 'timeZone' | 'cap' | 'hold' | 'folder', more: object = {}) =>
     field(

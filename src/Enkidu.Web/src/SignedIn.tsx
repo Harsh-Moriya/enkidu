@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { AgentForm } from './AgentForm';
+import { Agents } from './Agents';
 import type { Status } from './api';
 import { ChangePage } from './ChangePage';
 import { Changes } from './Changes';
@@ -52,9 +54,11 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
           ? `space/${route.id}`
           : route.view === 'spaces' || route.view === 'spaceForm'
             ? 'spaces'
-            : route.view === 'phone'
-              ? 'phone'
-              : null;
+            : route.view === 'agents' || route.view === 'agentForm'
+              ? 'agents'
+              : route.view === 'phone'
+                ? 'phone'
+                : null;
   const ofMore = under !== null;
   const list = under !== null ? (
     <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
@@ -131,6 +135,14 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen =
       space || route.id === null ? (
         <SpaceForm key={route.id ?? 'new'} space={space ?? null} agents={agents} onChanged={reloadNames} />
+      ) : null;
+  } else if (route.view === 'agents') {
+    screen = <Agents wide={wide} />;
+  } else if (route.view === 'agentForm') {
+    const agent = agents.find(one => one.id === route.id);
+    screen =
+      agent || route.id === null ? (
+        <AgentForm key={route.id ?? 'new'} agent={agent ?? null} within={route.space} spaces={spaces} onChanged={reloadNames} />
       ) : null;
   } else if (route.view === 'new') {
     screen = (

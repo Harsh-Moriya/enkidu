@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { changeDefinition, definitionOf, makeDefinition, said, type Definition, type Named, type Space } from './api';
 import { DefinitionActions } from './DefinitionActions';
 import { spaceChange, spaceForm, type SpaceFields } from './definitionFields';
+import { Field } from './Field';
 import { PageBar } from './PageBar';
 import { goInstead } from './route';
 
@@ -102,23 +103,19 @@ export function SpaceForm({
           {before !== undefined && (
             <form className="asked" onSubmit={save}>
               {!space && (
-                <label className="lbl">
-                  Name
-                  <input className="input" required autoCapitalize="off" value={form.name} onChange={set('name')} />
-                </label>
+                <Field label="Name" id="name">
+                  <input id="name" className="input" required autoCapitalize="off" value={form.name} onChange={set('name')} />
+                </Field>
               )}
-              <label className="lbl">
-                Description
-                <input className="input" required value={form.description} onChange={set('description')} />
-              </label>
-              <label className="lbl">
-                Instructions
-                <textarea className="input" rows={6} value={form.instructions} onChange={set('instructions')} />
-              </label>
+              <Field label="Description" id="description">
+                <input id="description" className="input" required value={form.description} onChange={set('description')} />
+              </Field>
+              <Field label="Instructions" id="instructions">
+                <textarea id="instructions" className="input" rows={6} value={form.instructions} onChange={set('instructions')} />
+              </Field>
               {space && (
-                <label className="lbl">
-                  Lead agent
-                  <select className="input" value={form.lead} onChange={set('lead')}>
+                <Field label="Lead agent" id="lead">
+                  <select id="lead" className="input" value={form.lead} onChange={set('lead')}>
                     <option value="">The lead agent</option>
                     {[...new Set([...leads, ...(form.lead ? [form.lead] : [])])].map(one => (
                       <option key={one} value={one}>
@@ -126,12 +123,11 @@ export function SpaceForm({
                       </option>
                     ))}
                   </select>
-                </label>
+                </Field>
               )}
-              <label className="lbl">
-                Folder on the server
-                <input className="input" autoCapitalize="off" placeholder="none" value={form.folder} onChange={set('folder')} />
-              </label>
+              <Field label="Folder on the server" id="folder">
+                <input id="folder" className="input" autoCapitalize="off" placeholder="none" value={form.folder} onChange={set('folder')} />
+              </Field>
               {space && <p className="note">Sandbox: {sandbox(space)}.</p>}
               <button className="btn go" disabled={busy}>
                 {space ? 'Save' : 'Make the space'}

@@ -738,6 +738,8 @@ public sealed class WebAppTests : IDisposable
         }
 
         await Button("Back").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Today" }).ClickAsync();
+        await Assertions.Expect(Row("2 changes are suggested")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
         await Assertions.Expect(Row("Suggestions")).ToContainTextAsync("2 waiting");
         await Row("Suggestions").ClickAsync();

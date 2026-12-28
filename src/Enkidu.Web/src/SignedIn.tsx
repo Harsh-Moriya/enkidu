@@ -59,7 +59,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   // The screen that stands by itself.
   const place =
     route.view === 'today' ? (
-      <Today chats={chats} waiting={waiting} planned={planned} finished={finished} wide={wide} onAnswered={refresh} />
+      <Today chats={chats} waiting={waiting} planned={planned} finished={finished} suggested={suggested} wide={wide} onAnswered={refresh} />
     ) : null;
   // A phone's chat has no bar of places to count what waits, so it says so itself for what waits elsewhere.
   const elsewhere = waiting.filter(one => route.view !== 'chat' || one.conversationId !== route.id).length;

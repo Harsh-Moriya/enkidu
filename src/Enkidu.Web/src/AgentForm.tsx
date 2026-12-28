@@ -5,7 +5,7 @@ import { agentChange, agentForm, type AgentFields, type Only } from './definitio
 import { Field } from './Field';
 import { agentName } from './names';
 import { PageBar } from './PageBar';
-import { goInstead } from './route';
+import { goInstead, told } from './route';
 
 const levels = ['off', 'low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -28,7 +28,7 @@ export function AgentForm({
   const [form, setForm] = useState<AgentFields>(agentForm(null, within ?? ''));
   const [known, setKnown] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState('');
+  const [done, setDone] = useState(told);
   const [problem, setProblem] = useState('');
   const name = agent?.name;
 
@@ -109,9 +109,9 @@ export function AgentForm({
         setForm(agentForm(read));
         await onChanged();
       } else {
-        await makeDefinition('agents', asked);
+        const { message } = await makeDefinition('agents', asked);
         const made = (await onChanged()).agents.find(one => one.name === asked.name);
-        goInstead(made ? `/agent/${made.id}` : '/agents');
+        goInstead(made ? `/agent/${made.id}` : '/agents', message);
         return;
       }
     } catch (failure) {

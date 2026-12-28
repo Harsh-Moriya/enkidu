@@ -832,6 +832,7 @@ public sealed class WebAppTests : IDisposable
         await page.GetByLabel("Description").FillAsync("Job search.");
         await Button("Make the space").ClickAsync();
         await Assertions.Expect(head).ToHaveTextAsync("work");
+        await Assertions.Expect(said).ToContainTextAsync("Created the space work");
 
         await Button("Settings").ClickAsync();
         await page.GetByLabel("Instructions").FillAsync("Answer in one line, for the job search.");
@@ -898,6 +899,8 @@ public sealed class WebAppTests : IDisposable
         await page.GetByLabel("Instructions").FillAsync("Always say where a fact came from.");
         await Button("Make the agent").ClickAsync();
         await Assertions.Expect(head).ToHaveTextAsync("scout");
+        // What the new agent may do is said where it can be seen.
+        await Assertions.Expect(said).ToContainTextAsync("It has every tool");
 
         // A list of none is not the same as leaving it out.
         await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("named");

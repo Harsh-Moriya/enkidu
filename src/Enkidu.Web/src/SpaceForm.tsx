@@ -79,9 +79,9 @@ export function SpaceForm({
         setForm(spaceForm(read));
         await onChanged();
       } else {
-        await makeDefinition('spaces', asked);
+        const { message } = await makeDefinition('spaces', asked);
         const made = (await onChanged()).spaces.find(one => one.name === asked.name);
-        goInstead(made ? `/space/${made.id}` : '/spaces');
+        goInstead(made ? `/space/${made.id}` : '/spaces', message);
         return;
       }
     } catch (failure) {

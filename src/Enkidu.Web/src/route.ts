@@ -109,9 +109,12 @@ export const go = (to: string) => {
   location.hash = to;
 };
 
-/** Goes to another screen in place of this one, which back then does not return to. */
-export function goInstead(to: string) {
-  history.replaceState(history.state, '', `#${to}`);
+/** What the screen before this one had to say, if it went here to say it. */
+export const told = () => (history.state as { told?: string } | null)?.told ?? '';
+
+/** Goes to another screen in place of this one, which back then does not return to; `message` is for that screen to show. */
+export function goInstead(to: string, message = '') {
+  history.replaceState({ ...(history.state as object | null), told: message }, '', `#${to}`);
   dispatchEvent(new HashChangeEvent('hashchange'));
 }
 

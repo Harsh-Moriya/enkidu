@@ -3,7 +3,7 @@ import { chatsOf, type Conversation, type Named, type Space, type Suggestion, ty
 import { Icon } from './Icon';
 import { agentName, when } from './names';
 import { PageBar } from './PageBar';
-import { go } from './route';
+import { go, told } from './route';
 import { shown } from './skills';
 import { standing } from './Tasks';
 
@@ -26,6 +26,8 @@ export function SpacePage({
   agents: Named[];
 }) {
   const [here, setHere] = useState<Conversation[] | null>(null);
+  // Said when the space was just made: what its chats may now do.
+  const [said] = useState(told);
   const id = space?.id;
 
   useEffect(() => {
@@ -74,6 +76,11 @@ export function SpacePage({
                   Settings
                 </button>
               </div>
+              {said && (
+                <p className="note said" role="status">
+                  {said}
+                </p>
+              )}
               <section className="col" aria-label="Chats">
                 <h2 className="group">Chats</h2>
                 {here && here.length > 0 ? (

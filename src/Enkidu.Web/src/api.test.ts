@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { follow, said } from './api';
+import { follow, said, writeDocument } from './api';
 import { saidOfPasskey } from './passkey';
 
 // An event stream as far as the app reaches for one, which the test opens and breaks.
@@ -73,5 +73,18 @@ describe('a followed stream', () => {
 
     expect(Stream.made).toHaveLength(1);
     expect(Stream.made[0]!.closed).toBe(true);
+  });
+});
+
+describe('a document path', () => {
+  it('is not sent where the browser would read it as another address', async () => {
+    const asked = vi.fn();
+    vi.stubGlobal('fetch', asked);
+
+    for (const path of ['../spaces', 'career/..', './cv', 'career//cv', '']) {
+      await expect(writeDocument('POST', path, null)).rejects.toThrow(/A path is folders/);
+    }
+
+    expect(asked).not.toHaveBeenCalled();
   });
 });

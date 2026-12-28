@@ -8,6 +8,8 @@ import { NewChat, NewChatSheet } from './NewChat';
 import { Phone } from './Phone';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
+import { SuggestionPage } from './SuggestionPage';
+import { Suggestions } from './Suggestions';
 import { TaskForm } from './TaskForm';
 import { TaskPage } from './TaskPage';
 import { Tasks } from './Tasks';
@@ -20,7 +22,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   const visible = useVisible();
   // A computer's width holds the list beside the chat; a phone shows one at a time.
   const wide = useMedia('(min-width: 900px)');
-  const { chats, waiting, planned, finished, agents, spaces, refresh, reloadTasks } = useData(visible);
+  const { chats, waiting, planned, finished, suggested, agents, spaces, refresh, reloadTasks, reloadSuggestions } = useData(visible);
   // A failure here is tried again the next time the app is opened.
   useEffect(() => void keep().catch(() => {}), []);
   const [choosing, setChoosing] = useState(false);
@@ -34,9 +36,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
 
   // A list and what is open beside it: the tasks, the places under More, or else the chats.
   const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
-  const ofMore = route.view === 'more' || route.view === 'phone';
+  const ofSuggestions = route.view === 'suggestions' || route.view === 'suggestion';
+  const ofMore = route.view === 'more' || route.view === 'phone' || ofSuggestions;
   const list = ofMore ? (
-    <More status={status} wide={wide} open="phone" />
+    <More status={status} waiting={suggested?.length ?? null} wide={wide} open={route.view === 'phone' ? 'phone' : 'suggestions'} />
   ) : ofTasks ? (
     <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
   ) : (
@@ -85,8 +88,12 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       ) : (
         <TaskPage key={route.id} task={task} loaded={planned !== null} onChanged={reloadTasks} />
       );
-  } else if (route.view === 'phone' || (route.view === 'more' && wide)) {
+  } else if (route.view === 'phone') {
     screen = <Phone wide={wide} onSignedOut={onSignedOut} />;
+  } else if (route.view === 'suggestions' || (route.view === 'more' && wide)) {
+    screen = <Suggestions waiting={suggested} planned={planned} spaces={spaces} wide={wide} onMade={reloadTasks} />;
+  } else if (route.view === 'suggestion') {
+    screen = <SuggestionPage key={route.id} id={route.id} waiting={suggested} onChanged={reloadSuggestions} />;
   } else if (route.view === 'new') {
     screen = (
       <NewChat

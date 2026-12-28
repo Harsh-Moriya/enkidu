@@ -2,7 +2,29 @@ import type { Status } from './api';
 import { Icon } from './Icon';
 
 /** The places that have no tab of their own. */
-export function More({ status, wide, open }: { status: Status; wide: boolean; open: 'phone' }) {
+export function More({
+  status,
+  waiting,
+  wide,
+  open,
+}: {
+  status: Status;
+  /** How many suggestions wait; null until it is read. */
+  waiting: number | null;
+  wide: boolean;
+  open: 'suggestions' | 'phone';
+}) {
+  // A computer shows one of them beside the list, which is said here.
+  const row = (place: typeof open, name: string, hint: string) => (
+    <a className="row" href={`#/${place}`} aria-current={wide && open === place ? 'page' : undefined}>
+      <span>
+        <span className="t">{name}</span>
+        <span className="small">{hint}</span>
+      </span>
+      <Icon name="next" />
+    </a>
+  );
+
   return (
     <>
       <header className="bar">
@@ -12,16 +34,12 @@ export function More({ status, wide, open }: { status: Status; wide: boolean; op
         </h1>
       </header>
       <div className="scroll">
-        <h2 className="group">Setup</h2>
+        <h2 className="group">Review</h2>
         <div className="list">
-          <a className="row" href="#/phone" aria-current={wide && open === 'phone' ? 'page' : undefined}>
-            <span>
-              <span className="t">{wide ? 'This computer' : 'This phone'}</span>
-              <span className="small">notifications, appearance, devices, sign out</span>
-            </span>
-            <Icon name="next" />
-          </a>
+          {row('suggestions', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
         </div>
+        <h2 className="group">Setup</h2>
+        <div className="list">{row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}</div>
       </div>
     </>
   );

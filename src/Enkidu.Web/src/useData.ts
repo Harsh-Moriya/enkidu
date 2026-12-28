@@ -6,11 +6,13 @@ import {
   pending,
   runsEndedAfter,
   spaces,
+  suggestions,
   tasks,
   type Conversation,
   type Named,
   type Pending,
   type Run,
+  type Suggestion,
   type Tasks,
 } from './api';
 
@@ -21,16 +23,18 @@ export interface Finished {
   run: Run;
 }
 
-/** What every screen draws on: the chats, what waits for the user, the tasks, and the names of agents and spaces. */
+/** What every screen draws on: the chats, what waits for the user, the tasks, suggestions, and the names of agents and spaces. */
 export function useData(visible: boolean) {
   const [chats, setChats] = useState<Conversation[] | null>(null);
   const [waiting, setWaiting] = useState<Pending[]>([]);
   const [planned, setPlanned] = useState<Tasks | null>(null);
   const [finished, setFinished] = useState<Finished[]>([]);
+  const [suggested, setSuggested] = useState<Suggestion[] | null>(null);
   const [names, setNames] = useState<{ agents: Named[]; spaces: Named[] }>({ agents: [], spaces: [] });
 
   // Waited for after a change to a task, so that the screen that follows shows it.
   const reloadTasks = useCallback(async () => setPlanned(await tasks()), []);
+  const reloadSuggestions = useCallback(async () => setSuggested(await suggestions()), []);
 
   const refresh = useCallback(() => {
     const midnight = new Date();
@@ -40,6 +44,7 @@ export function useData(visible: boolean) {
     pending().then(setWaiting, () => {});
     tasks().then(setPlanned, () => {});
     runsEndedAfter(midnight).then(setFinished, () => {});
+    suggestions().then(setSuggested, () => {});
   }, []);
 
   useEffect(() => {
@@ -66,5 +71,5 @@ export function useData(visible: boolean) {
     return () => clearInterval(timer);
   }, [visible, running, refresh]);
 
-  return { chats, waiting, planned, finished, ...names, refresh, reloadTasks };
+  return { chats, waiting, planned, finished, suggested, ...names, refresh, reloadTasks, reloadSuggestions };
 }

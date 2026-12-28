@@ -708,6 +708,81 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_suggestion_is_approved_and_another_rejected()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.", said =>
+            said.Contains("miles", StringComparison.Ordinal)
+                ? ("suggest", """{"kind":"memory","action":"add","target":"user","subject":"You prefer metric units","reason":"You corrected a reply that used miles.","text":"Use metric units."}""")
+            : said.Contains("shorter", StringComparison.Ordinal)
+                ? ("suggest", """{"kind":"memory","action":"add","target":"user","subject":"You like short replies","reason":"You asked for less.","text":"Keep replies short.","new":true}""")
+            : null);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var diff = page.Locator(".diff");
+        var said = page.GetByRole(AriaRole.Status);
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+        foreach (var (words, replies) in new[] { ("Not miles", 1), ("Make it shorter", 2) })
+        {
+            await page.GetByLabel("Message").FillAsync(words);
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(page.Locator(".it").Filter(new() { HasText = "Noted." })).ToHaveCountAsync(replies);
+        }
+
+        await Button("Back").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Assertions.Expect(Row("Suggestions")).ToContainTextAsync("2 waiting");
+        await Row("Suggestions").ClickAsync();
+        await Row("You prefer metric units").ClickAsync();
+        await Assertions.Expect(diff).ToContainTextAsync("Use metric units.");
+        // The chat it came from, by its title.
+        await Assertions.Expect(page.Locator(".card a")).ToHaveAttributeAsync("href", new Regex("^#/chat/"));
+
+        // What was approved is what was shown: a file written since is shown first.
+        await File.WriteAllTextAsync(_home.Paths.UserFile, "- Written by hand.\n", Cancellation);
+        await Button("Approve").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("It had changed since you saw it.");
+        await Assertions.Expect(diff).ToContainTextAsync("Written by hand.");
+        Assert.DoesNotContain("metric", await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation));
+
+        await Button("Edit").ClickAsync();
+        await page.GetByLabel("Text to write").FillAsync("Use metric units, always.");
+        await Button("Save and approve").ClickAsync();
+        await Assertions.Expect(said).ToBeVisibleAsync();
+        Assert.Contains("Use metric units, always.", await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation));
+
+        await Button("Back").ClickAsync();
+        await Row("You like short replies").ClickAsync();
+        await Button("Reject").ClickAsync();
+        await page.GetByLabel("Why (optional)").FillAsync("Not so");
+        await Button("Reject it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("will not be suggested again");
+
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(page.GetByText("Nothing is waiting.")).ToBeVisibleAsync();
+        await Button("Rejected").ClickAsync();
+        await Row("You like short replies").ClickAsync();
+        await Assertions.Expect(page.GetByText("You rejected this, and said: Not so")).ToBeVisibleAsync();
+
+        await Button("Back").ClickAsync();
+        await Button("Set up the weekly review").ClickAsync();
+        await Assertions.Expect(Row("learning-review")).ToContainTextAsync("not released");
+
+        await page.SetViewportSizeAsync(1280, 800);
+        await page.EvaluateAsync("() => { location.hash = '/more'; }");
+        await Assertions.Expect(head).ToHaveTextAsync("Suggestions");
+        await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "This computer" })).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

@@ -242,6 +242,10 @@ code {
   color: var(--bad);
 }
 
+.problem {
+  white-space: pre-line;
+}
+
 .problem:empty {
   display: none;
 }
@@ -1001,6 +1005,27 @@ ul.list {
 .lbl .input {
   color: var(--text);
   font-size: 15px;
+}
+
+.diff {
+  background: var(--raised);
+  border-radius: 12px;
+  padding: 8px 0;
+  font: 12.5px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff div {
+  padding: 0 11px;
+}
+
+.diff .add {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.diff .del {
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
 }
 
 textarea.input {

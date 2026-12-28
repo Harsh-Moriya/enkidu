@@ -16,6 +16,8 @@ import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { Phone } from './Phone';
+import { Server } from './Server';
+import { Usage } from './Usage';
 import { ProviderPage } from './ProviderPage';
 import { Providers } from './Providers';
 import { useMedia, useRoute, useVisible } from './route';
@@ -80,7 +82,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                       ? 'models'
                       : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                         ? 'vault'
-                        : route.view === 'telegram' || route.view === 'phone'
+                        : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'phone'
                           ? route.view
                           : null;
   const ofMore = under !== null;
@@ -184,6 +186,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <VaultForm key={route.name} name={route.name} />;
   } else if (route.view === 'telegram') {
     screen = <Telegram wide={wide} />;
+  } else if (route.view === 'usage') {
+    screen = <Usage since={route.since} by={route.by} wide={wide} />;
+  } else if (route.view === 'server') {
+    screen = <Server wide={wide} />;
   } else if (route.view === 'skills') {
     const within = spaces.find(one => one.id === route.spaceId)?.name;
     screen = (

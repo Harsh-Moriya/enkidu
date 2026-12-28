@@ -1217,6 +1217,52 @@ public sealed class WebAppTests : IDisposable
         return listener;
     }
 
+    [Fact]
+    public async Task Usage_is_shown_the_time_zone_set_and_a_backup_downloaded()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var status = page.GetByRole(AriaRole.Status);
+        var confirmations = 0;
+        page.Request += (_, request) => confirmations += request.Url.EndsWith("/auth/confirm", StringComparison.Ordinal) ? 1 : 0;
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/more").ToString());
+        await Row("what the models cost").ClickAsync();
+        var spent = page.GetByRole(AriaRole.List, new() { Name = "Spent" });
+        await Assertions.Expect(spent).ToContainTextAsync("deepseek-v4.1-flash");
+        await Button("Purpose").ClickAsync();
+        await Assertions.Expect(spent).ToContainTextAsync("reply");
+        await Button("7 days").ClickAsync();
+        await Assertions.Expect(spent).ToContainTextAsync("reply");
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/server").ToString());
+        await page.GetByLabel("Time zone").FillAsync("Nowhere/Here");
+        await Button("Set the time zone").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("no time zone");
+        await page.GetByLabel("Time zone").FillAsync("Asia/Kolkata");
+        await Button("Set the time zone").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Saved the time zone.");
+        Assert.Contains("Asia/Kolkata", await File.ReadAllTextAsync(_home.Paths.ConfigFile, Cancellation));
+
+        var download = await page.RunAndWaitForDownloadAsync(() => Button("Download a backup").ClickAsync());
+        Assert.StartsWith("enkidu-backup-", download.SuggestedFilename);
+        Assert.Null(await download.FailureAsync());
+        Assert.Equal(1, confirmations);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

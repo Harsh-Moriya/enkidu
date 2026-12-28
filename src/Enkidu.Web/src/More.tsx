@@ -61,6 +61,8 @@ export function More({
           {row('models', 'Models and providers', 'what answers, and the keys for it')}
           {row('vault', 'Vault', 'sign-ins for agents to use')}
           {row('telegram', 'Telegram', 'the bot and its chat')}
+          {row('usage', 'Usage', 'what the models cost')}
+          {row('server', 'Server', 'status, time zone, backup')}
           {row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}
         </div>
       </div>

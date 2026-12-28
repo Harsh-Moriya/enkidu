@@ -30,6 +30,8 @@ export type Route =
   | { view: 'vaultEntry'; name: string }
   | { view: 'vaultForm'; name: string | null }
   | { view: 'telegram' }
+  | { view: 'usage'; since: string; by: string }
+  | { view: 'server' }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -86,7 +88,12 @@ export function parseRoute(hash: string): Route {
     return { view, id };
   }
 
-  if (view === 'models' || view === 'vault' || view === 'telegram') {
+  if (view === 'usage') {
+    const asked = new URLSearchParams(query);
+    return { view, since: asked.get('since') ?? '30', by: asked.get('by') ?? 'model' };
+  }
+
+  if (view === 'models' || view === 'vault' || view === 'telegram' || view === 'server') {
     return { view };
   }
 

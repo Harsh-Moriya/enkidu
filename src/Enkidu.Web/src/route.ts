@@ -11,10 +11,16 @@ export type Route =
   | { view: 'new'; agentId: string | null; spaceId: string | null }
   | { view: 'more' }
   | { view: 'phone' }
-  | { view: 'suggestions' }
+  | { view: 'suggestions'; spaceId: string | null }
   | { view: 'suggestion'; id: string }
-  | { view: 'changes' }
-  | { view: 'change'; id: string };
+  | { view: 'changes'; spaceId: string | null }
+  | { view: 'change'; id: string }
+  | { view: 'spaces' }
+  | { view: 'space'; id: string }
+  | { view: 'spaceForm'; id: string | null }
+  | { view: 'skills'; spaceId: string | null; chatId: string | null }
+  | { view: 'agents' }
+  | { view: 'agentForm'; id: string | null; space: string | null };
 
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, '').split('?');
@@ -35,6 +41,31 @@ export function parseRoute(hash: string): Route {
     return { view, id };
   }
 
+  if (view === 'spaces' && id === 'new') {
+    return { view: 'spaceForm', id: null };
+  }
+
+  if (view === 'space' && id) {
+    return more === 'edit' ? { view: 'spaceForm', id } : { view, id };
+  }
+
+  if (view === 'agents' && id === 'new') {
+    return { view: 'agentForm', id: null, space: new URLSearchParams(query).get('space') };
+  }
+
+  if (view === 'agent' && id) {
+    return { view: 'agentForm', id, space: null };
+  }
+
+  if (view === 'skills') {
+    const asked = new URLSearchParams(query);
+    return { view, spaceId: asked.get('space'), chatId: asked.get('chat') };
+  }
+
+  if (view === 'suggestions' || view === 'changes') {
+    return { view, spaceId: new URLSearchParams(query).get('space') };
+  }
+
   if (view === 'new') {
     const chosen = new URLSearchParams(query);
     return { view, agentId: chosen.get('agent'), spaceId: chosen.get('space') };
@@ -44,9 +75,7 @@ export function parseRoute(hash: string): Route {
     return { view: 'list' };
   }
 
-  return view === 'tasks' || view === 'more' || view === 'phone' || view === 'suggestions' || view === 'changes'
-    ? { view }
-    : { view: 'today' };
+  return view === 'tasks' || view === 'more' || view === 'phone' || view === 'spaces' || view === 'agents' ? { view } : { view: 'today' };
 }
 
 export function useRoute(): Route {
@@ -80,9 +109,12 @@ export const go = (to: string) => {
   location.hash = to;
 };
 
-/** Goes to another screen in place of this one, which back then does not return to. */
-export function goInstead(to: string) {
-  history.replaceState(history.state, '', `#${to}`);
+/** What the screen before this one had to say, if it went here to say it. */
+export const told = () => (history.state as { told?: string } | null)?.told ?? '';
+
+/** Goes to another screen in place of this one, which back then does not return to; `message` is for that screen to show. */
+export function goInstead(to: string, message = '') {
+  history.replaceState({ ...(history.state as object | null), told: message }, '', `#${to}`);
   dispatchEvent(new HashChangeEvent('hashchange'));
 }
 

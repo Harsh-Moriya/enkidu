@@ -810,6 +810,177 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_space_is_made_used_in_a_chat_renamed_and_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var sub = page.Locator(".pane header .sub");
+        var said = page.GetByRole(AriaRole.Status);
+        var chats = page.GetByRole(AriaRole.Region, new() { Name = "Chats" }).Locator("a.row");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("All spaces").ClickAsync();
+        await Button("New space").ClickAsync();
+        await page.GetByLabel("Name").FillAsync("work");
+        await page.GetByLabel("Description").FillAsync("Job search.");
+        await Button("Make the space").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("work");
+        await Assertions.Expect(said).ToContainTextAsync("Created the space work");
+
+        await Button("Settings").ClickAsync();
+        await page.GetByLabel("Instructions").FillAsync("Answer in one line, for the job search.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Changed the space work");
+
+        await Button("Back").ClickAsync();
+        await Button("New chat here").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+        Assert.Contains(model.Requests, request => request.Body.Contains("for the job search", StringComparison.Ordinal));
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(chats).ToHaveCountAsync(1);
+
+        await Row("Changes").ClickAsync();
+        await Assertions.Expect(sub).ToHaveTextAsync("in work");
+        await Assertions.Expect(page.Locator(".pane a.row")).ToContainTextAsync(["Changed the space work", "Created the space work"]);
+        await Button("Back").ClickAsync();
+        await Row("Suggestions").ClickAsync();
+        await Assertions.Expect(sub).ToHaveTextAsync("in work");
+        await Button("Back").ClickAsync();
+
+        await Button("Settings").ClickAsync();
+        await page.GetByLabel("Folder on the server").FillAsync("nowhere");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The working folder must be the full path");
+
+        await Button("Rename").ClickAsync();
+        await page.GetByLabel("New name").FillAsync("job");
+        await Button("Save the name").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("job");
+
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(page.GetByText("No spaces yet.")).ToBeVisibleAsync();
+        Assert.False(Directory.Exists(Path.Combine(_home.Paths.SpacesDirectory, "job")));
+
+        await page.SetViewportSizeAsync(1280, 800);
+        await page.EvaluateAsync("() => { location.hash = '/spaces'; }");
+        await Assertions.Expect(Row("All spaces")).ToHaveAttributeAsync("aria-current", "page");
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task An_agent_is_made_chatted_with_changed_and_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var said = page.GetByRole(AriaRole.Status);
+        var file = Path.Combine(_home.Paths.AgentsDirectory, "scout", "AGENT.md");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Agents").ClickAsync();
+        await Button("New agent").ClickAsync();
+        await page.GetByLabel("Name").FillAsync("scout");
+        await page.GetByLabel("Description").FillAsync("Looks things up.");
+        await page.GetByLabel("Instructions").FillAsync("Always say where a fact came from.");
+        await Button("Make the agent").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("scout");
+        // What the new agent may do is said where it can be seen.
+        await Assertions.Expect(said).ToContainTextAsync("It has every tool");
+
+        // A list of none is not the same as leaving it out.
+        await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("named");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Changed the agent scout");
+        Assert.Contains("tools: []", await File.ReadAllTextAsync(file, Cancellation));
+        await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("It has every tool");
+        Assert.DoesNotContain("tools:", await File.ReadAllTextAsync(file, Cancellation));
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
+        await Button("New chat").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "scout" }).ClickAsync();
+        await Button("Start chat").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+        Assert.Contains(model.Requests, request => request.Body.Contains("where a fact came from", StringComparison.Ordinal));
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/agents").ToString());
+        await Row("scout").ClickAsync();
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("Agents");
+        await Assertions.Expect(Row("scout")).ToHaveCountAsync(0);
+        Assert.False(File.Exists(file));
+
+        // The lead agent cannot be renamed or removed.
+        await Row("Enkidu").ClickAsync();
+        await Assertions.Expect(Button("Save")).ToBeVisibleAsync();
+        await Assertions.Expect(Button("Remove")).ToHaveCountAsync(0);
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task Skills_and_tools_are_listed_for_the_chat_they_are_opened_from()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Group(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
+        void Write(string folder, string file, string text)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, file), text);
+        }
+
+        Write(Path.Combine(_home.Paths.SkillsDirectoryOf(null), "standup"), "SKILL.md", "---\nname: standup\ndescription: Says what was done.\n---\nList it.");
+        Write(Path.Combine(_home.Paths.SkillsDirectoryOf("work"), "oncall"), "SKILL.md", "---\nname: oncall\ndescription: Takes a page.\n---\nTake it.");
+        Write(Path.Combine(_home.Paths.SpacesDirectory, "work"), "SPACE.md", "---\nname: work\ndescription: Job search.\n---\n");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await page.Locator(".row").Filter(new() { HasText = "Skills and tools" }).ClickAsync();
+        await Assertions.Expect(Group("Skills")).ToContainTextAsync("Says what was done.");
+        // A space's own are listed where its chats are.
+        await Assertions.Expect(Group("Skills")).Not.ToContainTextAsync("/oncall");
+        await Assertions.Expect(Group("Your tools")).ToContainTextAsync("No tools of your own.");
+        await Assertions.Expect(Group("MCP servers")).ToContainTextAsync("No MCP servers connected.");
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/spaces").ToString());
+        await page.Locator(".row").Filter(new() { HasText = "Job search." }).ClickAsync();
+        await Button("New chat here").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+
+        await Button("Chat menu").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Skills and tools" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".pane header .sub")).ToHaveTextAsync("what this chat can use");
+        await Assertions.Expect(Group("Skills")).ToContainTextAsync("/oncall");
+        await Assertions.Expect(Group("Skills")).ToContainTextAsync("/standup");
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

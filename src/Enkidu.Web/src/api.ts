@@ -92,6 +92,42 @@ export interface Named {
   model?: string | null;
 }
 
+export interface Agent extends Named {
+  reasoning: string | null;
+}
+
+export interface Space extends Named {
+  lead: string | null;
+  workingDirectory: string | null;
+  /** auto, required or off where the space says; null leaves it to the server's configuration. */
+  sandbox: string | null;
+  sandboxNetwork: boolean | null;
+}
+
+/** What a space's or an agent's file says, or what to write in it. */
+export interface Definition {
+  name?: string;
+  description?: string;
+  instructions?: string;
+  lead?: string | null;
+  workingFolder?: string | null;
+  model?: string | null;
+  reasoning?: string | null;
+  tools?: string[] | null;
+  delegatesTo?: string[] | null;
+  delegatesToSpaces?: string[] | null;
+  /** Fields to take out, by the names the file gives them. */
+  unset?: string[];
+}
+
+export type Kind = 'spaces' | 'agents';
+
+/** The entries of a list, and what was left out of it with the reason. */
+export interface Listed<T> {
+  items: T[];
+  problems: { folder: string; reason: string }[];
+}
+
 export interface Run {
   id: string;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'skipped' | 'stopped';
@@ -286,6 +322,35 @@ export const compact = (id: string) => post<Compacted>(`${chat(id)}/compact`);
 
 export const models = () => get<Models>('/v1/models');
 
+interface Described {
+  name: string;
+  description: string;
+  /** The space it belongs to; null for one that works everywhere. */
+  space: string | null;
+}
+
+export interface SkillsThere {
+  items: Described[];
+  problems: { folder: string; reason: string }[];
+}
+
+export interface ToolsThere {
+  /** trust is trusted, new or changed: a call asks first unless it is trusted. */
+  items: (Described & { trust: string; secrets: string[] })[];
+  problems: { folder: string; reason: string }[];
+}
+
+export interface ServersThere {
+  items: (Described & { kind: string; state: string; tools: number | null; error: string | null })[];
+  problems: { source: string; reason: string }[];
+}
+
+const there = <T>(what: 'skills' | 'tools' | 'mcp', spaceId: string | null) =>
+  get<T>(`/v1/${what}${spaceId ? `?spaceId=${spaceId}` : ''}`);
+
+export const inventory = (spaceId: string | null) =>
+  Promise.all([there<SkillsThere>('skills', spaceId), there<ToolsThere>('tools', spaceId), there<ServersThere>('mcp', spaceId)]);
+
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 
@@ -318,8 +383,12 @@ export const rejectSuggestion = (id: string, note: string) =>
 
 export const makeReview = (spaceId: string) => post(`/v1/learning-review${spaceId ? `?spaceId=${spaceId}` : ''}`);
 
-export const changes = async (kind: string, limit: number) =>
-  (await get<{ items: LoggedChange[] }>(`/v1/changes?limit=${limit}${kind ? `&kind=${kind}` : ''}`)).items;
+export const changes = async (kind: string, limit: number, spaceId: string | null) =>
+  (
+    await get<{ items: LoggedChange[] }>(
+      `/v1/changes?limit=${limit}${kind ? `&kind=${kind}` : ''}${spaceId ? `&spaceId=${spaceId}` : ''}`,
+    )
+  ).items;
 
 export const changeText = (id: string) => get<{ change: LoggedChange; diff: string }>(`/v1/changes/${id}`);
 
@@ -416,7 +485,23 @@ export async function removePush(): Promise<void> {
 export const agents = async (spaceId: string | null) =>
   (await get<{ items: Named[] }>(`/v1/agents${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 
-export const spaces = async () => (await get<{ items: Named[] }>('/v1/spaces')).items;
+export const spaces = async () => (await get<{ items: Space[] }>('/v1/spaces')).items;
+
+export const teamList = <T>(kind: Kind) => get<Listed<T>>(`/v1/${kind}`);
+
+const definition = (kind: Kind, name: string) => `/v1/${kind}/${encodeURIComponent(name)}`;
+
+export const definitionOf = (kind: Kind, name: string) => get<Definition>(definition(kind, name));
+
+export const makeDefinition = (kind: Kind, asked: Definition) => post<{ message: string }>(`/v1/${kind}`, asked);
+
+export const changeDefinition = (kind: Kind, name: string, asked: Definition) =>
+  ask<{ message: string }>('PATCH', definition(kind, name), asked);
+
+export const removeDefinition = (kind: Kind, name: string) => ask<{ message: string }>('DELETE', definition(kind, name));
+
+export const chatsOf = async (spaceId: string) =>
+  (await get<{ items: Conversation[] }>(`/v1/conversations?spaceId=${spaceId}`)).items;
 
 async function read(response: Response): Promise<unknown> {
   if (response.ok) {

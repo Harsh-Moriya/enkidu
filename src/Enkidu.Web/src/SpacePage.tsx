@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react';
+import { chatsOf, type Conversation, type Named, type Space, type Suggestion, type Tasks } from './api';
+import { Icon } from './Icon';
+import { agentName, when } from './names';
+import { PageBar } from './PageBar';
+import { go, told } from './route';
+import { shown } from './skills';
+import { standing } from './Tasks';
+
+/** How its own space names an agent: without the space. */
+const ownName = (agent: Named) => agentName(agent).slice(agentName(agent).indexOf(':') + 1);
+
+/** One space and what is in it: its chats, tasks, suggestions, changes and agents. */
+export function SpacePage({
+  space,
+  chats,
+  planned,
+  suggested,
+  agents,
+}: {
+  space: Space | undefined;
+  /** Every chat, which says when to read this space's again. */
+  chats: Conversation[] | null;
+  planned: Tasks | null;
+  suggested: Suggestion[] | null;
+  agents: Named[];
+}) {
+  const [here, setHere] = useState<Conversation[] | null>(null);
+  // Said when the space was just made: what its chats may now do.
+  const [said] = useState(told);
+  const id = space?.id;
+
+  useEffect(() => {
+    if (!id) {
+      return;
+    }
+
+    let wanted = true;
+    chatsOf(id).then(
+      list => wanted && setHere(list),
+      () => {},
+    );
+    return () => {
+      wanted = false;
+    };
+  }, [id, chats]);
+
+  const tasks = planned?.items.filter(task => task.space === space?.name) ?? [];
+  const waiting = suggested?.filter(one => one.space === space?.name).length ?? 0;
+  const lead = agents.find(agent => (space?.lead ? agent.name === `${space.name}:${space.lead}` || agent.name === space.lead : agent.orchestrator));
+  const own = agents.filter(agent => agent.space === space?.name && agent.id !== lead?.id);
+
+  const row = (href: string, name: string, detail: string, tag?: string) => (
+    <a key={href} className="row" href={href}>
+      <span>
+        <span className="t">{name}</span>
+        {detail && <span className="small">{detail}</span>}
+      </span>
+      {tag && <span className="tag">{tag}</span>}
+      <Icon name="next" />
+    </a>
+  );
+
+  return (
+    <>
+      <PageBar title={space?.name ?? 'Space'} sub={space?.description} backTo="/spaces" />
+      <div className="scroll">
+        <div className="narrow">
+          {space && (
+            <>
+              <div className="choices">
+                <button type="button" className="btn go" onClick={() => go(`/new?space=${space.id}`)}>
+                  New chat here
+                </button>
+                <button type="button" className="btn" onClick={() => go(`/space/${space.id}/edit`)}>
+                  Settings
+                </button>
+              </div>
+              {said && (
+                <p className="note said" role="status">
+                  {said}
+                </p>
+              )}
+              <section className="col" aria-label="Chats">
+                <h2 className="group">Chats</h2>
+                {here && here.length > 0 ? (
+                  <div className="list">
+                    {here.map(chat => row(`#/chat/${chat.id}`, chat.title ?? shown(chat.preview ?? 'New chat'), when(chat.updatedAt)))}
+                  </div>
+                ) : (
+                  <p className="note">{here ? 'No chat here yet.' : ' '}</p>
+                )}
+              </section>
+              {tasks.length > 0 && (
+                <section className="col" aria-label="Tasks">
+                  <h2 className="group">Tasks</h2>
+                  <div className="list">{tasks.map(task => row(`#/task/${task.id}`, task.name, standing(task).words))}</div>
+                </section>
+              )}
+              <section className="col" aria-label="Review">
+                <h2 className="group">Review</h2>
+                <div className="list">
+                  {row(`#/suggestions?space=${space.id}`, 'Suggestions', waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
+                  {row(`#/changes?space=${space.id}`, 'Changes', 'what was changed here, and undo')}
+                </div>
+              </section>
+              <section className="col" aria-label="Team">
+                <h2 className="group">Team</h2>
+                <div className="list">
+                  {lead && row(`#/agent/${lead.id}`, ownName(lead), 'answers its chats', 'lead')}
+                  {own.map(agent => row(`#/agent/${agent.id}`, ownName(agent), agent.description))}
+                  {row(`#/skills?space=${space.id}`, 'Skills and tools', 'what a chat here can use')}
+                </div>
+                <button type="button" className="btn" onClick={() => go(`/agents/new?space=${space.name}`)}>
+                  New agent here
+                </button>
+              </section>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}

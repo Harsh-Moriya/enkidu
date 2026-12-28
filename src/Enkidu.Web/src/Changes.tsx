@@ -17,8 +17,8 @@ const kinds: [string, string][] = [
 const few = 50;
 const most = 500;
 
-/** What was changed in memory, knowledge, skills, agents and spaces, newest first. */
-export function Changes({ wide }: { wide: boolean }) {
+/** What was changed in memory, knowledge, skills, agents and spaces, newest first; in one space, or everywhere. */
+export function Changes({ spaceId, within, wide }: { spaceId: string | null; within: string | undefined; wide: boolean }) {
   const [kind, setKind] = useState('');
   const [limit, setLimit] = useState(few);
   const [listed, setListed] = useState<LoggedChange[] | null>(null);
@@ -27,18 +27,22 @@ export function Changes({ wide }: { wide: boolean }) {
   useEffect(() => {
     let wanted = true;
     setProblem('');
-    changes(kind, limit).then(
+    changes(kind, limit, spaceId).then(
       list => wanted && setListed(list),
       failure => wanted && setProblem(said(failure)),
     );
     return () => {
       wanted = false;
     };
-  }, [kind, limit]);
+  }, [kind, limit, spaceId]);
 
   return (
     <>
-      <PageBar title="Changes" sub="newest first" backTo={wide ? undefined : '/more'} />
+      <PageBar
+        title="Changes"
+        sub={spaceId ? `in ${within ?? 'a space'}` : 'newest first'}
+        backTo={spaceId ? `/space/${spaceId}` : wide ? undefined : '/more'}
+      />
       <div className="scroll">
         <div className="narrow">
           <div className="chips">

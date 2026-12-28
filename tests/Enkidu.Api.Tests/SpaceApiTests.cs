@@ -51,7 +51,19 @@ public sealed class SpaceApiTests : IAsyncLifetime
 
         var plain = await CreateAsync(new CreateConversationRequest(space.Id));
         var told = await CreateAsync(new CreateConversationRequest(space.Id, elsewhere, lead));
+        var outside = await CreateAsync(new CreateConversationRequest(SpaceId: null));
+        foreach (var chat in new[] { plain, outside })
+        {
+            using var posted = await _host.Client.PostAsJsonAsync(ApiV1.Messages(chat.Id), new PostMessageRequest("hello"), Cancellation);
+            posted.EnsureSuccessStatusCode();
+        }
+
         var detail = await GetAsync<ConversationDetail>(ApiV1.Conversation(plain.Id));
+        // The chats of a space are those with a message there, searched or not.
+        foreach (var address in new[] { $"{ApiV1.Conversations}?spaceId={space.Id}", $"{ApiV1.Conversations}?spaceId={space.Id}&query=hello" })
+        {
+            Assert.Equal([plain.Id], (await GetAsync<ConversationList>(address)).Items.Select(chat => chat.Id));
+        }
 
         Assert.Equal((space.Id, folder, reviewer), (plain.SpaceId, plain.WorkingDirectory, plain.AgentId));
         Assert.Equal((space.Id, elsewhere, null), (told.SpaceId, told.WorkingDirectory, told.AgentId));

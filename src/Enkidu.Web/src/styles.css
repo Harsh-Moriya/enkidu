@@ -71,6 +71,7 @@ body {
 
 button,
 input,
+select,
 textarea {
   font: inherit;
   color: inherit;
@@ -987,6 +988,10 @@ ul.list {
   border-radius: 99px;
   padding: 2px 9px;
   color: var(--dim);
+}
+
+.tag.bad {
+  color: var(--bad);
 }
 
 .btn.bad {

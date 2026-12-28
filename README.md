@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, answer suggestions, undo changes and be notified; settings, and managing spaces, agents, knowledge and files, are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces and agents, answer suggestions, undo changes and be notified; settings, knowledge and files are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1607,9 +1607,12 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
-- **More** leads to **Suggestions**, **Changes** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to your spaces, **Suggestions**, **Changes**, **Agents**, **Skills and tools** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
 - **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
+- A [space](#spaces)'s page has its chats, its tasks, its agents, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it. **All spaces** makes a new one.
+- **Agents** lists the [agents](#agents). One shows its instructions, model, reasoning, tools and whom it may hand work to, to change, rename or remove; the lead agent can only be changed. A new one works everywhere or in one space.
+- **Skills and tools** lists [skills](#skills), [your tools](#custom-tools) with whether you have trusted them, and [MCP servers](#mcp-servers) with whether they run. From a chat's menu it lists what that chat can use. They are added and changed on the server.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
@@ -1803,6 +1806,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/backup` | `200` with a zip of the home folder, streamed as `application/zip` under a name such as `enkidu-backup-20261216-093005.zip`. See [Backup and restore](#backup-and-restore) |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's `working_folder`, else its files folder (made when needed), and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
+| `GET /v1/spaces/{name}`, `GET /v1/agents/{name}` | `200` with what the file of one space or agent says, its instructions included, in the fields that `PATCH` takes. An agent of a space is named `space:name`. `404` when there is none |
 | `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason. Query: `spaceId` |
 | `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |
 | `PATCH /v1/spaces/{name}`, `PATCH /v1/agents/{name}` | `200` when it was changed or renamed |
@@ -1813,7 +1817,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/mcp` | `200` with the [MCP servers](#mcp-servers), how each is reached and whether it is running, and the entries left out with the reason. Lists without starting any. Query: `spaceId` |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
-| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
+| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |

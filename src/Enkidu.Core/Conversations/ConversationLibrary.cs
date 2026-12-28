@@ -52,7 +52,7 @@ public sealed class ConversationLibrary(
     /// <param name="limit">The most to return.</param>
     /// <param name="subAgents">Whether the chats of sub-agents are among them.</param>
     /// <exception cref="ArgumentException">The query holds no word.</exception>
-    public IReadOnlyList<ConversationSummary> List(string archived, string? query, int limit, bool subAgents = false)
+    public IReadOnlyList<ConversationSummary> List(string archived, string? query, int limit, bool subAgents = false, Guid? spaceId = null)
     {
         var filter = archived switch
         {
@@ -66,13 +66,18 @@ public sealed class ConversationLibrary(
             filter += $" AND c.kind <> '{ConversationKinds.SubAgent}'";
         }
 
+        if (spaceId is not null)
+        {
+            filter += " AND c.space_id = @spaceId";
+        }
+
         using var connection = database.Open();
         if (query is null)
         {
             return connection
                 .Query<SummaryRow>(
                     $"SELECT {Columns} FROM conversations c WHERE {HasMessages} {filter} ORDER BY c.updated_at DESC, c.rowid DESC LIMIT @limit",
-                    new { limit })
+                    new { limit, spaceId })
                 .Select(row => row.ToSummary())
                 .ToArray();
         }
@@ -96,7 +101,7 @@ public sealed class ConversationLibrary(
                 ORDER BY c.updated_at DESC, c.rowid DESC
                 LIMIT @limit
                 """,
-                new { match, like = $"%{EscapeLike(query.Trim())}%", limit })
+                new { match, like = $"%{EscapeLike(query.Trim())}%", limit, spaceId })
             .Select(row => row.ToSummary())
             .ToArray();
     }

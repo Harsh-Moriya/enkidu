@@ -981,6 +981,64 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_document_is_written_changed_moved_and_retired_and_the_librarian_set_up()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var said = page.GetByRole(AriaRole.Status);
+        var folder = _home.Paths.KnowledgeDirectoryOf(null);
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Knowledge").ClickAsync();
+        await Button("New document").ClickAsync();
+        await page.GetByLabel("Path").FillAsync("server/notes.md");
+        await page.GetByLabel("What it holds and when it matters").FillAsync("How the server is set up.");
+        await page.GetByLabel("Text").FillAsync("## Disk\n\nThe journal is kept under 200 MB.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("server/notes.md");
+        await Assertions.Expect(said).ToContainTextAsync("Added the document server/notes");
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Disk" })).ToBeVisibleAsync();
+
+        await Button("Edit").ClickAsync();
+        await page.GetByLabel("Text").FillAsync("The journal is kept under 100 MB.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Changed the document server/notes");
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(page.Locator(".prose")).ToContainTextAsync("under 100 MB");
+
+        await Button("Move").ClickAsync();
+        await page.GetByLabel("New path").FillAsync("server/disk");
+        await Button("Move it").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("server/disk.md");
+        Assert.True(File.Exists(Path.Combine(folder, "server", "disk.md")));
+
+        await Button("Retire").ClickAsync();
+        await Button("Retire it").ClickAsync();
+        await Assertions.Expect(page.GetByText("No documents yet.")).ToBeVisibleAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Retired the document server/disk");
+        Assert.False(File.Exists(Path.Combine(folder, "server", "disk.md")));
+
+        await Button("Set up the librarian").ClickAsync();
+        await Assertions.Expect(Row("knowledge-librarian")).ToContainTextAsync("not released");
+
+        // A part that is two dots would be taken by the browser for another address.
+        await Button("New document").ClickAsync();
+        await page.GetByLabel("Path").FillAsync("../spaces/x");
+        await page.GetByLabel("What it holds and when it matters").FillAsync("No.");
+        await page.GetByLabel("Text").FillAsync("No.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("A path is folders and a document");
+        Assert.False(Directory.Exists(Path.Combine(_home.Paths.SpacesDirectory, "x")));
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

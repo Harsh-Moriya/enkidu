@@ -6,7 +6,10 @@ import { ChangePage } from './ChangePage';
 import { Changes } from './Changes';
 import { Chat } from './Chat';
 import { ChatList } from './ChatList';
+import { DocumentForm } from './DocumentForm';
+import { DocumentPage } from './DocumentPage';
 import { Inventory } from './Inventory';
+import { Knowledge } from './Knowledge';
 import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
@@ -61,9 +64,11 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                 ? route.spaceId
                   ? `space/${route.spaceId}`
                   : 'skills'
-                : route.view === 'phone'
-                  ? 'phone'
-                  : null;
+                : route.view === 'knowledge' || route.view === 'doc' || route.view === 'docForm'
+                  ? 'knowledge'
+                  : route.view === 'phone'
+                    ? 'phone'
+                    : null;
   const ofMore = under !== null;
   const list = under !== null ? (
     <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
@@ -141,6 +146,14 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       space || route.id === null ? (
         <SpaceForm key={route.id ?? 'new'} space={space ?? null} agents={agents} onChanged={reloadNames} />
       ) : null;
+  } else if (route.view === 'knowledge') {
+    screen = (
+      <Knowledge key={route.spaceId} spaceId={route.spaceId} spaces={spaces} planned={planned} wide={wide} onMade={reloadTasks} />
+    );
+  } else if (route.view === 'doc') {
+    screen = <DocumentPage key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
+  } else if (route.view === 'docForm') {
+    screen = <DocumentForm key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
   } else if (route.view === 'skills') {
     const within = spaces.find(one => one.id === route.spaceId)?.name;
     screen = (

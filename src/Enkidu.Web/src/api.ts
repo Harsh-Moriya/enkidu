@@ -351,6 +351,49 @@ const there = <T>(what: 'skills' | 'tools' | 'mcp', spaceId: string | null) =>
 export const inventory = (spaceId: string | null) =>
   Promise.all([there<SkillsThere>('skills', spaceId), there<ToolsThere>('tools', spaceId), there<ServersThere>('mcp', spaceId)]);
 
+export interface Doc {
+  /** Without .md, such as career/cv. */
+  path: string;
+  description: string;
+  /** yyyy-MM-dd; empty when the file does not say. */
+  updated: string;
+  oversized: boolean;
+  space: string | null;
+}
+
+export interface Knowledge {
+  items: Doc[];
+  problems: { path: string; reason: string }[];
+}
+
+export interface DocumentChange {
+  description?: string;
+  text?: string;
+  to?: string;
+}
+
+const inSpace = (spaceId: string | null) => (spaceId ? `?spaceId=${spaceId}` : '');
+
+// A part that is a dot or two would be taken by the browser for another address.
+function documentAt(path: string, spaceId: string | null): string {
+  const parts = path.split('/');
+  if (parts.some(part => part === '' || part === '.' || part === '..')) {
+    throw new Refusal('A path is folders and a document, such as career/cv.');
+  }
+
+  return `/v1/knowledge/${parts.map(encodeURIComponent).join('/')}${inSpace(spaceId)}`;
+}
+
+export const knowledge = (spaceId: string | null) => get<Knowledge>(`/v1/knowledge${inSpace(spaceId)}`);
+
+export const documentOf = async (path: string, spaceId: string | null) =>
+  get<{ info: Doc; text: string }>(documentAt(path, spaceId));
+
+export const writeDocument = async (method: 'POST' | 'PATCH' | 'DELETE', path: string, spaceId: string | null, asked?: DocumentChange) =>
+  ask<{ message: string }>(method, documentAt(path, spaceId), asked);
+
+export const setUpLibrarian = (spaceId: string | null) => post<{ message: string }>(`/v1/knowledge-librarian${inSpace(spaceId)}`);
+
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 

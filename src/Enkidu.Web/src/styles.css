@@ -261,6 +261,19 @@ code {
   gap: 8px;
 }
 
+.prose {
+  min-width: 0;
+}
+
+/* A card's own headings are small labels; a document's are its own. */
+.card.prose h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .card h2 {
   font-size: 12px;
   font-weight: 600;
@@ -539,17 +552,23 @@ h2.group {
 }
 
 .it ul,
-.it ol {
+.it ol,
+.prose ul,
+.prose ol {
   padding-left: 20px;
 }
 
 .it h1,
 .it h2,
-.it h3 {
+.it h3,
+.prose h1,
+.prose h2,
+.prose h3 {
   font-size: 16px;
 }
 
-.it blockquote {
+.it blockquote,
+.prose blockquote {
   border-left: 3px solid var(--line);
   padding-left: 10px;
   color: var(--dim);

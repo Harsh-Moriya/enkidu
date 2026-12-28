@@ -307,7 +307,9 @@ public sealed class EnkiduService : IAsyncDisposable
                 () => listening!,
                 conversations,
                 approvals,
-                usage);
+                usage,
+                secrets,
+                paths.ConfigDirectory);
             taskRuns = new TaskRuns(
                 paths,
                 taskStates,

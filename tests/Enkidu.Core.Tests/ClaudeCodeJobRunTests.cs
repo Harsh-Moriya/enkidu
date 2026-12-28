@@ -17,7 +17,7 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
     private readonly TemporaryStore _store = new();
     private readonly TaskStore _states;
     private readonly TurnRunner _turns;
-    private readonly string _folder;
+    private string _folder;
 
     public ClaudeCodeJobRunTests()
     {
@@ -85,7 +85,7 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
         File.WriteAllText(Path.Combine(state, "tools-0123.json"), "{}");
         File.WriteAllText(Path.Combine(state, $"{Guid.NewGuid()}.jsonl"), "{}");
         File.WriteAllText(Path.Combine(state, "keep.txt"), "kept");
-        var job = new ClaudeCodeJob(() => Stub, state, new ToolSchemas(), () => new Uri("http://127.0.0.1:1/"), _store.Conversations, _store.Approvals, new UsageLog(_store.Database, TimeProvider.System));
+        var job = Job(() => Stub);
 
         job.RemoveLeftFiles();
 
@@ -118,6 +118,51 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
         Assert.Equal(TaskStatuses.Held, _states.Statuses().GetValueOrDefault(task));
     }
 
+    [Fact]
+    public async Task No_secret_is_written_into_the_chat_of_a_job_and_the_program_is_told_not_to_read_them()
+    {
+        const string key = "sk-test-only-0123456789";
+        Directory.CreateDirectory(_store.Paths.ConfigDirectory);
+        File.WriteAllText(_store.Paths.SecretsFile, $"OPENROUTER_API_KEY={key}\n");
+        var runs = Runs(() => Stub);
+        var task = Write($"script: jobecho {key}");
+
+        runs.Release(runs.Find("build"));
+        var run = await EndedAsync(task);
+
+        using var connection = _store.Database.Open();
+        // Everything but the task's own prompt, which is what was written into the task.
+        var written = string.Join("\n", connection.Query<string>(
+            "SELECT content || coalesce(data, '') FROM messages WHERE conversation_id = @id AND role <> 'user'",
+            new { id = run.ConversationId }));
+        Assert.DoesNotContain(key, written);
+        Assert.Contains("[secret removed]", written);
+        var args = JsonNode.Parse(File.ReadAllText(Path.Combine(_folder, "stub-record.json")))!["args"]!.AsArray().Select(arg => arg!.GetValue<string>()).ToList();
+        var denied = JsonNode.Parse(args[args.IndexOf("--settings") + 1])!["permissions"]!["deny"]![0]!.GetValue<string>();
+        Assert.StartsWith("Read(//", denied);
+        Assert.EndsWith($"/{Path.GetFileName(_store.Paths.ConfigDirectory)}/**)", denied);
+        Assert.DoesNotContain('\\', denied);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("..")]
+    [InlineData("inside")]
+    public async Task A_job_is_not_run_in_a_folder_that_takes_in_the_keys(string from)
+    {
+        _folder = Path.GetFullPath(Path.Combine(_store.Paths.ConfigDirectory, from));
+        Directory.CreateDirectory(_folder);
+        var runs = Runs(() => Stub);
+        var task = Write("script: jobok");
+
+        runs.Release(runs.Find("build"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Failed, run.Status);
+        Assert.Contains("Enkidu's keys", run.Reason);
+        Assert.False(File.Exists(Path.Combine(_folder, "stub-record.json")), "The program was started.");
+    }
+
     private TaskRuns Runs(Func<string>? program) => new(
         _store.Paths,
         _states,
@@ -129,7 +174,18 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
         (_, error) => throw error,
         program is null
             ? null
-            : new ClaudeCodeJob(program, Path.Combine(_store.Paths.StateDirectory, "claude"), new ToolSchemas(), () => new Uri("http://127.0.0.1:1/"), _store.Conversations, _store.Approvals, new UsageLog(_store.Database, TimeProvider.System)));
+            : Job(program));
+
+    private ClaudeCodeJob Job(Func<string> program) => new(
+        program,
+        Path.Combine(_store.Paths.StateDirectory, "claude"),
+        new ToolSchemas(),
+        () => new Uri("http://127.0.0.1:1/"),
+        _store.Conversations,
+        _store.Approvals,
+        new UsageLog(_store.Database, TimeProvider.System),
+        new Secrets(_store.Paths, _ => null),
+        _store.Paths.ConfigDirectory);
 
     private Guid Write(string prompt)
     {

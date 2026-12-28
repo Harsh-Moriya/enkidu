@@ -7,6 +7,7 @@ using Enkidu.Core.Learning;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Team;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Tasks;
 
@@ -615,6 +616,13 @@ public sealed class TaskRuns(
             if (!Directory.Exists(task.Folder))
             {
                 return $"The folder of the task, {task.Folder}, is not a folder on this computer.";
+            }
+
+            // The program reads what is in its folder without asking, so it is not started where that takes in the keys.
+            var secrets = FileReach.WithReal([paths.ConfigDirectory]);
+            if (FileReach.WithReal([task.Folder!]).Any(folder => secrets.Any(kept => FileReach.IsWithin(folder, kept) || FileReach.IsWithin(kept, folder))))
+            {
+                return $"The folder of the task, {task.Folder}, holds Enkidu's keys or lies among them. Choose a folder that does not.";
             }
 
             var job = conversations.Create(space?.Id, Path.GetFullPath(task.Folder), null, ConversationTitles.Clean(task.Title));

@@ -70,15 +70,16 @@ public static class ManageTool
             }
             """));
 
-    /// <summary>A change as asked for: what it would do, to show the user, and doing it.</summary>
-    private sealed record Change(Func<string> Summary, Func<string> Make);
+    /// <summary>A change as asked for: what it would do, to show the user, doing it, and whether a yes takes the passkey.</summary>
+    private sealed record Change(Func<string> Summary, Func<string> Make, Func<bool>? NeedsPasskey = null);
 
     public static Tool Create(TeamEditor editor, TaskEditor tasks) => new(
         Definition,
         (arguments, context) =>
         {
             var change = Planned(arguments, context, editor, tasks, allowed: false);
-            return Refusing(() => new ToolIntent(change.Summary(), MustAsk: true, AskEvenIfGranted: true));
+            return Refusing(() => new ToolIntent(
+                change.Summary(), MustAsk: true, AskEvenIfGranted: true, NeedsPasskey: change.NeedsPasskey?.Invoke() ?? false));
         },
         (arguments, context, _) =>
         {
@@ -116,7 +117,9 @@ public static class ManageTool
         if (kindName == "task")
         {
             var plan = PlannedTask(arguments, action, name, allowed);
-            return new Change(() => plan(tasks).Summary, () => tasks.Make(plan));
+            var named = new TaskChange(Runner: Given(arguments, "runner"), Folder: Given(arguments, "folder"));
+            return new Change(
+                () => plan(tasks).Summary, () => tasks.Make(plan), () => action != "remove" && tasks.ForClaudeCode(name, named));
         }
 
         var kind = kindName switch { "space" => TeamKind.Space, "skill" => TeamKind.Skill, _ => TeamKind.Agent };

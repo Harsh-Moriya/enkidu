@@ -58,11 +58,16 @@ internal static class TaskEndpoints
                 return Refused(refused);
             }
         });
-        app.MapPost(ApiV1.Tasks, (TaskChange request) => string.IsNullOrWhiteSpace(request.Name)
-            ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "name is required.")
-            : TeamEndpoints.Result(() => editor.Make(tasks => tasks.Create(request.Name, request)), StatusCodes.Status201Created));
-        app.MapPatch($"{ApiV1.Tasks}/{{name}}", (string name, TaskChange request) =>
-            TeamEndpoints.Result(() => editor.Make(tasks => tasks.Edit(name, request))));
+        // The claude program is not confined, so the web app takes the passkey to make or change a task it does.
+        bool Asks(HttpContext context, string name, TaskChange change) => WebGate.LacksPasskey(context) && editor.ForClaudeCode(name, change);
+        app.MapPost(ApiV1.Tasks, (TaskChange request, HttpContext context) =>
+            string.IsNullOrWhiteSpace(request.Name)
+                ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "name is required.")
+                : Asks(context, request.Name, request)
+                    ? WebGate.AsksPasskey()
+                    : TeamEndpoints.Result(() => editor.Make(tasks => tasks.Create(request.Name, request)), StatusCodes.Status201Created));
+        app.MapPatch($"{ApiV1.Tasks}/{{name}}", (string name, TaskChange request, HttpContext context) =>
+            Asks(context, name, request) ? WebGate.AsksPasskey() : TeamEndpoints.Result(() => editor.Make(tasks => tasks.Edit(name, request))));
         app.MapDelete($"{ApiV1.Tasks}/{{name}}", (string name) =>
             TeamEndpoints.Result(() => editor.Make(tasks => tasks.Remove(name))));
         app.MapGet(ApiV1.Tasks, IResult (Guid? spaceId) =>

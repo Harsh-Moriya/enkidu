@@ -23,6 +23,8 @@ namespace Enkidu.Core.Tasks;
 /// <param name="conversations">Where the job's chat is written.</param>
 /// <param name="approvals">Asks the user about each call the program wants permission for.</param>
 /// <param name="usage">Told what a job that ended in failure had cost, as the turn that records what a good one cost is not completed.</param>
+/// <param name="secrets">Whose values are kept out of what the job writes into its chat.</param>
+/// <param name="secretsFolder">Where the keys and the vault are, which the program is told not to read.</param>
 public sealed class ClaudeCodeJob(
     Func<string> executable,
     string stateFolder,
@@ -30,7 +32,9 @@ public sealed class ClaudeCodeJob(
     Func<Uri> toolsAddress,
     ConversationStore conversations,
     ApprovalBroker approvals,
-    UsageLog usage)
+    UsageLog usage,
+    Secrets secrets,
+    string secretsFolder)
 {
     /// <summary>The model a job's turn is recorded under, as it is the program's own choice of model that does the work.</summary>
     public const string ModelName = ClaudeCodeModel.ProviderName + ":claude-code";
@@ -63,7 +67,7 @@ public sealed class ClaudeCodeJob(
         using var offered = schemas.Offer([Approve], (_, arguments, token) => AskAsync(conversationId, turnId, arguments, declined, token));
         OwnerOnlyDirectory.Create(stateFolder);
         var configFile = Path.Combine(stateFolder, $"job-{Guid.NewGuid():N}.json");
-        using var process = new Process { StartInfo = StartInfo(program, task.Folder!, configFile, budgetUsd, hold) };
+        using var process = new Process { StartInfo = StartInfo(program, task.Folder!, configFile, DenyReading(secretsFolder), budgetUsd, hold) };
         var errors = new StringBuilder();
         process.ErrorDataReceived += (_, line) =>
         {
@@ -125,7 +129,23 @@ public sealed class ClaudeCodeJob(
         }
     }
 
-    private static ProcessStartInfo StartInfo(string program, string folder, string configFile, double? budgetUsd, TimeSpan hold)
+    // The user's own settings may let the program read anywhere. A rule that denies wins over any that allows.
+    private static string DenyReading(string folder) => new JsonObject
+    {
+        ["permissions"] = new JsonObject
+        {
+            ["deny"] = new JsonArray([.. FileReach.WithReal([folder]).Select(path => (JsonNode)$"Read({FromRoot(path)}/**)")]),
+        },
+    }.ToJsonString();
+
+    // Claude Code writes a path from the root with two slashes, and a Windows drive as a folder of that letter.
+    private static string FromRoot(string folder)
+    {
+        var path = folder.Replace('\\', '/').TrimEnd('/');
+        return path is [var drive, ':', .. var rest] ? $"//{char.ToLowerInvariant(drive)}{rest}" : $"/{path}";
+    }
+
+    private static ProcessStartInfo StartInfo(string program, string folder, string configFile, string settings, double? budgetUsd, TimeSpan hold)
     {
         var info = new ProcessStartInfo(program)
         {
@@ -142,6 +162,7 @@ public sealed class ClaudeCodeJob(
         foreach (var argument in new[]
         {
             "-p", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", $"mcp__enkidu__{PermissionTool}", "--mcp-config", configFile,
+            "--settings", settings,
         })
         {
             info.ArgumentList.Add(argument);
@@ -205,7 +226,7 @@ public sealed class ClaudeCodeJob(
                                 break;
                             case "tool_use" when ClaudeCodeModel.Str(block["id"]) is { } id && ClaudeCodeModel.Str(block["name"]) is { } name && !names.ContainsKey(id):
                                 names[id] = name;
-                                calls.Add(new ToolCall(id, name, (block["input"] ?? new JsonObject()).ToJsonString()));
+                                calls.Add(new ToolCall(id, name, secrets.Redact((block["input"] ?? new JsonObject()).ToJsonString())));
                                 break;
                         }
                     }
@@ -237,7 +258,7 @@ public sealed class ClaudeCodeJob(
         string said;
         lock (errors)
         {
-            said = errors.ToString().Trim();
+            said = secrets.Redact(errors.ToString().Trim());
         }
 
         throw new ModelException(TurnErrorCodes.ProviderError, "The claude program ended without a result.", said.Length == 0 ? null : said);
@@ -247,7 +268,7 @@ public sealed class ClaudeCodeJob(
     private void Step(Guid conversationId, Guid turnId, StringBuilder text, List<ToolCall> calls)
     {
         var messageId = Guid.CreateVersion7();
-        var said = text.ToString();
+        var said = secrets.Redact(text.ToString());
         if (said.Length > 0)
         {
             conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turnId, said));
@@ -276,13 +297,13 @@ public sealed class ClaudeCodeJob(
             var other => ClaudeCodeModel.Str(other) ?? "",
         };
         var failed = block["is_error"] is JsonValue flag && flag.TryGetValue<bool>(out var isError) && isError;
-        conversations.CompleteTool(conversationId, new ToolCompletedData(Guid.CreateVersion7(), turnId, callId, name, failed, content));
+        conversations.CompleteTool(conversationId, new ToolCompletedData(Guid.CreateVersion7(), turnId, callId, name, failed, secrets.Redact(content)));
     }
 
     private void Finish(Guid conversationId, Guid turnId, JsonObject frame, string pending, double? budgetUsd)
     {
         var subtype = ClaudeCodeModel.Str(frame["subtype"]);
-        var reported = ClaudeCodeModel.Str(frame["result"]);
+        var reported = ClaudeCodeModel.Str(frame["result"]) is { } result ? secrets.Redact(result) : null;
         var spent = UsageOf(frame);
         var failed = frame["is_error"] is JsonValue flag && flag.TryGetValue<bool>(out var isError) && isError;
         // A job that failed or was stopped has still cost what it cost, and the limits count it.
@@ -308,7 +329,7 @@ public sealed class ClaudeCodeJob(
             throw new ModelException(TurnErrorCodes.ProviderError, $"The claude program stopped without finishing ({subtype}).", reported);
         }
 
-        var words = reported is { Length: > 0 } ? reported : pending.Length > 0 ? pending : "The job finished without saying anything.";
+        var words = reported is { Length: > 0 } ? reported : pending.Length > 0 ? secrets.Redact(pending) : "The job finished without saying anything.";
         var messageId = Guid.CreateVersion7();
         conversations.AppendReplyChunk(conversationId, new MessageDeltaData(messageId, turnId, words));
         conversations.CompleteTurn(conversationId, new MessageData(messageId, turnId, MessageRoles.Assistant, words), spent);
@@ -329,7 +350,7 @@ public sealed class ClaudeCodeJob(
         var asked = ClaudeCodeModel.Parse(arguments) ?? new JsonObject();
         var tool = ClaudeCodeModel.Str(asked["tool_name"]) ?? "unknown";
         var input = asked["input"] ?? new JsonObject();
-        var inputText = input.ToJsonString();
+        var inputText = secrets.Redact(input.ToJsonString());
         // The program asks a second time about a call that was declined, and one decline should cost one wait.
         var key = $"{tool}\n{inputText}";
         var refusal = declined.TryGetValue(key, out var earlier)
@@ -350,11 +371,13 @@ public sealed class ClaudeCodeJob(
         return new JsonObject { ["behavior"] = "allow", ["updatedInput"] = input.DeepClone() }.ToJsonString();
     }
 
-    private static string Summary(string tool, JsonNode input)
+    private string Summary(string tool, JsonNode input)
     {
         var text = ClaudeCodeModel.Str(input["command"]) is { } command ? $"{tool}: {command}"
             : ClaudeCodeModel.Str(input["file_path"]) is { } file ? $"{tool}: {file}"
             : $"{tool}: {input.ToJsonString()}";
+        // Before it is cut, so that no part of a secret is left at the end.
+        text = secrets.Redact(text);
         return text.Length > 2000 ? $"{text[..2000]}... ({text.Length - 2000} more characters)" : text;
     }
 

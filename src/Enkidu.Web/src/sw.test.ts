@@ -73,6 +73,7 @@ describe('the service worker', () => {
     [409, 'answered already'],
     [404, 'answered already'],
     [401, 'Sign in again'],
+    [403, 'fingerprint or screen lock'],
     [500, 'could not be answered'],
     [undefined, 'could not be sent'],
   ])('says why an answer was not taken: %s', async (status, said) => {

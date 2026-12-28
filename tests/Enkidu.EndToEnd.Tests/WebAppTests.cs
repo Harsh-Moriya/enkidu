@@ -210,7 +210,7 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(page.Locator("meta[name=theme-color]")).ToHaveAttributeAsync("content", "#0c0d0c");
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in with fingerprint" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in with passkey" }).ClickAsync();
         await Assertions.Expect(signedIn).ToBeVisibleAsync();
 
         // Another device is added, seen here and removed here, which signs it out where it is.
@@ -224,12 +224,12 @@ public sealed class WebAppTests : IDisposable
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Confirm" }).ClickAsync();
         await Assertions.Expect(devices).ToHaveCountAsync(1);
-        await Assertions.Expect(tablet.GetByRole(AriaRole.Button, new() { Name = "Sign in with fingerprint" }))
+        await Assertions.Expect(tablet.GetByRole(AriaRole.Button, new() { Name = "Sign in with passkey" }))
             .ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         await RunAsync("web", "remove", "My phone");
         await page.ReloadAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in with fingerprint" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in with passkey" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("The passkey was not accepted.");
 
         Assert.Contains($"http://localhost:{webPort}", on);
@@ -647,7 +647,12 @@ public sealed class WebAppTests : IDisposable
         await Button("Remove it").ClickAsync();
         await Assertions.Expect(page.Locator(".row .t")).ToHaveTextAsync(["notes"]);
 
-        // Every held task is released at once, which one with no time answers by running.
+        // Every held task is released at once, which one with no time answers by running. A failure is shown as one.
+        await page.RouteAsync("**/v1/tasks/release-all", route => route.AbortAsync());
+        await Button("Release all held").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Release", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("cannot be reached");
+        await page.UnrouteAsync("**/v1/tasks/release-all");
         await Button("Release all held").ClickAsync();
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Release", Exact = true }).ClickAsync();
         await Assertions.Expect(Part("Done")).ToContainTextAsync("notes", new() { Timeout = 30_000 });
@@ -709,6 +714,20 @@ public sealed class WebAppTests : IDisposable
         Assert.DoesNotContain("cron:", file);
         Assert.Contains("2099-01-02T09:00", file);
         Assert.Empty(refused);
+
+        // One done by Claude Code takes the passkey, which the form asks for and then saves.
+        var confirmations = 0;
+        page.Request += (_, request) => confirmations += request.Url.EndsWith("/auth/confirm", StringComparison.Ordinal) ? 1 : 0;
+        await Button("Back").ClickAsync();
+        await Button("New task").ClickAsync();
+        await Field("Name").FillAsync("tidy");
+        await Field("What it is, on one line").FillAsync("Tidy the folder");
+        await Field("What the agent is asked to do").FillAsync("Tidy it.");
+        await Field("Done by").SelectOptionAsync("claude-code");
+        await Field("Folder, as a full path on the server").FillAsync(Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "project")).FullName);
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(heading).ToContainTextAsync("tidy");
+        Assert.Equal(1, confirmations);
     }
 
     [Fact]
@@ -1106,6 +1125,8 @@ public sealed class WebAppTests : IDisposable
 
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
         await Row("Models and providers").ClickAsync();
+        await page.GetByLabel("Search models").FillAsync("no-such-model");
+        await Assertions.Expect(page.GetByText("No model matches.")).ToBeVisibleAsync();
         await Row("anthropic").ClickAsync();
         await page.GetByLabel("API key").FillAsync("sk-ant-a-key-for-the-test");
         await Button("Store the key").ClickAsync();
@@ -1352,7 +1373,7 @@ public sealed class WebAppTests : IDisposable
             await page.GetByLabel("Name this phone").FillAsync(name);
         }
 
-        await page.GetByRole(AriaRole.Button, new() { Name = "Continue with fingerprint" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Continue with passkey" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "All clear" })).ToBeVisibleAsync();
         return page;
     }

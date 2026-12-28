@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { agents as readAgents, changeTask, makeTask, said, tasks, type Named, type Task } from './api';
+import { agents as readAgents, changeTask, makeTask, tasks, type Named, type Task } from './api';
 import { Field } from './Field';
 import { Icon } from './Icon';
 import { agentName } from './names';
+import { confirmed, saidOfPasskey } from './passkey';
 import { back, goInstead } from './route';
 import { weekdays, type Schedule } from './schedule';
 import { Switch } from './Switch';
@@ -59,17 +60,17 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
     setProblem('');
     try {
       if (before) {
-        await changeTask(before.name, change);
+        await confirmed(() => changeTask(before.name, change));
         await onChanged();
         back(`/task/${before.id}`);
       } else {
-        await makeTask(change);
+        await confirmed(() => makeTask(change));
         const made = (await tasks()).items.find(one => one.name === change.name);
         await onChanged();
         goInstead(made ? `/task/${made.id}` : '/tasks');
       }
     } catch (failure) {
-      setProblem(said(failure));
+      setProblem(saidOfPasskey(failure));
       setBusy(false);
     }
   }

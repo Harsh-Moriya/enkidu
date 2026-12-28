@@ -24,6 +24,27 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
     /// <summary>Told of a task that was made released, so that one with no time, or whose time has passed, is started at once.</summary>
     public Action<Guid>? Released { get; set; }
 
+    /// <summary>Whether a change makes or changes a task that the claude program does.</summary>
+    /// <param name="name">The task's name; <c>space:name</c> for a task of a space.</param>
+    public bool ForClaudeCode(string name, TaskChange change)
+    {
+        if (change.Runner is not null || change.Folder is not null)
+        {
+            return true;
+        }
+
+        try
+        {
+            // Read from the file, as one that does not load yet may be made to load by this change.
+            return FrontMatterEdit.Front(SharedFile.ReadAllText(Existing(name).File))?.GetValueOrDefault("runner") is TaskDefinition.ClaudeCodeRunner;
+        }
+        catch (TeamException)
+        {
+            // There is no such task, which the change itself says.
+            return false;
+        }
+    }
+
     /// <summary>Makes a plan and carries it out, with nothing else changing in between.</summary>
     /// <exception cref="TeamException">The change cannot be made.</exception>
     public string Make(Func<TaskEditor, TeamPlan> plan)

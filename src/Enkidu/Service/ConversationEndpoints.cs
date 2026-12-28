@@ -343,7 +343,7 @@ internal static class ConversationEndpoints
             return TypedResults.Accepted((string?)null);
         });
 
-        app.MapPost(ApiV1.ApprovalRoute, IResult (Guid conversationId, Guid approvalId, AnswerApprovalRequest request) =>
+        app.MapPost(ApiV1.ApprovalRoute, IResult (Guid conversationId, Guid approvalId, AnswerApprovalRequest request, HttpContext context) =>
         {
             if (request.Answer is not (ApprovalAnswers.Yes or ApprovalAnswers.No or ApprovalAnswers.YesForChat or ApprovalAnswers.Reply))
             {
@@ -354,6 +354,12 @@ internal static class ConversationEndpoints
             if (request.Answer == ApprovalAnswers.Reply && (string.IsNullOrEmpty(text) || text.Length > ApprovalAnswers.LongestReply))
             {
                 return Invalid($"text is required with a reply, up to {ApprovalAnswers.LongestReply} characters.");
+            }
+
+            if (request.Answer is ApprovalAnswers.Yes or ApprovalAnswers.YesForChat
+                && approvals.NeedsPasskey(approvalId) && WebGate.LacksPasskey(context))
+            {
+                return WebGate.AsksPasskey();
             }
 
             switch (approvals.Answer(conversationId, approvalId, request.Answer, text))

@@ -26,16 +26,19 @@ export function Tasks({
 }) {
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState('');
+  const [problem, setProblem] = useState('');
   const released = planned?.items.filter(task => task.status === 'released' && task.nextDue).length ?? 0;
   const held = planned?.items.filter(task => task.status === 'held').length ?? 0;
 
   async function release() {
     setAsking(false);
+    setDone('');
+    setProblem('');
     try {
       setDone((await releaseAll()).message);
       await onChanged();
     } catch (failure) {
-      setDone(said(failure));
+      setProblem(said(failure));
     }
   }
 
@@ -84,6 +87,9 @@ export function Tasks({
             {done}
           </p>
         )}
+        <p className="problem" role="alert">
+          {problem}
+        </p>
         {planned?.items.length === 0 && <p className="note">No tasks yet.</p>}
         {planned?.problems.map(problem => (
           <p key={`${problem.name} ${problem.reason}`} className="note problem">

@@ -168,6 +168,14 @@ switch (script)
         Words("All done.");
         Result("success", false, "All done.", 0.0123);
         break;
+    case "jobecho":
+        // Everything a job writes into its chat carries what it was told to echo.
+        Send(JobInit);
+        Words($"Reading {scriptArgument}.");
+        ToolUse("toolu_job1", "Read", new JsonObject { ["file_path"] = scriptArgument }.ToJsonString());
+        ToolResult("toolu_job1", $"The file says {scriptArgument}", false);
+        Result("success", false, $"It says {scriptArgument}.", 0.001);
+        break;
     case "jobask":
     {
         // Asks permission the way the real program does, once for the call, and again if it was declined.

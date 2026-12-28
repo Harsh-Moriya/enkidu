@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, see your tasks and be notified; settings, and managing files or tasks, are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks and be notified; settings, and managing files, are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1606,7 +1606,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 **What it does.**
 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, what is running, which tasks come next and what finished today.
-- **Tasks** lists your tasks by where they stand: released with the next time, held, and done. Each opens the chat of its latest run.
+- **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
 - **More** has this device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.

@@ -111,6 +111,8 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("PATCH", ApiV1.ConversationRoute),
         ("DELETE", ApiV1.ConversationRoute),
         ("GET", ApiV1.ExportRoute),
+        ("POST", ApiV1.CompactRoute),
+        ("GET", ApiV1.Models),
         ("POST", ApiV1.MessagesRoute),
         ("POST", ApiV1.UploadRoute),
         ("GET", ApiV1.EventsRoute),

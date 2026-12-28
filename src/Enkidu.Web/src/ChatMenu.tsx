@@ -1,15 +1,22 @@
 import { useState, type FormEvent } from 'react';
-import { change, exportUrl, removeChat, said, type Change, type Conversation } from './api';
+import { change, compact, exportUrl, removeChat, said, type Change, type Compacted, type Conversation, type Detail } from './api';
+import { percent } from './models';
 import { Sheet } from './Sheet';
 
 /** What is done to a chat as a whole. */
 export function ChatMenu({
   chat,
+  context,
+  onModel,
+  onCompacted,
   onChange,
   onGone,
   onClose,
 }: {
   chat: Conversation;
+  context: Detail['context'];
+  onModel: () => void;
+  onCompacted: () => void;
   onChange: (changed: Conversation) => void;
   /** The chat is no longer in the list, so its screen is left. */
   onGone: () => void;
@@ -19,6 +26,8 @@ export function ChatMenu({
   const [title, setTitle] = useState(chat.title ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [made, setMade] = useState('');
+  const full = percent(context);
 
   async function attempt(action: () => Promise<void>) {
     setBusy(true);
@@ -33,6 +42,21 @@ export function ChatMenu({
   }
 
   const apply = (asked: Change) => attempt(async () => onChange(await change(chat.id, asked)));
+
+  async function makeRoom() {
+    setBusy(true);
+    setProblem('');
+    setMade('Summarizing the earlier messages…');
+    try {
+      setMade(summarized(await compact(chat.id)));
+      onCompacted();
+    } catch (failure) {
+      setMade('');
+      setProblem(said(failure));
+    }
+
+    setBusy(false);
+  }
 
   function rename(event: FormEvent) {
     event.preventDefault();
@@ -51,6 +75,13 @@ export function ChatMenu({
         <>
           <div className="list">
             {row('Rename', () => setStep('rename'))}
+            {row('Model and reasoning', onModel)}
+            <button type="button" className="row" disabled={busy} onClick={() => void makeRoom()}>
+              <span>
+                <span className="t">Make room in the context</span>
+                {full !== null && <span className="small">{`${full}% of ${Math.round(context!.window / 1000)}k used`}</span>}
+              </span>
+            </button>
             {/* Shut a moment later: a link taken away while it is pressed saves nothing. */}
             <a className="row" href={exportUrl(chat.id)} download={`${chat.title ?? 'chat'}.md`} onClick={() => setTimeout(onClose)}>
               <span className="t">Export</span>
@@ -66,6 +97,11 @@ export function ChatMenu({
                     }),
                 )}
           </div>
+          {made && (
+            <p className="note" role="status">
+              {made}
+            </p>
+          )}
           <button type="button" className="btn bad" onClick={() => setStep('delete')}>
             Delete chat
           </button>
@@ -111,3 +147,9 @@ export function ChatMenu({
     </Sheet>
   );
 }
+
+// The terminal's words for the same.
+const summarized = (done: Compacted) =>
+  done.compacted
+    ? `Summarized ${done.turns} earlier ${done.turns === 1 ? 'turn' : 'turns'}: about ${done.tokensBefore} tokens down to ${done.tokensAfter}.`
+    : 'There is nothing to summarize yet.';

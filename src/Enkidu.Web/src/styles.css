@@ -668,10 +668,22 @@ a.banner {
 }
 
 .hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 14px;
   font-size: 11.5px;
   color: var(--dim);
   text-align: center;
   padding-top: 6px;
+}
+
+.hint .model {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
 }
 
 /* ##### Questions ##### */

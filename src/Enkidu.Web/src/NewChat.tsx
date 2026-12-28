@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { agents as readAgents, create, type Named } from './api';
+import { agents as readAgents, change, create, type Change, type Named } from './api';
 import { sendWith } from './attach';
 import { Composer } from './Composer';
 import { Icon } from './Icon';
+import { ModelChoice } from './ModelChoice';
+import { ModelSheet } from './ModelSheet';
 import { about, agentName } from './names';
 import { back, go, goInstead } from './route';
 import { Sheet } from './Sheet';
@@ -90,9 +92,17 @@ export function NewChat({
 }) {
   // A message that could not be sent is tried again in the same chat.
   const made = useRef<string | null>(null);
+  // Chosen before there is a chat to hold it, so given to the chat once it is made.
+  const [chosen, setChosen] = useState<Change>({});
+  const [choosing, setChoosing] = useState(false);
+  const usual = agents.find(agent => (agentId ? agent.id === agentId : !spaceId && agent.orchestrator))?.model ?? null;
 
   async function post(text: string, files: File[]) {
     made.current ??= (await create(spaceId, agentId)).id;
+    if (chosen.model || chosen.reasoning) {
+      await change(made.current, chosen);
+    }
+
     await sendWith(made.current, text, files);
     onChanged();
     goInstead(`/chat/${made.current}`);
@@ -111,7 +121,21 @@ export function NewChat({
       </header>
       {notice}
       <div className="scroll" />
-      <Composer onSend={post} holds />
+      {choosing && (
+        <ModelSheet
+          model={chosen.model || null}
+          reasoning={chosen.reasoning || null}
+          fallback={usual}
+          // Another model is asked for without the level chosen for the one before, as the service does.
+          onChoose={async asked => setChosen(now => (asked.model === undefined ? { ...now, ...asked } : asked))}
+          onClose={() => setChoosing(false)}
+        />
+      )}
+      <Composer
+        onSend={post}
+        holds
+        below={<ModelChoice model={chosen.model || usual} reasoning={chosen.reasoning || null} onClick={() => setChoosing(true)} />}
+      />
     </>
   );
 }

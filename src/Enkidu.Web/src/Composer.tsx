@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { said } from './api';
 import { largest } from './files';
 import { Icon } from './Icon';
@@ -11,10 +11,13 @@ export function Composer({
   onSend,
   onStop,
   holds,
+  below,
 }: {
   onSend: (text: string, files: File[]) => Promise<unknown>;
   onStop?: () => void;
   holds?: boolean;
+  /** What stands under the box, before the word on the keyboard. */
+  below?: ReactNode;
 }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -128,7 +131,10 @@ export function Composer({
           <Icon name={stops ? 'stop' : 'send'} />
         </button>
       </div>
-      {keyboard && <p className="hint">Enter sends, Shift+Enter starts a line</p>}
+      <div className="hint">
+        {below}
+        {keyboard && <span>Enter sends, Shift+Enter starts a line</span>}
+      </div>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { activity } from './activity';
-import { imageUrl, madeIn, stop, type Made, type Named } from './api';
+import { change, imageUrl, madeIn, stop, type Change, type Made, type Named } from './api';
 import { sendWith } from './attach';
 import { ChatMenu } from './ChatMenu';
 import { Composer } from './Composer';
@@ -8,6 +8,9 @@ import { FileCard } from './FileCard';
 import { received } from './files';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { ModelChoice } from './ModelChoice';
+import { ModelSheet } from './ModelSheet';
+import { percent } from './models';
 import { about } from './names';
 import { Question } from './Question';
 import { back, goInstead } from './route';
@@ -34,8 +37,9 @@ export function Chat({
   onChanged: () => void;
   notice: ReactNode;
 }) {
-  const { chat, problem, offline, changed } = useChat(id, visible, onChanged);
-  const [menu, setMenu] = useState(false);
+  const { chat, problem, offline, changed, reread } = useChat(id, visible, onChanged);
+  // Which panel is over the chat.
+  const [over, setOver] = useState<'menu' | 'model' | null>(null);
   const thread = useRef<HTMLDivElement>(null);
   // What the agent made here, read again when a reply ends.
   const [made, setMade] = useState<Made[]>([]);
@@ -67,6 +71,17 @@ export function Chat({
     };
   }, [id, current]);
 
+  const summary = chat?.detail.summary;
+  const full = percent(chat?.detail.context);
+  const usual = agents.find(agent => agent.id === summary?.agentId)?.model ?? null;
+
+  async function choose(asked: Change) {
+    changed(await change(id, asked));
+    // Another model has another amount of room.
+    reread();
+    onChanged();
+  }
+
   async function post(text: string, files: File[]) {
     atEnd.current = true;
     await sendWith(id, text, files);
@@ -81,20 +96,31 @@ export function Chat({
         </button>
         <h1>
           <span className="title">{title ?? chat?.detail.summary.title ?? chat?.detail.summary.preview ?? 'New chat'}</span>
-          <span className="sub">{chat && about(chat.detail.summary, agents, spaces)}</span>
+          <span className="sub">{summary && [about(summary, agents, spaces), full ? `context ${full}%` : ''].filter(Boolean).join(' · ')}</span>
         </h1>
         {chat && (
-          <button type="button" className="icon" aria-label="Chat menu" onClick={() => setMenu(true)}>
+          <button
+            type="button"
+            className="icon"
+            aria-label="Chat menu"
+            onClick={() => {
+              reread();
+              setOver('menu');
+            }}
+          >
             <Icon name="dots" />
           </button>
         )}
       </header>
-      {menu && chat && (
+      {over === 'menu' && summary && (
         <ChatMenu
-          chat={chat.detail.summary}
-          onClose={() => setMenu(false)}
-          onChange={summary => {
-            changed(summary);
+          chat={summary}
+          context={chat?.detail.context ?? null}
+          onClose={() => setOver(now => (now === 'menu' ? null : now))}
+          onModel={() => setOver('model')}
+          onCompacted={reread}
+          onChange={changedTo => {
+            changed(changedTo);
             onChanged();
           }}
           onGone={() => {
@@ -142,7 +168,14 @@ export function Chat({
           </p>
         </div>
       </div>
-      <Composer onSend={post} onStop={current ? () => void stop(id, current).catch(() => {}) : undefined} />
+      {over === 'model' && summary && (
+        <ModelSheet model={summary.model} reasoning={summary.reasoning} fallback={usual} onChoose={choose} onClose={() => setOver(null)} />
+      )}
+      <Composer
+        onSend={post}
+        onStop={current ? () => void stop(id, current).catch(() => {}) : undefined}
+        below={summary && <ModelChoice model={summary.model ?? usual} reasoning={summary.reasoning} onClick={() => setOver('model')} />}
+      />
     </>
   );
 }

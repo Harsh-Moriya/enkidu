@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { conversation, eventsUrl, follow, said, type Conversation, type Detail } from './api';
 import { apply, eventTypes, fromDetail, type ChatEvent, type Transcript } from './transcript';
 
@@ -12,6 +12,15 @@ export function useChat(id: string, visible: boolean, onTurnEnd: () => void) {
   ended.current = onTurnEnd;
 
   const loaded = chat !== null;
+  // The title and how full the context is are read again; what is shown of the talk is kept from its events.
+  const reread = useCallback(
+    () =>
+      void conversation(id).then(
+        detail => setChat(now => now && { ...now, detail }),
+        () => {},
+      ),
+    [id],
+  );
   // Tried again each time the app is looked at, until it has been read.
   useEffect(() => {
     if (loaded || !visible) {
@@ -40,13 +49,14 @@ export function useChat(id: string, visible: boolean, onTurnEnd: () => void) {
       setChat(now => now && { ...now, transcript: apply(now.transcript, event) });
       if (event.type === 'turn.completed') {
         ended.current();
+        reread();
       }
     };
     return follow(() => eventsUrl(id, seen.current), eventTypes, take, setOffline);
-  }, [id, loaded, visible]);
+  }, [id, loaded, visible, reread]);
 
   // What a change to the chat answered with, shown at once.
   const changed = (summary: Conversation) => setChat(now => now && { ...now, detail: { ...now.detail, summary } });
 
-  return { chat, problem, offline, changed };
+  return { chat, problem, offline, changed, reread };
 }

@@ -500,6 +500,70 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_chat_is_given_a_model_and_looked_into()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var replies = page.Locator(".it");
+        var header = page.Locator(".bar.chat");
+        var sheet = page.GetByRole(AriaRole.Dialog);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        Task<int> Sideways(string selector) => page.Locator(selector).EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth");
+        async Task SendAsync(string said, int reply)
+        {
+            await page.GetByLabel("Message").FillAsync(said);
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(replies).ToHaveCountAsync(reply);
+        }
+
+        bool Asked(string words, string name, string? effort) => model.Requests.Any(request =>
+            request.Body.Contains(words, StringComparison.Ordinal)
+            && request.Body.Contains($"\"model\":\"{name}\"", StringComparison.Ordinal)
+            && (effort is null || request.Body.Contains($"\"effort\":\"{effort}\"", StringComparison.Ordinal)));
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+
+        // Chosen before the first message, the model answers that one already. One without tools is not offered.
+        await Button("Model: Default model").ClickAsync();
+        // Each says who serves it, since two may serve a model of one name.
+        ILocator Served(string name) => sheet.Locator(".row").Filter(new() { HasText = name }).Filter(new() { HasText = "openrouter" });
+        await Assertions.Expect(Served("thinker")).ToHaveCountAsync(1);
+        await Assertions.Expect(Served("talker")).ToHaveCountAsync(0);
+        await Served("thinker").ClickAsync();
+        Assert.Equal(0, await Sideways("dialog"));
+        await Button("Done").ClickAsync();
+        await SendAsync("First words", 1);
+        Assert.True(Asked("First words", "vendor/thinker", effort: null), "The first message did not go to the model chosen.");
+
+        // And a level chosen in the chat goes with the next.
+        await Button("Model: thinker").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "low", Exact = true }).ClickAsync();
+        await Button("Done").ClickAsync();
+        await Assertions.Expect(Button("Model: thinker · low")).ToBeVisibleAsync();
+        await SendAsync("Second words", 2);
+        Assert.True(Asked("Second words", "vendor/thinker", "low"), "The level chosen did not go with the message.");
+        Assert.Equal(0, await Sideways(".box"));
+
+        // The menu says how full the model's room is, and makes room by summing up the earlier turns, once.
+        await Button("Chat menu").ClickAsync();
+        await Assertions.Expect(sheet).ToContainTextAsync("of 200k used");
+        var room = sheet.Locator(".row").Filter(new() { HasText = "Make room in the context" });
+        await room.ClickAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Status)).ToContainTextAsync("Summarized 2 earlier turns: about ");
+        await room.ClickAsync();
+        await Assertions.Expect(sheet.GetByRole(AriaRole.Status)).ToHaveTextAsync("There is nothing to summarize yet.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(sheet).ToHaveCountAsync(0);
+        await Assertions.Expect(header).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

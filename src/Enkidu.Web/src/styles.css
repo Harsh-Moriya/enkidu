@@ -930,6 +930,24 @@ ul.list {
   color: var(--dim);
 }
 
+.btn.bad {
+  color: var(--bad);
+}
+
+/* A field with its name over it. */
+.lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.lbl .input {
+  color: var(--text);
+  font-size: 15px;
+}
+
 .danger,
 .quiet {
   flex: none;

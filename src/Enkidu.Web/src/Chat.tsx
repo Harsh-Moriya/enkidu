@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { activity } from './activity';
-import { imageUrl, madeIn, stop, type Made } from './api';
+import { imageUrl, madeIn, stop, type Made, type Named } from './api';
 import { sendWith } from './attach';
+import { ChatMenu } from './ChatMenu';
 import { Composer } from './Composer';
 import { FileCard } from './FileCard';
 import { received } from './files';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { about } from './names';
 import { Question } from './Question';
-import { back } from './route';
+import { back, goInstead } from './route';
 import type { Item } from './transcript';
 import { useChat } from './useChat';
 
@@ -18,19 +20,22 @@ const newest = 10;
 export function Chat({
   id,
   title,
-  about,
+  agents,
+  spaces,
   visible,
   onChanged,
   notice,
 }: {
   id: string;
   title: string | null;
-  about: string;
+  agents: Named[];
+  spaces: Named[];
   visible: boolean;
   onChanged: () => void;
   notice: ReactNode;
 }) {
-  const { chat, problem, offline } = useChat(id, visible, onChanged);
+  const { chat, problem, offline, changed } = useChat(id, visible, onChanged);
+  const [menu, setMenu] = useState(false);
   const thread = useRef<HTMLDivElement>(null);
   // What the agent made here, read again when a reply ends.
   const [made, setMade] = useState<Made[]>([]);
@@ -76,9 +81,28 @@ export function Chat({
         </button>
         <h1>
           <span className="title">{title ?? chat?.detail.summary.title ?? chat?.detail.summary.preview ?? 'New chat'}</span>
-          <span className="sub">{about}</span>
+          <span className="sub">{chat && about(chat.detail.summary, agents, spaces)}</span>
         </h1>
+        {chat && (
+          <button type="button" className="icon" aria-label="Chat menu" onClick={() => setMenu(true)}>
+            <Icon name="dots" />
+          </button>
+        )}
       </header>
+      {menu && chat && (
+        <ChatMenu
+          chat={chat.detail.summary}
+          onClose={() => setMenu(false)}
+          onChange={summary => {
+            changed(summary);
+            onChanged();
+          }}
+          onGone={() => {
+            onChanged();
+            goInstead('/chats');
+          }}
+        />
+      )}
       {offline && <p className="banner">No connection. Trying again…</p>}
       {notice}
       <div

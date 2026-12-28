@@ -28,6 +28,7 @@ export interface Conversation {
   agentId: string | null;
   spaceId: string | null;
   running: boolean;
+  archivedAt: string | null;
 }
 
 export interface Image {
@@ -154,8 +155,36 @@ export async function post<T = unknown>(path: string, body?: unknown): Promise<T
   )) as T;
 }
 
-export const conversations = async (query = '') =>
-  (await get<{ items: Conversation[] }>(`/v1/conversations${query ? `?query=${encodeURIComponent(query)}` : ''}`)).items;
+/** The chats of the list, or the archived ones; with words, those of them that say them. */
+export async function conversations(query = '', archived = false): Promise<Conversation[]> {
+  const asked = new URLSearchParams();
+  if (query) {
+    asked.set('query', query);
+  }
+
+  if (archived) {
+    asked.set('archived', 'only');
+  }
+
+  return (await get<{ items: Conversation[] }>(`/v1/conversations${asked.size ? `?${asked}` : ''}`)).items;
+}
+
+export interface Change {
+  title?: string;
+  archived?: boolean;
+}
+
+export async function change(id: string, asked: Change): Promise<Conversation> {
+  return (await read(
+    await fetch(chat(id), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(asked) }),
+  )) as Conversation;
+}
+
+export async function removeChat(id: string): Promise<void> {
+  await read(await fetch(chat(id), { method: 'DELETE' }));
+}
+
+export const exportUrl = (id: string) => `${chat(id)}/export`;
 
 export const conversation = (id: string) => get<Detail>(chat(id));
 

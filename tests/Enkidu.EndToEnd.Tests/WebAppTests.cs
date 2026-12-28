@@ -427,6 +427,79 @@ public sealed class WebAppTests : IDisposable
     }
 
     // Keeps files from arriving until the result is set.
+    [Fact]
+    public async Task A_chat_is_managed_from_its_menu()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var places = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" });
+        var chats = page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" });
+        var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        async Task Menu(string row)
+        {
+            await Button("Chat menu").ClickAsync();
+            await Button(row).ClickAsync();
+        }
+
+        async Task StartAsync(string said)
+        {
+            await Button("New chat").ClickAsync();
+            await Button("Start chat").ClickAsync();
+            await page.GetByLabel("Message").FillAsync(said);
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(page.Locator(".it")).ToContainTextAsync("Noted.");
+        }
+
+        async Task RenameAsync(string title)
+        {
+            await Menu("Rename");
+            await page.GetByLabel("Title").FillAsync(title);
+            await Button("Save").ClickAsync();
+            await Assertions.Expect(heading).ToContainTextAsync(title);
+        }
+
+        await places.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await StartAsync("Remember the tide table");
+        await RenameAsync("Tides");
+
+        await Button("Chat menu").ClickAsync();
+        Assert.Equal(0, await page.Locator("dialog").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
+        var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Export" }).ClickAsync());
+        Assert.Equal("Tides.md", download.SuggestedFilename);
+        Assert.Contains("Remember the tide table", await File.ReadAllTextAsync((await download.PathAsync())!, Cancellation));
+
+        // Put away, it leaves the list and is found with the archived ones, from where it is brought back.
+        await Menu("Archive");
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+        await Button("Archived").ClickAsync();
+        await chats.GetByRole(AriaRole.Link, new() { Name = "Tides" }).ClickAsync();
+        await Assertions.Expect(heading).ToContainTextAsync("Enkidu");
+        await Menu("Unarchive");
+        await Button("Back").ClickAsync();
+        await Button("Active").ClickAsync();
+        await chats.GetByRole(AriaRole.Link, new() { Name = "Tides" }).ClickAsync();
+
+        // Deleting asks first.
+        await Menu("Delete chat");
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+
+        // At a computer's width the list beside the chat follows.
+        await page.SetViewportSizeAsync(1280, 800);
+        await StartAsync("And the moon");
+        await RenameAsync("Moon");
+        await Assertions.Expect(chats).ToContainTextAsync("Moon");
+        await Menu("Delete chat");
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("Choose a chat, or start one.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

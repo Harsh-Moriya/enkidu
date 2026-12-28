@@ -1,19 +1,18 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { agents as readAgents, create, type Named } from './api';
 import { sendWith } from './attach';
 import { Composer } from './Composer';
 import { Icon } from './Icon';
 import { about, agentName } from './names';
 import { back, go, goInstead } from './route';
+import { Sheet } from './Sheet';
 
 /** Asks who the next chat is with and where. */
 export function NewChatSheet({ spaces, onClose }: { spaces: Named[]; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [spaceId, setSpaceId] = useState<string | null>(null);
   const [agentId, setAgentId] = useState<string | null>(null);
   const [agents, setAgents] = useState<Named[]>([]);
 
-  useLayoutEffect(() => dialog.current?.showModal(), []);
   useEffect(() => {
     let current = true;
     readAgents(spaceId).then(
@@ -50,28 +49,26 @@ export function NewChatSheet({ spaces, onClose }: { spaces: Named[]; onClose: ()
   );
 
   return (
-    <dialog ref={dialog} className="sheet" aria-label="New chat" onClose={onClose} onClick={event => event.target === dialog.current && onClose()}>
-      <div className="inner">
-        <h2 className="group">New chat with</h2>
-        <div className="list">
-          {agents.map(agent =>
-            choice(agentName(agent), agent.description, agentId ? agent.id === agentId : !spaceId && !!agent.orchestrator, () => setAgentId(agent.id)),
-          )}
-        </div>
-        <h2 className="group">In</h2>
-        <div className="list">
-          {[{ id: null, name: 'No space' }, ...spaces].map(space =>
-            choice(space.name, '', space.id === spaceId, () => {
-              setSpaceId(space.id);
-              setAgentId(null);
-            }),
-          )}
-        </div>
-        <button type="button" className="btn go" onClick={start}>
-          Start chat
-        </button>
+    <Sheet label="New chat" onClose={onClose}>
+      <h2 className="group">New chat with</h2>
+      <div className="list">
+        {agents.map(agent =>
+          choice(agentName(agent), agent.description, agentId ? agent.id === agentId : !spaceId && !!agent.orchestrator, () => setAgentId(agent.id)),
+        )}
       </div>
-    </dialog>
+      <h2 className="group">In</h2>
+      <div className="list">
+        {[{ id: null, name: 'No space' }, ...spaces].map(space =>
+          choice(space.name, '', space.id === spaceId, () => {
+            setSpaceId(space.id);
+            setAgentId(null);
+          }),
+        )}
+      </div>
+      <button type="button" className="btn go" onClick={start}>
+        Start chat
+      </button>
+    </Sheet>
   );
 }
 

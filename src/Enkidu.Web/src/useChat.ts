@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { conversation, eventsUrl, follow, said, type Detail } from './api';
+import { conversation, eventsUrl, follow, said, type Conversation, type Detail } from './api';
 import { apply, eventTypes, fromDetail, type ChatEvent, type Transcript } from './transcript';
 
 /** A chat and what happens in it, followed while the app is on the screen. */
@@ -45,5 +45,8 @@ export function useChat(id: string, visible: boolean, onTurnEnd: () => void) {
     return follow(() => eventsUrl(id, seen.current), eventTypes, take, setOffline);
   }, [id, loaded, visible]);
 
-  return { chat, problem, offline };
+  // What a change to the chat answered with, shown at once.
+  const changed = (summary: Conversation) => setChat(now => now && { ...now, detail: { ...now.detail, summary } });
+
+  return { chat, problem, offline, changed };
 }

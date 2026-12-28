@@ -12,7 +12,7 @@ export function More({
   /** How many suggestions wait; null until it is read. */
   waiting: number | null;
   wide: boolean;
-  open: 'suggestions' | 'phone';
+  open: 'suggestions' | 'changes' | 'phone';
 }) {
   // A computer shows one of them beside the list, which is said here.
   const row = (place: typeof open, name: string, hint: string) => (
@@ -37,6 +37,7 @@ export function More({
         <h2 className="group">Review</h2>
         <div className="list">
           {row('suggestions', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
+          {row('changes', 'Changes', 'what was changed, and undo')}
         </div>
         <h2 className="group">Setup</h2>
         <div className="list">{row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}</div>

@@ -709,7 +709,7 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
-    public async Task A_suggestion_is_approved_and_another_rejected()
+    public async Task A_suggestion_is_approved_and_undone_and_another_rejected()
     {
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
@@ -759,7 +759,32 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(said).ToBeVisibleAsync();
         Assert.Contains("Use metric units, always.", await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation));
 
+        await page.GetByRole(AriaRole.Link, new() { Name = "See changes, and undo" }).ClickAsync();
+        await Button("Knowledge").ClickAsync();
+        await Assertions.Expect(page.GetByText("No changes of this kind yet.")).ToBeVisibleAsync();
+        await Button("Memory").ClickAsync();
+        await page.Locator(".pane a.row").ClickAsync();
+        await Assertions.Expect(diff).ToContainTextAsync("Use metric units, always.");
+
+        // What the change wrote is gone, so there is nothing to take back, which is said.
+        var written = await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation);
+        await File.WriteAllTextAsync(_home.Paths.UserFile, "- Written by hand.\n", Cancellation);
+        await Button("Undo this change").ClickAsync();
+        await Button("Undo").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("cannot be undone");
+
+        await File.WriteAllTextAsync(_home.Paths.UserFile, written, Cancellation);
+        await Button("Undo this change").ClickAsync();
+        await Button("Undo").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Undid the change");
+        await Assertions.Expect(Button("Undo this change")).ToHaveCountAsync(0);
+        var left = await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation);
+        Assert.DoesNotContain("metric", left);
+        Assert.Contains("Written by hand.", left);
         await Button("Back").ClickAsync();
+        await Assertions.Expect(Row("undone")).ToHaveCountAsync(1);
+
+        await page.EvaluateAsync("() => { location.hash = '/suggestions'; }");
         await Row("You like short replies").ClickAsync();
         await Button("Reject").ClickAsync();
         await page.GetByLabel("Why (optional)").FillAsync("Not so");

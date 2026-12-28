@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Status } from './api';
+import { ChangePage } from './ChangePage';
+import { Changes } from './Changes';
 import { Chat } from './Chat';
 import { ChatList } from './ChatList';
 import { Icon } from './Icon';
@@ -37,9 +39,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   // A list and what is open beside it: the tasks, the places under More, or else the chats.
   const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
   const ofSuggestions = route.view === 'suggestions' || route.view === 'suggestion';
-  const ofMore = route.view === 'more' || route.view === 'phone' || ofSuggestions;
+  const ofChanges = route.view === 'changes' || route.view === 'change';
+  const ofMore = route.view === 'more' || route.view === 'phone' || ofSuggestions || ofChanges;
   const list = ofMore ? (
-    <More status={status} waiting={suggested?.length ?? null} wide={wide} open={route.view === 'phone' ? 'phone' : 'suggestions'} />
+    <More status={status} waiting={suggested?.length ?? null} wide={wide} open={route.view === 'phone' ? 'phone' : ofChanges ? 'changes' : 'suggestions'} />
   ) : ofTasks ? (
     <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
   ) : (
@@ -94,6 +97,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <Suggestions waiting={suggested} planned={planned} spaces={spaces} wide={wide} onMade={reloadTasks} />;
   } else if (route.view === 'suggestion') {
     screen = <SuggestionPage key={route.id} id={route.id} waiting={suggested} onChanged={reloadSuggestions} />;
+  } else if (route.view === 'changes') {
+    screen = <Changes wide={wide} />;
+  } else if (route.view === 'change') {
+    screen = <ChangePage key={route.id} id={route.id} agents={agents} />;
   } else if (route.view === 'new') {
     screen = (
       <NewChat

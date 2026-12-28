@@ -177,6 +177,21 @@ export interface Suggestion {
   note: string | null;
 }
 
+/** A change made to memory, knowledge, skills, agents or spaces. */
+export interface LoggedChange {
+  id: string;
+  kind: string;
+  summary: string;
+  createdAt: string;
+  space: string | null;
+  conversationId: string | null;
+  conversationTitle: string | null;
+  agentId: string | null;
+  /** The change this one took back. */
+  undoesId: string | null;
+  undoneAt: string | null;
+}
+
 export interface Device {
   name: string;
   addedAt: string;
@@ -302,6 +317,13 @@ export const rejectSuggestion = (id: string, note: string) =>
   post<{ message: string }>(`/v1/suggestions/${id}/reject`, { note: note || null });
 
 export const makeReview = (spaceId: string) => post(`/v1/learning-review${spaceId ? `?spaceId=${spaceId}` : ''}`);
+
+export const changes = async (kind: string, limit: number) =>
+  (await get<{ items: LoggedChange[] }>(`/v1/changes?limit=${limit}${kind ? `&kind=${kind}` : ''}`)).items;
+
+export const changeText = (id: string) => get<{ change: LoggedChange; diff: string }>(`/v1/changes/${id}`);
+
+export const undoChange = (id: string) => post<{ message: string }>(`/v1/changes/${id}/undo`);
 
 export const create = (spaceId: string | null, agentId: string | null) =>
   post<{ id: string }>('/v1/conversations', { spaceId, agentId });

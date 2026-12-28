@@ -12,7 +12,9 @@ export type Route =
   | { view: 'more' }
   | { view: 'phone' }
   | { view: 'suggestions' }
-  | { view: 'suggestion'; id: string };
+  | { view: 'suggestion'; id: string }
+  | { view: 'changes' }
+  | { view: 'change'; id: string };
 
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, '').split('?');
@@ -29,7 +31,7 @@ export function parseRoute(hash: string): Route {
     return more === 'edit' ? { view: 'taskForm', id } : { view, id };
   }
 
-  if (view === 'suggestion' && id) {
+  if ((view === 'suggestion' || view === 'change') && id) {
     return { view, id };
   }
 
@@ -42,7 +44,9 @@ export function parseRoute(hash: string): Route {
     return { view: 'list' };
   }
 
-  return view === 'tasks' || view === 'more' || view === 'phone' || view === 'suggestions' ? { view } : { view: 'today' };
+  return view === 'tasks' || view === 'more' || view === 'phone' || view === 'suggestions' || view === 'changes'
+    ? { view }
+    : { view: 'today' };
 }
 
 export function useRoute(): Route {

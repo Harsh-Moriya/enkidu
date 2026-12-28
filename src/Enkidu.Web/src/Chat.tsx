@@ -14,6 +14,7 @@ import { percent } from './models';
 import { about } from './names';
 import { Question } from './Question';
 import { back, goInstead } from './route';
+import { shown } from './skills';
 import type { Item } from './transcript';
 import { useChat } from './useChat';
 
@@ -95,7 +96,7 @@ export function Chat({
           <Icon name="back" />
         </button>
         <h1>
-          <span className="title">{title ?? chat?.detail.summary.title ?? chat?.detail.summary.preview ?? 'New chat'}</span>
+          <span className="title">{title ?? summary?.title ?? shown(summary?.preview ?? 'New chat')}</span>
           <span className="sub">{summary && [about(summary, agents, spaces), full ? `context ${full}%` : ''].filter(Boolean).join(' · ')}</span>
         </h1>
         {chat && (
@@ -172,6 +173,7 @@ export function Chat({
         <ModelSheet model={summary.model} reasoning={summary.reasoning} fallback={usual} onChoose={choose} onClose={() => setOver(null)} />
       )}
       <Composer
+        spaceId={summary?.spaceId ?? null}
         onSend={post}
         onStop={current ? () => void stop(id, current).catch(() => {}) : undefined}
         below={summary && <ModelChoice model={summary.model ?? usual} reasoning={summary.reasoning} onClick={() => setOver('model')} />}
@@ -195,7 +197,7 @@ function Line({ item, conversationId }: { item: Item; conversationId: string }) 
               {name}
             </span>
           ))}
-          {text}
+          {shown(text)}
         </div>
       );
     }

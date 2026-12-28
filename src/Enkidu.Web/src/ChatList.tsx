@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { conversations, type Conversation, type Named, type Pending } from './api';
 import { Icon } from './Icon';
 import { about, when } from './names';
+import { shown } from './skills';
 
 interface Props {
   chats: Conversation[] | null;
@@ -58,7 +59,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew }: 
   }, []);
 
   const listed = asked ? (found?.asked === asked ? found.chats : null) : chats;
-  const title = (chat: Conversation) => chat.title ?? chat.preview ?? 'New chat';
+  const title = (chat: Conversation) => chat.title ?? shown(chat.preview ?? 'New chat');
   const box = (
     <input
       ref={search}

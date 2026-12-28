@@ -621,6 +621,16 @@ a.banner {
   padding: 8px 12px 12px;
 }
 
+.offered {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.offered .row {
+  flex: none;
+}
+
 .box .problem {
   font-size: 13px;
   padding: 0 8px 6px;

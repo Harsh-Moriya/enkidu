@@ -132,6 +132,7 @@ export function NewChat({
         />
       )}
       <Composer
+        spaceId={spaceId}
         onSend={post}
         holds
         below={<ModelChoice model={chosen.model || usual} reasoning={chosen.reasoning || null} onClick={() => setChoosing(true)} />}

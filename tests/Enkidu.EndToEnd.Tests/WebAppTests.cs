@@ -560,6 +560,22 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(sheet.GetByRole(AriaRole.Status)).ToHaveTextAsync("There is nothing to summarize yet.");
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(sheet).ToHaveCountAsync(0);
+
+        // A skill is offered once a slash is written, and asked for in the terminal's words; the chat shows what was written.
+        var skill = Directory.CreateDirectory(Path.Combine(_home.Paths.SkillsDirectory, "tide-table")).FullName;
+        await File.WriteAllTextAsync(
+            Path.Combine(skill, "SKILL.md"), "---\nname: tide-table\ndescription: The tides of a day\n---\nList them.\n", Cancellation);
+        var message = page.GetByLabel("Message");
+        await message.FillAsync("/ti");
+        await page.GetByRole(AriaRole.Button, new() { Name = "/tide-table The tides of a day" }).ClickAsync();
+        await Assertions.Expect(message).ToHaveValueAsync("/tide-table ");
+        await message.PressSequentiallyAsync("for Sunday");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".me").Last).ToHaveTextAsync("/tide-table for Sunday");
+        await Assertions.Expect(replies).ToHaveCountAsync(3);
+        Assert.Contains(model.Requests, request => request.Body.Contains(
+            "Use the skill tide-table now: call load_skill with that name first, then follow it. What it is for this time: for Sunday",
+            StringComparison.Ordinal));
         await Assertions.Expect(header).ToBeVisibleAsync();
         Assert.Empty(refused);
     }

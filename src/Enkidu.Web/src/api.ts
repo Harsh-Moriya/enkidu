@@ -1,4 +1,5 @@
 import type { Models } from './models';
+import type { Skill } from './skills';
 
 /** What the service said was wrong, written for the user. */
 export class Refusal extends Error {}
@@ -206,6 +207,9 @@ export interface Compacted {
 export const compact = (id: string) => post<Compacted>(`${chat(id)}/compact`);
 
 export const models = () => get<Models>('/v1/models');
+
+export const skillsOf = async (spaceId: string | null) =>
+  (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 
 export const conversation = (id: string) => get<Detail>(chat(id));
 

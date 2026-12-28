@@ -105,7 +105,7 @@ internal static class ConversationEndpoints
                     space?.Id, folder is null ? null : Path.GetFullPath(folder), agent is { IsOrchestrator: false } ? agent.Id : null));
         });
 
-        app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit, bool? subagents) =>
+        app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit, bool? subagents, Guid? spaceId) =>
         {
             var filter = archived ?? ArchiveFilters.Exclude;
             if (filter is not (ArchiveFilters.Exclude or ArchiveFilters.Only or ArchiveFilters.All))
@@ -121,7 +121,7 @@ internal static class ConversationEndpoints
 
             try
             {
-                return TypedResults.Ok(new ConversationList(library.List(filter, query, most, subagents ?? false)));
+                return TypedResults.Ok(new ConversationList(library.List(filter, query, most, subagents ?? false, spaceId)));
             }
             catch (ArgumentException)
             {

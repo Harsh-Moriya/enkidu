@@ -95,6 +95,25 @@ public sealed class TeamEditor(EnkiduPaths paths, IReadOnlyCollection<string> to
                     [new FileEdit(Shown(target.File), null, target.Kind == TeamKind.Skill ? text : FrontMatter.WithId(text, id))])));
     }
 
+    /// <summary>What a space's or an agent's file says now, as the change that would write it.</summary>
+    /// <param name="name">Its name; <c>space:name</c> for an agent of a space.</param>
+    public DefinitionChange Read(TeamKind kind, string name)
+    {
+        if (kind == TeamKind.Space && SpaceLibrary.Scan(paths).Spaces.FirstOrDefault(listed => listed.Name == name) is { } space)
+        {
+            return new DefinitionChange(space.Name, space.Description, space.Body, space.Lead, space.WorkingFolder);
+        }
+
+        if (kind == TeamKind.Agent && AgentLibrary.ScanAll(paths).Agents.FirstOrDefault(listed => listed.QualifiedName == name) is { } agent)
+        {
+            return new DefinitionChange(
+                agent.QualifiedName, agent.Description, agent.Body, Model: agent.Model, Reasoning: agent.Reasoning,
+                Tools: agent.Tools, DelegatesTo: agent.DelegatesTo, DelegatesToSpaces: agent.DelegatesToSpaces);
+        }
+
+        throw new TeamException(ErrorCodes.NotFound, $"There is no {kind.ToString().ToLowerInvariant()} named {name}.");
+    }
+
     /// <summary>Changes what a file says, or renames the space or agent when the change names another name.</summary>
     public HomePlan Edit(TeamKind kind, string name, DefinitionChange change)
     {

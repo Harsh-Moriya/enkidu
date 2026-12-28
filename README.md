@@ -1803,6 +1803,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/backup` | `200` with a zip of the home folder, streamed as `application/zip` under a name such as `enkidu-backup-20261216-093005.zip`. See [Backup and restore](#backup-and-restore) |
 | `POST /v1/conversations` | `201` with a new conversation. The body is optional: `{"spaceId": "<uuid>", "workingDirectory": "<full path>", "agentId": "<uuid>"}`. `agentId` is an id from `GET /v1/agents` and `spaceId` one from `GET /v1/spaces`, else `400`; the lead agent's id records no agent. In a space, a missing `workingDirectory` is the space's `working_folder`, else its files folder (made when needed), and a missing `agentId` is its lead. A space's agent needs that space's `spaceId` |
 | `GET /v1/spaces` | `200` with the [spaces](#spaces), and what cannot be used or followed with the reason |
+| `GET /v1/spaces/{name}`, `GET /v1/agents/{name}` | `200` with what the file of one space or agent says, its instructions included, in the fields that `PATCH` takes. An agent of a space is named `space:name`. `404` when there is none |
 | `GET /v1/agents` | `200` with the [agents](#agents), the lead agent first, and the folders left out or partly ignored with the reason. Query: `spaceId` |
 | `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |
 | `PATCH /v1/spaces/{name}`, `PATCH /v1/agents/{name}` | `200` when it was changed or renamed |
@@ -1813,7 +1814,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/mcp` | `200` with the [MCP servers](#mcp-servers), how each is reached and whether it is running, and the entries left out with the reason. Lists without starting any. Query: `spaceId` |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
-| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
+| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |

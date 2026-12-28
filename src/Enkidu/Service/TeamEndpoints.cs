@@ -22,17 +22,26 @@ internal static class TeamEndpoints
             : Make(editor, team => team.Create(kind, request.Name, request), StatusCodes.Status201Created));
         app.MapPatch($"{route}/{{name}}", (string name, DefinitionChange request) => Make(editor, team => team.Edit(kind, name, request)));
         app.MapDelete($"{route}/{{name}}", (string name) => Make(editor, team => team.Remove(kind, name)));
+        // A skill is read as its whole folder, which there is no route for.
+        if (kind != TeamKind.Skill)
+        {
+            app.MapGet($"{route}/{{name}}", IResult (string name) => Answer(
+                () => TypedResults.Json(editor.Read(kind, name), ContractsJsonContext.Default.DefinitionChange)));
+        }
     }
 
     private static IResult Make(TeamEditor editor, Func<TeamEditor, HomePlan> plan, int status = StatusCodes.Status200OK) =>
         Result(() => editor.Make(plan), status);
 
     /// <summary>What was done as the response, or why it could not be done.</summary>
-    internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK, string? refused = null)
+    internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK, string? refused = null) => Answer(
+        () => TypedResults.Json(new DefinitionResult(change()), ContractsJsonContext.Default.DefinitionResult, statusCode: status), refused);
+
+    private static IResult Answer(Func<IResult> answer, string? refused = null)
     {
         try
         {
-            return TypedResults.Json(new DefinitionResult(change()), ContractsJsonContext.Default.DefinitionResult, statusCode: status);
+            return answer();
         }
         catch (TeamException exception)
         {

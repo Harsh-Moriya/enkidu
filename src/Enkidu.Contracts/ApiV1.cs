@@ -182,11 +182,12 @@ public static class ApiV1
 
     /// <summary>
     /// GET: the agents a chat can be had with, the lead agent first. POST makes one from a <see cref="DefinitionChange"/>.
-    /// On one agent, named <c>space:name</c> when it is a space's, PATCH changes or renames it and DELETE removes it.
+    /// On one agent, named <c>space:name</c> when it is a space's, GET returns what its file says as a <see cref="DefinitionChange"/>,
+    /// PATCH changes or renames it and DELETE removes it.
     /// </summary>
     public const string Agents = "/v1/agents";
 
-    /// <summary>GET lists the spaces. POST makes one, and on one space PATCH and DELETE do as for agents.</summary>
+    /// <summary>GET lists the spaces. POST makes one, and on one space GET, PATCH and DELETE do as for agents.</summary>
     public const string Spaces = "/v1/spaces";
 
     /// <summary>

@@ -40,6 +40,25 @@ public sealed class TeamApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_space_or_agent_is_read_as_its_file_says()
+    {
+        await _host.Client.PostAsJsonAsync(ApiV1.Spaces, new DefinitionChange("billing", "Invoices.", Instructions: "Be brief."), Cancellation);
+        await _host.Client.PostAsJsonAsync(
+            ApiV1.Agents, new DefinitionChange("billing:clerk", "Files.", "File them.", Tools: ["read_file"], DelegatesTo: []), Cancellation);
+        await _host.Client.PatchAsJsonAsync(ApiV1.Space("billing"), new DefinitionChange(Lead: "clerk"), Cancellation);
+
+        var space = (await _host.Client.GetFromJsonAsync<DefinitionChange>(ApiV1.Space("billing"), Cancellation))!;
+        var agent = (await _host.Client.GetFromJsonAsync<DefinitionChange>(ApiV1.Agent("billing:clerk"), Cancellation))!;
+
+        Assert.Equal(("billing", "Invoices.", "Be brief.", "clerk"), (space.Name, space.Description, space.Instructions?.Trim(), space.Lead));
+        Assert.Equal(("billing:clerk", "Files.", "File them."), (agent.Name, agent.Description, agent.Instructions?.Trim()));
+        Assert.Equal(["read_file"], agent.Tools);
+        // None named is not the same as nothing said.
+        Assert.Empty(agent.DelegatesTo!);
+        Assert.Null(agent.DelegatesToSpaces);
+    }
+
+    [Fact]
     public async Task Skills_are_made_changed_renamed_and_removed_through_the_api_and_listed_as_they_are()
     {
         var made = await _host.Client.PostAsJsonAsync(ApiV1.Skills, new DefinitionChange("tidy", "Tidy up.", Instructions: "Sort the files."), Cancellation);
@@ -80,6 +99,8 @@ public sealed class TeamApiTests : IAsyncLifetime
     [InlineData("PATCH", "/v1/spaces/nowhere", """{"description":"d"}""", HttpStatusCode.NotFound, "not_found")]
     [InlineData("DELETE", "/v1/agents/enkidu", null, HttpStatusCode.BadRequest, "invalid_request")]
     [InlineData("DELETE", "/v1/agents/%2E%2E", null, HttpStatusCode.NotFound, "not_found")]
+    [InlineData("GET", "/v1/spaces/nowhere", null, HttpStatusCode.NotFound, "not_found")]
+    [InlineData("GET", "/v1/agents/nowhere%3Aclerk", null, HttpStatusCode.NotFound, "not_found")]
     public async Task What_cannot_be_done_says_why_with_a_code(string method, string path, string? body, HttpStatusCode status, string code)
     {
         using var request = new HttpRequestMessage(new HttpMethod(method), path)

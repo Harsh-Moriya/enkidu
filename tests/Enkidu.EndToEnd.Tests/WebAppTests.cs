@@ -1039,6 +1039,53 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_file_is_opened_described_renamed_and_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var files = _home.Paths.FilesDirectoryOf(null);
+        Directory.CreateDirectory(files);
+        await File.WriteAllTextAsync(Path.Combine(files, "report.csv"), "a,b\n1,2\n", Cancellation);
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("Files").ClickAsync();
+        await Row("report.csv").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("report.csv");
+        var download = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Save" }).ClickAsync());
+        Assert.Equal("report.csv", download.SuggestedFilename);
+
+        await Button("Describe").ClickAsync();
+        await page.GetByLabel("What it holds").FillAsync("The figures.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("The figures.");
+
+        await Button("Rename or move").ClickAsync();
+        await page.GetByLabel("New path").FillAsync("../out.csv");
+        await Button("Move it").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("is not a name a file can have");
+        await page.GetByLabel("New path").FillAsync("2026/figures.csv");
+        await Button("Move it").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("figures.csv");
+        Assert.True(File.Exists(Path.Combine(files, "2026", "figures.csv")));
+
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(page.Locator(".pane header .sub")).ToHaveTextAsync("removed");
+        Assert.False(File.Exists(Path.Combine(files, "2026", "figures.csv")));
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(page.GetByText("No files here.")).ToBeVisibleAsync();
+        await Button("Removed").ClickAsync();
+        await Assertions.Expect(page.Locator(".pane a.row")).ToContainTextAsync(["figures"]);
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

@@ -22,6 +22,8 @@ export type Route =
   | { view: 'knowledge'; spaceId: string | null }
   | { view: 'doc'; path: string; spaceId: string | null }
   | { view: 'docForm'; path: string | null; spaceId: string | null }
+  | { view: 'files'; state: string; where: string }
+  | { view: 'file'; id: string }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -67,6 +69,15 @@ export function parseRoute(hash: string): Route {
 
   if (view === 'suggestions' || view === 'changes' || view === 'knowledge') {
     return { view, spaceId: new URLSearchParams(query).get('space') };
+  }
+
+  if (view === 'files') {
+    const asked = new URLSearchParams(query);
+    return { view, state: asked.get('state') ?? 'present', where: asked.get('where') ?? '' };
+  }
+
+  if (view === 'file' && id) {
+    return { view, id };
   }
 
   // A document's path has slashes of its own, so it goes in what follows the question mark.

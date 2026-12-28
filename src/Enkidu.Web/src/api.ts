@@ -394,6 +394,27 @@ export const writeDocument = async (method: 'POST' | 'PATCH' | 'DELETE', path: s
 
 export const setUpLibrarian = (spaceId: string | null) => post<{ message: string }>(`/v1/knowledge-librarian${inSpace(spaceId)}`);
 
+/** A file an agent made, or that was put in a files folder. */
+export interface AgentFile extends Made {
+  /** Relative to the home folder on the server. */
+  path: string;
+  description: string | null;
+  updatedAt: string;
+  spaceId: string | null;
+  conversationId: string | null;
+  conversationTitle: string | null;
+  taskId: string | null;
+  task: string | null;
+}
+
+export const filesIn = async (state: string) => (await get<{ items: AgentFile[] }>(`/v1/files?state=${state}`)).items;
+
+export const fileOf = (id: string) => get<AgentFile>(`/v1/files/${id}`);
+
+export const changeFile = (id: string, asked: { path?: string; description?: string }) => ask<AgentFile>('PATCH', `/v1/files/${id}`, asked);
+
+export const removeFile = (id: string) => ask<AgentFile>('DELETE', `/v1/files/${id}`);
+
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 

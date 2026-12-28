@@ -26,3 +26,6 @@ export function documentChange(form: DocumentFields, before: DocumentFields | nu
 
   return Object.keys(asked).length > 0 ? asked : null;
 }
+
+/** A file's path inside the files folder it is in, which is what moving it takes. */
+export const insideFiles = (path: string) => path.replace(/^(spaces\/[^/]+\/)?files\//, '');

@@ -8,6 +8,8 @@ import { Chat } from './Chat';
 import { ChatList } from './ChatList';
 import { DocumentForm } from './DocumentForm';
 import { DocumentPage } from './DocumentPage';
+import { FilePage } from './FilePage';
+import { FileList } from './FileList';
 import { Inventory } from './Inventory';
 import { Knowledge } from './Knowledge';
 import { Icon } from './Icon';
@@ -66,9 +68,11 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   : 'skills'
                 : route.view === 'knowledge' || route.view === 'doc' || route.view === 'docForm'
                   ? 'knowledge'
-                  : route.view === 'phone'
-                    ? 'phone'
-                    : null;
+                  : route.view === 'files' || route.view === 'file'
+                    ? 'files'
+                    : route.view === 'phone'
+                      ? 'phone'
+                      : null;
   const ofMore = under !== null;
   const list = under !== null ? (
     <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
@@ -154,6 +158,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <DocumentPage key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
   } else if (route.view === 'docForm') {
     screen = <DocumentForm key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
+  } else if (route.view === 'files') {
+    screen = <FileList key={route.state} state={route.state} where={route.where} spaces={spaces} wide={wide} />;
+  } else if (route.view === 'file') {
+    screen = <FilePage key={route.id} id={route.id} />;
   } else if (route.view === 'skills') {
     const within = spaces.find(one => one.id === route.spaceId)?.name;
     screen = (

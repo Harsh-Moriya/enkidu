@@ -123,6 +123,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.Tools}", $"GET {ApiV1.Mcp}",
             $"GET {ApiV1.Knowledge}", $"GET {ApiV1.KnowledgeDocumentRoute}", $"POST {ApiV1.KnowledgeDocumentRoute}",
             $"PATCH {ApiV1.KnowledgeDocumentRoute}", $"DELETE {ApiV1.KnowledgeDocumentRoute}", $"POST {ApiV1.KnowledgeLibrarian}",
+            $"GET {ApiV1.FileRoute}", $"PATCH {ApiV1.FileRoute}", $"DELETE {ApiV1.FileRoute}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());

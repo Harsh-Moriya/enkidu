@@ -118,6 +118,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"POST {ApiV1.Tasks}/{{name}}/hold", $"POST {ApiV1.Tasks}/{{name}}/run", $"POST {ApiV1.ReleaseAllTasks}", $"GET {ApiV1.Tasks}/{{name}}/runs",
             $"GET {ApiV1.Suggestions}", $"PATCH {ApiV1.SuggestionRoute}", $"POST {ApiV1.SuggestionApproveRoute}", $"POST {ApiV1.SuggestionRejectRoute}", $"POST {ApiV1.LearningReview}",
             $"GET {ApiV1.Changes}", $"GET {ApiV1.ChangeRoute}", $"POST {ApiV1.ChangeUndoRoute}",
+            $"POST {ApiV1.Spaces}", $"GET {ApiV1.Spaces}/{{name}}", $"PATCH {ApiV1.Spaces}/{{name}}", $"DELETE {ApiV1.Spaces}/{{name}}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());

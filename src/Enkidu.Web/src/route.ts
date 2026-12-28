@@ -11,10 +11,13 @@ export type Route =
   | { view: 'new'; agentId: string | null; spaceId: string | null }
   | { view: 'more' }
   | { view: 'phone' }
-  | { view: 'suggestions' }
+  | { view: 'suggestions'; spaceId: string | null }
   | { view: 'suggestion'; id: string }
-  | { view: 'changes' }
-  | { view: 'change'; id: string };
+  | { view: 'changes'; spaceId: string | null }
+  | { view: 'change'; id: string }
+  | { view: 'spaces' }
+  | { view: 'space'; id: string }
+  | { view: 'spaceForm'; id: string | null };
 
 export function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, '').split('?');
@@ -35,6 +38,18 @@ export function parseRoute(hash: string): Route {
     return { view, id };
   }
 
+  if (view === 'spaces' && id === 'new') {
+    return { view: 'spaceForm', id: null };
+  }
+
+  if (view === 'space' && id) {
+    return more === 'edit' ? { view: 'spaceForm', id } : { view, id };
+  }
+
+  if (view === 'suggestions' || view === 'changes') {
+    return { view, spaceId: new URLSearchParams(query).get('space') };
+  }
+
   if (view === 'new') {
     const chosen = new URLSearchParams(query);
     return { view, agentId: chosen.get('agent'), spaceId: chosen.get('space') };
@@ -44,9 +59,7 @@ export function parseRoute(hash: string): Route {
     return { view: 'list' };
   }
 
-  return view === 'tasks' || view === 'more' || view === 'phone' || view === 'suggestions' || view === 'changes'
-    ? { view }
-    : { view: 'today' };
+  return view === 'tasks' || view === 'more' || view === 'phone' || view === 'spaces' ? { view } : { view: 'today' };
 }
 
 export function useRoute(): Route {

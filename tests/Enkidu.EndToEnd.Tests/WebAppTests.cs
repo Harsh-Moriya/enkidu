@@ -810,6 +810,72 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_space_is_made_used_in_a_chat_renamed_and_removed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var head = page.Locator(".pane header .title");
+        var sub = page.Locator(".pane header .sub");
+        var said = page.GetByRole(AriaRole.Status);
+        var chats = page.GetByRole(AriaRole.Region, new() { Name = "Chats" }).Locator("a.row");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
+        await Row("All spaces").ClickAsync();
+        await Button("New space").ClickAsync();
+        await page.GetByLabel("Name").FillAsync("work");
+        await page.GetByLabel("Description").FillAsync("Job search.");
+        await Button("Make the space").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("work");
+
+        await Button("Settings").ClickAsync();
+        await page.GetByLabel("Instructions").FillAsync("Answer in one line, for the job search.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Changed the space work");
+
+        await Button("Back").ClickAsync();
+        await Button("New chat here").ClickAsync();
+        await page.GetByLabel("Message").FillAsync("Hello");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Noted."]);
+        Assert.Contains(model.Requests, request => request.Body.Contains("for the job search", StringComparison.Ordinal));
+        await Button("Back").ClickAsync();
+        await Assertions.Expect(chats).ToHaveCountAsync(1);
+
+        await Row("Changes").ClickAsync();
+        await Assertions.Expect(sub).ToHaveTextAsync("in work");
+        await Assertions.Expect(page.Locator(".pane a.row")).ToContainTextAsync(["Changed the space work", "Created the space work"]);
+        await Button("Back").ClickAsync();
+        await Row("Suggestions").ClickAsync();
+        await Assertions.Expect(sub).ToHaveTextAsync("in work");
+        await Button("Back").ClickAsync();
+
+        await Button("Settings").ClickAsync();
+        await page.GetByLabel("Folder on the server").FillAsync("nowhere");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("The working folder must be the full path");
+
+        await Button("Rename").ClickAsync();
+        await page.GetByLabel("New name").FillAsync("job");
+        await Button("Save the name").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("job");
+
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(page.GetByText("No spaces yet.")).ToBeVisibleAsync();
+        Assert.False(Directory.Exists(Path.Combine(_home.Paths.SpacesDirectory, "job")));
+
+        await page.SetViewportSizeAsync(1280, 800);
+        await page.EvaluateAsync("() => { location.hash = '/spaces'; }");
+        await Assertions.Expect(Row("All spaces")).ToHaveAttributeAsync("aria-current", "page");
+        Assert.Empty(refused);
+    }
+
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)
     {
         var held = new TaskCompletionSource();

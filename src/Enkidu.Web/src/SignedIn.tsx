@@ -10,6 +10,9 @@ import { NewChat, NewChatSheet } from './NewChat';
 import { Phone } from './Phone';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
+import { SpaceForm } from './SpaceForm';
+import { SpacePage } from './SpacePage';
+import { Spaces } from './Spaces';
 import { SuggestionPage } from './SuggestionPage';
 import { Suggestions } from './Suggestions';
 import { TaskForm } from './TaskForm';
@@ -24,7 +27,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   const visible = useVisible();
   // A computer's width holds the list beside the chat; a phone shows one at a time.
   const wide = useMedia('(min-width: 900px)');
-  const { chats, waiting, planned, finished, suggested, agents, spaces, refresh, reloadTasks, reloadSuggestions } = useData(visible);
+  const { chats, waiting, planned, finished, suggested, agents, spaces, refresh, reloadTasks, reloadSuggestions, reloadNames } =
+    useData(visible);
   // A failure here is tried again the next time the app is opened.
   useEffect(() => void keep().catch(() => {}), []);
   const [choosing, setChoosing] = useState(false);
@@ -38,11 +42,22 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
 
   // A list and what is open beside it: the tasks, the places under More, or else the chats.
   const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
-  const ofSuggestions = route.view === 'suggestions' || route.view === 'suggestion';
-  const ofChanges = route.view === 'changes' || route.view === 'change';
-  const ofMore = route.view === 'more' || route.view === 'phone' || ofSuggestions || ofChanges;
-  const list = ofMore ? (
-    <More status={status} waiting={suggested?.length ?? null} wide={wide} open={route.view === 'phone' ? 'phone' : ofChanges ? 'changes' : 'suggestions'} />
+  // Which row of More is open; none for the other tabs.
+  const under =
+    route.view === 'more' || route.view === 'suggestions' || route.view === 'suggestion'
+      ? 'suggestions'
+      : route.view === 'changes' || route.view === 'change'
+        ? 'changes'
+        : route.view === 'space'
+          ? `space/${route.id}`
+          : route.view === 'spaces' || route.view === 'spaceForm'
+            ? 'spaces'
+            : route.view === 'phone'
+              ? 'phone'
+              : null;
+  const ofMore = under !== null;
+  const list = under !== null ? (
+    <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
   ) : ofTasks ? (
     <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
   ) : (
@@ -94,13 +109,29 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   } else if (route.view === 'phone') {
     screen = <Phone wide={wide} onSignedOut={onSignedOut} />;
   } else if (route.view === 'suggestions' || (route.view === 'more' && wide)) {
-    screen = <Suggestions waiting={suggested} planned={planned} spaces={spaces} wide={wide} onMade={reloadTasks} />;
+    const spaceId = route.view === 'suggestions' ? route.spaceId : null;
+    screen = (
+      <Suggestions key={spaceId} waiting={suggested} planned={planned} spaces={spaces} spaceId={spaceId} wide={wide} onMade={reloadTasks} />
+    );
   } else if (route.view === 'suggestion') {
     screen = <SuggestionPage key={route.id} id={route.id} waiting={suggested} onChanged={reloadSuggestions} />;
   } else if (route.view === 'changes') {
-    screen = <Changes wide={wide} />;
+    const within = spaces.find(one => one.id === route.spaceId)?.name;
+    screen = <Changes key={route.spaceId} spaceId={route.spaceId} within={within} wide={wide} />;
   } else if (route.view === 'change') {
     screen = <ChangePage key={route.id} id={route.id} agents={agents} />;
+  } else if (route.view === 'spaces') {
+    screen = <Spaces wide={wide} />;
+  } else if (route.view === 'space') {
+    const space = spaces.find(one => one.id === route.id);
+    screen = <SpacePage key={route.id} space={space} chats={chats} planned={planned} suggested={suggested} agents={agents} />;
+  } else if (route.view === 'spaceForm') {
+    const space = spaces.find(one => one.id === route.id);
+    // The settings of a space that is there wait until it has been read.
+    screen =
+      space || route.id === null ? (
+        <SpaceForm key={route.id ?? 'new'} space={space ?? null} agents={agents} onChanged={reloadNames} />
+      ) : null;
   } else if (route.view === 'new') {
     screen = (
       <NewChat

@@ -1,22 +1,24 @@
-import type { Status } from './api';
+import type { Named, Status } from './api';
 import { Icon } from './Icon';
 
 /** The places that have no tab of their own. */
 export function More({
   status,
+  spaces,
   waiting,
   wide,
   open,
 }: {
   status: Status;
+  spaces: Named[];
   /** How many suggestions wait; null until it is read. */
   waiting: number | null;
   wide: boolean;
-  open: 'suggestions' | 'changes' | 'phone';
+  /** The address of the one a computer shows beside the list. */
+  open: string;
 }) {
-  // A computer shows one of them beside the list, which is said here.
-  const row = (place: typeof open, name: string, hint: string) => (
-    <a className="row" href={`#/${place}`} aria-current={wide && open === place ? 'page' : undefined}>
+  const row = (place: string, name: string, hint: string) => (
+    <a key={place} className="row" href={`#/${place}`} aria-current={wide && open === place ? 'page' : undefined}>
       <span>
         <span className="t">{name}</span>
         <span className="small">{hint}</span>
@@ -34,6 +36,11 @@ export function More({
         </h1>
       </header>
       <div className="scroll">
+        <h2 className="group">Spaces</h2>
+        <div className="list">
+          {spaces.map(space => row(`space/${space.id}`, space.name, space.description))}
+          {row('spaces', 'All spaces', 'make, rename, remove')}
+        </div>
         <h2 className="group">Review</h2>
         <div className="list">
           {row('suggestions', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}

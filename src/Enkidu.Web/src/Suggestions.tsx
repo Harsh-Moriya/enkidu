@@ -4,27 +4,31 @@ import { Icon } from './Icon';
 import { PageBar } from './PageBar';
 import { standing } from './Tasks';
 
-/** What Enkidu thinks is worth changing, what was turned down, and the task that looks for more. */
+/** What Enkidu thinks is worth changing, what was turned down, and the task that looks for more; of one space, or of all. */
 export function Suggestions({
   waiting,
   planned,
   spaces,
+  spaceId: only,
   wide,
   onMade,
 }: {
   waiting: Suggestion[] | null;
   planned: Tasks | null;
   spaces: Named[];
+  spaceId: string | null;
   wide: boolean;
   onMade: () => Promise<void>;
 }) {
   const [shown, setShown] = useState<'waiting' | 'rejected'>('waiting');
   const [rejected, setRejected] = useState<Suggestion[] | null>(null);
   // Whose chats the weekly review reads: those of a space, or those in none.
-  const [spaceId, setSpaceId] = useState('');
+  const [spaceId, setSpaceId] = useState(only ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  const listed = shown === 'waiting' ? waiting : rejected;
+  const within = spaces.find(one => one.id === only)?.name;
+  const all = shown === 'waiting' ? waiting : rejected;
+  const listed = only ? all?.filter(one => one.space === within) : all;
   const space = spaces.find(one => one.id === spaceId)?.name ?? '';
   const review = planned?.items.find(
     task => task.name.slice(task.name.indexOf(':') + 1) === 'learning-review' && (task.space ?? '') === space,
@@ -51,7 +55,11 @@ export function Suggestions({
 
   return (
     <>
-      <PageBar title="Suggestions" sub={waiting ? `${waiting.length} waiting` : undefined} backTo={wide ? undefined : '/more'} />
+      <PageBar
+        title="Suggestions"
+        sub={only ? `in ${within ?? 'a space'}` : waiting ? `${waiting.length} waiting` : undefined}
+        backTo={only ? `/space/${only}` : wide ? undefined : '/more'}
+      />
       <div className="scroll">
         <div className="narrow">
           <div className="seg">
@@ -86,7 +94,7 @@ export function Suggestions({
             </p>
           )}
           <h2 className="group">Weekly review</h2>
-          {spaces.length > 0 && (
+          {spaces.length > 0 && !only && (
             <label className="lbl">
               Chats it reads
               <select className="input" value={spaceId} onChange={event => setSpaceId(event.target.value)}>

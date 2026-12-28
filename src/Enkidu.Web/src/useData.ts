@@ -12,6 +12,7 @@ import {
   type Named,
   type Pending,
   type Run,
+  type Space,
   type Suggestion,
   type Tasks,
 } from './api';
@@ -30,11 +31,16 @@ export function useData(visible: boolean) {
   const [planned, setPlanned] = useState<Tasks | null>(null);
   const [finished, setFinished] = useState<Finished[]>([]);
   const [suggested, setSuggested] = useState<Suggestion[] | null>(null);
-  const [names, setNames] = useState<{ agents: Named[]; spaces: Named[] }>({ agents: [], spaces: [] });
+  const [names, setNames] = useState<{ agents: Named[]; spaces: Space[] }>({ agents: [], spaces: [] });
 
   // Waited for after a change to a task, so that the screen that follows shows it.
   const reloadTasks = useCallback(async () => setPlanned(await tasks()), []);
   const reloadSuggestions = useCallback(async () => setSuggested(await suggestions()), []);
+  const reloadNames = useCallback(async () => {
+    const [allAgents, allSpaces] = await Promise.all([agents(null), spaces()]);
+    setNames({ agents: allAgents, spaces: allSpaces });
+    return { agents: allAgents, spaces: allSpaces };
+  }, []);
 
   const refresh = useCallback(() => {
     const midnight = new Date();
@@ -45,7 +51,8 @@ export function useData(visible: boolean) {
     tasks().then(setPlanned, () => {});
     runsEndedAfter(midnight).then(setFinished, () => {});
     suggestions().then(setSuggested, () => {});
-  }, []);
+    reloadNames().catch(() => {});
+  }, [reloadNames]);
 
   useEffect(() => {
     if (!visible) {
@@ -53,10 +60,6 @@ export function useData(visible: boolean) {
     }
 
     refresh();
-    Promise.all([agents(null), spaces()]).then(
-      ([allAgents, allSpaces]) => setNames({ agents: allAgents, spaces: allSpaces }),
-      () => {},
-    );
     return follow(() => '/v1/notices', notices, refresh);
   }, [visible, refresh]);
 
@@ -71,5 +74,5 @@ export function useData(visible: boolean) {
     return () => clearInterval(timer);
   }, [visible, running, refresh]);
 
-  return { chats, waiting, planned, finished, suggested, ...names, refresh, reloadTasks, reloadSuggestions };
+  return { chats, waiting, planned, finished, suggested, ...names, refresh, reloadTasks, reloadSuggestions, reloadNames };
 }

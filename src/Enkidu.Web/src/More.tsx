@@ -1,52 +1,29 @@
-import { useEffect, useState } from 'react';
-import { devices, post, removeDevice, said, type Device, type Status } from './api';
-import { when } from './names';
-import { supported, usePush } from './push';
-import { Switch } from './Switch';
-import { applyTheme, savedTheme, type Theme } from './theme';
+import type { Status } from './api';
+import { Icon } from './Icon';
 
-export function More({ status, wide, onSignedOut }: { status: Status; wide: boolean; onSignedOut: () => void }) {
-  const [theme, setTheme] = useState(savedTheme);
-  const [known, setKnown] = useState<Device[]>([]);
-  // The one asked to be removed, until it is confirmed.
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [problem, setProblem] = useState('');
-  const push = usePush();
-
-  const load = () => devices().then(setKnown, failure => setProblem(said(failure)));
-  useEffect(() => void load(), []);
-
-  const themes: [Theme, string][] = [
-    ['phone', wide ? 'Computer' : 'Phone'],
-    ['light', 'Light'],
-    ['dark', 'Dark'],
-  ];
-
-  function choose(chosen: Theme) {
-    applyTheme(chosen);
-    setTheme(chosen);
-  }
-
-  async function remove(name: string) {
-    setProblem('');
-    try {
-      await removeDevice(name);
-    } catch (failure) {
-      setProblem(said(failure));
-    }
-
-    setRemoving(null);
-    void load();
-  }
-
-  async function signOut() {
-    try {
-      await post('/auth/signout');
-      onSignedOut();
-    } catch (failure) {
-      setProblem(said(failure));
-    }
-  }
+/** The places that have no tab of their own. */
+export function More({
+  status,
+  waiting,
+  wide,
+  open,
+}: {
+  status: Status;
+  /** How many suggestions wait; null until it is read. */
+  waiting: number | null;
+  wide: boolean;
+  open: 'suggestions' | 'changes' | 'phone';
+}) {
+  // A computer shows one of them beside the list, which is said here.
+  const row = (place: typeof open, name: string, hint: string) => (
+    <a className="row" href={`#/${place}`} aria-current={wide && open === place ? 'page' : undefined}>
+      <span>
+        <span className="t">{name}</span>
+        <span className="small">{hint}</span>
+      </span>
+      <Icon name="next" />
+    </a>
+  );
 
   return (
     <>
@@ -56,75 +33,15 @@ export function More({ status, wide, onSignedOut }: { status: Status; wide: bool
           More
         </h1>
       </header>
-      <main className="scroll">
-        <div className="narrow">
-          <h2 className="group">Notifications</h2>
-          {!supported && <p className="note">This browser cannot be sent notifications.</p>}
-          {push.state && (
-            <div className="list">
-              <Switch
-                label={wide ? 'On this computer' : 'On this phone'}
-                hint="approvals, questions, reports and replies"
-                on={push.state.on}
-                onChange={on => void (on ? push.turnOn(push.state!.details) : push.turnOff())}
-              />
-              {push.state.on && (
-                <Switch
-                  label="Show what is asked"
-                  hint="off: only that something is, with no Yes or No"
-                  on={push.state.details}
-                  onChange={details => void push.turnOn(details)}
-                />
-              )}
-            </div>
-          )}
-          {push.blocked && <p className="note">Notifications are blocked for this site in the browser's settings.</p>}
-          <p className="problem" role="alert">
-            {push.problem}
-          </p>
-          <h2 className="group">Appearance</h2>
-          <div className="seg">
-            {themes.map(([value, label]) => (
-              <button key={value} type="button" aria-pressed={theme === value} onClick={() => choose(value)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <h2 className="group">Signed-in devices</h2>
-          <ul className="list" aria-label="Signed-in devices">
-            {known.map(device => (
-              <li key={device.name} className="row">
-                <span>
-                  <span className="t">{device.name}</span>
-                  <span className="small">{device.current ? `this device · added ${when(device.addedAt)}` : `last used ${when(device.lastUsedAt)}`}</span>
-                </span>
-                {!device.current &&
-                  (removing === device.name ? (
-                    <>
-                      <button type="button" className="danger" onClick={() => void remove(device.name)}>
-                        Confirm
-                      </button>
-                      <button type="button" className="quiet" onClick={() => setRemoving(null)}>
-                        Keep
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" className="danger" onClick={() => setRemoving(device.name)}>
-                      Remove
-                    </button>
-                  ))}
-              </li>
-            ))}
-          </ul>
-          <p className="note">To add a device, run enkidu web pair on the server.</p>
-          <button type="button" className="btn" onClick={() => void signOut()}>
-            Sign out
-          </button>
-          <p className="problem" role="alert">
-            {problem}
-          </p>
+      <div className="scroll">
+        <h2 className="group">Review</h2>
+        <div className="list">
+          {row('suggestions', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
+          {row('changes', 'Changes', 'what was changed, and undo')}
         </div>
-      </main>
+        <h2 className="group">Setup</h2>
+        <div className="list">{row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}</div>
+      </div>
     </>
   );
 }

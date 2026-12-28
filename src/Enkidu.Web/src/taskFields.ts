@@ -22,7 +22,7 @@ export interface TaskFields extends Schedule {
   release: boolean;
 }
 
-/** The form of a task, or of a new one. A time that is new takes the given zone, the phone's, since the server's is UTC. */
+/** The form of a task, or of a new one. A time that is new takes the given zone, the phone's, since the server's may be another. */
 export function formOf(task: Task | null, zone: string): TaskFields {
   const timed = task !== null && (task.cron !== null || task.at !== null);
   return {

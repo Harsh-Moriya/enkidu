@@ -1,4 +1,5 @@
-import type { Conversation, Pending, Tasks } from './api';
+import type { Conversation, Pending, Suggestion, Tasks } from './api';
+import { Icon } from './Icon';
 import { cost, due, momentOf, when } from './names';
 import { Offers } from './Offers';
 import { Question } from './Question';
@@ -6,12 +7,13 @@ import { Sign } from './Sign';
 import { shown } from './skills';
 import type { Finished } from './useData';
 
-/** What waits for the user, what runs, what comes next and what was finished today. */
+/** What waits for the user, what is suggested, what runs, what comes next and what was finished today. */
 export function Today({
   chats,
   waiting,
   planned,
   finished,
+  suggested,
   wide,
   onAnswered,
 }: {
@@ -19,6 +21,7 @@ export function Today({
   waiting: Pending[];
   planned: Tasks | null;
   finished: Finished[];
+  suggested: Suggestion[] | null;
   wide: boolean;
   onAnswered: () => void;
 }) {
@@ -64,6 +67,20 @@ export function Today({
             })}
           </section>
           <div className="col">
+            {suggested && suggested.length > 0 && (
+              <section className="col" aria-label="Suggestions">
+                <h2 className="group">Suggestions</h2>
+                <div className="list">
+                  <a className="row" href="#/suggestions">
+                    <span>
+                      <span className="t">{suggested.length === 1 ? '1 change is suggested' : `${suggested.length} changes are suggested`}</span>
+                      <span className="small">nothing changes until you approve</span>
+                    </span>
+                    <Icon name="next" />
+                  </a>
+                </div>
+              </section>
+            )}
             {running.length > 0 && (
               <section className="col" aria-label="Running now">
                 <h2 className="group">Running now</h2>

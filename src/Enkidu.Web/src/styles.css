@@ -242,6 +242,10 @@ code {
   color: var(--bad);
 }
 
+.problem {
+  white-space: pre-line;
+}
+
 .problem:empty {
   display: none;
 }
@@ -1001,6 +1005,51 @@ ul.list {
 .lbl .input {
   color: var(--text);
   font-size: 15px;
+}
+
+.chips {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chips button {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  padding: 5px 12px;
+  font-size: 13px;
+  color: var(--dim);
+  background: none;
+}
+
+.chips button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.diff {
+  background: var(--raised);
+  border-radius: 12px;
+  padding: 8px 0;
+  font: 12.5px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff div {
+  padding: 0 11px;
+}
+
+.diff .add {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.diff .del {
+  background: color-mix(in srgb, var(--bad) 18%, transparent);
 }
 
 textarea.input {

@@ -1,8 +1,15 @@
 import type { Models } from './models';
 import type { Skill } from './skills';
 
-/** What the service said was wrong, written for the user. */
-export class Refusal extends Error {}
+/** What the service said was wrong, written for the user, with its code where it gave one. */
+export class Refusal extends Error {
+  code?: string;
+
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** What to tell the user about a failure. */
 export function said(failure: unknown): string {
@@ -146,6 +153,45 @@ export interface Tasks {
   problems: { name: string; reason: string }[];
 }
 
+/** A change Enkidu thought of, waiting for the user's answer or answered. */
+export interface Suggestion {
+  id: string;
+  kind: string;
+  action: string;
+  target: string | null;
+  subject: string;
+  reason: string;
+  status: 'waiting' | 'applied' | 'rejected';
+  space: string | null;
+  conversationId: string | null;
+  conversationTitle: string | null;
+  text: string | null;
+  match: string | null;
+  description: string | null;
+  /** What it would do to the files as they are now. */
+  diff: string | null;
+  /** Why it cannot be applied now. */
+  problem: string | null;
+  /** Stands for the diff, and is sent to approve it. */
+  shown: string | null;
+  note: string | null;
+}
+
+/** A change made to memory, knowledge, skills, agents or spaces. */
+export interface LoggedChange {
+  id: string;
+  kind: string;
+  summary: string;
+  createdAt: string;
+  space: string | null;
+  conversationId: string | null;
+  conversationTitle: string | null;
+  agentId: string | null;
+  /** The change this one took back. */
+  undoesId: string | null;
+  undoneAt: string | null;
+}
+
 export interface Device {
   name: string;
   addedAt: string;
@@ -259,6 +305,26 @@ export const releaseAll = () => post<{ message: string }>('/v1/tasks/release-all
 
 export const taskRuns = async (name: string) => (await get<{ items: Run[] }>(`${task(name)}/runs`)).items;
 
+export const suggestions = async (status: 'waiting' | 'rejected' = 'waiting') =>
+  (await get<{ items: Suggestion[] }>(`/v1/suggestions?status=${status}`)).items;
+
+export const editSuggestion = (id: string, asked: { text?: string; description?: string }) =>
+  ask<Suggestion>('PATCH', `/v1/suggestions/${id}`, asked);
+
+export const approveSuggestion = (id: string, shown: string) => post<{ message: string }>(`/v1/suggestions/${id}/approve`, { shown });
+
+export const rejectSuggestion = (id: string, note: string) =>
+  post<{ message: string }>(`/v1/suggestions/${id}/reject`, { note: note || null });
+
+export const makeReview = (spaceId: string) => post(`/v1/learning-review${spaceId ? `?spaceId=${spaceId}` : ''}`);
+
+export const changes = async (kind: string, limit: number) =>
+  (await get<{ items: LoggedChange[] }>(`/v1/changes?limit=${limit}${kind ? `&kind=${kind}` : ''}`)).items;
+
+export const changeText = (id: string) => get<{ change: LoggedChange; diff: string }>(`/v1/changes/${id}`);
+
+export const undoChange = (id: string) => post<{ message: string }>(`/v1/changes/${id}/undo`);
+
 export const create = (spaceId: string | null, agentId: string | null) =>
   post<{ id: string }>('/v1/conversations', { spaceId, agentId });
 
@@ -368,6 +434,6 @@ async function read(response: Response): Promise<unknown> {
     throw new Refusal('Too many attempts. Wait a minute and try again.');
   }
 
-  const problem = (await response.json().catch(() => null)) as { detail?: string } | null;
-  throw new Refusal(problem?.detail ?? `Enkidu answered ${response.status}.`);
+  const problem = (await response.json().catch(() => null)) as { detail?: string; code?: string } | null;
+  throw new Refusal(problem?.detail ?? `Enkidu answered ${response.status}.`, problem?.code);
 }

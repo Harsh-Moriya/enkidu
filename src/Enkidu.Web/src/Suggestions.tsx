@@ -1,0 +1,125 @@
+import { useEffect, useState } from 'react';
+import { makeReview, said, suggestions, type Named, type Suggestion, type Tasks } from './api';
+import { Icon } from './Icon';
+import { PageBar } from './PageBar';
+import { standing } from './Tasks';
+
+/** What Enkidu thinks is worth changing, what was turned down, and the task that looks for more. */
+export function Suggestions({
+  waiting,
+  planned,
+  spaces,
+  wide,
+  onMade,
+}: {
+  waiting: Suggestion[] | null;
+  planned: Tasks | null;
+  spaces: Named[];
+  wide: boolean;
+  onMade: () => Promise<void>;
+}) {
+  const [shown, setShown] = useState<'waiting' | 'rejected'>('waiting');
+  const [rejected, setRejected] = useState<Suggestion[] | null>(null);
+  // Whose chats the weekly review reads: those of a space, or those in none.
+  const [spaceId, setSpaceId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const listed = shown === 'waiting' ? waiting : rejected;
+  const space = spaces.find(one => one.id === spaceId)?.name ?? '';
+  const review = planned?.items.find(
+    task => task.name.slice(task.name.indexOf(':') + 1) === 'learning-review' && (task.space ?? '') === space,
+  );
+
+  useEffect(() => {
+    if (shown === 'rejected') {
+      suggestions('rejected').then(setRejected, failure => setProblem(said(failure)));
+    }
+  }, [shown]);
+
+  async function make() {
+    setBusy(true);
+    setProblem('');
+    try {
+      await makeReview(spaceId);
+      await onMade();
+    } catch (failure) {
+      setProblem(said(failure));
+    }
+
+    setBusy(false);
+  }
+
+  return (
+    <>
+      <PageBar title="Suggestions" sub={waiting ? `${waiting.length} waiting` : undefined} backTo={wide ? undefined : '/more'} />
+      <div className="scroll">
+        <div className="narrow">
+          <div className="seg">
+            <button type="button" aria-pressed={shown === 'waiting'} onClick={() => setShown('waiting')}>
+              Waiting
+            </button>
+            <button type="button" aria-pressed={shown === 'rejected'} onClick={() => setShown('rejected')}>
+              Rejected
+            </button>
+          </div>
+          {listed && listed.length > 0 && (
+            <div className="list">
+              {listed.map(one => (
+                <a key={one.id} className="row" href={`#/suggestion/${one.id}`}>
+                  <span>
+                    <span className="t">{one.subject}</span>
+                    <span className="small">
+                      {one.kind} · {one.reason}
+                    </span>
+                  </span>
+                  {one.problem && <span className="tag">cannot apply</span>}
+                  <Icon name="next" />
+                </a>
+              ))}
+            </div>
+          )}
+          {listed?.length === 0 && (
+            <p className="note">
+              {shown === 'waiting'
+                ? 'Nothing is waiting. What Enkidu thinks is worth changing in memory, knowledge, skills, agents or spaces is listed here.'
+                : 'Nothing was rejected.'}
+            </p>
+          )}
+          <h2 className="group">Weekly review</h2>
+          {spaces.length > 0 && (
+            <label className="lbl">
+              Chats it reads
+              <select className="input" value={spaceId} onChange={event => setSpaceId(event.target.value)}>
+                <option value="">Those in no space</option>
+                {spaces.map(one => (
+                  <option key={one.id} value={one.id}>
+                    Those of {one.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {review ? (
+            <div className="list">
+              <a className="row" href={`#/task/${review.id}`}>
+                <span>
+                  <span className="t">{review.name}</span>
+                  <span className="small">{standing(review).words}</span>
+                </span>
+                <Icon name="next" />
+              </a>
+            </div>
+          ) : (
+            <button type="button" className="btn" disabled={busy || !planned} onClick={() => void make()}>
+              Set up the weekly review
+            </button>
+          )}
+          <p className="note">A task that looks back over your chats once a week and suggests from them. It starts held.</p>
+          <p className="problem" role="alert">
+            {problem}
+          </p>
+        </div>
+      </div>
+    </>
+  );
+}

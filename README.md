@@ -1099,7 +1099,7 @@ An id is the last characters of the one listed, at least four. `undo` takes a ch
 - A memory line is taken back line by line, so lines saved since stay. It is refused when the line is gone, is there twice, or would take the file past its 6000 characters.
 - A path that goes through a link is refused.
 
-A refusal says what is different and, when a later change touched the same files, which one to undo first. It never half undoes: a refused undo changes nothing. Nothing is deleted. A file or folder that a change made is moved into `removed/` in the home folder, under a name with the time and `undone`. An undo is a change of its own, so it appears in the list and can itself be undone, which does the change again. A change is undone once.
+A refusal says what is different and, when a later change touched the same files, which one to undo first. It never half undoes: a refused undo changes nothing. Nothing is deleted. A file or folder that a change made is moved into `removed/` in the home folder, under a name with the time and `undone`. An undo is a change of its own, so it appears in the list and can itself be undone, which does the change again. A change is undone once. The [web app](#web-app) lists changes and undoes them too.
 
 ## Suggestions
 
@@ -1116,7 +1116,7 @@ enkidu suggestions reject 3f9a1c2e --why "No"      Turn it down
 enkidu suggestions review [--space work]        Make the weekly review task, held until you release it
 ```
 
-In a chat the line `Suggested: <subject>` shows when an agent adds one. Approving applies the change through the same editors as any other and records it, so [`enkidu undo`](#undoing-a-change) takes it back, and `enkidu changes` names the chat it came from.
+Suggestions can also be answered in the [web app](#web-app). In a chat the line `Suggested: <subject>` shows when an agent adds one. Approving applies the change through the same editors as any other and records it, so [`enkidu undo`](#undoing-a-change) takes it back, and `enkidu changes` names the chat it came from.
 
 - **What you approve is what you saw.** A suggestion is stored as a request, and its diff is worked out from the files as they are every time it is shown. Approving sends the fingerprint of the diff you saw. If the files changed since, nothing is written and the new diff is shown.
 - **One that no longer fits** the files, such as a document that was moved, is listed with the reason. Edit it or reject it.
@@ -1578,7 +1578,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks and be notified; settings, and managing files, are still in the terminal.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, answer suggestions, undo changes and be notified; settings, and managing spaces, agents, knowledge and files, are still in the terminal.
 
 It is off until you give it an address:
 
@@ -1605,9 +1605,11 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 
 **What it does.**
 
-- **Today** shows what waits for you, with when a call is declined if nobody answers, what is running, which tasks come next and what finished today.
+- **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
-- **More** has this device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to **Suggestions**, **Changes** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
+- **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.

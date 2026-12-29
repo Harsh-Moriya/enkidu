@@ -20,4 +20,8 @@ function pdfDecoders(): Plugin {
 }
 
 // The build is put inside the enkidu program, which serves it from the root of the web app's listener.
-export default defineConfig({ plugins: [react(), pdfDecoders()] });
+export default defineConfig({
+  plugins: [react(), pdfDecoders()],
+  // React changes far less often than the app, so in a file of its own an update does not fetch it again.
+  build: { rolldownOptions: { output: { codeSplitting: { groups: [{ name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }] } } } },
+});

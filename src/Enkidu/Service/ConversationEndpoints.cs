@@ -105,7 +105,7 @@ internal static class ConversationEndpoints
                     space?.Id, folder is null ? null : Path.GetFullPath(folder), agent is { IsOrchestrator: false } ? agent.Id : null));
         });
 
-        app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit, bool? subagents, Guid? spaceId) =>
+        app.MapGet(ApiV1.Conversations, IResult (string? archived, string? query, int? limit, bool? subagents, Guid? spaceId, string? before) =>
         {
             var filter = archived ?? ArchiveFilters.Exclude;
             if (filter is not (ArchiveFilters.Exclude or ArchiveFilters.Only or ArchiveFilters.All))
@@ -119,9 +119,19 @@ internal static class ConversationEndpoints
                 return Invalid($"limit must be from 1 to {LongestList}.");
             }
 
+            var place = before is null ? null : ListPlace.Parse(before);
+            if (before is not null && place is null)
+            {
+                return Invalid("before must be the next of an earlier answer.");
+            }
+
             try
             {
-                return TypedResults.Ok(new ConversationList(library.List(filter, query, most, subagents ?? false, spaceId)));
+                // One more than asked for says whether there are more.
+                var found = library.List(filter, query, most + 1, subagents ?? false, spaceId, place);
+                return TypedResults.Ok(found.Count > most
+                    ? new ConversationList([.. found.Take(most)], ListPlace.After(found[most - 1]).ToString())
+                    : new ConversationList(found));
             }
             catch (ArgumentException)
             {
@@ -129,11 +139,22 @@ internal static class ConversationEndpoints
             }
         });
 
-        app.MapGet(ApiV1.ConversationRoute, async Task<IResult> (Guid conversationId, CancellationToken cancellationToken) =>
+        app.MapGet(ApiV1.ConversationRoute, async Task<IResult> (Guid conversationId, int? turns, Guid? before, CancellationToken cancellationToken) =>
         {
-            if (library.Detail(conversationId) is not { } detail)
+            if (turns is < 1 or > LongestList)
+            {
+                return Invalid($"turns must be from 1 to {LongestList}.");
+            }
+
+            if (library.Detail(conversationId, turns, before) is not { } detail)
             {
                 return UnknownConversation(conversationId);
+            }
+
+            // What came earlier is read for its messages alone.
+            if (before is not null)
+            {
+                return TypedResults.Ok(detail);
             }
 
             var (summary, settled) = conversations.UnsummarizedTurns(conversationId, null);

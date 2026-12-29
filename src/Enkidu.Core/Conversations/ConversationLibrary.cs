@@ -51,8 +51,11 @@ public sealed class ConversationLibrary(
     /// <param name="query">Words to look for in what was said and in titles; null lists them all.</param>
     /// <param name="limit">The most to return.</param>
     /// <param name="subAgents">Whether the chats of sub-agents are among them.</param>
+    /// <param name="spaceId">Only the chats of this space; null for those of all.</param>
+    /// <param name="before">Those that come after this place in the list; null starts at its top.</param>
     /// <exception cref="ArgumentException">The query holds no word.</exception>
-    public IReadOnlyList<ConversationSummary> List(string archived, string? query, int limit, bool subAgents = false, Guid? spaceId = null)
+    public IReadOnlyList<ConversationSummary> List(
+        string archived, string? query, int limit, bool subAgents = false, Guid? spaceId = null, ListPlace? before = null)
     {
         var filter = archived switch
         {
@@ -71,13 +74,20 @@ public sealed class ConversationLibrary(
             filter += " AND c.space_id = @spaceId";
         }
 
+        if (before is not null)
+        {
+            filter += " AND (c.updated_at < @at OR (c.updated_at = @at AND c.rowid < (SELECT rowid FROM conversations WHERE id = @after)))";
+        }
+
+        var (at, after) = (before?.UpdatedAt, before?.Id);
+
         using var connection = database.Open();
         if (query is null)
         {
             return connection
                 .Query<SummaryRow>(
                     $"SELECT {Columns} FROM conversations c WHERE {HasMessages} {filter} ORDER BY c.updated_at DESC, c.rowid DESC LIMIT @limit",
-                    new { limit, spaceId })
+                    new { limit, spaceId, at, after })
                 .Select(row => row.ToSummary())
                 .ToArray();
         }
@@ -101,13 +111,16 @@ public sealed class ConversationLibrary(
                 ORDER BY c.updated_at DESC, c.rowid DESC
                 LIMIT @limit
                 """,
-                new { match, like = $"%{EscapeLike(query.Trim())}%", limit, spaceId })
+                new { match, like = $"%{EscapeLike(query.Trim())}%", limit, spaceId, at, after })
             .Select(row => row.ToSummary())
             .ToArray();
     }
 
-    /// <summary>The conversation with everything said in it. Null when there is none.</summary>
-    public ConversationDetail? Detail(Guid conversationId)
+    /// <summary>The conversation with what was said in it. Null when there is none.</summary>
+    /// <param name="conversationId">The conversation.</param>
+    /// <param name="turns">Only what was said in the newest of so many turns; null for all of it.</param>
+    /// <param name="before">Only the turns before this one; null up to the newest.</param>
+    public ConversationDetail? Detail(Guid conversationId, int? turns = null, Guid? before = null)
     {
         using var connection = database.Open();
         var summary = Summary(connection, conversationId);
@@ -118,6 +131,18 @@ public sealed class ConversationLibrary(
 
         // One view of the database: a reply stored between these reads would be numbered as seen and be in neither.
         using var reading = connection.BeginTransaction(deferred: true);
+        const string Earlier = "AND (@before IS NULL OR t.rowid < (SELECT rowid FROM turns WHERE id = @before))";
+        // The first turn that is read, where only the newest are asked for.
+        var from = turns is null
+            ? null
+            : connection.ExecuteScalar<long?>(
+                $"SELECT MIN(rowid) FROM (SELECT t.rowid FROM turns t WHERE t.conversation_id = @conversationId {Earlier} ORDER BY t.rowid DESC LIMIT @turns)",
+                new { conversationId, turns, before },
+                reading);
+        var left = from is not null && connection.ExecuteScalar<bool>(
+            "SELECT EXISTS (SELECT 1 FROM turns WHERE conversation_id = @conversationId AND rowid < @from)",
+            new { conversationId, from },
+            reading);
         // In turn order, as the model is given them, because a message queued behind a reply is stored before it.
         var messages = connection
             .Query<(string Id, string TurnId, string Role, string Content, DateTimeOffset CreatedAt, string? Data)>(
@@ -125,10 +150,11 @@ public sealed class ConversationLibrary(
                 SELECT m.id, m.turn_id, m.role, m.content, m.created_at, m.data
                 FROM messages m
                 JOIN turns t ON t.id = m.turn_id
-                WHERE m.conversation_id = @conversationId
+                WHERE m.conversation_id = @conversationId AND (@from IS NULL OR t.rowid >= @from)
+                  AND (@before IS NULL OR t.rowid < (SELECT rowid FROM turns WHERE id = @before))
                 ORDER BY t.rowid, m.rowid
                 """,
-                new { conversationId },
+                new { conversationId, from, before },
                 reading)
             .Select(Stored)
             .ToArray();
@@ -149,7 +175,7 @@ public sealed class ConversationLibrary(
             active = new ActiveTurn(Guid.Parse(waiting), first);
         }
 
-        return new ConversationDetail(summary, messages, last, active);
+        return new ConversationDetail(summary, messages, last, active, Earlier: left);
     }
 
     /// <summary>An image sent with a message of the conversation. Null when there is none by that id.</summary>

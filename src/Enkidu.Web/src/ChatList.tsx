@@ -4,12 +4,19 @@ import { ChatMenu } from './ChatMenu';
 import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { about, when } from './names';
+import { Older } from './Older';
+import { edited, extended, refreshed, type Listed } from './pages';
 import type { Point } from './place';
 import { goInstead } from './route';
 import { shown } from './skills';
 
 interface Props {
   chats: Conversation[] | null;
+  /** Where the list is read on from; null when all of it is read. */
+  next: string | null;
+  older: () => Promise<void>;
+  onEdit: (id: string, chat: Conversation | null) => void;
+  onUnarchived: () => void;
   waiting: Pending[];
   agents: Named[];
   spaces: Named[];
@@ -19,10 +26,10 @@ interface Props {
   onChanged: () => void;
 }
 
-export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, onChanged }: Props) {
+export function ChatList({ chats, next, older, onEdit, onUnarchived, waiting, agents, spaces, open, wide, onNew, onChanged }: Props) {
   const [query, setQuery] = useState('');
   const [archived, setArchived] = useState(false);
-  const [found, setFound] = useState<{ asked: string; chats: Conversation[] } | null>(null);
+  const [found, setFound] = useState<{ asked: string; list: Listed } | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const [held, setHeld] = useState<{ chat: Conversation; at: Point; box: DOMRect } | null>(null);
   // A chat whose new name is asked for, or whether it is to be deleted.
@@ -44,7 +51,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
     const timer = setTimeout(
       () => {
         conversations(words, archived).then(
-          items => current && setFound({ asked, chats: items }),
+          first => current && setFound(now => ({ asked, list: refreshed(now?.asked === asked ? now.list : null, first) })),
           () => {},
         );
       },
@@ -67,7 +74,24 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
     return () => removeEventListener('keydown', key);
   }, []);
 
-  const listed = asked ? (found?.asked === asked ? found.chats : null) : chats;
+  const searched = found?.asked === asked ? found.list : null;
+  const listed = asked ? (searched?.items ?? null) : chats;
+  const after = asked ? (searched?.next ?? null) : next;
+
+  async function readOn() {
+    if (!asked) {
+      await older();
+    } else if (after) {
+      const page = await conversations(words, archived, after);
+      setFound(now => (now?.asked === asked ? { asked, list: extended(now.list, page) } : now));
+    }
+  }
+
+  // Shown at once in whichever of the two lists is on the screen.
+  function show(id: string, chat: Conversation | null) {
+    onEdit(id, chat);
+    setFound(now => now && { ...now, list: edited(now.list, id, chat) });
+  }
   const title = (chat: Conversation) => chat.title ?? shown(chat.preview ?? 'New chat');
   const inside = (chat: Conversation) => (
     <>
@@ -83,6 +107,7 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
 
   // The open chat's screen is left when it goes out of the list.
   function gone(chat: Conversation) {
+    show(chat.id, null);
     onChanged();
     if (chat.id === open) {
       goInstead('/chats');
@@ -100,6 +125,8 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
     try {
       await change(chat.id, { archived: !chat.archivedAt });
       if (chat.archivedAt) {
+        show(chat.id, null);
+        onUnarchived();
         onChanged();
       } else {
         gone(chat);
@@ -175,6 +202,11 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
             ))}
           </nav>
         )}
+        {after && (
+          <Older after={after} read={readOn}>
+            Loading older chats…
+          </Older>
+        )}
         {listed?.length === 0 && <p className="note">{words ? 'No chat says that.' : archived ? 'Nothing is archived.' : 'No chats yet.'}</p>}
       </div>
       {held && (
@@ -209,7 +241,10 @@ export function ChatList({ chats, waiting, agents, spaces, open, wide, onNew, on
           chat={asking.chat}
           first={asking.first}
           onClose={() => setAsking(null)}
-          onChange={onChanged}
+          onChange={changed => {
+            show(changed.id, changed);
+            onChanged();
+          }}
           onGone={() => gone(asking.chat)}
         />
       )}

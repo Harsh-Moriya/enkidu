@@ -463,6 +463,56 @@ public sealed class ConversationApiTests : IAsyncLifetime
         Assert.All(lines, line => Assert.DoesNotContain("private", line));
     }
 
+    [Fact]
+    public async Task Chats_and_what_was_said_in_one_are_read_a_page_at_a_time()
+    {
+        await _host.StartAsync(_model);
+        var chats = new List<Guid>();
+        foreach (var said in new[] { "first", "second", "third" })
+        {
+            var id = await _host.CreateConversationAsync();
+            await SayAsync(id, said);
+            chats.Add(id);
+        }
+
+        var newest = await ReadAsync<ConversationList>($"{ApiV1.Conversations}?limit=2");
+        Assert.Equal([chats[2], chats[1]], newest.Items.Select(c => c.Id));
+        // One that is written in meanwhile moves to the top, and the next page neither repeats nor misses another.
+        await SayAsync(chats[1], "second again");
+        var rest = await ReadAsync<ConversationList>($"{ApiV1.Conversations}?limit=2&before={newest.Next}");
+        Assert.Equal([chats[0]], rest.Items.Select(c => c.Id));
+        Assert.Null(rest.Next);
+        using var refused = await _host.Client.GetAsync($"{ApiV1.Conversations}?before=yesterday", Cancellation);
+        await AssertProblemAsync(refused, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+
+        var chat = chats[2];
+        await SayAsync(chat, "fourth");
+        await SayAsync(chat, "fifth");
+        var all = await ReadAsync<ConversationDetail>($"{ApiV1.Conversations}/{chat}");
+        var latest = await ReadAsync<ConversationDetail>($"{ApiV1.Conversations}/{chat}?turns=2");
+        var earlier = await ReadAsync<ConversationDetail>($"{ApiV1.Conversations}/{chat}?turns=2&before={latest.Messages[0].TurnId}");
+
+        Assert.False(all.Earlier);
+        Assert.True(latest.Earlier);
+        Assert.False(earlier.Earlier);
+        Assert.Equal(["fourth", "fifth"], Said(latest));
+        Assert.Equal(["third"], Said(earlier));
+        Assert.Equal(all.Messages.Select(m => m.Id), earlier.Messages.Concat(latest.Messages).Select(m => m.Id));
+        using var none = await _host.Client.GetAsync($"{ApiV1.Conversations}/{chat}?turns=0", Cancellation);
+        await AssertProblemAsync(none, HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+
+        static IEnumerable<string> Said(ConversationDetail detail) =>
+            detail.Messages.Where(m => m.Role == MessageRoles.User).Select(m => m.Content);
+
+        async Task SayAsync(Guid id, string said)
+        {
+            _model.Answer(said, "Noted.");
+            await WaitForTurnAsync((await _host.PostAsync(id, said)).TurnId, TurnStatuses.Completed);
+        }
+
+        async Task<T> ReadAsync<T>(string path) => (await _host.Client.GetFromJsonAsync<T>(path, Cancellation))!;
+    }
+
     private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status, string code)
     {
         Assert.Equal(status, response.StatusCode);

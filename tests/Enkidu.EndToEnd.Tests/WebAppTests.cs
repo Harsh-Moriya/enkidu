@@ -586,6 +586,74 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
+    public async Task Older_chats_and_messages_are_read_as_their_end_comes_into_view()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        // Made as the app makes them, without its screens: one long chat, and after it more than a page of others.
+        await page.EvaluateAsync(
+            """
+            async () => {
+              const send = async (path, body) =>
+                (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+              const long = (await send('/v1/conversations', {})).id;
+              for (let said = 1; said <= 25; said++) {
+                await send(`/v1/conversations/${long}/messages`, { content: `message ${said}` });
+                while ((await (await fetch(`/v1/conversations/${long}?turns=1`)).json()).active) {
+                  await new Promise(done => setTimeout(done, 20));
+                }
+              }
+              for (let one = 1; one <= 52; one++) {
+                const chat = (await send('/v1/conversations', {})).id;
+                await send(`/v1/conversations/${chat}/messages`, { content: `chat ${one}` });
+              }
+            }
+            """);
+        var chats = page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" });
+        var listed = chats.GetByRole(AriaRole.Link);
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "Places" }).GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+
+        await Assertions.Expect(listed).ToHaveCountAsync(50);
+        await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(53);
+        await Assertions.Expect(page.GetByText("Loading older chats…")).ToHaveCountAsync(0);
+
+        // What a search finds is read the same way.
+        await page.GetByLabel("Search").FillAsync("chat");
+        await Assertions.Expect(listed).ToHaveCountAsync(50);
+        await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(52);
+        await page.GetByLabel("Search").FillAsync("");
+        await Assertions.Expect(listed).ToHaveCountAsync(53);
+
+        // The oldest, which only that reached, opens at its newest messages.
+        await listed.Last.ClickAsync();
+        var said = page.Locator(".me");
+        await Assertions.Expect(said).ToHaveCountAsync(20);
+        await Assertions.Expect(said.First).ToHaveTextAsync("message 6");
+        await Assertions.Expect(said.Last).ToBeInViewportAsync();
+
+        // What came before is read on the way up, and what was being read stays where it was.
+        var was = await page.Locator(".scroll").EvaluateAsync<double>(
+            "box => { box.scrollTop = 0; return box.querySelector('.me').getBoundingClientRect().y; }");
+        await Assertions.Expect(said).ToHaveCountAsync(25);
+        await Assertions.Expect(said.First).ToHaveTextAsync("message 1");
+        var now = (await said.Nth(5).BoundingBoxAsync())!;
+        Assert.InRange(now.Y, was - 2, was + 2);
+        await Assertions.Expect(page.GetByText("Loading older messages…")).ToHaveCountAsync(0);
+
+        // Deleted from far down the list, it leaves the list at once.
+        await page.GetByRole(AriaRole.Button, new() { Name = "Chat menu" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Delete chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Delete for good" }).ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(52);
+        Assert.Empty(refused);
+    }
+
+    [Fact]
     public async Task A_chat_is_given_a_model_and_looked_into()
     {
         SkipWithoutTheApp();

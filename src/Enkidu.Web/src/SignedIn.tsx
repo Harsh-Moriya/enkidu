@@ -44,8 +44,23 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   const visible = useVisible();
   // A computer's width holds the list beside the chat; a phone shows one at a time.
   const wide = useMedia('(min-width: 900px)');
-  const { chats, waiting, planned, finished, suggested, agents, spaces, refresh, reloadTasks, reloadSuggestions, reloadNames } =
-    useData(visible);
+  const {
+    chats,
+    next,
+    olderChats,
+    editChat,
+    forgetChats,
+    waiting,
+    planned,
+    finished,
+    suggested,
+    agents,
+    spaces,
+    refresh,
+    reloadTasks,
+    reloadSuggestions,
+    reloadNames,
+  } = useData(visible);
   // A failure here is tried again the next time the app is opened.
   useEffect(() => void keep().catch(() => {}), []);
   const [choosing, setChoosing] = useState(false);
@@ -94,6 +109,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   ) : (
     <ChatList
       chats={chats}
+      next={next}
+      older={olderChats}
+      onEdit={editChat}
+      onUnarchived={forgetChats}
       waiting={waiting}
       agents={agents}
       spaces={spaces}
@@ -126,6 +145,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         spaces={spaces}
         visible={visible}
         onChanged={refresh}
+        onEdit={editChat}
         notice={notice}
       />
     );

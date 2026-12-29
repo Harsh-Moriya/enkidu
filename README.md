@@ -1623,7 +1623,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Usage** shows what the models were asked and what it cost, for the last 7 or 30 days or since a day, by day, agent, model, chat or purpose.
 - **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen.
 - **Server** shows the version, sandbox, address and home folder, sets the time zone and downloads a [backup](#backup-and-restore). Stopping the service and turning the web app off or on are done on the server.
-- Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
+- Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like. Older chats, and the older messages of a long chat, are read as you scroll to them.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
 - Holding a chat in the list, or right-clicking it, renames, archives, exports or deletes it without opening it. Held so, a message offers **Copy**, **Select text** and, where the browser can, **Share**. The browser's own menu is left only on fields, commands and codes. An iPhone does not report a hold, so there this takes a computer.
@@ -1832,8 +1832,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/mcp` | `200` with the [MCP servers](#mcp-servers), how each is reached and whether it is running, and the entries left out with the reason. Lists without starting any. Query: `spaceId` |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
-| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
-| `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
+| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space), `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) and `before`. `next` is `null` when there are no more, and else is given as `before` to read on |
+| `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end. With `turns` (1 to 1000), only what was said in the newest of so many turns, and `earlier` says whether some were left out; `before` (a `turnId`) reads the turns ahead of that one, without `context` |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |

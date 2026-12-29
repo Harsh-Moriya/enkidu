@@ -1,3 +1,4 @@
+import type { Page } from './pages';
 import type { Models } from './models';
 import type { Skill } from './skills';
 
@@ -67,6 +68,8 @@ export interface Detail {
   active: { turnId: string; followAfter: number } | null;
   /** How full the model's room is; said only when one chat is read. */
   context?: { tokens: number; window: number } | null;
+  /** Whether turns before the first of the messages were left out. */
+  earlier: boolean;
 }
 
 export interface ApprovalRequest {
@@ -286,8 +289,8 @@ async function ask<T>(method: string, path: string, body?: unknown): Promise<T> 
 
 export const post = <T = unknown>(path: string, body?: unknown) => ask<T>('POST', path, body);
 
-/** The chats of the list, or the archived ones; with words, those of them that say them. */
-export async function conversations(query = '', archived = false): Promise<Conversation[]> {
+/** A page of the chats of the list, or of the archived ones; with words, of those that say them. */
+export function conversations(query = '', archived = false, before?: string): Promise<Page> {
   const asked = new URLSearchParams();
   if (query) {
     asked.set('query', query);
@@ -297,7 +300,11 @@ export async function conversations(query = '', archived = false): Promise<Conve
     asked.set('archived', 'only');
   }
 
-  return (await get<{ items: Conversation[] }>(`/v1/conversations${asked.size ? `?${asked}` : ''}`)).items;
+  if (before) {
+    asked.set('before', before);
+  }
+
+  return get<Page>(`/v1/conversations${asked.size ? `?${asked}` : ''}`);
 }
 
 /** What to change of a chat; an empty model or level goes back to the default. */
@@ -512,7 +519,9 @@ export const backupUrl = '/v1/backup';
 export const skillsOf = async (spaceId: string | null) =>
   (await get<{ items: Skill[] }>(`/v1/skills${spaceId ? `?spaceId=${spaceId}` : ''}`)).items;
 
-export const conversation = (id: string) => get<Detail>(chat(id));
+/** A chat with what was said in its newest turns, or in those before one. */
+export const conversation = (id: string, turns: number, before?: string) =>
+  get<Detail>(`${chat(id)}?turns=${turns}${before ? `&before=${before}` : ''}`);
 
 const task = (name: string) => `/v1/tasks/${encodeURIComponent(name)}`;
 

@@ -73,7 +73,8 @@ public static class ConversationKinds
     public const string SubAgent = "subagent";
 }
 
-public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items);
+/// <param name="Next">Where to read on from, as <c>before</c>; null when there are no more.</param>
+public sealed record ConversationList(IReadOnlyList<ConversationSummary> Items, string? Next = null);
 
 /// <param name="Title">The new title; null leaves it as it is.</param>
 /// <param name="Archived">True to archive, false to bring back; null leaves it as it is.</param>
@@ -108,8 +109,14 @@ public sealed record ActiveTurn(Guid TurnId, long FollowAfter);
 /// <param name="LastEventSeq">The number of the newest event, where a client that shows the messages follows from.</param>
 /// <param name="Active">The oldest turn that is waiting or running, if any.</param>
 /// <param name="Context">How much of the model's window the finished turns take. Given when one conversation is read, and null elsewhere.</param>
+/// <param name="Earlier">Whether turns before the first of <paramref name="Messages"/> were left out, to be read as <c>before</c> it.</param>
 public sealed record ConversationDetail(
-    ConversationSummary Summary, IReadOnlyList<StoredMessage> Messages, long LastEventSeq, ActiveTurn? Active, ContextUsage? Context = null);
+    ConversationSummary Summary,
+    IReadOnlyList<StoredMessage> Messages,
+    long LastEventSeq,
+    ActiveTurn? Active,
+    ContextUsage? Context = null,
+    bool Earlier = false);
 
 /// <summary>The size of a conversation next to the room the model has for it.</summary>
 /// <param name="Tokens">An estimate of what the finished turns and the summary of earlier ones come to, from the length of the text. It leaves out the instructions and tool descriptions that go with every request.</param>

@@ -1832,8 +1832,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/mcp` | `200` with the [MCP servers](#mcp-servers), how each is reached and whether it is running, and the entries left out with the reason. Lists without starting any. Query: `spaceId` |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
-| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space) and `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) |
-| `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end |
+| `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space), `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) and `before`. `next` is `null` when there are no more, and else is given as `before` to read on |
+| `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end. With `turns` (1 to 1000), only what was said in the newest of so many turns, and `earlier` says whether some were left out; `before` (a `turnId`) reads the turns ahead of that one, without `context` |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |

@@ -112,9 +112,26 @@ public sealed class WebAppTests : IDisposable
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(detail).ToHaveCountAsync(0);
         await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
-        await replies.First.GetByRole(AriaRole.Button, new() { Name = "Copy" }).ClickAsync();
-        await Assertions.Expect(replies.First.GetByRole(AriaRole.Button, new() { Name = "Copied" })).ToBeVisibleAsync();
-        Assert.Contains("All **done**.", await page.EvaluateAsync<string>("() => navigator.clipboard.readText()"), StringComparison.Ordinal);
+        var held = page.GetByRole(AriaRole.Dialog, new() { Name = "Message" });
+        Task HoldAsync(ILocator on) => on.ClickAsync(new() { Button = MouseButton.Right, Position = new() { X = 12, Y = 12 } });
+        ILocator Choice(string name) => held.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        Task<string> CopiedAsync() => page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
+        await Assertions.Expect(replies.First.GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
+        await HoldAsync(replies.First);
+        await Choice("Copy").ClickAsync();
+        await Assertions.Expect(held).ToHaveCountAsync(0);
+        Assert.Contains("All **done**.", await CopiedAsync(), StringComparison.Ordinal);
+        await HoldAsync(page.Locator(".me").First);
+        await Choice("Copy").ClickAsync();
+        Assert.Equal("Please restart it", await CopiedAsync());
+
+        // A part of a message is picked where it is shown again, with the browser's own menu to copy it.
+        await HoldAsync(replies.First);
+        await Choice("Select text").ClickAsync();
+        var picking = page.GetByRole(AriaRole.Dialog, new() { Name = "Select text" });
+        await Assertions.Expect(picking).ToContainTextAsync("All done.");
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(picking).ToHaveCountAsync(0);
 
         // The model's HTML is not taken and its picture is not fetched.
         await Assertions.Expect(page.Locator(".it img")).ToHaveCountAsync(0);
@@ -517,6 +534,7 @@ public sealed class WebAppTests : IDisposable
         await Button("Delete for good").ClickAsync();
         await Assertions.Expect(page.GetByText("Choose a chat, or start one.")).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+
         Assert.Empty(refused);
     }
 

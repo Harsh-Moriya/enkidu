@@ -15,6 +15,9 @@ const paths = {
   attach: 'M20 11.5l-7.8 7.8a5 5 0 01-7-7L13 4.5a3.3 3.3 0 014.7 4.7l-7.8 7.8a1.7 1.7 0 01-2.4-2.4l7.1-7.1',
   dots: 'M5 11a1 1 0 100 2 1 1 0 100-2zM12 11a1 1 0 100 2 1 1 0 100-2zM19 11a1 1 0 100 2 1 1 0 100-2z',
   file: 'M7 3h7l4 4v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1zM14 3v5h4',
+  copy: 'M9 9h10v11H9zM6 15H5V4h10v2',
+  share: 'M12 15V4M8 7.5L12 3.5l4 4M6 11H5v9h14v-9h-1',
+  text: 'M9 4h6M12 4v16M9 20h6',
 };
 
 export function Icon({ name }: { name: keyof typeof paths }) {

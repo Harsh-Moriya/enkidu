@@ -7,6 +7,7 @@ import { FileCard } from './FileCard';
 import { received } from './files';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { heldMessage, MessageMenu, type HeldMessage } from './MessageMenu';
 import { ModelChoice } from './ModelChoice';
 import { ModelSheet } from './ModelSheet';
 import { percent } from './models';
@@ -41,6 +42,7 @@ export function Chat({
   const { chat, problem, offline, changed, reread } = useChat(id, visible, onChanged);
   // Which panel is over the chat.
   const [over, setOver] = useState<'menu' | 'model' | null>(null);
+  const [held, setHeld] = useState<HeldMessage | null>(null);
   const thread = useRef<HTMLDivElement>(null);
   // What the agent made here, read again when a reply ends.
   const [made, setMade] = useState<Made[]>([]);
@@ -144,7 +146,7 @@ export function Chat({
       >
         <div className="thread">
           {items?.map(item => (
-            <Line key={item.key} item={item} conversationId={id} writing={item.turnId === current} />
+            <Line key={item.key} item={item} conversationId={id} onHold={setHeld} />
           ))}
           {/* Out of the way while a reply is written, so that it stays at the end. */}
           {!current && made.length > 0 && (
@@ -171,6 +173,7 @@ export function Chat({
           </p>
         </div>
       </div>
+      {held && <MessageMenu held={held} onClose={() => setHeld(null)} />}
       {over === 'model' && summary && (
         <ModelSheet model={summary.model} reasoning={summary.reasoning} fallback={usual} onChoose={choose} onClose={() => setOver(null)} />
       )}
@@ -184,12 +187,12 @@ export function Chat({
   );
 }
 
-function Line({ item, conversationId, writing }: { item: Item; conversationId: string; writing: boolean }) {
+function Line({ item, conversationId, onHold }: { item: Item; conversationId: string; onHold: (held: HeldMessage | null) => void }) {
   switch (item.kind) {
     case 'user': {
       const { text, files } = received(item.text, item.images.length);
       return (
-        <div className="me">
+        <div className="me holdable" onContextMenu={event => onHold(heldMessage(event, shown(text), false))}>
           {item.images.map(image => (
             <img key={image.id} src={imageUrl(conversationId, image.id)} alt="Sent with the message" />
           ))}
@@ -205,9 +208,8 @@ function Line({ item, conversationId, writing }: { item: Item; conversationId: s
     }
     case 'reply':
       return (
-        <div className="it">
+        <div className="it holdable" onContextMenu={event => onHold(heldMessage(event, item.text, true))}>
           <Markdown text={item.text} />
-          {!writing && <Copy text={item.text} />}
         </div>
       );
     case 'tool':
@@ -230,21 +232,6 @@ function Line({ item, conversationId, writing }: { item: Item; conversationId: s
     case 'note':
       return <p className={item.bad ? 'note problem' : 'note'}>{item.text}</p>;
   }
-}
-
-/** Puts a reply on the clipboard, as it was written. */
-function Copy({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  return (
-    <button
-      type="button"
-      className="link copy"
-      onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}
-    >
-      {copied ? 'Copied' : 'Copy'}
-    </button>
-  );
 }
 
 // The call's arguments are the model's own text, so they may not be what the tool asked for.

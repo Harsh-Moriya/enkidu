@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { change, imageUrl, madeIn, stop, type Change, type Made, type Named } from './api';
+import { change, imageUrl, madeIn, stop, type Change, type Conversation, type Made, type Named } from './api';
 import { sendWith } from './attach';
 import { ChatMenu } from './ChatMenu';
 import { Composer } from './Composer';
@@ -12,6 +12,7 @@ import { ModelChoice } from './ModelChoice';
 import { ModelSheet } from './ModelSheet';
 import { percent } from './models';
 import { about } from './names';
+import { Older } from './Older';
 import { Question } from './Question';
 import { back, goInstead } from './route';
 import { shown } from './skills';
@@ -29,6 +30,7 @@ export function Chat({
   spaces,
   visible,
   onChanged,
+  onEdit,
   notice,
 }: {
   id: string;
@@ -37,9 +39,11 @@ export function Chat({
   spaces: Named[];
   visible: boolean;
   onChanged: () => void;
+  /** The list is told what became of the chat, however far down it stands. */
+  onEdit: (id: string, chat: Conversation | null) => void;
   notice: ReactNode;
 }) {
-  const { chat, problem, offline, changed, reread } = useChat(id, visible, onChanged);
+  const { chat, problem, offline, changed, reread, older } = useChat(id, visible, onChanged);
   // Which panel is over the chat.
   const [over, setOver] = useState<'menu' | 'model' | null>(null);
   const [held, setHeld] = useState<HeldMessage | null>(null);
@@ -56,7 +60,21 @@ export function Chat({
       thread.current.scrollTop = thread.current.scrollHeight;
     }
   };
-  useLayoutEffect(toEnd, [items, made]);
+  // Where the reader is, counted from the end, while earlier messages are put above.
+  const fromEnd = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const box = thread.current;
+    if (fromEnd.current !== null && box) {
+      box.scrollTop = box.scrollHeight - fromEnd.current;
+      fromEnd.current = null;
+    } else {
+      toEnd();
+    }
+  }, [items, made]);
+  const keepPlace = () => {
+    const box = thread.current;
+    fromEnd.current = box && box.scrollHeight - box.scrollTop;
+  };
 
   const current = chat?.transcript.turns[0];
   const last = items?.at(-1);
@@ -124,9 +142,11 @@ export function Chat({
           onCompacted={reread}
           onChange={changedTo => {
             changed(changedTo);
+            onEdit(id, changedTo);
             onChanged();
           }}
           onGone={() => {
+            onEdit(id, null);
             onChanged();
             goInstead('/chats');
           }}
@@ -145,6 +165,11 @@ export function Chat({
         }}
       >
         <div className="thread">
+          {chat?.before && (
+            <Older after={chat.before} read={() => older(keepPlace)}>
+              Loading older messages…
+            </Older>
+          )}
           {items?.map(item => (
             <Line key={item.key} item={item} conversationId={id} onHold={setHeld} />
           ))}

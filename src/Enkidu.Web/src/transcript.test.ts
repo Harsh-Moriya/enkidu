@@ -15,6 +15,7 @@ const stored = (messages: Message[], active: Detail['active'] = null): Detail =>
   summary: {} as Detail['summary'],
   messages,
   lastEventSeq: 10,
+  earlier: false,
   active,
 });
 

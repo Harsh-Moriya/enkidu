@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { edited, extended, refreshed, type Listed } from './pages';
 import {
   agents,
   conversations,
@@ -26,7 +27,9 @@ export interface Finished {
 
 /** What every screen draws on: the chats, what waits for the user, the tasks, suggestions, and the names of agents and spaces. */
 export function useData(visible: boolean) {
-  const [chats, setChats] = useState<Conversation[] | null>(null);
+  const [listed, setListed] = useState<Listed | null>(null);
+  const chats = listed?.items ?? null;
+  const next = listed?.next ?? null;
   const [waiting, setWaiting] = useState<Pending[]>([]);
   const [planned, setPlanned] = useState<Tasks | null>(null);
   const [finished, setFinished] = useState<Finished[]>([]);
@@ -42,11 +45,25 @@ export function useData(visible: boolean) {
     return { agents: allAgents, spaces: allSpaces };
   }, []);
 
+  const olderChats = useCallback(async () => {
+    if (next) {
+      const page = await conversations('', false, next);
+      setListed(now => now && extended(now, page));
+    }
+  }, [next]);
+  // A change to a chat beyond the first page is not seen by reading that page again.
+  const editChat = useCallback(
+    (id: string, chat: Conversation | null) => setListed(now => now && edited(now, id, chat)),
+    [],
+  );
+  // One brought back may belong anywhere in the list, which is then read from its top again.
+  const forgetChats = useCallback(() => setListed(null), []);
+
   const refresh = useCallback(() => {
     const midnight = new Date();
     midnight.setHours(0, 0, 0, 0);
     // What could not be read keeps what was there; the next look tries again.
-    conversations().then(setChats, () => {});
+    conversations().then(first => setListed(now => refreshed(now, first)), () => {});
     pending().then(setWaiting, () => {});
     tasks().then(setPlanned, () => {});
     runsEndedAfter(midnight).then(setFinished, () => {});
@@ -74,5 +91,20 @@ export function useData(visible: boolean) {
     return () => clearInterval(timer);
   }, [visible, running, refresh]);
 
-  return { chats, waiting, planned, finished, suggested, ...names, refresh, reloadTasks, reloadSuggestions, reloadNames };
+  return {
+    chats,
+    next,
+    olderChats,
+    editChat,
+    forgetChats,
+    waiting,
+    planned,
+    finished,
+    suggested,
+    ...names,
+    refresh,
+    reloadTasks,
+    reloadSuggestions,
+    reloadNames,
+  };
 }

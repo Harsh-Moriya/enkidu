@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { makeReview, said, suggestions, type Named, type Suggestion, type Tasks } from './api';
+import { Field } from './Field';
 import { Icon } from './Icon';
 import { PageBar } from './PageBar';
+import { Select } from './Select';
 import { standing } from './Tasks';
 
 /** What Enkidu thinks is worth changing, what was turned down, and the task that looks for more; of one space, or of all. */
@@ -95,17 +97,15 @@ export function Suggestions({
           )}
           <h2 className="group">Weekly review</h2>
           {spaces.length > 0 && !only && (
-            <label className="lbl">
-              Chats it reads
-              <select className="input" value={spaceId} onChange={event => setSpaceId(event.target.value)}>
-                <option value="">Those in no space</option>
-                {spaces.map(one => (
-                  <option key={one.id} value={one.id}>
-                    Those of {one.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Field label="Chats it reads" id="reads">
+              <Select
+                id="reads"
+                label="Chats it reads"
+                value={spaceId}
+                options={[{ value: '', title: 'Those in no space' }, ...spaces.map(one => ({ value: one.id, title: `Those of ${one.name}` }))]}
+                onChange={setSpaceId}
+              />
+            </Field>
           )}
           {review ? (
             <div className="list">

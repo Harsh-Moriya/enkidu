@@ -1,13 +1,17 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { agents as readAgents, changeTask, makeTask, tasks, type Named, type Task } from './api';
+import { presentZone, zoneOptions } from './options';
 import { Field } from './Field';
 import { Icon } from './Icon';
 import { agentName } from './names';
 import { confirmed, saidOfPasskey } from './passkey';
 import { back, goInstead } from './route';
 import { weekdays, type Schedule } from './schedule';
+import { Select } from './Select';
 import { Switch } from './Switch';
 import { changeOf, formOf, type TaskFields as Fields } from './taskFields';
+
+const zones = Intl.supportedValuesOf('timeZone');
 
 const often: [Schedule['every'], string][] = [
   ['day', 'Every day'],
@@ -27,7 +31,7 @@ const whens: [Fields['when'], string][] = [
 export function TaskForm({ task, spaces, onChanged }: { task: Task | null; spaces: Named[]; onChanged: () => Promise<void> }) {
   // Kept as it was when the form was opened, so that only what was changed here is sent.
   const [before] = useState(task);
-  const [form, setForm] = useState(() => formOf(task, Intl.DateTimeFormat().resolvedOptions().timeZone));
+  const [form, setForm] = useState(() => formOf(task, presentZone(Intl.DateTimeFormat().resolvedOptions().timeZone)));
   const [agents, setAgents] = useState<Named[]>([]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -80,7 +84,7 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
       {control}
     </Field>
   );
-  const text = (label: string, key: 'name' | 'title' | 'at' | 'time' | 'day' | 'cron' | 'timeZone' | 'cap' | 'hold' | 'folder', more: object = {}) =>
+  const text = (label: string, key: 'name' | 'title' | 'at' | 'time' | 'day' | 'cron' | 'cap' | 'hold' | 'folder', more: object = {}) =>
     field(
       label,
       key,
@@ -90,13 +94,13 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
     field(
       label,
       key,
-      <select id={key} className="input" value={form[key] as string} onChange={event => set({ [key]: event.target.value })}>
-        {options.map(([value, shown]) => (
-          <option key={value} value={value}>
-            {shown}
-          </option>
-        ))}
-      </select>,
+      <Select
+        id={key}
+        label={label}
+        value={form[key] as string}
+        options={options.map(([value, title]) => ({ value, title }))}
+        onChange={value => set({ [key]: value })}
+      />,
     );
 
   return (
@@ -147,12 +151,18 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
           {form.when === 'once' && text('Date and time', 'at', { type: 'datetime-local', required: true })}
           {form.when !== 'none' && (
             <>
-              {text('Time zone', 'timeZone', { list: 'zones', placeholder: "the server's" })}
-              <datalist id="zones">
-                {Intl.supportedValuesOf('timeZone').map(zone => (
-                  <option key={zone} value={zone} />
-                ))}
-              </datalist>
+              {field(
+                'Time zone',
+                'timeZone',
+                <Select
+                  id="timeZone"
+                  label="Time zone"
+                  search="Search time zones"
+                  value={form.timeZone}
+                  options={[{ value: '', title: "The server's" }, ...zoneOptions(zones, form.timeZone)]}
+                  onChange={timeZone => set({ timeZone })}
+                />,
+              )}
             </>
           )}
 

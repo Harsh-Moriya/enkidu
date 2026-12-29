@@ -5,6 +5,7 @@ import { spaceChange, spaceForm, type SpaceFields } from './definitionFields';
 import { Field } from './Field';
 import { PageBar } from './PageBar';
 import { goInstead } from './route';
+import { Select } from './Select';
 
 const sandbox = (space: Space) => {
   const mode = space.sandbox === 'off' ? 'off' : space.sandbox === null ? 'as the server is set' : 'on';
@@ -115,14 +116,16 @@ export function SpaceForm({
               </Field>
               {space && (
                 <Field label="Lead agent" id="lead">
-                  <select id="lead" className="input" value={form.lead} onChange={set('lead')}>
-                    <option value="">The lead agent</option>
-                    {[...new Set([...leads, ...(form.lead ? [form.lead] : [])])].map(one => (
-                      <option key={one} value={one}>
-                        {one}
-                      </option>
-                    ))}
-                  </select>
+                  <Select
+                    id="lead"
+                    label="Lead agent"
+                    value={form.lead}
+                    options={[
+                      { value: '', title: 'The lead agent' },
+                      ...[...new Set([...leads, ...(form.lead ? [form.lead] : [])])].map(one => ({ value: one, title: one })),
+                    ]}
+                    onChange={lead => setForm(now => ({ ...now, lead }))}
+                  />
                 </Field>
               )}
               <Field label="Folder on the server" id="folder">

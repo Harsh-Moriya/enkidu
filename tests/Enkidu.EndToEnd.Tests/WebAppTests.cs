@@ -847,8 +847,7 @@ public sealed class WebAppTests : IDisposable
         var said = page.GetByRole(AriaRole.Status);
         var chats = page.GetByRole(AriaRole.Region, new() { Name = "Chats" }).Locator("a.row");
 
-        await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
-        await Row("All spaces").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Spaces" }).ClickAsync();
         await Button("New space").ClickAsync();
         await page.GetByLabel("Name").FillAsync("work");
         await page.GetByLabel("Description").FillAsync("Job search.");
@@ -891,11 +890,13 @@ public sealed class WebAppTests : IDisposable
         await Button("Remove").ClickAsync();
         await Button("Remove it").ClickAsync();
         await Assertions.Expect(page.GetByText("No spaces yet.")).ToBeVisibleAsync();
+        var spaces = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" }).GetByRole(AriaRole.Link, new() { Name = "Spaces" });
+        await Assertions.Expect(spaces).ToHaveAttributeAsync("aria-current", "page");
         Assert.False(Directory.Exists(Path.Combine(_home.Paths.SpacesDirectory, "job")));
 
         await page.SetViewportSizeAsync(1280, 800);
         await page.EvaluateAsync("() => { location.hash = '/spaces'; }");
-        await Assertions.Expect(Row("All spaces")).ToHaveAttributeAsync("aria-current", "page");
+        await Assertions.Expect(spaces).ToHaveAttributeAsync("aria-current", "page");
         Assert.Empty(refused);
     }
 

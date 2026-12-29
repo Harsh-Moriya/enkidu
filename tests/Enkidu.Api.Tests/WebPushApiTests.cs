@@ -136,12 +136,14 @@ public sealed class WebPushApiTests : IAsyncLifetime
         var asked = keys.Read(sent.Body);
         var answered = await phone.StatusAsync(
             HttpMethod.Post, ApiV1.Approval(asked.ConversationId!.Value, asked.ApprovalId!.Value), new AnswerApprovalRequest(ApprovalAnswers.Yes));
-        var reply = keys.Read((await _push.NextAsync()).Body);
+        var replied = await _push.NextAsync();
+        var reply = keys.Read(replied.Body);
 
         Assert.StartsWith("Approve · restart it", asked.Title);
         Assert.Contains("echo restarted", asked.Body);
         Assert.Equal(chat, asked.ConversationId);
-        Assert.Equal("high", sent.Urgency);
+        // Anything less is held back while the phone sleeps.
+        Assert.Equal(("high", "high"), (sent.Urgency, replied.Urgency));
         Assert.StartsWith("vapid t=", sent.Authorization);
         Assert.EndsWith($"k={state.PublicKey}", sent.Authorization);
         Assert.Equal(HttpStatusCode.NoContent, answered);
@@ -174,9 +176,11 @@ public sealed class WebPushApiTests : IAsyncLifetime
         var (_, keys) = await SubscribedAsync(new ListedModel(ListedModel.Says("All tidy.")), details: false);
 
         await ReleaseAsync("nightly");
-        var report = keys.Read((await _push!.NextAsync()).Body);
+        var sent = await _push!.NextAsync();
+        var report = keys.Read(sent.Body);
 
         Assert.Equal(("Enkidu", "A task finished.", null), (report.Title, report.Body, report.ApprovalId));
+        Assert.Equal("high", sent.Urgency);
         Assert.Equal((true, null), await ReportedAsync("nightly"));
     }
 

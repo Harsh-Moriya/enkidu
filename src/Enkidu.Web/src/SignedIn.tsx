@@ -56,38 +56,38 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     }
   }, [route.view, refresh]);
 
-  // A list and what is open beside it: the tasks, the places under More, or else the chats.
+  // A list and what is open beside it: the tasks, the spaces, the places under More, or else the chats.
   const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
+  // A space, its settings and what it can use stand under Spaces.
+  const spaceOpen =
+    route.view === 'space' || route.view === 'spaceForm' ? route.id : route.view === 'skills' && !route.chatId ? route.spaceId : null;
+  const ofSpaces = route.view === 'spaces' || route.view === 'spaceForm' || spaceOpen !== null;
   // Which row of More is open; none for the other tabs.
   const under =
     route.view === 'more' || route.view === 'suggestions' || route.view === 'suggestion'
       ? 'suggestions'
       : route.view === 'changes' || route.view === 'change'
         ? 'changes'
-        : route.view === 'space'
-          ? `space/${route.id}`
-          : route.view === 'spaces' || route.view === 'spaceForm'
-            ? 'spaces'
-            : route.view === 'agents' || route.view === 'agentForm'
-              ? 'agents'
-              : route.view === 'skills' && !route.chatId
-                ? route.spaceId
-                  ? `space/${route.spaceId}`
-                  : 'skills'
-                : route.view === 'knowledge' || route.view === 'doc' || route.view === 'docForm'
-                  ? 'knowledge'
-                  : route.view === 'files' || route.view === 'file'
-                    ? 'files'
-                    : route.view === 'models' || route.view === 'provider'
-                      ? 'models'
-                      : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
-                        ? 'vault'
-                        : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'phone'
-                          ? route.view
-                          : null;
+        : route.view === 'agents' || route.view === 'agentForm'
+          ? 'agents'
+          : route.view === 'skills' && !route.chatId && !route.spaceId
+            ? 'skills'
+            : route.view === 'knowledge' || route.view === 'doc' || route.view === 'docForm'
+              ? 'knowledge'
+              : route.view === 'files' || route.view === 'file'
+                ? 'files'
+                : route.view === 'models' || route.view === 'provider'
+                  ? 'models'
+                  : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
+                    ? 'vault'
+                    : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'phone'
+                      ? route.view
+                      : null;
   const ofMore = under !== null;
   const list = under !== null ? (
-    <More status={status} spaces={spaces} waiting={suggested?.length ?? null} wide={wide} open={under} />
+    <More status={status} waiting={suggested?.length ?? null} wide={wide} open={under} />
+  ) : ofSpaces ? (
+    <Spaces spaces={spaces} open={spaceOpen} wide={wide} />
   ) : ofTasks ? (
     <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
   ) : (
@@ -150,8 +150,6 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <Changes key={route.spaceId} spaceId={route.spaceId} within={within} wide={wide} />;
   } else if (route.view === 'change') {
     screen = <ChangePage key={route.id} id={route.id} agents={agents} />;
-  } else if (route.view === 'spaces') {
-    screen = <Spaces wide={wide} />;
   } else if (route.view === 'space') {
     const space = spaces.find(one => one.id === route.id);
     screen = <SpacePage key={route.id} space={space} chats={chats} planned={planned} suggested={suggested} agents={agents} />;
@@ -223,7 +221,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     );
   }
 
-  const at = place ? route.view : ofMore ? 'more' : ofTasks ? 'tasks' : 'list';
+  const at = place ? route.view : ofSpaces ? 'spaces' : ofMore ? 'more' : ofTasks ? 'tasks' : 'list';
   const places = (
     <nav className={wide ? 'rail' : 'tabs'} aria-label="Places">
       {wide && <Sign className="mark" />}
@@ -232,17 +230,33 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
           ['today', '#/', 'home', 'Today'],
           ['list', '#/chats', 'chat', 'Chats'],
           ['tasks', '#/tasks', 'clock', 'Tasks'],
+          ['spaces', '#/spaces', 'layers', 'Spaces'],
           ['more', '#/more', 'grid', 'More'],
         ] as const
-      ).map(([view, href, icon, label]) => (
-        <a key={view} href={href} aria-current={at === view ? 'page' : undefined}>
-          <span className="pill">
-            <Icon name={icon} />
-          </span>
-          {label}
-          {view === 'today' && waiting.length > 0 && <span className="count">{waiting.length}</span>}
-        </a>
-      ))}
+      ).map(([view, href, icon, label]) => {
+        const count = view === 'today' ? waiting.length : 0;
+        return (
+          // A phone's bar has no room for names, so each is said to what reads the screen.
+          <a
+            key={view}
+            href={href}
+            aria-current={at === view ? 'page' : undefined}
+            aria-label={wide ? undefined : count ? `${label}, ${count} waiting` : label}
+          >
+            {wide ? (
+              <>
+                <span className="pill">
+                  <Icon name={icon} />
+                </span>
+                {label}
+              </>
+            ) : (
+              <Icon name={icon} />
+            )}
+            {count > 0 && <span className="count">{count}</span>}
+          </a>
+        );
+      })}
     </nav>
   );
 
@@ -255,7 +269,9 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         {wide && places}
         {!place && (wide || !screen) && <div className="listcol">{list}</div>}
         {(wide || place || screen) && (
-          <Pane className="pane">{place ?? screen ?? <p className="center">{ofTasks ? 'Choose a task.' : 'Choose a chat, or start one.'}</p>}</Pane>
+          <Pane className="pane">{place ?? screen ?? (
+            <p className="center">{ofTasks ? 'Choose a task.' : ofSpaces ? 'Choose a space, or make one.' : 'Choose a chat, or start one.'}</p>
+          )}</Pane>
         )}
         {!wide && !screen && places}
       </div>

@@ -202,10 +202,12 @@ code {
   letter-spacing: 0.18em;
 }
 
+/* A body of its own, so that a button does not merge with the page or the card it stands on. */
 .btn {
   min-height: 44px;
   border-radius: 99px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
   font-weight: 600;
   font-size: 14px;
   padding: 0 16px;
@@ -224,7 +226,7 @@ code {
 }
 
 .btn[aria-pressed='true'] {
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
 }
 
@@ -372,13 +374,37 @@ a.btn {
   flex: none;
 }
 
+/* A phone's places float over the screen, as icons alone. */
 .tabs {
-  justify-content: space-around;
-  border-top: 1px solid var(--line);
-  padding: 8px 0 10px;
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  gap: 4px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 18%);
 }
 
-.tabs a,
+/* What is under the bar can be scrolled clear of it. */
+.narrow-app:has(> .tabs) .scroll {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+
+.tabs a {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 44px;
+  border-radius: 16px;
+  color: var(--dim);
+  position: relative;
+}
+
 .rail a {
   display: flex;
   flex-direction: column;
@@ -399,6 +425,15 @@ a.btn {
 .rail a[aria-current='page'] {
   color: var(--accent);
   font-weight: 650;
+}
+
+.tabs a[aria-current='page'] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.tabs .count {
+  top: 2px;
+  right: 4px;
 }
 
 a[aria-current='page'] > .pill {
@@ -1018,6 +1053,7 @@ ul.list {
 }
 
 .btn.bad {
+  background: color-mix(in srgb, var(--bad) 13%, transparent);
   color: var(--bad);
 }
 
@@ -1045,16 +1081,16 @@ ul.list {
 
 .chips button {
   flex: none;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: 99px;
-  padding: 5px 12px;
+  padding: 6px 13px;
   font-size: 13px;
   color: var(--dim);
-  background: none;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
 .chips button[aria-pressed='true'] {
-  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent);
   font-weight: 600;
 }

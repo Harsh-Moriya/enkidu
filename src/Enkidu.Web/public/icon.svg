@@ -1,5 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-53 -53 298 298">
-  <!-- The sign DINGIR, U+1202D, in the shape Noto Sans Cuneiform gives it. -->
+  <!-- The sign DINGIR, U+1202D: one wedge, turned to four of its eight directions. -->
   <rect x="-53" y="-53" width="298" height="298" fill="#0c0c0c"/>
-  <path fill="#2e9e5b" d="M69 0L86 3L116 0L108 35L102 74L114 63L116 63L123 55L125 55L136 43L138 43L161 19L166 23L130 60L130 62L115 77L112 83L192 86L192 92L145 92L106 95L113 105L120 111L120 113L128 120L128 122L165 160L160 164L124 128L122 128L115 120L113 120L107 113L98 107L95 192L89 192L89 156L86 114L73 130L69 138L66 140L46 174L29 153L27 153L22 147L11 140L12 138L16 137L17 135L21 134L49 116L51 113L56 111L71 99L36 104L0 113L3 92L0 64L26 71L59 76L30 55L10 44L19 36L21 36L38 19L44 9L46 10L47 14L70 50L80 62L75 29L68 4Z"/>
+  <g fill="#2e9e5b" transform="translate(92 92)">
+    <path id="wedge" d="M-24 -92Q0 -86 24 -92C15 -52 8 -18 3.4 14L3 102L-3 102L-3.4 14C-8 -18 -15 -52 -24 -92Z"/>
+    <use href="#wedge" transform="rotate(-45)"/>
+    <use href="#wedge" transform="rotate(-90)"/>
+    <use href="#wedge" transform="rotate(-135)"/>
+  </g>
 </svg>

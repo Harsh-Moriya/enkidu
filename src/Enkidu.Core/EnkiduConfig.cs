@@ -82,13 +82,16 @@ public sealed partial record EnkiduConfig(
             WebOf(document?.Web, port, paths));
     }
 
+    // One writer at a time, since each reads the file, changes a part of it and writes it all.
+    private static readonly Lock Writing = new();
+
     /// <summary>
     /// Sets or takes out the <c>timezone</c> line of <c>config.yaml</c>, leaving the rest of the file as it was written.
     /// </summary>
     /// <param name="zone">A zone the computer knows; null takes the line out.</param>
     /// <exception cref="InvalidDataException">The file could not be read with the line in it; it is left as it was.</exception>
     public static void SaveTimeZone(EnkiduPaths paths, string? zone) =>
-        Save(paths, TimeZoneLine(), newline => zone is null ? "" : $"timezone: {zone}{newline}");
+        Save(paths, (text, newline) => Placed(text, TimeZoneLine(), zone is null ? "" : $"timezone: {zone}{newline}", newline));
 
     /// <summary>
     /// Sets or takes out the <c>web</c> section of <c>config.yaml</c>, leaving the rest of the file as it was written.
@@ -96,27 +99,83 @@ public sealed partial record EnkiduConfig(
     /// <param name="web">Where the web app is to be served; null takes the section out.</param>
     /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
     public static void SaveWeb(EnkiduPaths paths, WebSettings? web) =>
-        Save(paths, WebSection(), newline => web is null ? "" : $"web:{newline}  domain: {web.Domain}{newline}  port: {web.Port}{newline}");
+        Save(paths, (text, newline) => Placed(
+            text, WebSection(), web is null ? "" : $"web:{newline}  domain: {web.Domain}{newline}  port: {web.Port}{newline}", newline));
 
-    // Puts the text in place of what matches, or at the end, and keeps the file as it was when it cannot then be read.
-    private static void Save(EnkiduPaths paths, Regex setting, Func<string, string> text)
+    /// <summary>
+    /// Sets or takes out lines of the <c>model</c> section of <c>config.yaml</c>, leaving the rest of the file as it was
+    /// written. For each, null leaves the line as it is and an empty one takes it out.
+    /// </summary>
+    /// <returns>The settings as the file has them afterwards.</returns>
+    /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
+    public static EnkiduConfig SaveModels(EnkiduPaths paths, string? defaultModel, string? cheapModel, string? reasoning) =>
+        Save(paths, (text, newline) =>
+        {
+            foreach (var (key, value) in new[] { ("default", defaultModel), ("cheap", cheapModel), ("reasoning", reasoning) })
+            {
+                if (value is not null)
+                {
+                    text = WithModelLine(text, key, value, newline);
+                }
+            }
+
+            return text;
+        });
+
+    private static string WithModelLine(string text, string key, string value, string newline)
     {
-        var before = File.Exists(paths.ConfigFile) ? File.ReadAllText(paths.ConfigFile) : "";
-        var newline = before.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var line = text(newline);
-        var after = setting.IsMatch(before) ? setting.Replace(before, line, 1)
-            : line.Length == 0 || before.Length == 0 || before.EndsWith('\n') ? before + line
-            : before + newline + line;
-
-        OwnerOnlyFile.Write(paths.ConfigFile, after);
-        try
+        var line = value.Length == 0 ? "" : $"{key}: {value}{newline}";
+        var section = ModelSectionLines().Match(text);
+        if (!section.Success)
         {
-            Load(paths);
+            return line.Length == 0 ? text : Appended(text, $"model:{newline}  {line}", newline);
         }
-        catch (InvalidDataException)
+
+        var lines = section.Value;
+        var found = Regex.Match(lines, $@"^([ \t]+){key}[ \t]*:[^\n]*(\n|$)", RegexOptions.Multiline);
+        if (found.Success)
         {
-            OwnerOnlyFile.Write(paths.ConfigFile, before);
-            throw;
+            var put = line.Length == 0 ? "" : found.Groups[1].Value + line;
+            lines = lines[..found.Index] + put + lines[(found.Index + found.Length)..];
+        }
+        else if (line.Length > 0)
+        {
+            // Under the line that opens the section, indented as its other lines are.
+            var indented = Indented().Match(lines);
+            var header = lines.IndexOf('\n') is var end and >= 0 ? end + 1 : lines.Length;
+            var opening = lines[..header];
+            lines = (opening.EndsWith('\n') ? opening : opening + newline)
+                + (indented.Success ? indented.Groups[1].Value : "  ") + line + lines[header..];
+        }
+
+        return text[..section.Index] + lines + text[(section.Index + section.Length)..];
+    }
+
+    // Puts the line in place of what matches, or at the end.
+    private static string Placed(string text, Regex setting, string line, string newline) =>
+        setting.IsMatch(text) ? setting.Replace(text, line, 1) : Appended(text, line, newline);
+
+    private static string Appended(string text, string lines, string newline) =>
+        lines.Length == 0 || text.Length == 0 || text.EndsWith('\n') ? text + lines : text + newline + lines;
+
+    // Keeps the file as it was when it cannot be read with the change made.
+    private static EnkiduConfig Save(EnkiduPaths paths, Func<string, string, string> change)
+    {
+        lock (Writing)
+        {
+            var before = File.Exists(paths.ConfigFile) ? File.ReadAllText(paths.ConfigFile) : "";
+            var newline = before.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+
+            OwnerOnlyFile.Write(paths.ConfigFile, change(before, newline));
+            try
+            {
+                return Load(paths);
+            }
+            catch (InvalidDataException)
+            {
+                OwnerOnlyFile.Write(paths.ConfigFile, before);
+                throw;
+            }
         }
     }
 
@@ -127,6 +186,13 @@ public sealed partial record EnkiduConfig(
     // The line that opens the section and every indented line under it, with the blank lines between them.
     [GeneratedRegex(@"^web[ \t]*:[^\n]*(\n|$)((\r?\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
     private static partial Regex WebSection();
+
+    // As the web section, and a comment at the start of a line does not end it.
+    [GeneratedRegex(@"^model[ \t]*:[^\n]*(\n|$)((\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
+    private static partial Regex ModelSectionLines();
+
+    [GeneratedRegex(@"^([ \t]+)[^ \t\r\n#]", RegexOptions.Multiline)]
+    private static partial Regex Indented();
 
     private static WebSettings? WebOf(WebDocument? section, int servicePort, EnkiduPaths paths)
     {

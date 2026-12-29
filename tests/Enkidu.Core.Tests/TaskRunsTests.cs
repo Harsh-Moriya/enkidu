@@ -59,7 +59,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
             _store.Agent(
                 _model, act, work, SpawnTool.Create(handOffs), DelegateTool.Create(_store.Paths, handOffs),
                 AskUserTool.Create(_store.Approvals), WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths)),
-            "test:default", _ => { }, scopes: _store.ScopeFor);
+            () => "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
             knowsPrice: Priced,

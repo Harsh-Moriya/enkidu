@@ -190,7 +190,7 @@ public sealed class SubAgentTests : IAsyncLifetime
             DelegateTool.Create(_store.Paths, handOffs),
             SpawnTool.Create(handOffs),
         ];
-        return _runner = new TurnRunner(Conversations, _store.Agent(model, tools), "test:default", _ => { }, scopes: _store.ScopeFor);
+        return _runner = new TurnRunner(Conversations, _store.Agent(model, tools), () => "test:default", _ => { }, scopes: _store.ScopeFor);
     }
 
     private async Task<List<ConversationEvent>> AnswerAsync(TurnRunner runner, Guid id, string message)

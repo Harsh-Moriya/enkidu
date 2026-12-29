@@ -176,17 +176,30 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(DelegateTool.Create(paths, handOffs));
             tools.Add(SpawnTool.Create(handOffs));
             tools.Add(AskUserTool.Create(approvals));
+            var liveModels = new LiveModels(paths, config);
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
-            if (config.CheapModel.StartsWith($"{ProviderTable.OpenRouterName}:", StringComparison.Ordinal))
+            const string searching = ProviderTable.OpenRouterName + ":";
+            if (liveModels.Cheap.StartsWith(searching, StringComparison.Ordinal))
             {
-                var search = new OpenRouterSearch(
-                    ProviderHttp,
-                    addresses[ProviderTable.OpenRouterName],
-                    () => secrets.Find(ProviderTable.OpenRouterKeyName),
-                    paths.SecretsFile,
-                    config.CheapModel[(ProviderTable.OpenRouterName.Length + 1)..],
-                    config.SkipsReasoning(config.CheapModel));
-                tools.Add(WebSearchTool.Create(search.SearchAsync));
+                tools.Add(WebSearchTool.Create((query, most, cancellationToken) =>
+                {
+                    // Read for each search, so that a change of the model for small jobs applies to the next.
+                    var cheap = liveModels.Cheap;
+                    if (!cheap.StartsWith(searching, StringComparison.Ordinal))
+                    {
+                        throw new ModelException(
+                            TurnErrorCodes.ProviderError, "Web search needs the model for small jobs to be one of OpenRouter's.");
+                    }
+
+                    var search = new OpenRouterSearch(
+                        ProviderHttp,
+                        addresses[ProviderTable.OpenRouterName],
+                        () => secrets.Find(ProviderTable.OpenRouterKeyName),
+                        paths.SecretsFile,
+                        cheap[searching.Length..],
+                        liveModels.SkipsReasoning(cheap));
+                    return search.SearchAsync(query, most, cancellationToken);
+                }));
             }
 
             var claudeProgram = () => ClaudeCli.Find(config.ClaudePath, environment, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -194,7 +207,7 @@ public sealed class EnkiduService : IAsyncDisposable
             // Known once the API is listening, and asked for only when a reply is made.
             Uri? listening = null;
             var providers = model is null
-                ? Providers(paths, config, secrets, addresses, claudeProgram, schemas, () => listening!)
+                ? Providers(paths, config, liveModels, secrets, addresses, claudeProgram, schemas, () => listening!)
                 : null;
             // A provider can be used when its program is installed, when its key is set, or when it needs none.
             Func<string, bool> available = provider => provider == ClaudeCodeModel.ProviderName
@@ -223,7 +236,7 @@ public sealed class EnkiduService : IAsyncDisposable
                     "Could not fetch the {Provider} models: {Reason}", provider,
                     error is OperationCanceledException ? "it did not answer in time." : error.Message),
                 provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
-            var sideModel = new SideModel(config.CheapModel, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
+            var sideModel = new SideModel(() => liveModels.Cheap, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, time, images, sent);
             var usage = new UsageLog(database, time);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
@@ -291,7 +304,7 @@ public sealed class EnkiduService : IAsyncDisposable
             turns = new TurnRunner(
                 conversations,
                 agent,
-                config.DefaultModel,
+                () => liveModels.Default,
                 report => LogTurn(logger, report),
                 conversationId =>
                 {
@@ -362,7 +375,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 turns,
                 approvals,
                 catalog,
-                config.DefaultModel,
+                liveModels,
                 config.ChatFolder,
                 paths,
                 compactor,
@@ -507,6 +520,7 @@ public sealed class EnkiduService : IAsyncDisposable
     private static ModelRouter Providers(
         EnkiduPaths paths,
         EnkiduConfig config,
+        LiveModels live,
         Secrets secrets,
         IReadOnlyDictionary<string, Uri> addresses,
         Func<string?> claudeProgram,
@@ -527,7 +541,7 @@ public sealed class EnkiduService : IAsyncDisposable
                     TimeProvider.System));
         models[ClaudeCodeModel.ProviderName] = new ClaudeCodeModel(
             () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"), schemas, toolsAddress);
-        return new ModelRouter(models, config.SkipsReasoning);
+        return new ModelRouter(models, live.SkipsReasoning);
     }
 
     private static Logger CreateLogger(EnkiduPaths paths) => new LoggerConfiguration()
@@ -606,7 +620,7 @@ public sealed class EnkiduService : IAsyncDisposable
         TurnRunner turns,
         ApprovalBroker approvals,
         ModelCatalog catalog,
-        string defaultModel,
+        LiveModels liveModels,
         string? chatFolder,
         EnkiduPaths paths,
         ContextCompactor compactor,
@@ -690,7 +704,8 @@ public sealed class EnkiduService : IAsyncDisposable
             return TypedResults.Accepted((string?)null);
         });
         app.MapToolSchemas();
-        app.MapModels(catalog, defaultModel);
+        app.MapModels(catalog, liveModels);
+        app.MapModelSettings(catalog, liveModels, logger);
         app.MapProviders(secrets, logger);
         app.MapVault(new Vault(paths), logger);
         app.MapSkills(paths);
@@ -710,7 +725,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapTimeZone(paths, time, logger);
         app.MapSignIn(web, time, logger);
         app.MapWeb(paths, web, secrets, logger);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, defaultModel, compactor, images, paths, chatFolder, web);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, chatFolder, web);
         return app;
     }
 }

@@ -69,7 +69,7 @@ public sealed class ContextCompactorTests : IDisposable
         var conversation = Conversations.Create(null).Id;
         Enumerable.Range(1, 5).ToList().ForEach(n => Exchange(conversation, n));
         _store.AcceptsImages = (_, _) => Task.FromResult(modelSeesImages);
-        var runner = new TurnRunner(Conversations, _store.Agent(_model, Compactor()), Small, _ => { });
+        var runner = new TurnRunner(Conversations, _store.Agent(_model, Compactor()), () => Small, _ => { });
         _runners.Add(runner);
         var turn = Conversations.PostMessage(conversation, "now", [_store.Images.Save(conversation, ImageRules.Png, TestImages.Png)])!.TurnId;
 
@@ -177,7 +177,7 @@ public sealed class ContextCompactorTests : IDisposable
             Conversations,
             writers,
             CatalogModels.Of(CatalogModels.Entry(Small, context: 1_000), CatalogModels.Entry(Cheap)),
-            new SideModel(Cheap, model => usable || model != Cheap),
+            new SideModel(() => Cheap, model => usable || model != Cheap),
             (_, error) => _failures.Add(error));
 
         await compactor.CompactAsync(conversation, null, Small, Cancellation);
@@ -426,7 +426,7 @@ public sealed class ContextCompactorTests : IDisposable
 
     private async Task<Guid> AnswerAsync(Guid conversation, string message, params Tool[] tools)
     {
-        var runner = new TurnRunner(Conversations, _store.Agent(_model, Compactor(), tools), Small, _ => { });
+        var runner = new TurnRunner(Conversations, _store.Agent(_model, Compactor(), tools), () => Small, _ => { });
         _runners.Add(runner);
         var turn = Conversations.PostMessage(conversation, message)!.TurnId;
         runner.Wake(conversation);
@@ -439,7 +439,7 @@ public sealed class ContextCompactorTests : IDisposable
         Conversations,
         _model,
         CatalogModels.Of(CatalogModels.Entry(Small, context: 1_000), CatalogModels.Entry(Cheap), CatalogModels.Entry(CatalogModels.Silent, context: null)),
-        new SideModel(Cheap),
+        new SideModel(() => Cheap),
         (_, error) => _failures.Add(error),
         usage);
 

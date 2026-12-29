@@ -213,7 +213,7 @@ public sealed class SuggestToolTests : IDisposable
         var model = new ListedModel(
             [Calls("c1", "suggest", """{"kind":"memory","action":"add","target":"user","text":"Prefers tea.","subject":"Prefers tea","reason":"Said so twice."}"""), new ReplyEnd("tool_calls", null)],
             Says("Noted."));
-        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), () => "test:default", _ => { }, scopes: _store.ScopeFor);
         var id = _store.Conversations.Create(spaceId: null, workingDirectory: null, agentId: null, title: "Tea talk").Id;
 
         var asked = _store.Conversations.PostMessage(id, "I only drink tea")!.TurnId;
@@ -254,7 +254,7 @@ public sealed class SuggestToolTests : IDisposable
             _ => new TurnScope(lead),
         };
         var model = new ListedModel(Says("Done."));
-        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), () => "test:default", _ => { }, scopes: _store.ScopeFor);
         var id = _store.Conversations.Create(spaceId: null).Id;
 
         var asked = _store.Conversations.PostMessage(id, "go")!.TurnId;

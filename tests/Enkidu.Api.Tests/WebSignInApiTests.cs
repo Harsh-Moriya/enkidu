@@ -135,6 +135,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"PATCH {ApiV1.KnowledgeDocumentRoute}", $"DELETE {ApiV1.KnowledgeDocumentRoute}", $"POST {ApiV1.KnowledgeLibrarian}",
             $"GET {ApiV1.FileRoute}", $"PATCH {ApiV1.FileRoute}", $"DELETE {ApiV1.FileRoute}",
             $"GET {ApiV1.Providers}", $"GET {ApiV1.Vault}", $"GET {ApiV1.Telegram}", $"GET {ApiV1.Usage}", $"PUT {ApiV1.TimeZone}",
+            $"GET {ApiV1.ModelSettings}", $"PATCH {ApiV1.ModelSettings}",
         ];
         string[] behindThePasskey =
         [

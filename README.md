@@ -1354,7 +1354,7 @@ Two files in `logs/` mention a timeout: `logs/day2.log` and `logs/day5.log`.
 
 Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for the provider of the model: OpenRouter and the host it passes them to, or the provider you named in the model id.
 
-Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again:
+Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again. The settings can also be changed while it runs, through [the API](#models):
 
 ```yaml
 model:
@@ -1401,7 +1401,7 @@ What to know before you use one:
 - **No price is known.** These providers do not say what a call cost, so `enkidu usage` shows their cost as `unknown` beside the tokens, and their calls count for nothing toward [spending limits](#spending-limits-on-runs). A run that has a limit, or that runs while the daily limit is set, is therefore stopped when its model is one of these, with the reason. A task without a limit runs on them when `caps.daily_usd` is not set.
 - **Reasoning levels are not offered**, and one is sent only if you set `model.reasoning` to a level, as `reasoning_effort` to OpenAI and Gemini and not at all to the others. A model that does not reason refuses it, so leave `model.reasoning` out if your default model is one of those.
 - **Caching is the provider's own.** Enkidu marks no part of the request for a cache, as it does for Anthropic's models on OpenRouter.
-- **Titles and summaries** are made by `model.cheap`, which is an OpenRouter model unless you change it. While the provider of `model.cheap` has no key, the model of the chat itself makes them, whatever its provider. `web_search` needs `model.cheap` on OpenRouter, as before.
+- **Titles and summaries** are made by `model.cheap`, which is an OpenRouter model unless you change it. While the provider of `model.cheap` has no key, the model of the chat itself makes them, whatever its provider. `web_search` needs `model.cheap` on OpenRouter, as before: chosen while the service runs, one that is not makes a search fail, and one that is, where the service started without, adds the tool at the next start.
 - **Where they are asked at** can be changed, to a proxy or to an Ollama on another computer, with `ENKIDU_<PROVIDER>_URL` set before the service starts, such as `ENKIDU_OLLAMA_URL=http://othercomputer:11434/v1`. The key is sent to that address.
 
 ### Anthropic's API
@@ -1822,6 +1822,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |
 | `PATCH /v1/spaces/{name}`, `PATCH /v1/agents/{name}` | `200` when it was changed or renamed |
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
+| `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
+| `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in Enkidu's time zone, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |

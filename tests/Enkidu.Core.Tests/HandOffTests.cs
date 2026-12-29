@@ -348,7 +348,7 @@ public sealed class HandOffTests : IAsyncLifetime
         var handOffs = new HandOffs(
             _store.Paths, Conversations, (id, turn) => _runner!.RunUntilEndOfAsync(id, turn), (id, turn) => _runner!.CancelAsync(id, turn));
         return _runner = new TurnRunner(
-            Conversations, _store.Agent(model, DelegateTool.Create(_store.Paths, handOffs)), "test:default", _ => { }, scopes: _store.ScopeFor);
+            Conversations, _store.Agent(model, DelegateTool.Create(_store.Paths, handOffs)), () => "test:default", _ => { }, scopes: _store.ScopeFor);
     }
 
     private async Task<List<ConversationEvent>> AnswerAsync(TurnRunner runner, Guid conversationId, string message)

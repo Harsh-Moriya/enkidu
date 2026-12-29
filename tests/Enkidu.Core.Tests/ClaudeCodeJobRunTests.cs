@@ -22,7 +22,7 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
     public ClaudeCodeJobRunTests()
     {
         _states = new TaskStore(_store.Database, TimeProvider.System);
-        _turns = new TurnRunner(_store.Conversations, _store.Agent(new ListedModel(ListedModel.Says("unused"))), "test:default", _ => { });
+        _turns = new TurnRunner(_store.Conversations, _store.Agent(new ListedModel(ListedModel.Says("unused"))), () => "test:default", _ => { });
         _folder = Path.Combine(_store.Paths.Home, "project");
         Directory.CreateDirectory(_folder);
     }

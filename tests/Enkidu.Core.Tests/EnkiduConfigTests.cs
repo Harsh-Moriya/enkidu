@@ -236,6 +236,56 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal(Own, File.ReadAllText(_home.Paths.ConfigFile));
     }
 
+    [Theory]
+    // No section yet, and no newline at the end.
+    [InlineData("", "a:one", null, null, "model:\n  default: a:one\n")]
+    [InlineData("timezone: UTC", null, "a:two", null, "timezone: UTC\nmodel:\n  cheap: a:two\n")]
+    // A line that is there is changed where it is; a new one is indented as the rest are.
+    [InlineData(
+        "model:\n    cheap: a:old # mine\n# note\n    reasoning: off\nweb:\n  domain: localhost\n", "a:one", "a:two", null,
+        "model:\n    default: a:one\n    cheap: a:two\n# note\n    reasoning: off\nweb:\n  domain: localhost\n")]
+    // An empty one takes its line out, and only that one.
+    [InlineData("model:\n  default: a:one\n  cheap: a:two\ntimezone: UTC\n", "", null, null, "model:\n  cheap: a:two\ntimezone: UTC\n")]
+    [InlineData("model:", null, null, "off", "model:\n  reasoning: off\n")]
+    [InlineData("# mine\n", "", "", "", "# mine\n")]
+    public void Model_settings_are_saved_line_by_line(
+        string before, string? defaultModel, string? cheapModel, string? reasoning, string after)
+    {
+        HomeBootstrap.Run(_home.Paths);
+        File.WriteAllText(_home.Paths.ConfigFile, before);
+
+        var saved = EnkiduConfig.SaveModels(_home.Paths, defaultModel, cheapModel, reasoning);
+
+        Assert.Equal(after, File.ReadAllText(_home.Paths.ConfigFile));
+        Assert.Equal(EnkiduConfig.Load(_home.Paths).DefaultModel, saved.DefaultModel);
+    }
+
+    [Fact]
+    public void A_model_section_that_cannot_take_a_line_is_left_as_it_was()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        const string Own = "model: {cheap: a:two}\n";
+        File.WriteAllText(_home.Paths.ConfigFile, Own);
+
+        Assert.Throws<InvalidDataException>(() => EnkiduConfig.SaveModels(_home.Paths, "a:one", null, null));
+
+        Assert.Equal(Own, File.ReadAllText(_home.Paths.ConfigFile));
+    }
+
+    [Fact]
+    public void Saved_model_settings_are_used_at_once()
+    {
+        HomeBootstrap.Run(_home.Paths);
+        var live = new LiveModels(_home.Paths, EnkiduConfig.Load(_home.Paths));
+        var usual = live.SkipsReasoning(EnkiduConfig.BuiltInDefaultModel);
+
+        live.Save("a:one", null, "off");
+
+        Assert.True(usual);
+        Assert.Equal(("a:one", EnkiduConfig.BuiltInCheapModel, "off"), (live.Default, live.Cheap, live.Reasoning));
+        Assert.True(live.SkipsReasoning("a:one"));
+    }
+
     [Fact]
     public void A_web_section_written_by_hand_is_replaced_whole_and_no_port_means_the_usual_one()
     {

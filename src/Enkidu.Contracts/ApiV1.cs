@@ -33,6 +33,9 @@ public static class ApiV1
     /// <summary>PUT sets or unsets the time zone from a <see cref="SetTimeZoneRequest"/>. <see cref="Status"/> says which it is.</summary>
     public const string TimeZone = "/v1/timezone";
 
+    /// <summary>GET gives the <see cref="Contracts.ModelSettings"/>; PATCH changes them from a <see cref="SetModelSettingsRequest"/>.</summary>
+    public const string ModelSettings = "/v1/settings/models";
+
     /// <summary>GET streams a zip of the home folder and a consistent copy of the database. The secrets are not in it.</summary>
     public const string Backup = "/v1/backup";
 

@@ -109,7 +109,7 @@ public sealed class FileRecordingTests : IAsyncLifetime
             WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths, _catalog),
             EditFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths, _catalog),
         };
-        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, tools), "test:default", _ => { });
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, tools), () => "test:default", _ => { });
         _runners.Add(runner);
         var turn = _store.Conversations.PostMessage(chat, "Write it.")!.TurnId;
         runner.Wake(chat);

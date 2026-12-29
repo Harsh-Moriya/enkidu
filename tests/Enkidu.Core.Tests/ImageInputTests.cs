@@ -294,7 +294,7 @@ public sealed class ImageInputTests : IDisposable
 
     private TurnRunner Runner(IChatModel model, params Tool[] tools)
     {
-        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, tools), "test:default", _ => { });
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, tools), () => "test:default", _ => { });
         _runners.Add(runner);
         return runner;
     }

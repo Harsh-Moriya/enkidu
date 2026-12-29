@@ -47,3 +47,16 @@ public sealed record ModelInfo(
 
 /// <param name="DefaultModel">The model a chat uses when it has none of its own, as <c>provider:model</c>.</param>
 public sealed record ModelList(IReadOnlyList<ModelInfo> Items, string DefaultModel);
+
+/// <summary>The models used where none is named.</summary>
+/// <param name="DefaultModel">Answers chats that name no model of their own, as <c>provider:model</c>.</param>
+/// <param name="CheapModel">For small jobs done on the side, such as titles and summaries.</param>
+/// <param name="Reasoning">
+/// <c>off</c> or <c>default</c> for every model; null when neither is set, and then only the built-in model is asked to answer
+/// without reasoning.
+/// </param>
+/// <param name="BuiltInModel">The model used where none was ever set.</param>
+public sealed record ModelSettings(string DefaultModel, string CheapModel, string? Reasoning, string BuiltInModel);
+
+/// <summary>What to change; a field left out stays as it is, and an empty one goes back to what Enkidu does unasked.</summary>
+public sealed record SetModelSettingsRequest(string? DefaultModel = null, string? CheapModel = null, string? Reasoning = null);

@@ -33,6 +33,8 @@ export type Route =
   | { view: 'usage'; since: string; by: string }
   | { view: 'server' }
   | { view: 'settings' }
+  | { view: 'memory' }
+  | { view: 'memoryFile'; target: string; space: string | null; agent: string | null }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
 
@@ -96,6 +98,14 @@ export function parseRoute(hash: string): Route {
 
   if (view === 'models' || view === 'vault' || view === 'telegram' || view === 'server' || view === 'settings') {
     return { view };
+  }
+
+  if (view === 'memory') {
+    const asked = new URLSearchParams(query);
+    const target = asked.get('target');
+    return id === 'edit' && target
+      ? { view: 'memoryFile', target, space: asked.get('space'), agent: asked.get('agent') }
+      : { view };
   }
 
   if (view === 'vaultform') {

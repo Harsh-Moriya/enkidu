@@ -12,6 +12,8 @@ import { FilePage } from './FilePage';
 import { FileList } from './FileList';
 import { Inventory } from './Inventory';
 import { Knowledge } from './Knowledge';
+import { Memory } from './Memory';
+import { MemoryPage } from './MemoryPage';
 import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
@@ -92,7 +94,9 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
               ? 'knowledge'
               : route.view === 'files' || route.view === 'file'
                 ? 'files'
-                : route.view === 'models' || route.view === 'provider'
+                : route.view === 'memory' || route.view === 'memoryFile'
+                  ? 'memory'
+                  : route.view === 'models' || route.view === 'provider'
                   ? 'models'
                   : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                     ? 'vault'
@@ -190,6 +194,17 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <DocumentPage key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
   } else if (route.view === 'docForm') {
     screen = <DocumentForm key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
+  } else if (route.view === 'memory') {
+    screen = <Memory wide={wide} />;
+  } else if (route.view === 'memoryFile') {
+    screen = (
+      <MemoryPage
+        key={`${route.target} ${route.space} ${route.agent}`}
+        target={route.target}
+        space={route.space}
+        agent={route.agent}
+      />
+    );
   } else if (route.view === 'files') {
     screen = <FileList key={route.state} state={route.state} where={route.where} spaces={spaces} wide={wide} />;
   } else if (route.view === 'file') {

@@ -514,6 +514,40 @@ export const modelSettings = () => get<ModelSettings>('/v1/settings/models');
 
 export const changeModelSettings = (change: ModelChange) => ask<ModelSettings>('PATCH', '/v1/settings/models', change);
 
+export interface ServiceSettings {
+  dailyCapUsd: number | null;
+  chatFolder: string | null;
+  standardChatFolder: string;
+  port: number;
+  claudePath: string | null;
+}
+
+export const serviceSettings = () => get<ServiceSettings>('/v1/settings');
+
+export const setDailyCap = (usd: number | null) => ask<ServiceSettings>('PUT', '/v1/settings/daily-cap', { usd });
+
+export const setChatFolder = (path: string | null) => ask<ServiceSettings>('PUT', '/v1/settings/chat-folder', { path });
+
+export interface MemoryFile {
+  target: string;
+  space: string | null;
+  agent: string | null;
+  characters: number;
+}
+
+export interface MemoryText {
+  text: string;
+  limit: number;
+}
+
+export const memoryFiles = () => get<{ items: MemoryFile[] }>('/v1/memory');
+
+/** `query` names the file, as `memoryQuery` writes it. */
+export const memoryText = (query: string) => get<MemoryText>(`/v1/memory/file?${query}`);
+
+export const saveMemory = (query: string, text: string, was: string) =>
+  ask<MemoryText>('PUT', `/v1/memory/file?${query}`, { text, was });
+
 export const backupUrl = '/v1/backup';
 
 export const skillsOf = async (spaceId: string | null) =>

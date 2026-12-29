@@ -54,6 +54,7 @@ export function More({
         <div className="list">
           {row('settings', 'Settings', 'models, limits, time zone')}
           {row('models', 'Models and providers', 'what answers, and the keys for it')}
+          {row('permissions', 'Permissions', 'what runs, what asks, what never does')}
           {row('vault', 'Vault', 'sign-ins for agents to use')}
           {row('telegram', 'Telegram', 'the bot and its chat')}
           {row('usage', 'Usage', 'what the models cost')}

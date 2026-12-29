@@ -34,6 +34,7 @@ export type Route =
   | { view: 'server' }
   | { view: 'settings' }
   | { view: 'memory' }
+  | { view: 'permissions'; place: string }
   | { view: 'memoryFile'; target: string; space: string | null; agent: string | null }
   | { view: 'agents' }
   | { view: 'agentForm'; id: string | null; space: string | null };
@@ -106,6 +107,11 @@ export function parseRoute(hash: string): Route {
     return id === 'edit' && target
       ? { view: 'memoryFile', target, space: asked.get('space'), agent: asked.get('agent') }
       : { view };
+  }
+
+  // The query names the space or agent whose rules are shown, and is passed to the service as it is.
+  if (view === 'permissions') {
+    return { view, place: query ?? '' };
   }
 
   if (view === 'vaultform') {

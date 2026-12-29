@@ -540,6 +540,19 @@ export interface MemoryText {
   limit: number;
 }
 
+export interface PermissionRule {
+  tool: string;
+  /** The rule of the file shown; null in a space's or an agent's that says nothing of the tool. */
+  rule: string | null;
+  everywhere: string;
+}
+
+/** `place` is the query that names a space or an agent, or nothing for the rules everywhere. */
+export const permissions = (place: string) => get<{ items: PermissionRule[] }>(`/v1/permissions?${place}`);
+
+export const setPermission = (place: string, tool: string, rule: string | null) =>
+  ask<{ items: PermissionRule[] }>('PUT', `/v1/permissions?${place}`, { tool, rule });
+
 export const memoryFiles = () => get<{ items: MemoryFile[] }>('/v1/memory');
 
 /** `query` names the file, as `memoryQuery` writes it. */

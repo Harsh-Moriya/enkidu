@@ -1513,10 +1513,13 @@ button.row {
   flex-direction: column;
 }
 
-.file a.link {
-  display: flex;
-  align-items: center;
-  text-decoration: none;
+.file .icon {
+  background: var(--raised);
+  color: var(--accent);
+}
+
+.file .icon:hover {
+  filter: brightness(0.95);
 }
 
 .made {

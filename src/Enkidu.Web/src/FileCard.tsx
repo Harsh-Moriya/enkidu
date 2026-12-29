@@ -30,14 +30,14 @@ export function FileCard({ url, name, size, caption }: { url: string; name: stri
         ) : (
           <span className="open">{about}</span>
         )}
-        <a className="link" href={url} download={name}>
-          Save
-        </a>
         {shares && (
-          <button type="button" className="link" onClick={() => void share()}>
-            Share
+          <button type="button" className="icon" aria-label="Share" onClick={() => void share()}>
+            <Icon name="share" />
           </button>
         )}
+        <a className="icon" aria-label="Save" href={url} download={name}>
+          <Icon name="save" />
+        </a>
       </figcaption>
       {caption && <p>{caption}</p>}
       {problem && <p className="problem">{problem}</p>}

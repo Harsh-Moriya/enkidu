@@ -17,6 +17,7 @@ import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { Phone } from './Phone';
 import { Server } from './Server';
+import { Settings } from './Settings';
 import { Usage } from './Usage';
 import { ProviderPage } from './ProviderPage';
 import { Providers } from './Providers';
@@ -80,7 +81,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   ? 'models'
                   : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                     ? 'vault'
-                    : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'phone'
+                    : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'settings' || route.view === 'phone'
                       ? route.view
                       : null;
   const ofMore = under !== null;
@@ -186,6 +187,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <Telegram wide={wide} />;
   } else if (route.view === 'usage') {
     screen = <Usage since={route.since} by={route.by} wide={wide} />;
+  } else if (route.view === 'settings') {
+    screen = <Settings wide={wide} />;
   } else if (route.view === 'server') {
     screen = <Server wide={wide} />;
   } else if (route.view === 'skills') {

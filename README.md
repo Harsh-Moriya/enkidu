@@ -1354,7 +1354,7 @@ Two files in `logs/` mention a timeout: `logs/day2.log` and `logs/day5.log`.
 
 Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for the provider of the model: OpenRouter and the host it passes them to, or the provider you named in the model id.
 
-Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, set them in `config.yaml` and stop the service so that it reads the file again. The settings can also be changed while it runs, through [the API](#models):
+Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, choose them in the [web app](#web-app) under **More**, then **Settings**, which applies them at once and writes them to `config.yaml`. Or set them in that file yourself and stop the service so that it reads it again:
 
 ```yaml
 model:
@@ -1609,7 +1609,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
 - **Spaces** lists your [spaces](#spaces), and **New space** makes one.
-- **More** leads to **Suggestions**, **Changes**, **Knowledge**, **Files**, **Agents**, **Skills and tools**, **Models and providers**, **Vault**, **Telegram**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to **Suggestions**, **Changes**, **Knowledge**, **Files**, **Agents**, **Skills and tools**, **Settings**, **Models and providers**, **Vault**, **Telegram**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
 - **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
 - A [space](#spaces)'s page has its chats, its tasks, its agents, its knowledge and files, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it.
@@ -1621,6 +1621,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Vault** lists the [sign-ins](#password-vault) by site and username, and adds, replaces and removes them. No password is shown.
 - **Telegram** stores the bot's token, makes a [pairing](#telegram) code and turns Telegram off.
 - **Usage** shows what the models were asked and what it cost, for the last 7 or 30 days or since a day, by day, agent, model, chat or purpose.
+- **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen.
 - **Server** shows the version, sandbox, address and home folder, sets the time zone and downloads a [backup](#backup-and-restore). Stopping the service and turning the web app off or on are done on the server.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.

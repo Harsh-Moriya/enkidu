@@ -545,7 +545,18 @@ public sealed class WebAppTests : IDisposable
             && request.Body.Contains($"\"model\":\"{name}\"", StringComparison.Ordinal)
             && (effort is null || request.Body.Contains($"\"effort\":\"{effort}\"", StringComparison.Ordinal)));
 
-        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        // The default model is chosen in Settings, and answers the next chat that chose none, with no restart.
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/settings").ToString());
+        await ChooseAsync(page, page.GetByLabel("Default model", new() { Exact = true }), "thinker", search: "openrouter thinker");
+        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+        await Assertions.Expect(page.GetByLabel("Default model", new() { Exact = true })).ToContainTextAsync("thinker");
+        Assert.Contains("default: openrouter:vendor/thinker", await File.ReadAllTextAsync(_home.Paths.ConfigFile, Cancellation));
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+        await SendAsync("Who answers", 1);
+        Assert.True(Asked("Who answers", "vendor/thinker", effort: null), "The new default model did not answer.");
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
         await Button("New chat").ClickAsync();
         await Button("Start chat").ClickAsync();
 

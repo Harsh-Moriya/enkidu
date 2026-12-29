@@ -249,7 +249,7 @@ public sealed class ManageToolTests : IDisposable
             _ => new TurnScope(lead),
         };
         var model = new ListedModel(Says("Done."));
-        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _tool), () => "test:default", _ => { }, scopes: _store.ScopeFor);
         var id = _store.Conversations.Create(spaceId: null).Id;
 
         var asked = _store.Conversations.PostMessage(id, "go")!.TurnId;

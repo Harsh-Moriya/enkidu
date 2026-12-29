@@ -233,7 +233,7 @@ public sealed class ReviewReadingTests : IDisposable
         _store.CanHandOver = _ => true;
         _store.CustomTools = _ => [other];
         var model = new ListedModel(Says("Done."));
-        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _suggest, _readChats, ReadKnowledgeTool.Create(_store.Paths), other), "test:default", _ => { }, scopes: _store.ScopeFor);
+        var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _suggest, _readChats, ReadKnowledgeTool.Create(_store.Paths), other), () => "test:default", _ => { }, scopes: _store.ScopeFor);
         var id = _store.Conversations.Create(spaceId: null).Id;
 
         var asked = _store.Conversations.PostMessage(id, "go")!.TurnId;
@@ -263,7 +263,7 @@ public sealed class ReviewReadingTests : IDisposable
         {
             _store.ScopeFor = _ => new TurnScope(lead, Review: review);
             var model = new ListedModel([.. calls.Select(call => new[] { call, new ReplyEnd("tool_calls", null) }), Says("Done.")]);
-            var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _readChats), "test:default", _ => { }, scopes: _store.ScopeFor);
+            var runner = new TurnRunner(_store.Conversations, _store.Agent(model, _readChats), () => "test:default", _ => { }, scopes: _store.ScopeFor);
             var id = _store.Conversations.Create(spaceId: null).Id;
 
             var asked = _store.Conversations.PostMessage(id, "go")!.TurnId;

@@ -1,8 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { backupUrl, said, setTimeZone, status, webAddress, type Status } from './api';
+import { zoneOptions } from './options';
 import { Field } from './Field';
 import { PageBar } from './PageBar';
 import { confirm, saidOfPasskey } from './passkey';
+import { Select } from './Select';
 
 const zones = Intl.supportedValuesOf('timeZone');
 
@@ -10,18 +12,10 @@ const zones = Intl.supportedValuesOf('timeZone');
 export function Server({ wide }: { wide: boolean }) {
   const [service, setService] = useState<Status | null>(null);
   const [address, setAddress] = useState<string | null>(null);
-  const [zone, setZone] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
-  const read = () =>
-    status().then(
-      now => {
-        setService(now);
-        setZone(now?.timeZone?.id ?? '');
-      },
-      failure => setProblem(said(failure)),
-    );
+  const read = () => status().then(setService, failure => setProblem(said(failure)));
   useEffect(() => {
     void read();
     void webAddress().then(setAddress, () => {});
@@ -46,11 +40,6 @@ export function Server({ wide }: { wide: boolean }) {
       await setTimeZone(chosen);
       await read();
     }, 'Saved the time zone.');
-  }
-
-  function save(event: FormEvent) {
-    event.preventDefault();
-    choose(zone.trim());
   }
 
   // The passkey is used each time: a download cannot be asked again once it was refused.
@@ -99,24 +88,19 @@ export function Server({ wide }: { wide: boolean }) {
                   </div>
                 )}
               </dl>
-              <form className="asked" onSubmit={save}>
-                <Field label="Time zone" id="zone">
-                  <input id="zone" className="input" list="zones" required value={zone} onChange={event => setZone(event.target.value)} />
-                </Field>
-                <datalist id="zones">
-                  {zones.map(one => (
-                    <option key={one} value={one} />
-                  ))}
-                </datalist>
-                <button className="btn" disabled={busy}>
-                  Set the time zone
-                </button>
-              </form>
-              {service.timeZone?.set && (
-                <button type="button" className="btn" disabled={busy} onClick={() => choose(null)}>
-                  Use the server's own
-                </button>
-              )}
+              <Field label="Time zone" id="zone">
+                <Select
+                  id="zone"
+                  label="Time zone"
+                  search="Search time zones"
+                  value={service.timeZone?.set ? service.timeZone.id : ''}
+                  options={[
+                    { value: '', title: "The server's own", small: service.timeZone?.set ? '' : service.timeZone?.id },
+                    ...zoneOptions(zones, service.timeZone?.set ? service.timeZone.id : ''),
+                  ]}
+                  onChange={chosen => choose(chosen || null)}
+                />
+              </Field>
               <h2 className="group">Backup</h2>
               <p className="note">A zip of chats, settings, agents, knowledge and files. Keys and the vault are not in it.</p>
               <button type="button" className="btn" disabled={busy} onClick={() => void download()}>

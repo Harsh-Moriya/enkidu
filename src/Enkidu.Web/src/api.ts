@@ -493,6 +493,20 @@ export const webAddress = async () => (await get<{ url: string | null }>('/v1/we
 
 export const setTimeZone = (timeZone: string | null) => ask<{ id: string; set: boolean }>('PUT', '/v1/timezone', { timeZone });
 
+export interface ModelSettings {
+  defaultModel: string;
+  cheapModel: string;
+  /** 'off' or 'default' for every model; null when neither is set. */
+  reasoning: string | null;
+  builtInModel: string;
+}
+
+export type ModelChange = Partial<{ defaultModel: string; cheapModel: string; reasoning: string }>;
+
+export const modelSettings = () => get<ModelSettings>('/v1/settings/models');
+
+export const changeModelSettings = (change: ModelChange) => ask<ModelSettings>('PATCH', '/v1/settings/models', change);
+
 export const backupUrl = '/v1/backup';
 
 export const skillsOf = async (spaceId: string | null) =>

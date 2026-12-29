@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
 import { models, said, type Change } from './api';
-import { matching, modelName, price, type Models } from './models';
+import { Choices } from './Choices';
+import { modelOptions } from './options';
+import { modelName, type Models } from './models';
 import { Sheet } from './Sheet';
-
-// How many are listed before the words have to narrow them.
-const most = 50;
 
 /** Which model answers a chat, and how much it reasons. */
 export function ModelSheet({
@@ -23,7 +22,6 @@ export function ModelSheet({
   onClose: () => void;
 }) {
   const [list, setList] = useState<Models | null>(null);
-  const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
 
@@ -31,7 +29,6 @@ export function ModelSheet({
 
   const usual = fallback ?? list?.defaultModel;
   const levels = list?.items.find(one => one.id === (model ?? usual))?.reasoning.levels ?? [];
-  const found = list ? matching(list.items, words) : [];
 
   async function choose(chosen: Change) {
     setBusy(true);
@@ -44,16 +41,6 @@ export function ModelSheet({
 
     setBusy(false);
   }
-
-  const row = (id: string | null, title: string, small: string) => (
-    <button key={id ?? ''} type="button" className="row" aria-pressed={model === id} disabled={busy} onClick={() => void choose({ model: id ?? '' })}>
-      <span className={model === id ? 'dot ok' : 'dot'} />
-      <span>
-        <span className="t">{title}</span>
-        {small && <span className="small">{small}</span>}
-      </span>
-    </button>
-  );
 
   return (
     <Sheet label="Model and reasoning" onClose={onClose}>
@@ -81,15 +68,13 @@ export function ModelSheet({
         {problem}
       </p>
       {list && (
-        <>
-          <input className="input" type="search" aria-label="Search models" placeholder="Search models" value={words} onChange={event => setWords(event.target.value)} />
-          <div className="list">
-            {!words.trim() && row(null, 'Default', usual ? modelName(usual) : '')}
-            {found.slice(0, most).map(one => row(one.id, modelName(one.id), [one.provider, price(one)].filter(Boolean).join(' · ')))}
-          </div>
-          {found.length > most && <p className="note">{found.length - most} more. Add words to narrow the list.</p>}
-          {found.length === 0 && <p className="note">No model matches.</p>}
-        </>
+        <Choices
+          options={[{ value: '', title: 'Default', small: usual ? modelName(usual) : '' }, ...modelOptions(list.items, model)]}
+          value={model ?? ''}
+          search="Search models"
+          busy={busy}
+          onChoose={chosen => void choose({ model: chosen })}
+        />
       )}
       <button type="button" className="btn go" onClick={onClose}>
         Done

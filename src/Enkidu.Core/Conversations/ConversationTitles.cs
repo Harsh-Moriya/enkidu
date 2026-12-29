@@ -93,7 +93,7 @@ public sealed class ConversationTitles(
             limit.CancelAfter(TimeLimit);
             said = Cut(said, LongestExcerpt);
             replied = Cut(replied, LongestExcerpt);
-            var modelId = sideModel.For(library.ModelOfLastTurn(conversationId) ?? sideModel.Cheap);
+            var modelId = sideModel.For(library.ModelOfLastTurn(conversationId) ?? sideModel.Cheap());
             var request = new ModelRequest(
                 modelId, Instruction, [new ModelMessage(MessageRoles.User, $"First message:\n{said}\n\nFirst reply:\n{replied}")], []);
 

@@ -51,6 +51,7 @@ export function More({
         </div>
         <h2 className="group">Setup</h2>
         <div className="list">
+          {row('settings', 'Settings', 'default models and reasoning')}
           {row('models', 'Models and providers', 'what answers, and the keys for it')}
           {row('vault', 'Vault', 'sign-ins for agents to use')}
           {row('telegram', 'Telegram', 'the bot and its chat')}

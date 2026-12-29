@@ -177,6 +177,8 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.Telegram),
         ("GET", ApiV1.Usage),
         ("PUT", ApiV1.TimeZone),
+        ("GET", ApiV1.ModelSettings),
+        ("PATCH", ApiV1.ModelSettings),
         ("POST", SignInEndpoints.Confirm),
         ("POST", SignInEndpoints.ConfirmFinish),
     ];

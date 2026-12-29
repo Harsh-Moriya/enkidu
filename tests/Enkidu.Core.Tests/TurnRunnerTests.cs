@@ -104,7 +104,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task A_queue_that_cannot_be_read_is_reported_and_retried_until_it_can_be()
     {
         var reported = new TaskCompletionSource<TurnReport>();
-        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, report => reported.TrySetResult(report));
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), () => DefaultModel, report => reported.TrySetResult(report));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         var turn = Conversations.PostMessage(id, "one")!.TurnId;
@@ -142,7 +142,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task An_end_that_cannot_be_recorded_is_retried_without_holding_up_a_stop(bool stop)
     {
         var retrying = new TaskCompletionSource();
-        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, report =>
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), () => DefaultModel, report =>
         {
             _reports.Enqueue(report);
             if (report.RetryIn is not null)
@@ -177,7 +177,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     public async Task Writes_that_keep_failing_are_retried_less_and_less_often()
     {
         var waits = Channel.CreateUnbounded<TimeSpan>();
-        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, report =>
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), () => DefaultModel, report =>
         {
             if (report.RetryIn is { } wait)
             {
@@ -344,7 +344,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
     {
         var caller = new AsyncLocal<string?>();
         var seenByTurn = new TaskCompletionSource<string?>();
-        var runner = new TurnRunner(Conversations, _store.Agent(_model), DefaultModel, _ => seenByTurn.TrySetResult(caller.Value));
+        var runner = new TurnRunner(Conversations, _store.Agent(_model), () => DefaultModel, _ => seenByTurn.TrySetResult(caller.Value));
         _runners.Add(runner);
         var id = Conversations.Create(spaceId: null).Id;
         Conversations.PostMessage(id, "one");
@@ -444,7 +444,7 @@ public sealed class TurnRunnerTests : IAsyncLifetime
 
     private TurnRunner Runner(IChatModel model)
     {
-        var runner = new TurnRunner(Conversations, _store.Agent(model), DefaultModel, _reports.Enqueue);
+        var runner = new TurnRunner(Conversations, _store.Agent(model), () => DefaultModel, _reports.Enqueue);
         _runners.Add(runner);
         return runner;
     }

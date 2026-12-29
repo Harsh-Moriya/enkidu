@@ -332,7 +332,7 @@ public sealed class AgentTurnTests : IAsyncLifetime
     {
         _store.ScopeFor = turn => TurnScope.Of(_store.Paths, turn);
         var runner = new TurnRunner(
-            Conversations, _store.Agent(model, tools), "test:default", _ => { }, scopes: _store.ScopeFor);
+            Conversations, _store.Agent(model, tools), () => "test:default", _ => { }, scopes: _store.ScopeFor);
         _runners.Add(runner);
         return runner;
     }

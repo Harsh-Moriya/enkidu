@@ -14,14 +14,14 @@ public sealed record TurnReport(Guid ConversationId, Guid? TurnId, string Status
 /// <summary>Answers queued turns, one at a time within a conversation, whether or not any client is connected.</summary>
 /// <param name="conversations">The turns and what is said in them.</param>
 /// <param name="agent">Answers each turn.</param>
-/// <param name="defaultModel">Answers conversations that name no model of their own.</param>
+/// <param name="defaultModel">Gives the model that answers conversations that name none of their own.</param>
 /// <param name="report">Told how each turn ended, for the log.</param>
 /// <param name="answered">Told of a conversation whenever a turn in it has been answered.</param>
 /// <param name="scopes">Gives the agent a turn is answered by, whose model answers when the conversation names none; null leaves that to the default.</param>
 public sealed class TurnRunner(
     ConversationStore conversations,
     AgentLoop agent,
-    string defaultModel,
+    Func<string> defaultModel,
     Action<TurnReport> report,
     Action<Guid>? answered = null,
     Func<QueuedTurn, TurnScope>? scopes = null)
@@ -222,7 +222,7 @@ public sealed class TurnRunner(
 
         try
         {
-            var modelId = turn.Model ?? scopes?.Invoke(turn).Agent.Model ?? defaultModel;
+            var modelId = turn.Model ?? scopes?.Invoke(turn).Agent.Model ?? defaultModel();
             if (!conversations.StartTurn(conversationId, turn.TurnId, modelId))
             {
                 return;

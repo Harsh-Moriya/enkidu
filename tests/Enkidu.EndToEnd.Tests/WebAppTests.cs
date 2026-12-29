@@ -545,7 +545,18 @@ public sealed class WebAppTests : IDisposable
             && request.Body.Contains($"\"model\":\"{name}\"", StringComparison.Ordinal)
             && (effort is null || request.Body.Contains($"\"effort\":\"{effort}\"", StringComparison.Ordinal)));
 
-        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        // The default model is chosen in Settings, and answers the next chat that chose none, with no restart.
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/settings").ToString());
+        await ChooseAsync(page, page.GetByLabel("Default model", new() { Exact = true }), "thinker", search: "openrouter thinker");
+        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+        await Assertions.Expect(page.GetByLabel("Default model", new() { Exact = true })).ToContainTextAsync("thinker");
+        Assert.Contains("default: openrouter:vendor/thinker", await File.ReadAllTextAsync(_home.Paths.ConfigFile, Cancellation));
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+        await SendAsync("Who answers", 1);
+        Assert.True(Asked("Who answers", "vendor/thinker", effort: null), "The new default model did not answer.");
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
         await Button("New chat").ClickAsync();
         await Button("Start chat").ClickAsync();
 
@@ -681,20 +692,21 @@ public sealed class WebAppTests : IDisposable
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Tasks" }).ClickAsync();
         await Button("New task").ClickAsync();
-        await Field("Name").FillAsync("brief");
+        await Field("Name").FillAsync("The Brief");
         await Field("What it is, on one line").FillAsync("Morning brief");
         await Field("What the agent is asked to do").FillAsync("Write what matters today.");
         await Button("Repeats").ClickAsync();
-        await Field("How often").SelectOptionAsync("week");
-        await Field("On").SelectOptionAsync("5");
+        await ChooseAsync(page, Field("How often"), "Every week");
+        await ChooseAsync(page, Field("On"), "Friday");
         await Field("At").FillAsync("07:30");
-        await Field("Time zone").FillAsync("Nowhere/Town");
+        // Found by the name the zone has now, whatever the browser calls it.
+        await ChooseAsync(page, Field("Time zone"), "Asia/Kolkata", search: "kolkata");
         Assert.Equal(0, await Sideways());
 
         // What the service refuses is said, with what was typed kept.
         await Button("Save").ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("not a time zone");
-        await Field("Time zone").FillAsync("Asia/Kolkata");
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("lowercase letters");
+        await Field("Name").FillAsync("brief");
         await Button("Save").ClickAsync();
         await Assertions.Expect(heading).ToContainTextAsync("brief");
         await Assertions.Expect(facts).ToContainTextAsync("every Friday at 07:30");
@@ -703,7 +715,7 @@ public sealed class WebAppTests : IDisposable
 
         // Changed to run once, the schedule it had is taken out of its file.
         await Button("Edit").ClickAsync();
-        await Assertions.Expect(Field("On")).ToHaveValueAsync("5");
+        await Assertions.Expect(Field("On")).ToContainTextAsync("Friday");
         await Button("Once").ClickAsync();
         await Field("Date and time").FillAsync("2099-01-02T09:00");
         await Field("Most a run may spend, in dollars").FillAsync("0.5");
@@ -723,7 +735,7 @@ public sealed class WebAppTests : IDisposable
         await Field("Name").FillAsync("tidy");
         await Field("What it is, on one line").FillAsync("Tidy the folder");
         await Field("What the agent is asked to do").FillAsync("Tidy it.");
-        await Field("Done by").SelectOptionAsync("claude-code");
+        await ChooseAsync(page, Field("Done by"), "Claude Code");
         await Field("Folder, as a full path on the server").FillAsync(Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "project")).FullName);
         await Button("Save").ClickAsync();
         await Assertions.Expect(heading).ToContainTextAsync("tidy");
@@ -926,11 +938,11 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(said).ToContainTextAsync("It has every tool");
 
         // A list of none is not the same as leaving it out.
-        await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("named");
+        await ChooseAsync(page, page.GetByLabel("Tools", new() { Exact = true }), "Only these");
         await Button("Save").ClickAsync();
         await Assertions.Expect(said).ToContainTextAsync("Changed the agent scout");
         Assert.Contains("tools: []", await File.ReadAllTextAsync(file, Cancellation));
-        await page.GetByLabel("Tools", new() { Exact = true }).SelectOptionAsync("");
+        await ChooseAsync(page, page.GetByLabel("Tools", new() { Exact = true }), "All of them");
         await Button("Save").ClickAsync();
         await Assertions.Expect(said).ToContainTextAsync("It has every tool");
         Assert.DoesNotContain("tools:", await File.ReadAllTextAsync(file, Cancellation));
@@ -1270,11 +1282,7 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(spent).ToContainTextAsync("reply");
 
         await page.GotoAsync(new Uri(new Uri(page.Url), "/#/server").ToString());
-        await page.GetByLabel("Time zone").FillAsync("Nowhere/Here");
-        await Button("Set the time zone").ClickAsync();
-        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("no time zone");
-        await page.GetByLabel("Time zone").FillAsync("Asia/Kolkata");
-        await Button("Set the time zone").ClickAsync();
+        await ChooseAsync(page, page.GetByLabel("Time zone", new() { Exact = true }), "Asia/Kolkata", search: "kolkata");
         await Assertions.Expect(status).ToHaveTextAsync("Saved the time zone.");
         Assert.Contains("Asia/Kolkata", await File.ReadAllTextAsync(_home.Paths.ConfigFile, Cancellation));
 
@@ -1283,6 +1291,20 @@ public sealed class WebAppTests : IDisposable
         Assert.Null(await download.FailureAsync());
         Assert.Equal(1, confirmations);
         Assert.Empty(refused);
+    }
+
+    // Opens a selector and presses one of what it lists, narrowing a long list first.
+    private static async Task ChooseAsync(IPage page, ILocator field, string title, string? search = null)
+    {
+        await field.ClickAsync();
+        var list = page.GetByRole(AriaRole.Dialog);
+        if (search is not null)
+        {
+            await list.GetByRole(AriaRole.Searchbox).FillAsync(search);
+        }
+
+        await list.Locator(".row").Filter(new() { Has = page.GetByText(title, new() { Exact = true }) }).ClickAsync();
+        await Assertions.Expect(list).ToHaveCountAsync(0);
     }
 
     private static async Task<TaskCompletionSource> HoldUploadsAsync(IPage page)

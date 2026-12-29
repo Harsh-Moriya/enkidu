@@ -57,7 +57,7 @@ public sealed class ConversationTitlesTests : IDisposable
         var turn = _store.Conversations.PostMessage(chat.Id, "Read the README of the servers repository.")!.TurnId;
         _store.Conversations.CompleteTurn(
             chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "It holds the reference MCP servers."), usage: null);
-        var titles = new ConversationTitles(_store.Library, model, new SideModel("p:cheap"), (_, error) => throw error);
+        var titles = new ConversationTitles(_store.Library, model, new SideModel(() => "p:cheap"), (_, error) => throw error);
 
         titles.Request(chat.Id);
         await titles.IdleAsync();
@@ -77,7 +77,7 @@ public sealed class ConversationTitlesTests : IDisposable
         _store.Conversations.StartTurn(chat.Id, turn, "q:chat");
         _store.Conversations.CompleteTurn(
             chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "It holds the reference servers."), usage: null);
-        var titles = new ConversationTitles(_store.Library, model, new SideModel("p:cheap", id => usable || id != "p:cheap"), (_, error) => throw error);
+        var titles = new ConversationTitles(_store.Library, model, new SideModel(() => "p:cheap", id => usable || id != "p:cheap"), (_, error) => throw error);
 
         titles.Request(chat.Id);
         await titles.IdleAsync();
@@ -104,7 +104,7 @@ public sealed class ConversationTitlesTests : IDisposable
         var turn = _store.Conversations.PostMessage(chat.Id, "hello")!.TurnId;
         _store.Conversations.CompleteTurn(chat.Id, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "Hi."), usage: null);
         var titles = new ConversationTitles(
-            _store.Library, model, new SideModel("p:cheap"), (_, error) => throw error, new UsageLog(_store.Database, TimeProvider.System));
+            _store.Library, model, new SideModel(() => "p:cheap"), (_, error) => throw error, new UsageLog(_store.Database, TimeProvider.System));
 
         titles.Request(chat.Id);
         await titles.IdleAsync();

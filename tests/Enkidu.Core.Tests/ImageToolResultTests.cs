@@ -319,7 +319,7 @@ public sealed class ImageToolResultTests : IDisposable
     private TurnRunner Runner(IChatModel model)
     {
         var runner = new TurnRunner(
-            _store.Conversations, _store.Agent(model, ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _folder + "-secrets")), "test:default", _ => { });
+            _store.Conversations, _store.Agent(model, ReadFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.ToolOutputDirectory, _folder + "-secrets")), () => "test:default", _ => { });
         _runners.Add(runner);
         return runner;
     }

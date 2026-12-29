@@ -30,7 +30,7 @@ internal static class ConversationEndpoints
         TurnRunner turns,
         ApprovalBroker approvals,
         ModelCatalog catalog,
-        string defaultModel,
+        Func<string> defaultModel,
         ContextCompactor compactor,
         ImageFiles imageFiles,
         EnkiduPaths paths,
@@ -138,7 +138,7 @@ internal static class ConversationEndpoints
 
             var (summary, settled) = conversations.UnsummarizedTurns(conversationId, null);
             var tokens = ContextCompactor.Estimate(null, [], summary, [.. settled.SelectMany(turn => turn.Messages)]);
-            var window = await compactor.WindowAsync(detail.Summary.Model ?? defaultModel, cancellationToken);
+            var window = await compactor.WindowAsync(detail.Summary.Model ?? defaultModel(), cancellationToken);
             return TypedResults.Ok(detail with { Context = new ContextUsage(tokens, window) });
         });
 
@@ -206,7 +206,7 @@ internal static class ConversationEndpoints
 
             try
             {
-                var done = await compactor.CompactAsync(conversationId, null, detail.Summary.Model ?? defaultModel, cancellationToken);
+                var done = await compactor.CompactAsync(conversationId, null, detail.Summary.Model ?? defaultModel(), cancellationToken);
                 app.Logger.LogInformation(
                     "Conversation {ConversationId} compacted on request: {Turns} turns summarized", conversationId, done?.Turns ?? 0);
                 return TypedResults.Ok(done is null
@@ -287,7 +287,7 @@ internal static class ConversationEndpoints
                 return UnknownConversation(conversationId);
             }
 
-            if (decoded.Count > 0 && await ImageRefusalAsync(current.Model ?? defaultModel, catalog, cancellationToken) is { } refusal)
+            if (decoded.Count > 0 && await ImageRefusalAsync(current.Model ?? defaultModel(), catalog, cancellationToken) is { } refusal)
             {
                 return Invalid(refusal);
             }
@@ -487,26 +487,12 @@ internal static class ConversationEndpoints
         UpdateConversationRequest request,
         ConversationSummary current,
         ModelCatalog catalog,
-        string defaultModel,
+        Func<string> defaultModel,
         CancellationToken cancellationToken)
     {
-        if (request.Model is { Length: > 0 } model)
+        if (request.Model is { Length: > 0 } model && await ModelEndpoints.ProblemAsync(model, catalog, cancellationToken) is { } wrong)
         {
-            if (!ModelRouter.TrySplit(model, out var provider, out _))
-            {
-                return "model must be provider:model, such as openrouter:vendor/name.";
-            }
-
-            switch ((await catalog.FindAsync(model, cancellationToken)).Result)
-            {
-                case ModelLookup.NoTools:
-                    return $"{model} cannot call tools, which Enkidu needs.";
-                case ModelLookup.Unknown:
-                    // A provider that needs a key lists nothing until one is stored.
-                    return ProviderTable.Find(provider) is { KeyName: not null } keyed
-                        ? $"No model {model} is listed. GET {ApiV1.Models} lists them, once the key of {keyed.Display} is stored with \"enkidu providers add {keyed.Name}\"."
-                        : $"No model {model} is listed. GET {ApiV1.Models} lists them.";
-            }
+            return wrong;
         }
 
         if (request.Reasoning is not { Length: > 0 } level)
@@ -521,8 +507,8 @@ internal static class ConversationEndpoints
 
         var effective = request.Model switch
         {
-            null => current.Model ?? defaultModel,
-            "" => defaultModel,
+            null => current.Model ?? defaultModel(),
+            "" => defaultModel(),
             var named => named,
         };
         if (await catalog.FindAsync(effective, cancellationToken) is (ModelLookup.Found, { } info) && !info.Reasoning.Levels.Contains(level))

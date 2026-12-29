@@ -1,11 +1,14 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { changeDefinition, definitionOf, makeDefinition, models, said, type Definition, type Named, type Space } from './api';
+import { modelOptions } from './options';
 import { DefinitionActions } from './DefinitionActions';
 import { agentChange, agentForm, type AgentFields, type Only } from './definitionFields';
 import { Field } from './Field';
+import { modelName, type Models } from './models';
 import { agentName } from './names';
 import { PageBar } from './PageBar';
 import { goInstead, told } from './route';
+import { Select } from './Select';
 
 const levels = ['off', 'low', 'medium', 'high', 'xhigh', 'max'];
 
@@ -26,20 +29,13 @@ export function AgentForm({
   // What the file says, which the form is compared with; null for a new one, and undefined until it is read.
   const [before, setBefore] = useState<Definition | null | undefined>(agent ? undefined : null);
   const [form, setForm] = useState<AgentFields>(agentForm(null, within ?? ''));
-  const [known, setKnown] = useState<string[]>([]);
+  const [known, setKnown] = useState<Models | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(told);
   const [problem, setProblem] = useState('');
   const name = agent?.name;
 
-  useEffect(
-    () =>
-      void models().then(
-        read => setKnown(read.items.filter(model => model.available).map(model => model.id)),
-        () => {},
-      ),
-    [],
-  );
+  useEffect(() => void models().then(setKnown, () => {}), []);
   useEffect(() => {
     if (!name) {
       return;
@@ -60,20 +56,27 @@ export function AgentForm({
     };
   }, [name]);
 
-  const set = (field: 'name' | 'space' | 'description' | 'instructions' | 'model' | 'reasoning') => (event: { target: { value: string } }) =>
-    setForm(now => ({ ...now, [field]: event.target.value }));
+  type Text = 'name' | 'space' | 'description' | 'instructions' | 'model' | 'reasoning';
+  const put = (field: Text) => (value: string) => setForm(now => ({ ...now, [field]: value }));
+  const set = (field: Text) => (event: { target: { value: string } }) => put(field)(event.target.value);
 
   /** A setting that is either left to the default or names what it allows. */
   const list = (field: 'tools' | 'agents' | 'spaces', label: string, usual: string) => {
     const value: Only = form[field];
-    const put = (changed: Partial<Only>) => setForm(now => ({ ...now, [field]: { ...now[field], ...changed } }));
+    const change = (changed: Partial<Only>) => setForm(now => ({ ...now, [field]: { ...now[field], ...changed } }));
     return (
       <>
         <Field label={label} id={field}>
-          <select id={field} className="input" value={value.named ? 'named' : ''} onChange={event => put({ named: event.target.value === 'named' })}>
-            <option value="">{usual}</option>
-            <option value="named">Only these</option>
-          </select>
+          <Select
+            id={field}
+            label={label}
+            value={value.named ? 'named' : ''}
+            options={[
+              { value: '', title: usual },
+              { value: 'named', title: 'Only these' },
+            ]}
+            onChange={chosen => change({ named: chosen === 'named' })}
+          />
         </Field>
         {value.named && (
           <input
@@ -82,7 +85,7 @@ export function AgentForm({
             autoCapitalize="off"
             placeholder="names, separated by commas; empty for none"
             value={value.list}
-            onChange={event => put({ list: event.target.value })}
+            onChange={event => change({ list: event.target.value })}
           />
         )}
       </>
@@ -135,14 +138,13 @@ export function AgentForm({
                   </Field>
                   {spaces.length > 0 && (
                     <Field label="Works" id="space">
-                      <select id="space" className="input" value={form.space} onChange={set('space')}>
-                        <option value="">Everywhere</option>
-                        {spaces.map(space => (
-                          <option key={space.id} value={space.name}>
-                            Only in {space.name}
-                          </option>
-                        ))}
-                      </select>
+                      <Select
+                        id="space"
+                        label="Works"
+                        value={form.space}
+                        options={[{ value: '', title: 'Everywhere' }, ...spaces.map(space => ({ value: space.name, title: `Only in ${space.name}` }))]}
+                        onChange={put('space')}
+                      />
                     </Field>
                   )}
                 </>
@@ -154,22 +156,26 @@ export function AgentForm({
                 <textarea id="instructions" className="input" rows={6} value={form.instructions} onChange={set('instructions')} />
               </Field>
               <Field label="Model" id="model">
-                <input id="model" className="input" list="models" autoCapitalize="off" placeholder="the default" value={form.model} onChange={set('model')} />
+                <Select
+                  id="model"
+                  label="Model"
+                  search="Search models"
+                  value={form.model}
+                  options={[
+                    { value: '', title: 'The default', small: known ? modelName(known.defaultModel) : '' },
+                    ...modelOptions(known?.items ?? [], form.model),
+                  ]}
+                  onChange={put('model')}
+                />
               </Field>
-              <datalist id="models">
-                {known.map(id => (
-                  <option key={id} value={id} />
-                ))}
-              </datalist>
               <Field label="Reasoning" id="reasoning">
-                <select id="reasoning" className="input" value={form.reasoning} onChange={set('reasoning')}>
-                  <option value="">As the server and the model have it</option>
-                  {levels.map(level => (
-                    <option key={level} value={level}>
-                      {level}
-                    </option>
-                  ))}
-                </select>
+                <Select
+                  id="reasoning"
+                  label="Reasoning"
+                  value={form.reasoning}
+                  options={[{ value: '', title: 'As the server and the model have it' }, ...levels.map(level => ({ value: level, title: level }))]}
+                  onChange={put('reasoning')}
+                />
               </Field>
               {list('tools', 'Tools', 'All of them')}
               {list('agents', 'May hand work to agents', 'As by default')}

@@ -583,12 +583,6 @@ h2.group {
   gap: 8px;
 }
 
-.it .copy {
-  align-self: flex-start;
-  min-height: 28px;
-  font-size: 12.5px;
-}
-
 .it ul,
 .it ol,
 .prose ul,
@@ -928,6 +922,110 @@ a.banner {
   .sheet.under::backdrop {
     background: transparent;
   }
+}
+
+/* ##### Menus ##### */
+
+/* A phone's hold would pick out words. An iPhone sends no event for a hold, so it keeps that. */
+@media (pointer: coarse) {
+  @supports not (-webkit-touch-callout: none) {
+    .holdable {
+      user-select: none;
+    }
+  }
+}
+
+/* The whole screen, so that what is lifted can stand anywhere on it. */
+.menu {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+.menu:focus-visible {
+  outline: none;
+}
+
+.menu::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.pop {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 212px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 6px;
+  box-shadow: 0 14px 40px rgb(0 0 0 / 0.32);
+}
+
+.pop button,
+.pop a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  text-align: left;
+  font-size: 14.5px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.pop button:hover,
+.pop a:hover {
+  background: var(--raised);
+}
+
+.pop .icon-shape {
+  width: 19px;
+  height: 19px;
+  color: var(--dim);
+}
+
+.pop hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 5px 10px;
+}
+
+.pop .bad,
+.pop .bad .icon-shape {
+  color: var(--bad);
+}
+
+/* What was held, over the dimmed page where it stood. */
+.lifted {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  border-radius: 16px;
+}
+
+.selectable {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.selectable.asis {
+  display: block;
+  white-space: pre-wrap;
 }
 
 /* ##### A computer's width ##### */

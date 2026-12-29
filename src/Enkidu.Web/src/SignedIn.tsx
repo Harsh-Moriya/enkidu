@@ -100,6 +100,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       open={route.view === 'chat' ? route.id : route.view === 'skills' ? route.chatId : null}
       wide={wide}
       onNew={() => setChoosing(true)}
+      onChanged={refresh}
     />
   );
   // The screen that stands by itself.

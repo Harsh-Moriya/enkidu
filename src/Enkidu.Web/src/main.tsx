@@ -8,6 +8,13 @@ import { paintBars, savedTheme, applyTheme } from './theme';
 applyTheme(savedTheme());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBars);
 
+// The browser's own menu is left where it is needed: to paste in a field, and to copy what a command or a code holds.
+addEventListener('contextmenu', event => {
+  if (!(event.target as Element).closest('input, textarea, pre, code, .selectable')) {
+    event.preventDefault();
+  }
+});
+
 if ('serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js');
   // A notification that was pressed while the app was open says where to go.

@@ -374,13 +374,37 @@ a.btn {
   flex: none;
 }
 
+/* A phone's places float over the screen, as icons alone. */
 .tabs {
-  justify-content: space-around;
-  border-top: 1px solid var(--line);
-  padding: 8px 0 10px;
+  position: fixed;
+  z-index: 1;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  gap: 4px;
+  padding: 6px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 18%);
 }
 
-.tabs a,
+/* What is under the bar can be scrolled clear of it. */
+.narrow-app:has(> .tabs) .scroll {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
+
+.tabs a {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 44px;
+  border-radius: 16px;
+  color: var(--dim);
+  position: relative;
+}
+
 .rail a {
   display: flex;
   flex-direction: column;
@@ -401,6 +425,15 @@ a.btn {
 .rail a[aria-current='page'] {
   color: var(--accent);
   font-weight: 650;
+}
+
+.tabs a[aria-current='page'] {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.tabs .count {
+  top: 2px;
+  right: 4px;
 }
 
 a[aria-current='page'] > .pill {

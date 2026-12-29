@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compose, received, sentIn, sizeOf, typeOf } from './files';
+import { compose, received, sentIn, sizeOf, typeOf, viewOf } from './files';
 
 const id = '0123456789abcdef0123456789abcdef';
 
@@ -23,6 +23,12 @@ describe('files', () => {
 
     expect(received(compose('look', notes), 1).files).toEqual(['b.txt', 'c.jpg']);
     expect(received(compose('', notes), 2)).toEqual({ text: '', files: ['b.txt'] });
+  });
+
+  it('knows by its name what a file can be shown as', () => {
+    const names = ['a.PNG', 'b.svg', 'c.pdf', 'd.md', 'e.csv', 'f.log', 'g.zip', 'page.html', 'noending'];
+
+    expect(names.map(viewOf)).toEqual(['picture', 'picture', 'pdf', 'markdown', 'csv', 'text', undefined, undefined, undefined]);
   });
 
   it('says sizes and types as a person and a phone expect', () => {

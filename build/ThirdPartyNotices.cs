@@ -62,11 +62,12 @@ foreach (var (name, version) in runtimes)
     }
 }
 
-// What the built web app is made of: the packages its lock file does not mark as needed only to build it.
+// What the built web app is made of: the packages its lock file marks neither as needed only to build it nor as optional,
+// which are for running outside a browser.
 var web = Path.Combine(here, "../src/Enkidu.Web");
 using var locked = JsonDocument.Parse(File.ReadAllText(Path.Combine(web, "package-lock.json")));
 var shipped = locked.RootElement.GetProperty("packages").EnumerateObject()
-    .Where(entry => entry.Name.Length > 0 && !(entry.Value.TryGetProperty("dev", out var dev) && dev.GetBoolean()))
+    .Where(entry => entry.Name.Length > 0 && !Marked(entry.Value, "dev") && !Marked(entry.Value, "optional"))
     .OrderBy(entry => entry.Name, StringComparer.Ordinal)
     .ToList();
 foreach (var entry in shipped)
@@ -84,6 +85,12 @@ foreach (var entry in shipped)
     text.Append(Clean(File.ReadAllText(licence)));
 }
 
+// Parts made by others inside a package, which the web build copies with their licences beside them.
+foreach (var part in Directory.EnumerateFiles(Path.Combine(web, "dist"), "LICENSE_*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+{
+    text.Append($"\n##### {Path.GetFileName(part)["LICENSE_".Length..]} #####\n\n").Append(Clean(File.ReadAllText(part)));
+}
+
 // Not a package: the banner shows the shape of one character of this font, made from its outline.
 text.Append("\n##### Noto Sans Cuneiform #####\n\nThe sign in the banner and in the web app is the character U+1202D as this font draws it.\n\n");
 text.Append(Clean(File.ReadAllText(Path.Combine(here, "licenses", "OFL-1.1-NotoSansCuneiform.txt"))));
@@ -91,6 +98,8 @@ text.Append(Clean(File.ReadAllText(Path.Combine(here, "licenses", "OFL-1.1-NotoS
 File.WriteAllText(output, text.ToString());
 Console.WriteLine($"Wrote {output}: {packages.Count} NuGet and {shipped.Count} npm packages, and {runtimes.Count} runtimes.");
 return 0;
+
+static bool Marked(JsonElement entry, string mark) => entry.TryGetProperty(mark, out var value) && value.GetBoolean();
 
 string FolderOf(string path) => folders.Select(folder => Path.Combine(folder, path)).First(Directory.Exists);
 

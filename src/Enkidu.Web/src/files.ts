@@ -66,5 +66,29 @@ const kinds: Record<string, string> = {
   mp4: 'video/mp4',
 };
 
+export type View = 'picture' | 'pdf' | 'markdown' | 'csv' | 'text';
+
+const views: Record<string, View> = {
+  png: 'picture',
+  jpg: 'picture',
+  jpeg: 'picture',
+  gif: 'picture',
+  webp: 'picture',
+  svg: 'picture',
+  pdf: 'pdf',
+  md: 'markdown',
+  csv: 'csv',
+  txt: 'text',
+  log: 'text',
+  json: 'text',
+  yaml: 'text',
+  yml: 'text',
+};
+
+const endingOf = (name: string) => name.split('.').at(-1)!.toLowerCase();
+
+/** How the app shows a file, by its name; undefined for one that is only saved. */
+export const viewOf = (name: string): View | undefined => (name.includes('.') ? views[endingOf(name)] : undefined);
+
 /** The type a phone is told a file is, by its name; undefined for one it would not take to share. */
-export const typeOf = (name: string): string | undefined => kinds[name.split('.').at(-1)!.toLowerCase()];
+export const typeOf = (name: string): string | undefined => kinds[endingOf(name)];

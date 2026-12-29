@@ -471,6 +471,239 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_file_is_opened_over_the_screen_and_shut_again()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Done.",
+            said => said.Contains("the notes", StringComparison.Ordinal) ? ("send_file", """{"path":"notes.md"}""")
+                : said.Contains("the totals", StringComparison.Ordinal) ? ("send_file", """{"path":"totals.csv"}""")
+                : null,
+            sees: true);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "notes.md"), "# The plan\n\nOne thing is **left**.", Cancellation);
+        await File.WriteAllTextAsync(
+            Path.Combine(folder, "totals.csv"),
+            "name,note\nfirst,\"two, and more\"\n" + string.Concat(Enumerable.Range(1, 1200).Select(row => $"row,{row}\n")),
+            Cancellation);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        var message = page.GetByLabel("Message");
+        var send = page.GetByRole(AriaRole.Button, new() { Name = "Send" });
+
+        await message.FillAsync("send me the notes");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open notes.md" }).ClickAsync();
+        var notes = page.GetByRole(AriaRole.Dialog, new() { Name = "notes.md" });
+        await Assertions.Expect(notes.GetByRole(AriaRole.Heading, new() { Name = "The plan" })).ToBeVisibleAsync();
+        var download = await page.RunAndWaitForDownloadAsync(() => notes.GetByRole(AriaRole.Link, new() { Name = "Save" }).ClickAsync());
+        Assert.Equal("notes.md", download.SuggestedFilename);
+        // What a phone's back gesture does.
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(notes).ToHaveCountAsync(0);
+
+        await message.FillAsync("send me the totals");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open totals.csv" }).ClickAsync();
+        var totals = page.GetByRole(AriaRole.Dialog, new() { Name = "totals.csv" });
+        await Assertions.Expect(totals.GetByRole(AriaRole.Cell, new() { Name = "two, and more" })).ToBeVisibleAsync();
+        await Assertions.Expect(totals.GetByRole(AriaRole.Row)).ToHaveCountAsync(1000);
+        await Assertions.Expect(totals).ToContainTextAsync("The rest is in the saved file.");
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-table.png") });
+        await totals.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await Assertions.Expect(totals).ToHaveCountAsync(0);
+
+        var drawn = await page.EvaluateAsync<string>("""
+            () => {
+                const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 });
+                const pen = canvas.getContext('2d');
+                pen.fillStyle = '#d9705a';
+                pen.fillRect(0, 0, 600, 400);
+                return canvas.toDataURL().split(',')[1];
+            }
+            """);
+        await page.Locator("input[type=file]").SetInputFilesAsync(Upload("sky.png", "image/png", Convert.FromBase64String(drawn)));
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open picture" }).ClickAsync();
+        var picture = page.GetByRole(AriaRole.Dialog, new() { Name = "picture.png" });
+        var shown = picture.GetByRole(AriaRole.Img);
+        await Assertions.Expect(shown).ToBeVisibleAsync();
+        var fitted = await WidthOf(shown);
+
+        // Twice pressed it is drawn larger, and twice more it fits again.
+        await shown.DblClickAsync();
+        await WidthBecomesAsync(shown, width => width > fitted * 2);
+        await shown.DblClickAsync();
+        await WidthBecomesAsync(shown, width => width < fitted * 1.1);
+
+        // The wheel with Ctrl, which is also what a touchpad's pinch sends, enlarges it.
+        await shown.HoverAsync();
+        await page.Keyboard.DownAsync("Control");
+        await page.Mouse.WheelAsync(0, -200);
+        await page.Keyboard.UpAsync("Control");
+        await WidthBecomesAsync(shown, width => width > fitted * 2);
+        await shown.DblClickAsync();
+        await WidthBecomesAsync(shown, width => width < fitted * 1.1);
+
+        // Two fingers drawn apart enlarge it.
+        await PinchAsync(page, from: 40, to: 120);
+        await WidthBecomesAsync(shown, width => width > fitted * 2);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-picture.png") });
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task A_PDF_of_several_pages_is_read_and_enlarged()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Done.",
+            said => said.Contains("the pages", StringComparison.Ordinal) ? ("send_file", """{"path":"pages.pdf"}""")
+                : said.Contains("the broken one", StringComparison.Ordinal) ? ("send_file", """{"path":"broken.pdf"}""")
+                : null);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "pages.pdf"), Pdf(5), Cancellation);
+        await File.WriteAllTextAsync(Path.Combine(folder, "broken.pdf"), "not a PDF at all", Cancellation);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        var message = page.GetByLabel("Message");
+        var send = page.GetByRole(AriaRole.Button, new() { Name = "Send" });
+
+        await message.FillAsync("send me the pages");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open pages.pdf" }).ClickAsync();
+        var viewer = page.GetByRole(AriaRole.Dialog, new() { Name = "pages.pdf" });
+        var first = viewer.GetByRole(AriaRole.Img, new() { Name = "Page 1 of 5" });
+        var last = viewer.GetByRole(AriaRole.Img, new() { Name = "Page 5 of 5" });
+        await DrawnAsync(first);
+        await Assertions.Expect(viewer).ToContainTextAsync("1 of 5");
+        Assert.True((await viewer.GetByText("1 of 5").BoundingBoxAsync())!.Height < 40, "The page count is a small label.");
+        // A page far below is not drawn until it is come near.
+        Assert.Equal(0, await PixelsAcrossAsync(last));
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-pdf.png") });
+
+        // Turned to a wider screen, a page is drawn again for that width, so it stays sharp.
+        var narrow = await PixelsAcrossAsync(first);
+        await page.SetViewportSizeAsync(800, 800);
+        await UntilAsync(async () => await PixelsAcrossAsync(first) > narrow * 1.8, "The page was not drawn for the wider screen.");
+        await page.SetViewportSizeAsync(360, 800);
+        await UntilAsync(async () => await PixelsAcrossAsync(first) == narrow, "The page was not drawn for the narrow screen.");
+
+        await last.ScrollIntoViewIfNeededAsync();
+        await DrawnAsync(last);
+        await Assertions.Expect(viewer).ToContainTextAsync("5 of 5");
+        await UntilAsync(async () => await PixelsAcrossAsync(first) == 0, "The first page stayed drawn.");
+
+        // Enlarged, a page is drawn again with as many more pixels, so it stays sharp.
+        var (width, pixels) = (await WidthOf(last), await PixelsAcrossAsync(last));
+        await PinchAsync(page, from: 40, to: 80);
+        await WidthBecomesAsync(last, now => now > width * 1.8);
+        await UntilAsync(async () => await PixelsAcrossAsync(last) > pixels * 1.8, "The page was not drawn again.");
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-pdf-large.png") });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(viewer).ToHaveCountAsync(0);
+
+        await message.FillAsync("send me the broken one");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open broken.pdf" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "broken.pdf" })).ToContainTextAsync("It could not be opened.");
+        Assert.Empty(refused);
+    }
+
+    // A PDF of that many pages, each saying its number in a font that the file names and does not carry.
+    private static string Pdf(int pages)
+    {
+        List<string> objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+        var kids = new List<string>();
+        for (var number = 1; number <= pages; number++)
+        {
+            var said = $"BT /F1 48 Tf 40 700 Td (Page {number}) Tj ET";
+            kids.Add($"{objects.Count + 1} 0 R");
+            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {objects.Count + 2} 0 R >>");
+            objects.Add($"<< /Length {said.Length} >>\nstream\n{said}\nendstream");
+        }
+
+        objects[1] = $"<< /Type /Pages /Count {pages} /Kids [{string.Join(' ', kids)}] >>";
+        var file = new StringBuilder("%PDF-1.4\n");
+        var places = new List<int>();
+        for (var number = 1; number <= objects.Count; number++)
+        {
+            places.Add(file.Length);
+            file.Append($"{number} 0 obj\n{objects[number - 1]}\nendobj\n");
+        }
+
+        var table = file.Length;
+        file.Append($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        places.ForEach(place => file.Append($"{place:D10} 00000 n \n"));
+        return file.Append($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n").ToString();
+    }
+
+    // How many pixels across a page's canvas has; none while it is not drawn.
+    private static Task<int> PixelsAcrossAsync(ILocator page) =>
+        page.EvaluateAsync<int>("box => box.querySelector('canvas').width");
+
+    // Waits until there is ink on a page.
+    private static Task DrawnAsync(ILocator page) => UntilAsync(
+        () => page.EvaluateAsync<bool>("""
+            box => {
+                const canvas = box.querySelector('canvas');
+                return canvas.width > 0 && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+                    .some((value, index) => index % 4 === 0 && value < 100);
+            }
+            """),
+        "Nothing was drawn on the page.");
+
+    private static async Task UntilAsync(Func<Task<bool>> done, string otherwise)
+    {
+        for (var tried = 0; !await done(); tried++)
+        {
+            Assert.True(tried < 200, otherwise);
+            await Task.Delay(50, Cancellation);
+        }
+    }
+
+    private static async Task<float> WidthOf(ILocator element) => (await element.BoundingBoxAsync())!.Width;
+
+    private static async Task WidthBecomesAsync(ILocator element, Func<float, bool> wanted)
+    {
+        for (var tried = 0; !wanted(await WidthOf(element)); tried++)
+        {
+            Assert.True(tried < 100, $"The width stayed {await WidthOf(element)}.");
+            await Task.Delay(50, Cancellation);
+        }
+    }
+
+    // Two fingers on the middle of the screen, that far to each side of it at the start and at the end.
+    private static async Task PinchAsync(IPage page, int from, int to)
+    {
+        var session = await page.Context.NewCDPSessionAsync(page);
+        async Task Touch(string type, int? apart) => await session.SendAsync("Input.dispatchTouchEvent", new()
+        {
+            ["type"] = type,
+            ["touchPoints"] = apart is { } half
+                ? new object[] { new { x = 180 - half, y = 400, id = 1 }, new { x = 180 + half, y = 400, id = 2 } }
+                : Array.Empty<object>(),
+        });
+        await Touch("touchStart", from);
+        for (var step = 1; step <= 5; step++)
+        {
+            await Touch("touchMove", from + (to - from) * step / 5);
+        }
+
+        await Touch("touchEnd", null);
+    }
+
     // Keeps files from arriving until the result is set.
     [Fact]
     public async Task A_chat_is_managed_from_its_menu()

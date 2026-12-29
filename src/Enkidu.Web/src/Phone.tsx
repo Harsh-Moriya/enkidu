@@ -75,6 +75,9 @@ export function Phone({ wide, onSignedOut }: { wide: boolean; onSignedOut: () =>
               )}
             </div>
           )}
+          {push.state?.on && !wide && (
+            <p className="note">If they come late, let the browser use the battery without limits, in the phone's settings.</p>
+          )}
           {push.blocked && <p className="note">Notifications are blocked for this site in the browser's settings.</p>}
           <p className="problem" role="alert">
             {push.problem}

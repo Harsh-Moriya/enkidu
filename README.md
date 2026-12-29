@@ -1643,7 +1643,7 @@ A reply is shown without any HTML in it, and a picture in it is a link, so that 
 - a task run that ends;
 - a finished reply to a message you sent from the app, when nothing is showing the chat.
 
-A call has **Yes** and **No** on its notification; pressing the notification itself opens the chat, where **Yes, for this chat** is. A question is answered in the chat. A call that was answered elsewhere in the meantime says so when you press. Nothing pops up on a device while the app is on its screen.
+A call has **Yes** and **No** on its notification; pressing the notification itself opens the chat, where **Yes, for this chat** is. A question is answered in the chat. A call that was answered elsewhere in the meantime says so when you press. Nothing pops up on a device while the app is on its screen. All of them are sent as urgent, so that a sleeping phone gets them at once; if they still come late, lift the battery limits the phone puts on the browser.
 
 Notifications show the command or the question. With **Show what is asked** off they say only that something waits or finished, and have no Yes or No. A notification travels through the push service of the device's browser (Google's, for Chrome), encrypted so that only the device can read it, so the server has to be able to reach that service over HTTPS. A device stops being sent anything when you sign it out or remove it, and when its sign-in runs out. A task's report counts as having reached your phone when a notification or Telegram took it, so with both on you get both.
 

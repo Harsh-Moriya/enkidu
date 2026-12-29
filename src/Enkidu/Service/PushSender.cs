@@ -205,7 +205,7 @@ internal sealed class PushSender : IAsyncDisposable
         var bare = new PushNotice(
             "Enkidu", asking ? "You are asked a question." : "Something waits for your approval.", question.ConversationId, null, tag);
         var left = question.ExpiresAt is { } expires ? expires - _time.GetUtcNow() : Kept;
-        await SendAsync(full, bare, left > TimeSpan.FromMinutes(1) ? left : TimeSpan.FromMinutes(1), PushMessageUrgency.High);
+        await SendAsync(full, bare, left > TimeSpan.FromMinutes(1) ? left : TimeSpan.FromMinutes(1));
         _told.Add(question.ApprovalId);
     }
 
@@ -226,7 +226,7 @@ internal sealed class PushSender : IAsyncDisposable
             null,
             tag);
         var bare = new PushNotice("Enkidu", "A task finished.", run.ConversationId, null, tag);
-        if (await SendAsync(full, bare, Kept, PushMessageUrgency.Normal) is { } problem)
+        if (await SendAsync(full, bare, Kept) is { } problem)
         {
             _tasks.ReportFailed(run.Id, problem);
         }
@@ -253,8 +253,7 @@ internal sealed class PushSender : IAsyncDisposable
         await SendAsync(
             new PushNotice(Short(TitleOf(chat) ?? "A chat", LongestTitle), Short(said ?? "", LongestBody), chat, null, tag),
             new PushNotice("Enkidu", "A reply is ready.", chat, null, tag),
-            Kept,
-            PushMessageUrgency.Normal);
+            Kept);
     }
 
     private string? TitleOf(Guid conversationId) =>
@@ -269,18 +268,17 @@ internal sealed class PushSender : IAsyncDisposable
     private static string Short(string text, int length) => TelegramBot.Shorten(text, length);
 
     // Sends to every device that asked. Answers null when at least one push service took it, and else why none did.
-    private async Task<string?> SendAsync(PushNotice full, PushNotice bare, TimeSpan life, PushMessageUrgency urgency)
+    private async Task<string?> SendAsync(PushNotice full, PushNotice bare, TimeSpan life)
     {
         var problems = await Task.WhenAll(_web.Store.Subscribers().Select(subscriber => SendAsync(
             subscriber,
             JsonSerializer.Serialize(subscriber.Details ? full : bare, ContractsJsonContext.Default.PushNotice),
-            life,
-            urgency)));
+            life)));
         return problems.Length == 0 || problems.Any(problem => problem is null) ? null : problems[0];
     }
 
     // The address is a secret of the device's, so it is never written to the log.
-    private async Task<string?> SendAsync(WebSubscription subscriber, string content, TimeSpan life, PushMessageUrgency urgency)
+    private async Task<string?> SendAsync(WebSubscription subscriber, string content, TimeSpan life)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -293,7 +291,8 @@ internal sealed class PushSender : IAsyncDisposable
                 limit.CancelAfter(LongestWait);
                 await _client.RequestPushMessageDeliveryAsync(
                     subscription,
-                    new PushMessage(content) { TimeToLive = (int)life.TotalSeconds, Urgency = urgency },
+                    // A push service holds anything less back while the phone sleeps, and each of these is shown.
+                    new PushMessage(content) { TimeToLive = (int)life.TotalSeconds, Urgency = PushMessageUrgency.High },
                     _authentication,
                     limit.Token);
                 return null;

@@ -1,39 +1,35 @@
 import { useState } from 'react';
-import { sizeOf, typeOf } from './files';
+import { sizeOf, viewOf } from './files';
 import { Icon } from './Icon';
+import { useShare } from './share';
+import { Viewer } from './Viewer';
 
-/** A file that can be saved, or handed to another app where the browser can do that. */
+/** A file that can be opened here if the app can show it, saved, or handed to another app. */
 export function FileCard({ url, name, size, caption }: { url: string; name: string; size: number; caption?: string }) {
-  const [problem, setProblem] = useState('');
-  const type = typeOf(name);
-  const shares = type !== undefined && !!navigator.canShare?.({ files: [new File([], name, { type })] });
-
-  async function share() {
-    setProblem('');
-    try {
-      const response = await fetch(url);
-      if (!response.ok) {
-        throw new Error();
-      }
-
-      await navigator.share({ files: [new File([await response.blob()], name, { type })] });
-    } catch (failure) {
-      // Closing the phone's list of apps is no failure.
-      if ((failure as Error).name !== 'AbortError') {
-        setProblem('It could not be shared. Save it instead.');
-      }
-    }
-  }
+  const [open, setOpen] = useState(false);
+  const { shares, share, problem } = useShare(url, name);
+  const view = viewOf(name);
+  const about = (
+    <>
+      <Icon name="file" />
+      <span>
+        <span className="t">{name}</span>
+        <span className="small">{sizeOf(size)}</span>
+      </span>
+    </>
+  );
 
   return (
     <figure className="file">
-      {type?.startsWith('image/') && <img src={url} alt={name} />}
+      {view === 'picture' && <img src={url} alt={name} onClick={() => setOpen(true)} />}
       <figcaption>
-        <Icon name="file" />
-        <span>
-          <span className="t">{name}</span>
-          <span className="small">{sizeOf(size)}</span>
-        </span>
+        {view ? (
+          <button type="button" className="open" aria-label={`Open ${name}`} onClick={() => setOpen(true)}>
+            {about}
+          </button>
+        ) : (
+          <span className="open">{about}</span>
+        )}
         <a className="link" href={url} download={name}>
           Save
         </a>
@@ -45,6 +41,7 @@ export function FileCard({ url, name, size, caption }: { url: string; name: stri
       </figcaption>
       {caption && <p>{caption}</p>}
       {problem && <p className="problem">{problem}</p>}
+      {open && <Viewer url={url} name={name} size={size} onClose={() => setOpen(false)} />}
     </figure>
   );
 }

@@ -19,6 +19,7 @@ import { shown } from './skills';
 import { ToolLine } from './ToolLine';
 import type { Item } from './transcript';
 import { useChat } from './useChat';
+import { Viewer } from './Viewer';
 
 // How many of a chat's files are listed until the rest are asked for.
 const newest = 10;
@@ -212,6 +213,19 @@ export function Chat({
   );
 }
 
+/** A picture that went with a message, opened over the screen when pressed. */
+function SentPicture({ url, type }: { url: string; type: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="shot" aria-label="Open picture" onClick={() => setOpen(true)}>
+        <img src={url} alt="Sent with the message" />
+      </button>
+      {open && <Viewer url={url} name={`picture.${type.split('/')[1]}`} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
 function Line({ item, conversationId, onHold }: { item: Item; conversationId: string; onHold: (held: HeldMessage | null) => void }) {
   switch (item.kind) {
     case 'user': {
@@ -219,7 +233,7 @@ function Line({ item, conversationId, onHold }: { item: Item; conversationId: st
       return (
         <div className="me holdable" onContextMenu={event => onHold(heldMessage(event, shown(text), false))}>
           {item.images.map(image => (
-            <img key={image.id} src={imageUrl(conversationId, image.id)} alt="Sent with the message" />
+            <SentPicture key={image.id} url={imageUrl(conversationId, image.id)} type={image.mediaType} />
           ))}
           {files.map((name, index) => (
             <span key={index} className="with">

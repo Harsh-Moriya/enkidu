@@ -8,9 +8,9 @@ import { paintBars, savedTheme, applyTheme } from './theme';
 applyTheme(savedTheme());
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', paintBars);
 
-// The browser's own menu is left where it is needed: to paste in a field, and to copy what a command or a code holds.
+// The browser's own menu is left where it is needed: to paste in a field, and to copy what a command, a code or an opened file holds.
 addEventListener('contextmenu', event => {
-  if (!(event.target as Element).closest('input, textarea, pre, code, .selectable')) {
+  if (!(event.target as Element).closest('input, textarea, pre, code, .selectable, .read')) {
     event.preventDefault();
   }
 });

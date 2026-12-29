@@ -471,6 +471,115 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_file_is_opened_over_the_screen_and_shut_again()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Done.",
+            said => said.Contains("the notes", StringComparison.Ordinal) ? ("send_file", """{"path":"notes.md"}""")
+                : said.Contains("the totals", StringComparison.Ordinal) ? ("send_file", """{"path":"totals.csv"}""")
+                : null,
+            sees: true);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "notes.md"), "# The plan\n\nOne thing is **left**.", Cancellation);
+        await File.WriteAllTextAsync(
+            Path.Combine(folder, "totals.csv"),
+            "name,note\nfirst,\"two, and more\"\n" + string.Concat(Enumerable.Range(1, 1200).Select(row => $"row,{row}\n")),
+            Cancellation);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        var message = page.GetByLabel("Message");
+        var send = page.GetByRole(AriaRole.Button, new() { Name = "Send" });
+
+        await message.FillAsync("send me the notes");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open notes.md" }).ClickAsync();
+        var notes = page.GetByRole(AriaRole.Dialog, new() { Name = "notes.md" });
+        await Assertions.Expect(notes.GetByRole(AriaRole.Heading, new() { Name = "The plan" })).ToBeVisibleAsync();
+        var download = await page.RunAndWaitForDownloadAsync(() => notes.GetByRole(AriaRole.Link, new() { Name = "Save" }).ClickAsync());
+        Assert.Equal("notes.md", download.SuggestedFilename);
+        // What a phone's back gesture does.
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(notes).ToHaveCountAsync(0);
+
+        await message.FillAsync("send me the totals");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open totals.csv" }).ClickAsync();
+        var totals = page.GetByRole(AriaRole.Dialog, new() { Name = "totals.csv" });
+        await Assertions.Expect(totals.GetByRole(AriaRole.Cell, new() { Name = "two, and more" })).ToBeVisibleAsync();
+        await Assertions.Expect(totals.GetByRole(AriaRole.Row)).ToHaveCountAsync(1000);
+        await Assertions.Expect(totals).ToContainTextAsync("The rest is in the saved file.");
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-table.png") });
+        await totals.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
+        await Assertions.Expect(totals).ToHaveCountAsync(0);
+
+        var drawn = await page.EvaluateAsync<string>("""
+            () => {
+                const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 });
+                const pen = canvas.getContext('2d');
+                pen.fillStyle = '#d9705a';
+                pen.fillRect(0, 0, 600, 400);
+                return canvas.toDataURL().split(',')[1];
+            }
+            """);
+        await page.Locator("input[type=file]").SetInputFilesAsync(Upload("sky.png", "image/png", Convert.FromBase64String(drawn)));
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open picture" }).ClickAsync();
+        var picture = page.GetByRole(AriaRole.Dialog, new() { Name = "picture.png" });
+        var shown = picture.GetByRole(AriaRole.Img);
+        await Assertions.Expect(shown).ToBeVisibleAsync();
+        var fitted = await WidthOf(shown);
+
+        // Twice pressed it is drawn larger, and twice more it fits again.
+        await shown.DblClickAsync();
+        await WidthBecomesAsync(shown, width => width > fitted * 2);
+        await shown.DblClickAsync();
+        await WidthBecomesAsync(shown, width => width < fitted * 1.1);
+
+        // Two fingers drawn apart enlarge it.
+        await PinchAsync(page, from: 40, to: 120);
+        await WidthBecomesAsync(shown, width => width > fitted * 2);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-picture.png") });
+        Assert.Empty(refused);
+    }
+
+    private static async Task<float> WidthOf(ILocator element) => (await element.BoundingBoxAsync())!.Width;
+
+    private static async Task WidthBecomesAsync(ILocator element, Func<float, bool> wanted)
+    {
+        for (var tried = 0; !wanted(await WidthOf(element)); tried++)
+        {
+            Assert.True(tried < 100, $"The width stayed {await WidthOf(element)}.");
+            await Task.Delay(50, Cancellation);
+        }
+    }
+
+    // Two fingers on the middle of the screen, that far to each side of it at the start and at the end.
+    private static async Task PinchAsync(IPage page, int from, int to)
+    {
+        var session = await page.Context.NewCDPSessionAsync(page);
+        async Task Touch(string type, int? apart) => await session.SendAsync("Input.dispatchTouchEvent", new()
+        {
+            ["type"] = type,
+            ["touchPoints"] = apart is { } half
+                ? new object[] { new { x = 180 - half, y = 400, id = 1 }, new { x = 180 + half, y = 400, id = 2 } }
+                : Array.Empty<object>(),
+        });
+        await Touch("touchStart", from);
+        for (var step = 1; step <= 5; step++)
+        {
+            await Touch("touchMove", from + (to - from) * step / 5);
+        }
+
+        await Touch("touchEnd", null);
+    }
+
     // Keeps files from arriving until the result is set.
     [Fact]
     public async Task A_chat_is_managed_from_its_menu()

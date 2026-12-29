@@ -535,6 +535,45 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(page.GetByText("Choose a chat, or start one.")).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
 
+        // Held in the list, a chat is renamed, put away, brought back and deleted without being opened first.
+        var held = page.GetByRole(AriaRole.Dialog, new() { Name = "Chat", Exact = true });
+        async Task HoldAsync(string title, string choice)
+        {
+            await chats.GetByRole(AriaRole.Link, new() { Name = title }).ClickAsync(new() { Button = MouseButton.Right });
+            await held.GetByRole(choice == "Export" ? AriaRole.Link : AriaRole.Button, new() { Name = choice, Exact = true }).ClickAsync();
+            await Assertions.Expect(held).ToHaveCountAsync(0);
+        }
+
+        await StartAsync("The spring tides");
+        await RenameAsync("Springs");
+        await HoldAsync("Springs", "Rename");
+        await page.GetByLabel("Title").FillAsync("Neaps");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(chats).ToContainTextAsync("Neaps");
+        await Assertions.Expect(heading).ToContainTextAsync("Neaps");
+
+        var saved = await page.RunAndWaitForDownloadAsync(() => HoldAsync("Neaps", "Export"));
+        Assert.Equal("Neaps.md", saved.SuggestedFilename);
+
+        await HoldAsync("Neaps", "Archive");
+        await Assertions.Expect(page.GetByText("Choose a chat, or start one.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+        await Button("Archived").ClickAsync();
+        await HoldAsync("Neaps", "Unarchive");
+        await Assertions.Expect(page.GetByText("Nothing is archived.")).ToBeVisibleAsync();
+        await Button("Active").ClickAsync();
+
+        // At a phone's width the menu of a row near the foot of the screen stays on it.
+        await page.SetViewportSizeAsync(360, 300);
+        var row = chats.GetByRole(AriaRole.Link, new() { Name = "Neaps" });
+        await row.ClickAsync(new() { Button = MouseButton.Right });
+        var pop = held.Locator(".pop");
+        var box = (await pop.BoundingBoxAsync())!;
+        Assert.InRange(box.X, 0, 360 - box.Width);
+        Assert.InRange(box.Y, 0, 300 - box.Height);
+        await held.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
         Assert.Empty(refused);
     }
 

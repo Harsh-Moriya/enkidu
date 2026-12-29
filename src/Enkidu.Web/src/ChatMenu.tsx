@@ -7,22 +7,25 @@ import { Sheet } from './Sheet';
 export function ChatMenu({
   chat,
   context,
-  onModel,
-  onCompacted,
+  first,
+  onModel = () => {},
+  onCompacted = () => {},
   onChange,
   onGone,
   onClose,
 }: {
   chat: Conversation;
-  context: Detail['context'];
-  onModel: () => void;
-  onCompacted: () => void;
+  context?: Detail['context'];
+  /** What was asked for where the rows were not shown, as from the list of chats. */
+  first?: 'rename' | 'delete';
+  onModel?: () => void;
+  onCompacted?: () => void;
   onChange: (changed: Conversation) => void;
   /** The chat is no longer in the list, so its screen is left. */
   onGone: () => void;
   onClose: () => void;
 }) {
-  const [step, setStep] = useState<'rows' | 'rename' | 'delete'>('rows');
+  const [step, setStep] = useState<'rows' | 'rename' | 'delete'>(first ?? 'rows');
   const [title, setTitle] = useState(chat.title ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');

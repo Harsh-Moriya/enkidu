@@ -991,6 +991,25 @@ a.banner {
   color: var(--dim);
 }
 
+.pop hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 5px 10px;
+}
+
+.pop .bad,
+.pop .bad .icon-shape {
+  color: var(--bad);
+}
+
+/* What was held, over the dimmed page where it stood. */
+.lifted {
+  position: absolute;
+  pointer-events: none;
+  background: var(--surface);
+  border-radius: 16px;
+}
+
 .selectable {
   background: var(--surface);
   border-radius: 16px;

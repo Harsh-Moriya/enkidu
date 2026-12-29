@@ -1647,15 +1647,84 @@ public sealed class WebAppTests : IDisposable
         await Button("7 days").ClickAsync();
         await Assertions.Expect(spent).ToContainTextAsync("reply");
 
-        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/server").ToString());
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/settings").ToString());
         await ChooseAsync(page, page.GetByLabel("Time zone", new() { Exact = true }), "Asia/Kolkata", search: "kolkata");
-        await Assertions.Expect(status).ToHaveTextAsync("Saved the time zone.");
+        await Assertions.Expect(status).ToHaveTextAsync("Saved.");
         Assert.Contains("Asia/Kolkata", await File.ReadAllTextAsync(_home.Paths.ConfigFile, Cancellation));
 
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/server").ToString());
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("Port");
         var download = await page.RunAndWaitForDownloadAsync(() => Button("Download a backup").ClickAsync());
         Assert.StartsWith("enkidu-backup-", download.SuggestedFilename);
         Assert.Null(await download.FailureAsync());
         Assert.Equal(1, confirmations);
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task The_limits_are_set_in_the_app_and_what_it_remembers_is_read_and_changed()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var status = page.GetByRole(AriaRole.Status);
+        var alert = page.GetByRole(AriaRole.Alert);
+        var confirmations = 0;
+        page.Request += (_, request) => confirmations += request.Url.EndsWith("/auth/confirm", StringComparison.Ordinal) ? 1 : 0;
+        Task<string> ConfigAsync() => File.ReadAllTextAsync(_home.Paths.ConfigFile, Cancellation);
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "desk")).FullName;
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/more").ToString());
+        await Row("models, limits").ClickAsync();
+        var cap = page.GetByLabel("Most that tasks may spend in a day, in dollars");
+        var chatFolder = page.GetByLabel("Folder a chat works in");
+
+        // There is nothing to save until something is typed.
+        await Assertions.Expect(cap).ToHaveValueAsync("");
+        await Assertions.Expect(Button("Save")).ToHaveCountAsync(0);
+        await cap.FillAsync("2.5");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Saved.");
+        Assert.Contains("daily_usd: 2.5", await ConfigAsync());
+        Assert.Equal(1, confirmations);
+
+        await chatFolder.FillAsync("desk");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(alert).ToHaveTextAsync("Give the folder's full path.");
+        await chatFolder.FillAsync(folder);
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Saved.");
+        Assert.Contains(folder, await ConfigAsync());
+
+        await page.ReloadAsync();
+        await Assertions.Expect(cap).ToHaveValueAsync("2.5");
+        await Assertions.Expect(chatFolder).ToHaveValueAsync(folder);
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/more").ToString());
+        await Row("what it remembers").ClickAsync();
+        await Row("About you").ClickAsync();
+        var text = page.GetByRole(AriaRole.Textbox, new() { Name = "About you" });
+        await text.FillAsync("- Reads on the train");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Saved.");
+        Assert.Equal("- Reads on the train", (await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation)).Trim());
+        await Assertions.Expect(page.GetByText("21 of 6000 characters")).ToBeVisibleAsync();
+        await Assertions.Expect(Button("Save")).ToHaveCountAsync(0);
+
+        // What was saved there since it was read is not written over.
+        await File.WriteAllTextAsync(_home.Paths.UserFile, "- Saved by an agent\n", Cancellation);
+        await text.FillAsync("- Mine");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(alert).ToContainTextAsync("changed meanwhile");
+        await Assertions.Expect(text).ToHaveValueAsync("- Mine");
+        Assert.Equal("- Saved by an agent\n", await File.ReadAllTextAsync(_home.Paths.UserFile, Cancellation));
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/changes").ToString());
+        await Assertions.Expect(page.GetByText("Change what is known about the user, in USER.md")).ToBeVisibleAsync();
         Assert.Empty(refused);
     }
 

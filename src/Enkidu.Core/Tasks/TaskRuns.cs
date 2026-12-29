@@ -21,7 +21,7 @@ namespace Enkidu.Core.Tasks;
 /// <param name="conversations">Where the chat of a run is made.</param>
 /// <param name="turns">Answers the chat.</param>
 /// <param name="usage">What the calls of runs cost.</param>
-/// <param name="dailyCapUsd">The most all runs may spend in a local day, in dollars; null for no limit.</param>
+/// <param name="dailyCapUsd">The most all runs may spend in a local day, in dollars, as it is now; null for no limit.</param>
 /// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
 /// <param name="job">Does the tasks that the claude program is to do; null where it cannot be had.</param>
@@ -33,7 +33,7 @@ public sealed class TaskRuns(
     ConversationStore conversations,
     TurnRunner turns,
     UsageLog usage,
-    double? dailyCapUsd,
+    Func<double?> dailyCapUsd,
     TimeProvider time,
     Action<Guid, Exception> failed,
     ClaudeCodeJob? job = null,
@@ -326,7 +326,7 @@ public sealed class TaskRuns(
 
     // What a call costs must be known to be held to a limit; a run without one goes on with any model.
     private string? Unpriced(TaskDefinition? task, string modelId) =>
-        (task?.CapUsd is not null || dailyCapUsd is not null) && knowsPrice?.Invoke(modelId) == false
+        (task?.CapUsd is not null || dailyCapUsd() is not null) && knowsPrice?.Invoke(modelId) == false
             ? $"The model {modelId} has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped. "
                 + "Give the run a model whose price is known, or take away the limit of the task and the daily limit."
             : null;
@@ -344,7 +344,7 @@ public sealed class TaskRuns(
 
     private string? DayLimit(string consequence)
     {
-        if (dailyCapUsd is not { } cap)
+        if (dailyCapUsd() is not { } cap)
         {
             return null;
         }
@@ -585,7 +585,7 @@ public sealed class TaskRuns(
     // What a job may spend: its own limit, or what is left of the day's if that is less. Null when there is no limit.
     private double? Budget(TaskDefinition task)
     {
-        var left = dailyCapUsd is { } cap ? Math.Max(cap - usage.RunsSpendOnDayOf(time.GetUtcNow()), 0) : (double?)null;
+        var left = dailyCapUsd() is { } cap ? Math.Max(cap - usage.RunsSpendOnDayOf(time.GetUtcNow()), 0) : (double?)null;
         return task.CapUsd is { } own ? left is { } rest ? Math.Min(own, rest) : own : left;
     }
 

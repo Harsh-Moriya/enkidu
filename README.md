@@ -1609,7 +1609,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
 - **Spaces** lists your [spaces](#spaces), and **New space** makes one.
-- **More** leads to **Suggestions**, **Changes**, **Knowledge**, **Files**, **Agents**, **Skills and tools**, **Settings**, **Models and providers**, **Vault**, **Telegram**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to **Suggestions**, **Changes**, **Knowledge**, **Files**, **Memory**, **Agents**, **Skills and tools**, **Settings**, **Models and providers**, **Vault**, **Telegram**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
 - **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
 - A [space](#spaces)'s page has its chats, its tasks, its agents, its knowledge and files, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it.
@@ -1621,8 +1621,9 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Vault** lists the [sign-ins](#password-vault) by site and username, and adds, replaces and removes them. No password is shown.
 - **Telegram** stores the bot's token, makes a [pairing](#telegram) code and turns Telegram off.
 - **Usage** shows what the models were asked and what it cost, for the last 7 or 30 days or since a day, by day, agent, model, chat or purpose.
-- **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen.
-- **Server** shows the version, sandbox, address and home folder, sets the time zone and downloads a [backup](#backup-and-restore). Stopping the service and turning the web app off or on are done on the server.
+- **Memory** shows the notes that go with prompts: `USER.md`, `ENKIDU.md`, `LEARNING.md` and the memory of each space and agent. Each is read and changed as a whole, and a save is a [change](#undoing-a-change) you can undo. If an agent wrote to the file while you had it open, your save is refused rather than written over it.
+- **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen, and the [daily spending limit](#spending-limits-on-runs), the folder a chat works in and the [time zone](#time-zone). All of them apply without a restart.
+- **Server** shows the version, sandbox, address, port and home folder, and downloads a [backup](#backup-and-restore). The port, the sandbox, the address and the path to Claude Code are set in `config.yaml` on the server, where the service is also stopped and the web app turned off or on.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like. Older chats, and the older messages of a long chat, are read as you scroll to them.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
@@ -1653,7 +1654,7 @@ Notifications show the command or the question. With **Show what is asked** off 
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
-**Your passkey again.** Storing or removing a provider key or a vault sign-in, storing the Telegram token, making a pairing code, turning Telegram off, downloading a backup, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
+**Your passkey again.** Storing or removing a provider key or a vault sign-in, storing the Telegram token, making a pairing code, turning Telegram off, downloading a backup, changing the daily spending limit, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
 
 A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
@@ -1714,7 +1715,7 @@ What you can do in the paired chat:
 
 - Send a message to talk to Enkidu. It goes to the current chat, which is the lead agent's chat that the first message starts. A reply shows that Enkidu is typing, and the answer arrives when it is done, in pieces of at most 4,096 characters.
 - Reply to one of the bot's messages to carry on with the chat that message came from. That chat becomes the current one.
-- A chat that Telegram starts, like one from the CLI on [another computer](#run-on-a-server) that sends no folder, works in `files/chat` in the home folder, so that its shell has somewhere to start. To use another folder, set `chats.working_folder` in `config.yaml` to its full path:
+- A chat that Telegram starts, like one from the CLI on [another computer](#run-on-a-server) that sends no folder, works in `files/chat` in the home folder, so that its shell has somewhere to start. To use another folder, set it under **Settings** in the [web app](#web-app), or set `chats.working_folder` in `config.yaml` to its full path:
 
   ```yaml
   chats:
@@ -1827,6 +1828,12 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
 | `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
 | `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
+| `GET /v1/settings` | `200` with `dailyCapUsd` (`null` for no limit), `chatFolder` (`null` when none is set), `standardChatFolder`, `port` and `claudePath` |
+| `PUT /v1/settings/daily-cap` | `200` with the settings, after the [daily limit](#spending-limits-on-runs) is set or, with `null`, taken away. Body: `{"usd": 5}`. It applies at once and is written to `config.yaml`. `400` for a limit of 0 or less |
+| `PUT /v1/settings/chat-folder` | `200` with the settings, after the folder of chats that name none is set or, with `null` or `""`, taken out. Body: `{"path": "/home/you/projects"}`. It applies to chats made from then on. `400` for a path that is not full or is no folder |
+| `GET /v1/memory` | `200` with the memory files as `items`, each with `target` (`user`, `instructions`, `learning`, `space` or `agent`), `space`, `agent` and how many `characters` it holds |
+| `GET /v1/memory/file?target=...&space=...&agent=...` | `200` with the file's `text` and the `limit` of characters it may hold. `space` and `agent` name it as in the list. `404` for a file that is not listed |
+| `PUT /v1/memory/file?target=...&space=...&agent=...` | `200` with the `text` and `limit` after saving. Body: `{"text": "...", "was": "..."}`, where `was` is the text that was read. `409` with `memory_changed` when the file no longer holds it, `400` for more than the limit. Saving is a [change](#changes-in-the-api) that can be undone |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in Enkidu's time zone, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
@@ -2204,6 +2211,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `404` | `image_not_found` | No such picture in that conversation |
 | `409` | `already_exists` | The space or agent to create is already there, or the new name is taken |
 | `409` | `undo_refused` | A change cannot be taken back: a file it wrote was changed or is gone, what it moved is not where it left it, the place it came from is taken, or it was undone already |
+| `409` | `memory_changed` | A memory file was changed since the text to be saved was read from it |
 | `409` | `key_from_environment` | The provider's key comes from an environment variable, which the app cannot change |
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |

@@ -34,7 +34,7 @@ internal static class ConversationEndpoints
         ContextCompactor compactor,
         ImageFiles imageFiles,
         EnkiduPaths paths,
-        string? chatFolder,
+        Func<string?> chatFolderNow,
         WebParts web)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
@@ -68,6 +68,7 @@ internal static class ConversationEndpoints
             }
             else if (folder is null)
             {
+                var chatFolder = chatFolderNow();
                 // A client with no folder of its own, such as the phone or a CLI on another computer, still gets a place to work.
                 if (chatFolder is not null && !IsFolder(chatFolder))
                 {

@@ -177,6 +177,7 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(SpawnTool.Create(handOffs));
             tools.Add(AskUserTool.Create(approvals));
             var liveModels = new LiveModels(paths, config);
+            var liveLimits = new LiveLimits(paths, config);
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             const string searching = ProviderTable.OpenRouterName + ":";
             if (liveModels.Cheap.StartsWith(searching, StringComparison.Ordinal))
@@ -329,7 +330,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversations,
                 turns,
                 usage,
-                config.DailyCapUsd,
+                () => liveLimits.DailyCapUsd,
                 time,
                 (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
                 claudeJob,
@@ -376,7 +377,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 approvals,
                 catalog,
                 liveModels,
-                config.ChatFolder,
+                config,
+                liveLimits,
                 paths,
                 compactor,
                 images,
@@ -621,7 +623,8 @@ public sealed class EnkiduService : IAsyncDisposable
         ApprovalBroker approvals,
         ModelCatalog catalog,
         LiveModels liveModels,
-        string? chatFolder,
+        EnkiduConfig config,
+        LiveLimits liveLimits,
         EnkiduPaths paths,
         ContextCompactor compactor,
         ImageFiles images,
@@ -723,9 +726,11 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapTasks(paths, tasks, taskEditor, taskRuns, waiting, files, notices, time);
         app.MapUsage(usage, paths, time);
         app.MapTimeZone(paths, time, logger);
+        app.MapSettings(paths, config, liveLimits, port, logger);
+        app.MapMemory(new MemoryFiles(paths, changes), logger);
         app.MapSignIn(web, time, logger);
         app.MapWeb(paths, web, secrets, logger);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, chatFolder, web);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, () => liveLimits.ChatFolder, web);
         return app;
     }
 }

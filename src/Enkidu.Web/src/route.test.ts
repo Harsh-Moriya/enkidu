@@ -9,5 +9,9 @@ describe('the address', () => {
     ['#/task/abc/edit', { view: 'taskForm', id: 'abc' }],
     ['#/chat/abc', { view: 'chat', id: 'abc' }],
     ['#/task', { view: 'today' }],
+    ['#/memory', { view: 'memory' }],
+    ['#/memory/edit?target=user', { view: 'memoryFile', target: 'user', space: null, agent: null }],
+    ['#/memory/edit?target=agent&space=work&agent=writer', { view: 'memoryFile', target: 'agent', space: 'work', agent: 'writer' }],
+    ['#/memory/edit', { view: 'memory' }],
   ])('%s', (hash, route) => expect(parseRoute(hash)).toEqual(route));
 });

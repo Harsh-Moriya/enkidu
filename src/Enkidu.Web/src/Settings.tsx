@@ -1,37 +1,81 @@
 import { useEffect, useState } from 'react';
-import { changeModelSettings, models, modelSettings, said, type ModelChange, type ModelSettings } from './api';
+import {
+  changeModelSettings,
+  models,
+  modelSettings,
+  said,
+  serviceSettings,
+  setChatFolder,
+  setDailyCap,
+  setTimeZone,
+  status,
+  type ModelChange,
+  type ModelSettings,
+  type ServiceSettings,
+  type Status,
+} from './api';
 import { Field } from './Field';
 import type { Model } from './models';
-import { modelOptions } from './options';
+import { modelOptions, zoneOptions } from './options';
 import { PageBar } from './PageBar';
+import { confirmed, saidOfPasskey } from './passkey';
 import { Select } from './Select';
+import { TypedSetting } from './TypedSetting';
 
-/** The models used where none is named, each changed as it is chosen. */
+const zones = Intl.supportedValuesOf('timeZone');
+
+/** The models used where none is named, and the limits and places of the service. */
 export function Settings({ wide }: { wide: boolean }) {
   const [settings, setSettings] = useState<ModelSettings | null>(null);
+  const [limits, setLimits] = useState<ServiceSettings | null>(null);
+  const [service, setService] = useState<Status | null>(null);
   const [known, setKnown] = useState<Model[]>([]);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
 
   useEffect(() => {
-    void modelSettings().then(setSettings, failure => setProblem(said(failure)));
+    const failed = (failure: unknown) => setProblem(said(failure));
+    void modelSettings().then(setSettings, failed);
+    void serviceSettings().then(setLimits, failed);
+    void status().then(setService, failed);
     // Without the list the settings are still shown, with why nothing else can be chosen.
-    void models().then(
-      read => setKnown(read.items),
-      failure => setProblem(said(failure)),
-    );
+    void models().then(read => setKnown(read.items), failed);
   }, []);
 
-  async function change(asked: ModelChange) {
+  // Says how a change went, and gives what it answered with when it was made.
+  async function attempt<T>(change: () => Promise<T>): Promise<T | undefined> {
     setDone('');
     setProblem('');
     try {
-      setSettings(await changeModelSettings(asked));
+      const made = await change();
       setDone('Saved.');
+      return made;
     } catch (failure) {
-      setProblem(said(failure));
+      setProblem(saidOfPasskey(failure));
     }
   }
+
+  async function change(asked: ModelChange) {
+    const made = await attempt(() => changeModelSettings(asked));
+    if (made) {
+      setSettings(made);
+    }
+  }
+
+  async function changeLimits(asked: () => Promise<ServiceSettings>) {
+    const made = await attempt(asked);
+    if (made) {
+      setLimits(made);
+    }
+
+    return made;
+  }
+
+  const chooseZone = (chosen: string | null) =>
+    attempt(async () => {
+      await setTimeZone(chosen);
+      setService(await status());
+    });
 
   const model = (id: 'defaultModel' | 'cheapModel', label: string, value: string, hint: string) => (
     <Field label={label} id={id} hint={hint}>
@@ -45,6 +89,8 @@ export function Settings({ wide }: { wide: boolean }) {
       />
     </Field>
   );
+
+  const zone = service?.timeZone?.set ? service.timeZone.id : '';
 
   return (
     <>
@@ -67,6 +113,50 @@ export function Settings({ wide }: { wide: boolean }) {
                     { value: 'off', title: 'Off for every model' },
                   ]}
                   onChange={reasoning => void change({ reasoning })}
+                />
+              </Field>
+            </>
+          )}
+          {limits && service && (
+            <>
+              <h2 className="group">Limits and places</h2>
+              <TypedSetting
+                id="dailyCap"
+                label="Most that tasks may spend in a day, in dollars"
+                hint="Changing it asks for your passkey. Empty for no limit."
+                type="number"
+                min={0}
+                step="any"
+                placeholder="no limit"
+                kept={limits.dailyCapUsd?.toString() ?? ''}
+                save={async typed => {
+                  const made = await changeLimits(() => confirmed(() => setDailyCap(typed ? Number(typed) : null)));
+                  return made && (made.dailyCapUsd?.toString() ?? '');
+                }}
+              />
+              <TypedSetting
+                id="chatFolder"
+                label="Folder a chat works in"
+                hint={`Where a chat outside a space works, on the server. Empty for ${limits.standardChatFolder}`}
+                autoCapitalize="off"
+                placeholder="the chat folder"
+                kept={limits.chatFolder ?? ''}
+                save={async typed => {
+                  const made = await changeLimits(() => setChatFolder(typed || null));
+                  return made && (made.chatFolder ?? '');
+                }}
+              />
+              <Field label="Time zone" id="zone" hint="Times are read and shown in it.">
+                <Select
+                  id="zone"
+                  label="Time zone"
+                  search="Search time zones"
+                  value={zone}
+                  options={[
+                    { value: '', title: "The server's own", small: zone ? '' : service.timeZone?.id },
+                    ...zoneOptions(zones, zone),
+                  ]}
+                  onChange={chosen => void chooseZone(chosen || null)}
                 />
               </Field>
             </>

@@ -43,6 +43,7 @@ export function More({
         <div className="list">
           {row('knowledge', 'Knowledge', 'documents agents can read')}
           {row('files', 'Files', 'what agents made, and what you put there')}
+          {row('memory', 'Memory', 'what it remembers about you and its work')}
         </div>
         <h2 className="group">Team</h2>
         <div className="list">
@@ -51,12 +52,12 @@ export function More({
         </div>
         <h2 className="group">Setup</h2>
         <div className="list">
-          {row('settings', 'Settings', 'default models and reasoning')}
+          {row('settings', 'Settings', 'models, limits, time zone')}
           {row('models', 'Models and providers', 'what answers, and the keys for it')}
           {row('vault', 'Vault', 'sign-ins for agents to use')}
           {row('telegram', 'Telegram', 'the bot and its chat')}
           {row('usage', 'Usage', 'what the models cost')}
-          {row('server', 'Server', 'status, time zone, backup')}
+          {row('server', 'Server', 'status and backup')}
           {row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}
         </div>
       </div>

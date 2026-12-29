@@ -61,7 +61,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
                 AskUserTool.Create(_store.Approvals), WriteFileTool.Create(Sandbox.ForTests(new SandboxSettings(), [], []), _store.Paths)),
             () => "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
-            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), DailyCap, _time, (_, error) => _broken.Add(error),
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), () => _cap, _time, (_, error) => _broken.Add(error),
             knowsPrice: Priced,
             files: _files,
             ended: _ended.Add);
@@ -72,6 +72,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     private const double DailyCap = 2;
+
+    private double? _cap = DailyCap;
 
     private static bool Priced(string model) => !model.StartsWith("unpriced:", StringComparison.Ordinal);
 
@@ -268,7 +270,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await _model.EnteredAsync(1);
         var chat = _states.Runs(task, 1).Single().ConversationId!.Value;
         var withoutDailyLimit = new TaskRuns(
-            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), null, _time, (_, error) => _broken.Add(error),
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), () => null, _time, (_, error) => _broken.Add(error),
             knowsPrice: Priced);
 
         // The daily limit is what holds a run that has none of its own.
@@ -282,8 +284,11 @@ public sealed class TaskRunsTests : IAsyncLifetime
             stopped);
         Assert.Equal(taskLimited, stoppedByTheTask is not null);
         Assert.Null(priced);
+        // The daily limit is read as it is at each call, since it can be changed while the service runs.
+        _cap = null;
+        Assert.Equal(taskLimited, _runs.SpendStop(chat, "unpriced:model") is not null);
         Assert.Null(new TaskRuns(
-            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), null, _time, (_, error) => _broken.Add(error))
+            _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), () => null, _time, (_, error) => _broken.Add(error))
             .SpendStop(chat, "unpriced:model"));
         _model.Open();
         await EndedAsync(task);

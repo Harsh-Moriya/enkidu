@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
@@ -115,20 +116,37 @@ public sealed partial record EnkiduConfig(
             {
                 if (value is not null)
                 {
-                    text = WithModelLine(text, key, value, newline);
+                    text = WithLine(text, "model", key, value, newline);
                 }
             }
 
             return text;
         });
 
-    private static string WithModelLine(string text, string key, string value, string newline)
+    /// <summary>Sets or takes out the line of the daily limit, leaving the rest of <c>config.yaml</c> as it was written.</summary>
+    /// <param name="usd">More than nothing; null takes the limit away.</param>
+    /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
+    public static EnkiduConfig SaveDailyCap(EnkiduPaths paths, double? usd) =>
+        Save(paths, (text, newline) => WithLine(text, "caps", "daily_usd", usd?.ToString(CultureInfo.InvariantCulture) ?? "", newline));
+
+    /// <summary>Sets or takes out the line of the chat folder, leaving the rest of <c>config.yaml</c> as it was written.</summary>
+    /// <param name="folder">A full path; null takes the line out.</param>
+    /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
+    public static EnkiduConfig SaveChatFolder(EnkiduPaths paths, string? folder) =>
+        // Quoted, so that nothing in a path is read as YAML.
+        Save(paths, (text, newline) =>
+            WithLine(text, "chats", "working_folder", folder is null ? "" : $"'{folder.Replace("'", "''")}'", newline));
+
+    // Sets a line of a section, or takes it out when the value is empty.
+    private static string WithLine(string text, string name, string key, string value, string newline)
     {
         var line = value.Length == 0 ? "" : $"{key}: {value}{newline}";
-        var section = ModelSectionLines().Match(text);
+        // The line that opens the section and every indented line under it, with the blank lines and comments between them.
+        var section = Regex.Match(
+            text, $@"^{name}[ \t]*:[^\n]*(\n|$)((\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline);
         if (!section.Success)
         {
-            return line.Length == 0 ? text : Appended(text, $"model:{newline}  {line}", newline);
+            return line.Length == 0 ? text : Appended(text, $"{name}:{newline}  {line}", newline);
         }
 
         var lines = section.Value;
@@ -186,10 +204,6 @@ public sealed partial record EnkiduConfig(
     // The line that opens the section and every indented line under it, with the blank lines between them.
     [GeneratedRegex(@"^web[ \t]*:[^\n]*(\n|$)((\r?\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
     private static partial Regex WebSection();
-
-    // As the web section, and a comment at the start of a line does not end it.
-    [GeneratedRegex(@"^model[ \t]*:[^\n]*(\n|$)((\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
-    private static partial Regex ModelSectionLines();
 
     [GeneratedRegex(@"^([ \t]+)[^ \t\r\n#]", RegexOptions.Multiline)]
     private static partial Regex Indented();

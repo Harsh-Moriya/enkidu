@@ -89,6 +89,25 @@ public sealed class EnkiduConfigTests : IDisposable
     }
 
     [Fact]
+    public void The_daily_limit_and_the_chat_folder_are_written_into_their_sections_and_the_rest_is_kept()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.ConfigFile, "# mine\nservice:\n  port: 5000\ncaps:\n  # the limit\n  daily_usd: 1\n");
+        // A path may hold what YAML would read as something else.
+        var folder = Path.Combine(_home.Paths.Home, "it's: here #1");
+
+        EnkiduConfig.SaveDailyCap(_home.Paths, 2.5);
+        var set = EnkiduConfig.SaveChatFolder(_home.Paths, folder);
+        var written = File.ReadAllText(_home.Paths.ConfigFile);
+        EnkiduConfig.SaveDailyCap(_home.Paths, null);
+        var cleared = EnkiduConfig.SaveChatFolder(_home.Paths, null);
+
+        Assert.Equal((2.5, folder, 5000), (set.DailyCapUsd, set.ChatFolder, set.ServicePort));
+        Assert.StartsWith("# mine\nservice:\n  port: 5000\ncaps:\n  # the limit\n  daily_usd: 2.5\n", written);
+        Assert.Equal((null, null, 5000), (cleared.DailyCapUsd, cleared.ChatFolder, cleared.ServicePort));
+    }
+
+    [Fact]
     public void The_folder_of_chats_that_name_none_is_unset_until_the_settings_give_a_full_path_and_a_relative_one_is_refused()
     {
         HomeBootstrap.Run(_home.Paths);

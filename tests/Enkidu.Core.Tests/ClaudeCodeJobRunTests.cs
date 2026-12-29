@@ -169,7 +169,7 @@ public sealed class ClaudeCodeJobRunTests : IDisposable
         _store.Conversations,
         _turns,
         new UsageLog(_store.Database, TimeProvider.System),
-        null,
+        () => null,
         TimeProvider.System,
         (_, error) => throw error,
         program is null

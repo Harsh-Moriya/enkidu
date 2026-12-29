@@ -136,11 +136,13 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.FileRoute}", $"PATCH {ApiV1.FileRoute}", $"DELETE {ApiV1.FileRoute}",
             $"GET {ApiV1.Providers}", $"GET {ApiV1.Vault}", $"GET {ApiV1.Telegram}", $"GET {ApiV1.Usage}", $"PUT {ApiV1.TimeZone}",
             $"GET {ApiV1.ModelSettings}", $"PATCH {ApiV1.ModelSettings}",
+            $"GET {ApiV1.Settings}", $"PUT {ApiV1.ChatFolder}", $"GET {ApiV1.Memory}", $"GET {ApiV1.MemoryFile}", $"PUT {ApiV1.MemoryFile}",
         ];
         string[] behindThePasskey =
         [
             $"PUT {ApiV1.ProviderKeyRoute}", $"DELETE {ApiV1.ProviderKeyRoute}", $"PUT {ApiV1.VaultEntryRoute}", $"DELETE {ApiV1.VaultEntryRoute}",
             $"PUT {ApiV1.TelegramToken}", $"POST {ApiV1.TelegramPairing}", $"DELETE {ApiV1.Telegram}", $"GET {ApiV1.Backup}",
+            $"PUT {ApiV1.DailyCap}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());

@@ -1827,6 +1827,12 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
 | `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
 | `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
+| `GET /v1/settings` | `200` with `dailyCapUsd` (`null` for no limit), `chatFolder` (`null` when none is set), `standardChatFolder`, `port` and `claudePath` |
+| `PUT /v1/settings/daily-cap` | `200` with the settings, after the [daily limit](#spending-limits-on-runs) is set or, with `null`, taken away. Body: `{"usd": 5}`. It applies at once and is written to `config.yaml`. `400` for a limit of 0 or less |
+| `PUT /v1/settings/chat-folder` | `200` with the settings, after the folder of chats that name none is set or, with `null` or `""`, taken out. Body: `{"path": "/home/you/projects"}`. It applies to chats made from then on. `400` for a path that is not full or is no folder |
+| `GET /v1/memory` | `200` with the memory files as `items`, each with `target` (`user`, `instructions`, `learning`, `space` or `agent`), `space`, `agent` and how many `characters` it holds |
+| `GET /v1/memory/file?target=...&space=...&agent=...` | `200` with the file's `text` and the `limit` of characters it may hold. `space` and `agent` name it as in the list. `404` for a file that is not listed |
+| `PUT /v1/memory/file?target=...&space=...&agent=...` | `200` with the `text` and `limit` after saving. Body: `{"text": "...", "was": "..."}`, where `was` is the text that was read. `409` with `memory_changed` when the file no longer holds it, `400` for more than the limit. Saving is a [change](#changes-in-the-api) that can be undone |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in Enkidu's time zone, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
@@ -2204,6 +2210,7 @@ Errors are [problem details](https://www.rfc-editor.org/rfc/rfc9457) with a `cod
 | `404` | `image_not_found` | No such picture in that conversation |
 | `409` | `already_exists` | The space or agent to create is already there, or the new name is taken |
 | `409` | `undo_refused` | A change cannot be taken back: a file it wrote was changed or is gone, what it moved is not where it left it, the place it came from is taken, or it was undone already |
+| `409` | `memory_changed` | A memory file was changed since the text to be saved was read from it |
 | `409` | `key_from_environment` | The provider's key comes from an environment variable, which the app cannot change |
 | `409` | `conversation_busy` | The chat has a reply being written or waiting, and is not deleted or compacted under it |
 | `409` | `approval_resolved` | The approval was already answered, or its turn is over |

@@ -44,6 +44,9 @@ public static class ErrorCodes
 
     public const string InvalidRequest = "invalid_request";
 
+    /// <summary>A memory file was changed since the text to be saved was read from it.</summary>
+    public const string MemoryChanged = "memory_changed";
+
     /// <summary>A change cannot be taken back, because what it changed has changed since or is gone.</summary>
     public const string UndoRefused = "undo_refused";
 

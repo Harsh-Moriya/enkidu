@@ -36,6 +36,24 @@ public static class ApiV1
     /// <summary>GET gives the <see cref="Contracts.ModelSettings"/>; PATCH changes them from a <see cref="SetModelSettingsRequest"/>.</summary>
     public const string ModelSettings = "/v1/settings/models";
 
+    /// <summary>GET gives the <see cref="ServiceSettings"/>.</summary>
+    public const string Settings = "/v1/settings";
+
+    /// <summary>PUT sets the limit on what task runs spend in a day from a <see cref="SetDailyCapRequest"/>.</summary>
+    public const string DailyCap = "/v1/settings/daily-cap";
+
+    /// <summary>PUT sets the folder of chats that name none from a <see cref="SetChatFolderRequest"/>.</summary>
+    public const string ChatFolder = "/v1/settings/chat-folder";
+
+    /// <summary>GET gives the <see cref="MemoryList"/>.</summary>
+    public const string Memory = "/v1/memory";
+
+    /// <summary>
+    /// One memory file, named by the query's target and, where it has them, space and agent. GET gives its
+    /// <see cref="MemoryText"/>; PUT saves a <see cref="SetMemoryRequest"/>.
+    /// </summary>
+    public const string MemoryFile = "/v1/memory/file";
+
     /// <summary>GET streams a zip of the home folder and a consistent copy of the database. The secrets are not in it.</summary>
     public const string Backup = "/v1/backup";
 

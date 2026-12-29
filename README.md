@@ -1624,8 +1624,9 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen.
 - **Server** shows the version, sandbox, address and home folder, sets the time zone and downloads a [backup](#backup-and-restore). Stopping the service and turning the web app off or on are done on the server.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like.
-- Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be copied or stopped, and a message sent while one is being written waits its turn.
+- Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
+- Holding a chat in the list, or right-clicking it, renames, archives, exports or deletes it without opening it. Held so, a message offers **Copy**, **Select text** and, where the browser can, **Share**. The browser's own menu is left only on fields, commands and codes. An iPhone does not report a hold, so there this takes a computer.
 - The name under the message box is the chat's [model](#models): press it for another one, or for how much it reasons. The top of the chat says how full the model's context is, and **Make room in the context** in the menu sums up the earlier turns.
 - Write `/` to run a [skill](#skills) of the chat's space.
 - Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere. On a phone a chat says when something waits elsewhere.

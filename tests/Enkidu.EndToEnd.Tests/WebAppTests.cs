@@ -130,8 +130,14 @@ public sealed class WebAppTests : IDisposable
         await Choice("Select text").ClickAsync();
         var picking = page.GetByRole(AriaRole.Dialog, new() { Name = "Select text" });
         await Assertions.Expect(picking).ToContainTextAsync("All done.");
+        // A menu of the browser's comes only where the event is let be.
+        static Task<bool> OwnMenuAsync(ILocator of) =>
+            of.EvaluateAsync<bool>("box => box.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))");
+        Assert.True(await OwnMenuAsync(picking.Locator(".selectable")));
         await page.Keyboard.PressAsync("Escape");
         await Assertions.Expect(picking).ToHaveCountAsync(0);
+        Assert.True(await OwnMenuAsync(message));
+        Assert.False(await OwnMenuAsync(page.Locator("header.bar")));
 
         // The model's HTML is not taken and its picture is not fetched.
         await Assertions.Expect(page.Locator(".it img")).ToHaveCountAsync(0);

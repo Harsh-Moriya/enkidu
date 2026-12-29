@@ -549,6 +549,114 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task A_PDF_of_several_pages_is_read_and_enlarged()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Done.",
+            said => said.Contains("the pages", StringComparison.Ordinal) ? ("send_file", """{"path":"pages.pdf"}""")
+                : said.Contains("the broken one", StringComparison.Ordinal) ? ("send_file", """{"path":"broken.pdf"}""")
+                : null);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "pages.pdf"), Pdf(5), Cancellation);
+        await File.WriteAllTextAsync(Path.Combine(folder, "broken.pdf"), "not a PDF at all", Cancellation);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+        var message = page.GetByLabel("Message");
+        var send = page.GetByRole(AriaRole.Button, new() { Name = "Send" });
+
+        await message.FillAsync("send me the pages");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open pages.pdf" }).ClickAsync();
+        var viewer = page.GetByRole(AriaRole.Dialog, new() { Name = "pages.pdf" });
+        var first = viewer.GetByRole(AriaRole.Img, new() { Name = "Page 1 of 5" });
+        var last = viewer.GetByRole(AriaRole.Img, new() { Name = "Page 5 of 5" });
+        await DrawnAsync(first);
+        await Assertions.Expect(viewer).ToContainTextAsync("1 of 5");
+        Assert.True((await viewer.GetByText("1 of 5").BoundingBoxAsync())!.Height < 40, "The page count is a small label.");
+        // A page far below is not drawn until it is come near.
+        Assert.Equal(0, await PixelsAcrossAsync(last));
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-pdf.png") });
+
+        await last.ScrollIntoViewIfNeededAsync();
+        await DrawnAsync(last);
+        await Assertions.Expect(viewer).ToContainTextAsync("5 of 5");
+        await UntilAsync(async () => await PixelsAcrossAsync(first) == 0, "The first page stayed drawn.");
+
+        // Enlarged, a page is drawn again with as many more pixels, so it stays sharp.
+        var (width, pixels) = (await WidthOf(last), await PixelsAcrossAsync(last));
+        await PinchAsync(page, from: 40, to: 80);
+        await WidthBecomesAsync(last, now => now > width * 1.8);
+        await UntilAsync(async () => await PixelsAcrossAsync(last) > pixels * 1.8, "The page was not drawn again.");
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-pdf-large.png") });
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(viewer).ToHaveCountAsync(0);
+
+        await message.FillAsync("send me the broken one");
+        await send.ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Open broken.pdf" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog, new() { Name = "broken.pdf" })).ToContainTextAsync("It could not be opened.");
+        Assert.Empty(refused);
+    }
+
+    // A PDF of that many pages, each saying its number in a font that the file names and does not carry.
+    private static string Pdf(int pages)
+    {
+        List<string> objects = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+        var kids = new List<string>();
+        for (var number = 1; number <= pages; number++)
+        {
+            var said = $"BT /F1 48 Tf 40 700 Td (Page {number}) Tj ET";
+            kids.Add($"{objects.Count + 1} 0 R");
+            objects.Add($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {objects.Count + 2} 0 R >>");
+            objects.Add($"<< /Length {said.Length} >>\nstream\n{said}\nendstream");
+        }
+
+        objects[1] = $"<< /Type /Pages /Count {pages} /Kids [{string.Join(' ', kids)}] >>";
+        var file = new StringBuilder("%PDF-1.4\n");
+        var places = new List<int>();
+        for (var number = 1; number <= objects.Count; number++)
+        {
+            places.Add(file.Length);
+            file.Append($"{number} 0 obj\n{objects[number - 1]}\nendobj\n");
+        }
+
+        var table = file.Length;
+        file.Append($"xref\n0 {objects.Count + 1}\n0000000000 65535 f \n");
+        places.ForEach(place => file.Append($"{place:D10} 00000 n \n"));
+        return file.Append($"trailer\n<< /Size {objects.Count + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n").ToString();
+    }
+
+    // How many pixels across a page's canvas has; none while it is not drawn.
+    private static Task<int> PixelsAcrossAsync(ILocator page) =>
+        page.EvaluateAsync<int>("box => box.querySelector('canvas').width");
+
+    // Waits until there is ink on a page.
+    private static Task DrawnAsync(ILocator page) => UntilAsync(
+        () => page.EvaluateAsync<bool>("""
+            box => {
+                const canvas = box.querySelector('canvas');
+                return canvas.width > 0 && canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+                    .some((value, index) => index % 4 === 0 && value < 100);
+            }
+            """),
+        "Nothing was drawn on the page.");
+
+    private static async Task UntilAsync(Func<Task<bool>> done, string otherwise)
+    {
+        for (var tried = 0; !await done(); tried++)
+        {
+            Assert.True(tried < 200, otherwise);
+            await Task.Delay(50, Cancellation);
+        }
+    }
+
     private static async Task<float> WidthOf(ILocator element) => (await element.BoundingBoxAsync())!.Width;
 
     private static async Task WidthBecomesAsync(ILocator element, Func<float, bool> wanted)

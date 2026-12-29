@@ -1110,6 +1110,37 @@ a.banner {
   object-fit: contain;
 }
 
+.viewer .pages {
+  width: calc(var(--zoom, 1) * min(100%, 900px));
+  margin: 0 auto;
+  padding-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.viewer .pages > div {
+  background: #fff;
+}
+
+.viewer .pages canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.viewer .pagecount {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  translate: -50%;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.65);
+  color: #eef2ef;
+  font-size: 12px;
+}
+
 .viewer .read {
   max-width: 760px;
   margin: 0 auto;

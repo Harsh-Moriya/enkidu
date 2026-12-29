@@ -4,6 +4,7 @@ import { rowsOf } from './csv';
 import { sizeOf, viewOf } from './files';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { PdfPages } from './PdfPages';
 import { useShare } from './share';
 import { useZoom } from './zoom';
 
@@ -18,9 +19,9 @@ export function Viewer({ url, name, size, onClose }: { url: string; name: string
   const [failed, setFailed] = useState(false);
   const { shares, share, problem } = useShare(url, name);
   const kind = viewOf(name)!;
-  const zooms = kind === 'picture';
+  const zooms = kind === 'picture' || kind === 'pdf';
   useLayoutEffect(() => dialog.current!.showModal(), []);
-  useZoom(stage, zooms);
+  const zoom = useZoom(stage, zooms);
 
   return createPortal(
     <dialog ref={dialog} className={zooms ? 'viewer dark' : 'viewer'} aria-label={name} onClose={onClose}>
@@ -49,6 +50,8 @@ export function Viewer({ url, name, size, onClose }: { url: string; name: string
           <div className="picture">
             <img src={url} alt={name} onError={() => setFailed(true)} />
           </div>
+        ) : kind === 'pdf' ? (
+          <PdfPages url={url} zoom={zoom} onFail={() => setFailed(true)} />
         ) : (
           <Written url={url} kind={kind} onFail={() => setFailed(true)} />
         )}

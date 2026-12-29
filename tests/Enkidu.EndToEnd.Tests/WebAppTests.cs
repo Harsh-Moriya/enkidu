@@ -118,6 +118,8 @@ public sealed class WebAppTests : IDisposable
         Task<string> CopiedAsync() => page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
         await Assertions.Expect(replies.First.GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
         await HoldAsync(replies.First);
+        // No choice is marked as taken before one is.
+        await Assertions.Expect(held).ToBeFocusedAsync();
         await Choice("Copy").ClickAsync();
         await Assertions.Expect(held).ToHaveCountAsync(0);
         Assert.Contains("All **done**.", await CopiedAsync(), StringComparison.Ordinal);

@@ -25,6 +25,8 @@ export function Menu({
   // A menu is made anew for each press, so it is placed once.
   useLayoutEffect(() => {
     dialog.current!.showModal();
+    // Else the first choice would look picked.
+    dialog.current!.focus();
     const menu = pop.current!;
     const { left, top } = menuPlace(
       at,
@@ -39,6 +41,7 @@ export function Menu({
   return createPortal(
     <dialog
       ref={dialog}
+      tabIndex={-1}
       className="menu"
       aria-label={label}
       onClose={onClose}

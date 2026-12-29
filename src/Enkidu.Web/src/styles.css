@@ -950,6 +950,10 @@ a.banner {
   color: var(--text);
 }
 
+.menu:focus-visible {
+  outline: none;
+}
+
 .menu::backdrop {
   background: rgb(0 0 0 / 0.4);
 }

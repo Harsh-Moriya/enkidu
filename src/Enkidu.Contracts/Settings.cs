@@ -30,3 +30,13 @@ public sealed record MemoryText(string Text, int Limit);
 /// <param name="Text">What the file is to hold.</param>
 /// <param name="Was">What it held when this was written, so that what was saved there since is not lost.</param>
 public sealed record SetMemoryRequest(string Text, string Was);
+
+/// <summary>What one policy file says of each tool, as <c>allow</c>, <c>ask</c> or <c>deny</c>.</summary>
+public sealed record PermissionRules(IReadOnlyList<PermissionRule> Items);
+
+/// <param name="Rule">This file's rule; null in a space's or an agent's file that says nothing of the tool.</param>
+/// <param name="Everywhere">The rule the global file gives it. A deny there holds everywhere.</param>
+public sealed record PermissionRule(string Tool, string? Rule, string Everywhere);
+
+/// <param name="Rule"><c>allow</c>, <c>ask</c> or <c>deny</c>; null takes the tool's line out of the file.</param>
+public sealed record SetPermissionRequest(string Tool, string? Rule);

@@ -114,6 +114,10 @@ public sealed class McpServers(
         return _failed.TryGetValue(Named(server), out var error) ? (McpState.Failed, error, null) : (McpState.NotStarted, null, null);
     }
 
+    /// <summary>The names the tools of the running servers are called by.</summary>
+    public IReadOnlyList<string> RunningToolNames() =>
+        [.. _running.Values.SelectMany(running => running.Tools.Select(tool => McpTool.NameOf(running.Server.Name, tool.Name))).Distinct()];
+
     /// <summary>Starts the server unless it is running, and says what tools it has.</summary>
     /// <exception cref="ToolException">It could not be started, or did not answer in time.</exception>
     public async Task<IReadOnlyList<ModelContextProtocol.Protocol.Tool>> StartAsync(

@@ -74,6 +74,75 @@ public static class Policy
         return theirs.Rule > own.Rule ? theirs : own;
     }
 
+    /// <summary>The rules one file lists; none when it is not there.</summary>
+    /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad rule.</exception>
+    public static IReadOnlyDictionary<string, ToolRule> Listed(string file) => Read(file);
+
+    /// <summary>What the global file's rules give a tool, listed there or not.</summary>
+    public static ToolRule Everywhere(IReadOnlyDictionary<string, ToolRule> listed, string tool) =>
+        listed.TryGetValue(tool, out var rule) ? rule : UnlistedRule(tool);
+
+    /// <summary>A rule as the files write it.</summary>
+    public static string Word(ToolRule rule) => rule.ToString().ToLowerInvariant();
+
+    /// <summary>
+    /// Sets or takes out the line of one tool in a policy file, leaving the rest as it was written. What is saved
+    /// is read back, and the file is put back as it was if it does not say just that.
+    /// </summary>
+    /// <param name="file">The policy file, which is made if it is not there.</param>
+    /// <param name="rule">The rule; null takes the line out.</param>
+    /// <exception cref="InvalidDataException">The file cannot be read, or is written so that a line of it cannot be changed.</exception>
+    public static void Save(string file, string tool, ToolRule? rule)
+    {
+        lock (Writing)
+        {
+            var expected = Read(file);
+            if (rule is { } set)
+            {
+                expected[tool] = set;
+            }
+            else if (!expected.Remove(tool))
+            {
+                return;
+            }
+
+            var before = File.Exists(file) ? SharedFile.ReadAllText(file) : null;
+            var newline = before?.Contains("\r\n", StringComparison.Ordinal) == true ? "\r\n" : "\n";
+            OwnerOnlyFile.Write(
+                file, EnkiduConfig.WithLine(before ?? "", "tools", tool, rule is { } written ? Word(written) : "", newline));
+            if (Says(file, expected))
+            {
+                return;
+            }
+
+            if (before is null)
+            {
+                File.Delete(file);
+            }
+            else
+            {
+                OwnerOnlyFile.Write(file, before);
+            }
+
+            throw new InvalidDataException($"The app cannot change a file written as {file} is. Edit it on the server.");
+        }
+    }
+
+    private static readonly Lock Writing = new();
+
+    private static bool Says(string file, Dictionary<string, ToolRule> expected)
+    {
+        try
+        {
+            var read = Read(file);
+            return read.Count == expected.Count && !read.Except(expected).Any();
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+    }
+
     private static Ruling Said(EnkiduPaths paths, string file, ToolRule rule) =>
         new(rule, Path.GetRelativePath(paths.Home, file).Replace('\\', '/'));
 

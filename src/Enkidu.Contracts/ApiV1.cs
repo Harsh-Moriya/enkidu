@@ -45,6 +45,12 @@ public static class ApiV1
     /// <summary>PUT sets the folder of chats that name none from a <see cref="SetChatFolderRequest"/>.</summary>
     public const string ChatFolder = "/v1/settings/chat-folder";
 
+    /// <summary>
+    /// The rules of one policy file: the global one, or with the query's space, agent or both, that of a space or an
+    /// agent. GET gives its <see cref="PermissionRules"/>; PUT changes one rule from a <see cref="SetPermissionRequest"/>.
+    /// </summary>
+    public const string Permissions = "/v1/permissions";
+
     /// <summary>GET gives the <see cref="MemoryList"/>.</summary>
     public const string Memory = "/v1/memory";
 

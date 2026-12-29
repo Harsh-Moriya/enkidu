@@ -542,6 +542,15 @@ public sealed class WebAppTests : IDisposable
         await shown.DblClickAsync();
         await WidthBecomesAsync(shown, width => width < fitted * 1.1);
 
+        // The wheel with Ctrl, which is also what a touchpad's pinch sends, enlarges it.
+        await shown.HoverAsync();
+        await page.Keyboard.DownAsync("Control");
+        await page.Mouse.WheelAsync(0, -200);
+        await page.Keyboard.UpAsync("Control");
+        await WidthBecomesAsync(shown, width => width > fitted * 2);
+        await shown.DblClickAsync();
+        await WidthBecomesAsync(shown, width => width < fitted * 1.1);
+
         // Two fingers drawn apart enlarge it.
         await PinchAsync(page, from: 40, to: 120);
         await WidthBecomesAsync(shown, width => width > fitted * 2);
@@ -583,6 +592,13 @@ public sealed class WebAppTests : IDisposable
         // A page far below is not drawn until it is come near.
         Assert.Equal(0, await PixelsAcrossAsync(last));
         await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-viewer-pdf.png") });
+
+        // Turned to a wider screen, a page is drawn again for that width, so it stays sharp.
+        var narrow = await PixelsAcrossAsync(first);
+        await page.SetViewportSizeAsync(800, 800);
+        await UntilAsync(async () => await PixelsAcrossAsync(first) > narrow * 1.8, "The page was not drawn for the wider screen.");
+        await page.SetViewportSizeAsync(360, 800);
+        await UntilAsync(async () => await PixelsAcrossAsync(first) == narrow, "The page was not drawn for the narrow screen.");
 
         await last.ScrollIntoViewIfNeededAsync();
         await DrawnAsync(last);

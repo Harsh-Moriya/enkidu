@@ -1,14 +1,12 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, type RefObject } from 'react';
 
 const most = 5;
 
 /**
  * Lets what is in a box be drawn larger: two fingers on a phone, the wheel with Ctrl (which a touchpad's pinch sends) or a
- * double press on a computer. The size is the box's `--zoom`, and what was under the fingers stays there. Returns the zoom
- * once it has stopped changing, for what must be drawn again to stay sharp.
+ * double press on a computer. The size is the box's `--zoom`, and what was under the fingers stays there.
  */
-export function useZoom(box: RefObject<HTMLElement | null>, on: boolean): number {
-  const [settled, setSettled] = useState(1);
+export function useZoom(box: RefObject<HTMLElement | null>, on: boolean) {
   useEffect(() => {
     const view = box.current;
     if (!on || !view) {
@@ -18,7 +16,6 @@ export function useZoom(box: RefObject<HTMLElement | null>, on: boolean): number
     let zoom = 1;
     let span = 0;
     let from = 1;
-    let waiting = 0;
 
     function zoomTo(next: number, x: number, y: number) {
       const to = Math.min(Math.max(next, 1), most);
@@ -30,8 +27,6 @@ export function useZoom(box: RefObject<HTMLElement | null>, on: boolean): number
       view!.style.setProperty('--zoom', String(to));
       view!.scrollLeft = scrollLeft;
       view!.scrollTop = scrollTop;
-      clearTimeout(waiting);
-      waiting = window.setTimeout(() => setSettled(to), 200);
     }
 
     const apart = ([one, two]: TouchList) => Math.hypot(one!.clientX - two!.clientX, one!.clientY - two!.clientY);
@@ -74,7 +69,6 @@ export function useZoom(box: RefObject<HTMLElement | null>, on: boolean): number
     view.addEventListener('wheel', wheel, { passive: false });
     view.addEventListener('dblclick', twice);
     return () => {
-      clearTimeout(waiting);
       view.removeEventListener('touchstart', start);
       view.removeEventListener('touchmove', move);
       view.removeEventListener('touchend', end);
@@ -83,5 +77,4 @@ export function useZoom(box: RefObject<HTMLElement | null>, on: boolean): number
       view.removeEventListener('dblclick', twice);
     };
   }, [on]);
-  return settled;
 }

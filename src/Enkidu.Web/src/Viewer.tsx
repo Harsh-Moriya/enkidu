@@ -21,7 +21,7 @@ export function Viewer({ url, name, size, onClose }: { url: string; name: string
   const kind = viewOf(name)!;
   const zooms = kind === 'picture' || kind === 'pdf';
   useLayoutEffect(() => dialog.current!.showModal(), []);
-  const zoom = useZoom(stage, zooms);
+  useZoom(stage, zooms);
 
   return createPortal(
     <dialog ref={dialog} className={zooms ? 'viewer dark' : 'viewer'} aria-label={name} onClose={onClose}>
@@ -51,7 +51,7 @@ export function Viewer({ url, name, size, onClose }: { url: string; name: string
             <img src={url} alt={name} onError={() => setFailed(true)} />
           </div>
         ) : kind === 'pdf' ? (
-          <PdfPages url={url} zoom={zoom} onFail={() => setFailed(true)} />
+          <PdfPages url={url} onFail={() => setFailed(true)} />
         ) : (
           <Written url={url} kind={kind} onFail={() => setFailed(true)} />
         )}

@@ -6,9 +6,9 @@ const mostPixels = 16_000_000;
 
 /**
  * A PDF's pages under one another. Only those on the screen or a screen away are drawn, as a long file drawn whole would
- * take more memory than a phone gives a page. `zoom` draws them again with as many more pixels.
+ * take more memory than a phone gives a page.
  */
-export function PdfPages({ url, zoom, onFail }: { url: string; zoom: number; onFail: () => void }) {
+export function PdfPages({ url, onFail }: { url: string; onFail: () => void }) {
   const [file, setFile] = useState<{ pdf: PDFDocumentProxy; shape: number }>();
   const [at, setAt] = useState(1);
   const list = useRef<HTMLDivElement>(null);
@@ -61,7 +61,7 @@ export function PdfPages({ url, zoom, onFail }: { url: string; zoom: number; onF
     <>
       <div className="pages" ref={list}>
         {Array.from({ length: file.pdf.numPages }, (_, index) => (
-          <Page key={index} pdf={file.pdf} number={index + 1} shape={file.shape} zoom={zoom} />
+          <Page key={index} pdf={file.pdf} number={index + 1} shape={file.shape} />
         ))}
       </div>
       <span className="pagecount">
@@ -71,11 +71,30 @@ export function PdfPages({ url, zoom, onFail }: { url: string; zoom: number; onF
   );
 }
 
-function Page({ pdf, number, shape, zoom }: { pdf: PDFDocumentProxy; number: number; shape: number; zoom: number }) {
+function Page({ pdf, number, shape }: { pdf: PDFDocumentProxy; number: number; shape: number }) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [near, setNear] = useState(false);
   const [ratio, setRatio] = useState(shape);
+  const [width, setWidth] = useState(0);
+
+  // A page enlarged, or on a screen turned or resized, is drawn again for its new width once that stops changing, so that
+  // it stays sharp.
+  useEffect(() => {
+    let waiting = 0;
+    let first = true;
+    const watch = new ResizeObserver(([entry]) => {
+      const wide = entry!.contentRect.width;
+      clearTimeout(waiting);
+      waiting = window.setTimeout(() => setWidth(wide), first ? 0 : 200);
+      first = false;
+    });
+    watch.observe(box.current!);
+    return () => {
+      clearTimeout(waiting);
+      watch.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     const watch = new IntersectionObserver(([entry]) => setNear(entry!.isIntersecting), {
@@ -88,7 +107,7 @@ function Page({ pdf, number, shape, zoom }: { pdf: PDFDocumentProxy; number: num
 
   useEffect(() => {
     const shown = canvas.current!;
-    if (!near) {
+    if (!near || !width) {
       shown.width = shown.height = 0;
       return;
     }
@@ -103,9 +122,8 @@ function Page({ pdf, number, shape, zoom }: { pdf: PDFDocumentProxy; number: num
 
       const natural = page.getViewport({ scale: 1 });
       setRatio(natural.width / natural.height);
-      const wanted = box.current!.clientWidth * devicePixelRatio;
-      const width = Math.min(wanted, Math.sqrt((mostPixels * natural.width) / natural.height));
-      const viewport = page.getViewport({ scale: width / natural.width });
+      const pixels = Math.min(width * devicePixelRatio, Math.sqrt((mostPixels * natural.width) / natural.height));
+      const viewport = page.getViewport({ scale: pixels / natural.width });
       // Drawn aside and then put in place, so that a page being drawn again is not blank meanwhile.
       const aside = Object.assign(document.createElement('canvas'), { width: viewport.width, height: viewport.height });
       drawing = page.render({ canvas: aside, viewport });
@@ -121,7 +139,7 @@ function Page({ pdf, number, shape, zoom }: { pdf: PDFDocumentProxy; number: num
       over = true;
       drawing?.cancel();
     };
-  }, [near, zoom]);
+  }, [near, width]);
 
   return (
     <div ref={box} role="img" aria-label={`Page ${number} of ${pdf.numPages}`} style={{ aspectRatio: ratio }}>

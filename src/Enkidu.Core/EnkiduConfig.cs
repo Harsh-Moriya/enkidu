@@ -138,7 +138,7 @@ public sealed partial record EnkiduConfig(
             WithLine(text, "chats", "working_folder", folder is null ? "" : $"'{folder.Replace("'", "''")}'", newline));
 
     // Sets a line of a section, or takes it out when the value is empty.
-    private static string WithLine(string text, string name, string key, string value, string newline)
+    internal static string WithLine(string text, string name, string key, string value, string newline)
     {
         var line = value.Length == 0 ? "" : $"{key}: {value}{newline}";
         // The line that opens the section and every indented line under it, with the blank lines and comments between them.

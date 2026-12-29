@@ -13,6 +13,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(MemoryList))]
 [JsonSerializable(typeof(MemoryText))]
 [JsonSerializable(typeof(SetMemoryRequest))]
+[JsonSerializable(typeof(PermissionRules))]
+[JsonSerializable(typeof(SetPermissionRequest))]
 [JsonSerializable(typeof(SetModelSettingsRequest))]
 [JsonSerializable(typeof(SetTimeZoneRequest))]
 [JsonSerializable(typeof(TimeZoneSetting))]

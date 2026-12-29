@@ -10,6 +10,8 @@ describe('the address', () => {
     ['#/chat/abc', { view: 'chat', id: 'abc' }],
     ['#/task', { view: 'today' }],
     ['#/memory', { view: 'memory' }],
+    ['#/permissions', { view: 'permissions', place: '' }],
+    ['#/permissions?space=work&agent=clerk', { view: 'permissions', place: 'space=work&agent=clerk' }],
     ['#/memory/edit?target=user', { view: 'memoryFile', target: 'user', space: null, agent: null }],
     ['#/memory/edit?target=agent&space=work&agent=writer', { view: 'memoryFile', target: 'agent', space: 'work', agent: 'writer' }],
     ['#/memory/edit', { view: 'memory' }],

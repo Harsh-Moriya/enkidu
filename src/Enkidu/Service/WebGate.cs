@@ -184,6 +184,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.Memory),
         ("GET", ApiV1.MemoryFile),
         ("PUT", ApiV1.MemoryFile),
+        ("GET", ApiV1.Permissions),
         ("POST", SignInEndpoints.Confirm),
         ("POST", SignInEndpoints.ConfirmFinish),
     ];
@@ -199,6 +200,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("DELETE", ApiV1.Telegram),
         ("GET", ApiV1.Backup),
         ("PUT", ApiV1.DailyCap),
+        ("PUT", ApiV1.Permissions),
     ];
 
     private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(

@@ -17,6 +17,7 @@ import { MemoryPage } from './MemoryPage';
 import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
+import { Permissions } from './Permissions';
 import { Phone } from './Phone';
 import { Server } from './Server';
 import { Settings } from './Settings';
@@ -100,7 +101,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   ? 'models'
                   : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                     ? 'vault'
-                    : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'settings' || route.view === 'phone'
+                    : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'settings' || route.view === 'phone' || route.view === 'permissions'
                       ? route.view
                       : null;
   const ofMore = under !== null;
@@ -194,6 +195,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <DocumentPage key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
   } else if (route.view === 'docForm') {
     screen = <DocumentForm key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
+  } else if (route.view === 'permissions') {
+    screen = <Permissions key={route.place} place={route.place} spaces={spaces} agents={agents} wide={wide} />;
   } else if (route.view === 'memory') {
     screen = <Memory wide={wide} />;
   } else if (route.view === 'memoryFile') {

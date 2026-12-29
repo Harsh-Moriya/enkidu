@@ -1728,6 +1728,56 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    [Fact]
+    public async Task What_runs_and_what_asks_is_set_in_the_app_for_everywhere_a_space_and_an_agent()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        var space = Directory.CreateDirectory(Path.Combine(_home.Paths.SpacesDirectory, "work")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(space, "SPACE.md"), "---\nname: work\ndescription: Work.\n---\n", Cancellation);
+        var confirmations = 0;
+        page.Request += (_, request) => confirmations += request.Url.EndsWith("/auth/confirm", StringComparison.Ordinal) ? 1 : 0;
+        ILocator Rule(string tool, string rule) => page.GetByRole(AriaRole.Group, new() { Name = tool, Exact = true })
+            .GetByRole(AriaRole.Button, new() { Name = rule, Exact = true });
+        ILocator Line(string tool) => page.Locator(".rule").Filter(new() { Has = page.GetByRole(AriaRole.Group, new() { Name = tool, Exact = true }) });
+        var place = page.GetByLabel("Rules for", new() { Exact = true });
+        Task<string> FileAsync(string path) => File.ReadAllTextAsync(path, Cancellation);
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/more").ToString());
+        await page.Locator(".row").Filter(new() { HasText = "what runs, what asks" }).ClickAsync();
+        await Assertions.Expect(Rule("Run commands", "Ask")).ToHaveAttributeAsync("aria-pressed", "true");
+        await Rule("Run commands", "Never").ClickAsync();
+        await Assertions.Expect(Rule("Run commands", "Never")).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.Contains("shell: deny", await FileAsync(_home.Paths.PolicyFile));
+
+        // What is never allowed everywhere cannot be loosened; the rest of a space follows until it says otherwise.
+        await ChooseAsync(page, place, "work");
+        await Assertions.Expect(Line("Run commands")).ToContainTextAsync("never, everywhere");
+        await Assertions.Expect(Rule("Run commands", "Allow")).ToBeDisabledAsync();
+        await Assertions.Expect(Line("Open a web page")).ToContainTextAsync("everywhere: ask");
+        await Assertions.Expect(page.Locator(".rule button[aria-pressed='true']")).ToHaveCountAsync(0);
+        await Rule("Open a web page", "Allow").ClickAsync();
+        await Assertions.Expect(Rule("Open a web page", "Allow")).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.Contains("web_fetch: allow", await FileAsync(_home.Paths.SpacePolicyFile("work")));
+
+        // The place stays chosen, and pressing the pressed one takes the rule out.
+        await page.ReloadAsync();
+        await Rule("Open a web page", "Allow").ClickAsync();
+        await Assertions.Expect(Rule("Open a web page", "Allow")).ToHaveAttributeAsync("aria-pressed", "false");
+        Assert.DoesNotContain("web_fetch", await FileAsync(_home.Paths.SpacePolicyFile("work")));
+
+        await ChooseAsync(page, place, "Enkidu");
+        await Rule("Write files", "Never").ClickAsync();
+        await Assertions.Expect(Rule("Write files", "Never")).ToHaveAttributeAsync("aria-pressed", "true");
+        Assert.Contains("write_file: deny", await FileAsync(_home.Paths.AgentPolicyFile("enkidu")));
+        // One use of the passkey covers the changes of the next minutes.
+        Assert.Equal(1, confirmations);
+        Assert.Empty(refused);
+    }
+
     // Opens a selector and presses one of what it lists, narrowing a long list first.
     private static async Task ChooseAsync(IPage page, ILocator field, string title, string? search = null)
     {

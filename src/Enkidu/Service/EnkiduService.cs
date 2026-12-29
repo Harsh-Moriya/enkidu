@@ -728,6 +728,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapTimeZone(paths, time, logger);
         app.MapSettings(paths, config, liveLimits, port, logger);
         app.MapMemory(new MemoryFiles(paths, changes), logger);
+        app.MapPermissions(paths, toolNames, mcp, logger);
         app.MapSignIn(web, time, logger);
         app.MapWeb(paths, web, secrets, logger);
         app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, () => liveLimits.ChatFolder, web);

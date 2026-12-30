@@ -30,12 +30,19 @@ public static class SystemPrompt
         + "in the chat without asking. The policy file, policies/default.yaml in Enkidu's folder, can set a tool to allow. "
         + "When the user asks about being asked, say this, and do not guess. Make as few calls as the request needs.";
 
+    // Without this a model sends the user to a file on the server for what a press in the app does.
+    private static string Web(string url) =>
+        $"# The web app\n\nThe user's web app is on, at {url}. Much of what is kept in a file or done with a command can be done "
+        + "there without either, such as what tools may do, everywhere or for one space or agent (More > Permissions), settings, "
+        + "memory, agents, spaces, tasks, MCP servers and custom tools. So before you tell them to edit a file or run a command, "
+        + "read the guide's topic Web app, and if the app does it, say where in the app.";
+
     private const int MostDocumentsNamed = 10;
 
     // Without this a model guesses at what it is and can do, and at why something of its own went wrong.
     private static string Itself(string? model) =>
         $"# About you\n\nYou are Enkidu {ProductVersion.Current}{(model is null ? "" : $", and the model answering is {model}")}. Your guide says "
-        + "how you work: what you can do, the user's commands and settings, tasks, approvals, Telegram and the rest. Before you say what "
+        + "how you work: what you can do, the user's commands and settings, tasks, approvals, the web app, Telegram and the rest. Before you say what "
         + $"you can or cannot do, or how the user does something with you, read the topic it concerns with {AboutTool.Name}, and do not "
         + $"answer from what you assume. The topics: {string.Join(", ", AboutTool.MainTopics)}.\n\n"
         + $"When something of yours did not work, or the user asks why, look with {CheckTool.Name} before you explain, and say what it "
@@ -79,11 +86,12 @@ public static class SystemPrompt
     /// <param name="sandbox">What the model is told about how its commands are confined; null for nothing.</param>
     /// <param name="interactive">Whether a person is answering through the reply, who is then told when to suggest what it learns.</param>
     /// <param name="model">The model answering, as <c>provider:model</c>; null when it is not said.</param>
+    /// <param name="webApp">The address of the user's web app; null when it is off.</param>
     /// <param name="review">Whether the reply is the run of the weekly learning review, which is told what the user wants it to leave alone but not when to suggest.</param>
     public static string Build(
         EnkiduPaths paths, TimeProvider time, string? workingDirectory, AgentDefinition? agent = null, SpaceDefinition? space = null,
         HandOffTargets? targets = null, bool subAgent = false, IReadOnlyList<McpServerDefinition>? servers = null, string? sandbox = null,
-        bool interactive = false, bool review = false, string? model = null)
+        bool interactive = false, bool review = false, string? model = null, string? webApp = null)
     {
         var system = OperatingSystem.IsWindows() ? "Windows" : "Linux";
         var today = time.GetLocalNow().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -94,6 +102,7 @@ public static class SystemPrompt
         [
             Base,
             Approvals,
+            webApp is null || review ? null : Web(webApp),
             review ? null : Itself(model),
             Skills(paths, space?.Name),
             Knowledge(paths, space?.Name, agent?.Knowledge, interactive),

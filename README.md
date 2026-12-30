@@ -187,6 +187,8 @@ enkidu timezone            # shows the one in use
 enkidu timezone --unset    # back to the computer's
 ```
 
+In the [web app](#web-app) it is under **More → Settings**.
+
 Give a name such as `Europe/London` or `America/New_York`. It applies at once, without a restart, to:
 
 - the time each message is sent, which the model reads
@@ -392,7 +394,7 @@ At a terminal the question is a panel: a heading naming the tool, and under it, 
 
 #### Rules for a space or an agent
 
-A [space](#spaces) or an [agent](#agents) can have rules of its own, in a `policy.yaml` written like `default.yaml` and kept beside its `SPACE.md` or `AGENT.md`:
+A [space](#spaces) or an [agent](#agents) can have rules of its own. In the [web app](#web-app), choose it under **Rules for** in **More → Permissions**. By hand, they are a `policy.yaml` written like `default.yaml` and kept beside its `SPACE.md` or `AGENT.md`:
 
 | File | Applies to |
 |---|---|
@@ -501,6 +503,8 @@ Sandbox: auto, on, without network unless a space says otherwise, at most 2048 M
 The file tools keep to the same boundary where the chat is confined, and under `required` even where the sandbox cannot run: `read_file` reads only the working folder, the skills, the kept copies of long tool output and the `read_only` folders, and `write_file` and `edit_file` change only the working folder. A path outside, a link that leads outside, and anything in Enkidu's own folders, the working folder or not, is refused with a message and no question. A files folder is not one of Enkidu's own folders for this: a chat working in one reads and changes it, and reaches nothing else of the home folder. Under `off`, and under `auto` where there is no sandbox, they ask as described under [approvals](#approvals). `manage` and the API never write the sandbox settings: edit `config.yaml` and `SPACE.md` yourself.
 
 ## Skills
+
+The [web app](#web-app) lists skills under **More → Skills and tools**; they are added and changed as files.
 
 A skill is a set of instructions for one kind of task, in your home folder as `skills/<name>/SKILL.md`. The file starts with a block of front matter holding the skill's `name` and `description`, and the rest is what the model should do:
 
@@ -778,6 +782,8 @@ enkidu vault add github      Store one. The site and username are asked for, and
 enkidu vault remove github   Take one out
 ```
 
+The [web app](#web-app) adds, replaces and removes sign-ins under **More → Vault**.
+
 `add` also takes `--site` and `--username`, and `--password-stdin` reads the password from a pipe, which needs both of the others. Adding a name that is there asks before replacing it; `--yes` replaces without asking. With [`--remote`](#use-the-service-on-a-server-from-your-computer) the entry is stored on the server.
 
 - A site is `https://` with a host and, if it is not the usual one, a port; a path typed after it is dropped. `http://` is taken only for this computer.
@@ -786,6 +792,8 @@ enkidu vault remove github   Take one out
 - Blanking covers the password as written and as it appears in an address, a posted form, JSON, YAML, JavaScript and a page snapshot. It misses other encodings.
 
 ## Agents
+
+In the [web app](#web-app), agents are made, changed and removed under **More → Agents**.
 
 An agent is a named helper with its own instructions and, if you like, its own model, reasoning level and tools. Each is a folder in your home folder, `agents/<name>/AGENT.md`, written like a skill: a block of front matter, then what the agent should do.
 
@@ -828,6 +836,8 @@ A chat keeps its agent for good, so its history stays with that agent. That is w
 
 ## Memory
 
+The [web app](#web-app) shows these files under **More → Memory**, where each is read and changed.
+
 An agent can keep what is worth knowing in later chats. The `memory` tool saves one line at a time in one of two places: your `USER.md`, for facts about you that any agent should know, and the answering agent's own `agents/<name>/MEMORY.md`, for how that agent should work. Both are sent to the model with every message, `USER.md` after `ENKIDU.md` and the agent's memory after its instructions, so a line saved now is known from the next message on.
 
 In a chat of a [space](#spaces) there is a third place, the space's own `MEMORY.md`, for facts about that space and its work.
@@ -846,6 +856,8 @@ Memory is kept as one line each, starting with `- `. Saving adds one at the end.
 Each file may hold up to 6000 characters, about 1500 tokens, since all of it goes with every message. A save that would pass that is refused and the model is told to replace or drop older lines first. A file that is over the limit because you wrote it so can still be shortened.
 
 ## Knowledge
+
+The [web app](#web-app) reads, writes, moves and retires documents under **More → Knowledge**.
 
 `USER.md` and the memory files go to the model with every message, so they stay short. For more, such as a career history, your projects and what you want from them, keep documents in the `knowledge` folder of your home folder. The model is told only what is there. It reads a document with `read_knowledge` when a request may depend on it, so a long document costs nothing until it is needed.
 
@@ -937,6 +949,8 @@ enkidu tasks release knowledge-librarian   Let it run (hunt:knowledge-librarian 
 The task is held until you release it, so nothing runs by surprise. Once released it runs on Mondays at 9:00 in Enkidu's [time zone](#time-zone), and a Monday missed while the service was off is skipped. A run reads every document, then looks for documents that overlap, documents that cover more than one topic, descriptions that do not say what the document holds, and documents whose `updated` day is old or missing. It makes each change with the `knowledge` tool, one at a time, and each of them asks you as that tool always does: a run that is waiting for your answer shows in `enkidu approvals`, as for any [task](#tasks). It does not correct a document that may be out of date, since it cannot know what is true now, and names it in its report instead. A run may spend at most $2 and waits two days for your answers. It is an ordinary task, so you change any of that as you would for another: `enkidu tasks edit knowledge-librarian --cron "0 8 * * 5"`. The command refuses when the task is already there, so one you have changed is never written over.
 
 ## Spaces
+
+In the [web app](#web-app), **Spaces** makes one, and a space's page changes its description, instructions, lead agent and folder, renames it or removes it. Adding its working folders, hooks and skills is done on the server.
 
 A space keeps what belongs to one part of your life or work together: instructions, memory, skills, agents, tools and a working folder. Each is a folder in your home folder:
 
@@ -1168,6 +1182,8 @@ ae3c5649  2026-12-19 15:32  memory     Always write in plain paragraphs, never b
 
 ## Tasks
 
+In the [web app](#web-app), **Tasks** lists them, and makes, runs, releases, holds, edits and removes them.
+
 A task is a piece of work for an agent, written down once: a title, what to do, and, if you like, when. It is either **recurring**, with a `cron` time that repeats, or **one-off**, with an `at` time or with no time at all. A task is **held** until it is released, so adding one never starts anything. `enkidu tasks` lists them with their state, when each would next run, and which released one-off task missed its time and will not run by itself.
 
 You never have to edit the files, but you can read them. Releasing, holding and running a task are described [below](#releasing-and-running-tasks). A released task with a `cron` or `at` is started by the service when its time comes, as long as the service is running: [see below](#when-a-timed-task-runs).
@@ -1243,6 +1259,8 @@ enkidu tasks runs tidy           List its runs, newest first, with the chat of e
 - **A run can ask you something.** An agent in a task run, and the agents it hands work to, has the `ask_user` tool, which a chat of your own and a sub-agent do not. The run is told to use it only for what nobody but you can say and it cannot go on without, and that it waits as long as `hold_hours` (12 by default). The question is held like a call that needs approval: `enkidu approvals` lists it as a `question`, the run is not done while it waits, and it is answered with `enkidu answer <id> <words>`, where the id is as listed or at least 4 characters of its end, by carrying on with the run's chat, by a reply to its message in [Telegram](#telegram), or with the answer call in the [API](#api). The words go to the agent as your answer, and a question can be left unanswered (`/skip` in the chat, a button in Telegram, `no` in the API), which the agent is told. If nobody answers in time the agent is told that and goes on, the run's reason says how many questions went unanswered, and a one-off task is held rather than done. A policy file may set `ask_user` to `deny`, and then the agent is not allowed to ask.
 
 #### Spending limits on runs
+
+The daily limit can be set in the [web app](#web-app) under **More → Settings**.
 
 Task runs are unattended, so what they spend can be limited. Two limits stop a run, and neither applies to a chat you start yourself, nor to a run's chat once the run has ended and you carry on in it:
 
@@ -1379,6 +1397,8 @@ enkidu providers add openrouter     # asks for the key without showing it; asks 
 enkidu providers remove openrouter  # asks first
 ```
 
+The [web app](#web-app) stores and removes keys under **More → Models and providers**.
+
 A key is stored under the name of its provider; `enkidu providers` shows the name of each. To set a key from a script, pipe it in: `echo $KEY | enkidu providers add openrouter --key-stdin --yes` (`--yes` replaces a key that is stored already). A key set in an environment variable cannot be changed or removed with these commands; change it where it is set and restart the service. A key is 8 to 512 characters of plain ASCII, with no spaces and no quotes.
 
 ### Other providers
@@ -1440,6 +1460,8 @@ How it works, and what to know before you use it:
 
 ### Choosing a model
 
+In the [web app](#web-app), the name under the message box is the chat's model, and **More → Settings** sets the default.
+
 Each chat can use its own model and reasoning level, and keeps them when you resume it. `enkidu models` lists what OpenRouter offers, and the models of the other providers whose key is set, with the context length, the prices in US dollars per million tokens sent and written, and the reasoning levels the model allows, as far as the provider says:
 
 ```
@@ -1475,6 +1497,8 @@ A request that meets a passing problem, such as a rate limit or a server error, 
 To send the requests through a proxy or another server that speaks the same API, set `ENKIDU_OPENROUTER_URL` to its base address before the service starts. Your key is sent to that address. The other providers have their own variable, `ENKIDU_<PROVIDER>_URL`; see [other providers](#other-providers).
 
 ## Usage
+
+The [web app](#web-app) shows these figures under **More → Usage**.
 
 Every call to a model is recorded: each step of a reply, the title of a chat, a summary of earlier turns and a web search. A row holds the chat, the turn when there is one, the agent that owns the chat, the model, the tokens sent and received, the tokens the provider served from its cache, and the cost the provider reported.
 
@@ -1581,7 +1605,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes, set up providers, the vault and Telegram, change settings, permissions, MCP servers, custom tools and memory, see what was spent, download a backup and be notified. Adding a space's working folders, hooks and skills is still done on the server.
+The service can also be used from a browser, such as the one on your phone. You can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes, set up providers, the vault and Telegram, change settings, permissions, MCP servers, custom tools and memory, see what was spent, download a backup and be notified. Adding a space's working folders, hooks and skills is still done on the server.
 
 It is off until you give it an address:
 
@@ -1677,6 +1701,8 @@ enkidu restore <file.zip>           Put a backup in place of this computer's hom
 enkidu restore <file.zip> --replace Set the home folder that is there aside first
 ```
 
+The [web app](#web-app) downloads a backup under **More → Server**. Restoring is done with the command.
+
 A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settings, `ENKIDU.md` and `USER.md`, agents, spaces, skills, tools, knowledge, tasks, the files agents made, the images sent in chats and the files sent to the web app, and the database with every chat and the usage, as one consistent copy made while the service goes on. It holds `backup.json` too, which says which enkidu made it and with which version of the database.
 
 What it leaves out:
@@ -1705,6 +1731,8 @@ ssh enkidu@server '~/enkidu/enkidu providers add openrouter'
 ```
 
 ## Telegram
+
+In the [web app](#web-app), **More → Telegram** stores the bot's token, makes the pairing code and turns Telegram off.
 
 The service can answer you in Telegram, from a bot of your own. It polls Telegram for your messages, so a server needs no open port.
 

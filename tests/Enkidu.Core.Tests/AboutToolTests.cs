@@ -53,6 +53,31 @@ public sealed class AboutToolTests
         Assert.DoesNotContain("# API > Conversations", api);
     }
 
+    // A model reads one topic before it answers, so each names the screen that does what the topic says to do by hand.
+    [Theory]
+    [InlineData("Time zone", "**More → Settings**")]
+    [InlineData("Rules for a space or an agent", "**More → Permissions**")]
+    [InlineData("Skills", "**More → Skills and tools**")]
+    [InlineData("Password vault", "**More → Vault**")]
+    [InlineData("Agents", "**More → Agents**")]
+    [InlineData("Memory", "**More → Memory**")]
+    [InlineData("Knowledge", "**More → Knowledge**")]
+    [InlineData("Spaces", "**Spaces**")]
+    [InlineData("Tasks", "**Tasks**")]
+    [InlineData("Spending limits on runs", "**More → Settings**")]
+    [InlineData("Provider keys", "**More → Models and providers**")]
+    [InlineData("Choosing a model", "**More → Settings**")]
+    [InlineData("Usage", "**More → Usage**")]
+    [InlineData("Telegram", "**More → Telegram**")]
+    [InlineData("Backup and restore", "**More → Server**")]
+    public async Task A_topic_about_what_the_web_app_does_too_says_where_in_it(string topic, string screen)
+    {
+        var said = await AskAsync(JsonSerializer.Serialize(new { topic }));
+
+        Assert.Contains("[web app](#web-app)", said);
+        Assert.Contains(screen, said);
+    }
+
     private static async Task<string> AskAsync(string arguments) =>
         (await AboutTool.Create().RunAsync(JsonElement.Parse(arguments), new ToolContext(null), TestContext.Current.CancellationToken)).Text;
 }

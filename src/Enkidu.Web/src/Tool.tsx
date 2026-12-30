@@ -269,7 +269,7 @@ export function Tool({ name, space, spaces }: { name: string | null; space: stri
                   Save
                 </button>
               )}
-              <p className="note">Saving asks for your passkey.</p>
+              <p className="note">Saving asks you to confirm it is you.</p>
             </form>
           )}
           {read && <ToolFiles files={fields ? held.filter(one => one.path !== script && one.path !== 'TOOL.md') : held} />}

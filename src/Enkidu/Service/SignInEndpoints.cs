@@ -223,7 +223,8 @@ internal static class SignInEndpoints
             // Only the passkey of this device is offered, not one it may still hold from before.
             if (web.Store.PasskeyOf(WebGate.DeviceOf(context)!.Value) is not { } passkey)
             {
-                return Problem("This device confirms with its passphrase.");
+                return ApiProblems.Result(
+                    StatusCodes.Status400BadRequest, ErrorCodes.PassphraseNeeded, "This device confirms with its passphrase.");
             }
 
             var options = await passkeys.MakeRequestOptionsAsync(null, context);

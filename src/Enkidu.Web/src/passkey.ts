@@ -1,4 +1,4 @@
-import { post, Refusal, said } from './api';
+import { computer, post, Refusal, said } from './api';
 
 interface Challenge<Options> {
   ceremony: string;
@@ -16,8 +16,36 @@ export async function pair(code: string, name: string): Promise<void> {
 
 export const signIn = () => use('/auth/signin');
 
-/** Uses this device's passkey again, which the service asks for before what is risky. */
-export const confirm = () => use('/auth/confirm');
+/** Adds this computer with a passphrase in place of a passkey, which also signs it in. */
+export const pairWithPassphrase = (code: string, name: string, passphrase: string) =>
+  post('/auth/pair/passphrase', { code, name, passphrase });
+
+export const signInWithPassphrase = (passphrase: string) => post('/auth/passphrase', { passphrase });
+
+export const confirmWithPassphrase = (passphrase: string) => post('/auth/confirm/passphrase', { passphrase });
+
+/** The name of the computer this browser was added as with a passphrase; null when it was not. */
+export const computerName = async () => (await computer()).name;
+
+// What shows the box for a computer's passphrase; set by the part of the app that draws it.
+let typed: (() => Promise<void>) | undefined;
+
+export function askPassphraseWith(ask: () => Promise<void>) {
+  typed = ask;
+}
+
+/** Shows that it is still the owner who holds the device, which the service asks for before what is risky. */
+export async function confirm(): Promise<void> {
+  try {
+    await use('/auth/confirm');
+  } catch (failure) {
+    if (!(failure instanceof Refusal) || failure.code !== 'passphrase_needed' || !typed) {
+      throw failure;
+    }
+
+    await typed();
+  }
+}
 
 /** Makes a request, and where the service asks for the passkey first, uses it and makes the request once more. */
 export async function confirmed<T>(request: () => Promise<T>): Promise<T> {

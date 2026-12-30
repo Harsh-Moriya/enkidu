@@ -89,7 +89,7 @@ export function ToolDraft({ folder, spaces }: { folder: string; spaces: Named[] 
                   <button type="button" className="btn go" disabled={busy} onClick={() => void install()}>
                     {taken ? 'Replace that tool' : 'Install'}
                   </button>
-                  <p className="note">Read the files first. Installing asks for your passkey, and the tool still asks before its first use.</p>
+                  <p className="note">Read the files first. Installing asks you to confirm it is you, and the tool still asks before its first use.</p>
                 </div>
               )}
             </>

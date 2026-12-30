@@ -18,6 +18,7 @@ import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { Permissions } from './Permissions';
+import { PassphraseAsk } from './PassphraseAsk';
 import { Connection } from './Connection';
 import { Tool } from './Tool';
 import { ToolDraft } from './ToolDraft';
@@ -316,6 +317,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   return (
     <>
       {/* The same elements at every width, each in its own place, so that turning a phone keeps what was typed and attached. */}
+      <PassphraseAsk />
       <div className={wide ? 'wide-app' : 'narrow-app'}>
         {wide && places}
         {!place && (wide || !screen) && <div className="listcol">{list}</div>}

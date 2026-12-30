@@ -89,7 +89,10 @@ public sealed partial class WebSignInApiTests
         var stillBefore = await computer.StatusAsync(HttpMethod.Put, path, key);
         var confirmed = await TypeAsync(computer, Words, "/auth/confirm/passphrase");
         var after = await computer.StatusAsync(HttpMethod.Put, path, key);
-        var passkeyOfComputer = await computer.StatusAsync(HttpMethod.Post, "/auth/confirm");
+        // Asked for the passkey it has none of, the service says so, and the app asks for the passphrase.
+        using var asked = await computer.SendAsync(HttpMethod.Post, "/auth/confirm");
+        var passkeyOfComputer = asked.StatusCode;
+        Assert.Contains(ErrorCodes.PassphraseNeeded, await asked.Content.ReadAsStringAsync(Cancellation));
         var passphraseOfPhone = await TypeAsync(phone, Words, "/auth/confirm/passphrase");
         var signedOut = await TypeAsync(stranger, Words, "/auth/confirm/passphrase");
 

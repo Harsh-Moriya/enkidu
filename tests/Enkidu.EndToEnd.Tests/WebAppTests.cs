@@ -1444,6 +1444,72 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
+    public async Task A_computer_with_no_passkey_is_added_and_signs_in_with_a_passphrase()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        const string Words = "correct horse battery";
+        var (_, _, refused, webPort) = await PairAsync(browser);
+
+        // A computer's browser, with no authenticator of any kind.
+        async Task<IPage> ComputerAsync()
+        {
+            var context = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 1280, Height = 900 } });
+            var opened = await context.NewPageAsync();
+            opened.PageError += (_, error) => refused.Add(error);
+            await opened.GotoAsync($"http://localhost:{webPort}/");
+            return opened;
+        }
+
+        var page = await ComputerAsync();
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        var box = page.GetByLabel("Passphrase", new() { Exact = true });
+        var clear = page.GetByRole(AriaRole.Heading, new() { Name = "All clear" });
+
+        await Button("Set a passphrase instead").ClickAsync();
+        var code = (await RunAsync("web", "pair")).Split('\n').Single(line => line.StartsWith("    ", StringComparison.Ordinal)).Trim();
+        await page.GetByLabel("Pairing code").FillAsync(code);
+        await page.GetByLabel("Name this computer").FillAsync("Work laptop");
+        await box.FillAsync(Words);
+        await page.GetByLabel("The passphrase again").FillAsync("correct horse stapler");
+        await Button("Add with this passphrase").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync("The two passphrases are not the same.");
+        await page.GetByLabel("The passphrase again").FillAsync(Words);
+        await Button("Add with this passphrase").ClickAsync();
+        await Assertions.Expect(clear).ToBeVisibleAsync();
+
+        // What takes the passkey on a phone takes the passphrase here.
+        await page.GotoAsync($"http://localhost:{webPort}/#/permissions");
+        var never = page.GetByRole(AriaRole.Group, new() { Name = "Open a web page" }).GetByRole(AriaRole.Button, new() { Name = "Never" });
+        await never.ClickAsync();
+        var asked = page.GetByRole(AriaRole.Dialog, new() { Name = "Confirm it is you" });
+        await asked.GetByLabel("Your passphrase for this computer").FillAsync("not my passphrase");
+        await asked.GetByRole(AriaRole.Button, new() { Name = "Confirm" }).ClickAsync();
+        await Assertions.Expect(asked.GetByRole(AriaRole.Alert)).ToHaveTextAsync("That is not the passphrase of this computer.");
+        await Assertions.Expect(never).ToHaveAttributeAsync("aria-pressed", "false");
+        await asked.GetByLabel("Your passphrase for this computer").FillAsync(Words);
+        await asked.GetByRole(AriaRole.Button, new() { Name = "Confirm" }).ClickAsync();
+        await Assertions.Expect(never).ToHaveAttributeAsync("aria-pressed", "true");
+        await Assertions.Expect(asked).ToHaveCountAsync(0);
+
+        await page.GotoAsync($"http://localhost:{webPort}/#/phone");
+        await Button("Sign out").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Work laptop" })).ToBeVisibleAsync();
+        await box.FillAsync(Words);
+        await Button("Sign in").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Navigation, new() { Name = "Places" })).ToBeVisibleAsync();
+
+        // A browser that was not added is offered no passphrase to try.
+        page = await ComputerAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Add this computer" })).ToBeVisibleAsync();
+        await Button("Already added? Sign in").ClickAsync();
+        await Assertions.Expect(Button("Sign in with passkey")).ToBeVisibleAsync();
+        await Assertions.Expect(box).ToHaveCountAsync(0);
+        Assert.Empty(refused);
+    }
+
+    [Fact]
     public async Task Skills_and_tools_are_listed_for_the_chat_they_are_opened_from()
     {
         SkipWithoutTheApp();

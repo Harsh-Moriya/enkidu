@@ -21,6 +21,8 @@ internal static class SignInEndpoints
 
     public const string ConfirmFinish = "/auth/confirm/finish";
 
+    public const string ConfirmPassphrase = "/auth/confirm/passphrase";
+
     private const int LongestName = 40;
 
     public static void AddPasskeys(this IServiceCollection services, WebParts web)
@@ -46,6 +48,7 @@ internal static class SignInEndpoints
         var ceremonies = new Ceremonies(time);
         // Kept apart, so that neither can be answered as the other.
         var confirming = new Ceremonies(time);
+        var passphrases = new Passphrases(time);
         var auth = app.MapGroup("/auth").WithMetadata(OpenToAll.Instance).AddEndpointFilter(OfTheApp);
 
         auth.MapPost("/pair", async Task<IResult> (PairRequest request, HttpContext context, IPasskeyHandler<Owner> passkeys) =>
@@ -131,13 +134,100 @@ internal static class SignInEndpoints
             return TypedResults.NoContent();
         });
 
-        // These two are for a signed-in device only, which WebGate sees to.
+        // The computer this browser was added as with a passphrase.
+        WebPassphraseDevice? Computer(HttpContext context) =>
+            context.Request.Cookies[WebGate.DeviceCookie] is { } key ? web.Store.DeviceWithKey(key) : null;
+
+        // Null when the passphrase is right.
+        IResult? Wrong(Guid device, string hash, string? typed)
+        {
+            var right = passphrases.Check(device, hash, typed);
+            if (right == true)
+            {
+                return null;
+            }
+
+            logger.Warning("A passphrase was refused for the web device {DeviceId}: {Reason}", device, right is null ? "too many tries" : "wrong");
+            return Problem(right is null
+                ? "Too many wrong passphrases. Try again in 15 minutes."
+                : "That is not the passphrase of this computer.");
+        }
+
+        auth.MapGet("/device", (HttpContext context) => TypedResults.Ok(new DeviceSignIn(Computer(context)?.Name)));
+
+        auth.MapPost("/pair/passphrase", IResult (PassphrasePairRequest request, HttpContext context) =>
+        {
+            if (!web.Pairing.IsValid(request.Code))
+            {
+                logger.Warning("A device gave a wrong or old pairing code");
+                return WrongCode();
+            }
+
+            if (Passphrases.Problem(request.Passphrase) is { } problem)
+            {
+                return Problem(problem);
+            }
+
+            var hash = Passphrases.Hash(request.Passphrase!);
+            if (!web.Pairing.Take(request.Code))
+            {
+                return WrongCode();
+            }
+
+            var (device, key) = web.Store.AddWithPassphrase(NameOf(request.Name, "Computer"), hash);
+            logger.Information("The web device {DeviceId} was added with a passphrase", device.Id);
+            WebGate.SetDeviceCookie(context, key);
+            WebGate.SetCookie(context, web.Store.StartSession(device.Id));
+            return TypedResults.NoContent();
+        });
+
+        auth.MapPost("/passphrase", IResult (PassphraseRequest request, HttpContext context) =>
+        {
+            if (Computer(context) is not { } computer)
+            {
+                return Problem("This browser was not added with a passphrase. Add it with a code.");
+            }
+
+            if (Wrong(computer.DeviceId, computer.Hash, request.Passphrase) is { } refused)
+            {
+                return refused;
+            }
+
+            logger.Information("The web device {DeviceId} signed in with its passphrase", computer.DeviceId);
+            WebGate.SetDeviceCookie(context, context.Request.Cookies[WebGate.DeviceCookie]!);
+            WebGate.SetCookie(context, web.Store.StartSession(computer.DeviceId));
+            return TypedResults.NoContent();
+        });
+
+        app.MapPost(ConfirmPassphrase, IResult (PassphraseRequest request, HttpContext context) =>
+        {
+            var device = WebGate.DeviceOf(context)!.Value;
+            if (web.Store.PassphraseOf(device) is not { } hash)
+            {
+                return Problem("This device confirms with its passkey.");
+            }
+
+            if (Wrong(device, hash, request.Passphrase) is { } refused)
+            {
+                return refused;
+            }
+
+            web.Confirmed.Add(context.Request.Cookies[WebGate.Cookie]!);
+            logger.Information("The web device {DeviceId} confirmed with its passphrase", device);
+            return TypedResults.NoContent();
+        }).AddEndpointFilter(OfTheApp);
+
+        // These too are for a signed-in device only, which WebGate sees to.
         app.MapPost(Confirm, async Task<IResult> (HttpContext context, IPasskeyHandler<Owner> passkeys) =>
         {
+            // Only the passkey of this device is offered, not one it may still hold from before.
+            if (web.Store.PasskeyOf(WebGate.DeviceOf(context)!.Value) is not { } passkey)
+            {
+                return Problem("This device confirms with its passphrase.");
+            }
+
             var options = await passkeys.MakeRequestOptionsAsync(null, context);
             var id = confirming.Add(new Ceremony(options.AssertionState!, Code: null, Name: null));
-            // Only the passkey of this device is offered, not one it may still hold from before.
-            var passkey = web.Store.PasskeyOf(WebGate.DeviceOf(context)!.Value)!;
             var request = JsonNode.Parse(options.RequestOptionsJson)!;
             request["allowCredentials"] = new JsonArray(new JsonObject
             {
@@ -189,10 +279,10 @@ internal static class SignInEndpoints
     private static async ValueTask<object?> OfTheApp(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
         WebGate.IsWeb(context.HttpContext) ? await next(context) : TypedResults.NotFound();
 
-    private static string NameOf(string? given)
+    private static string NameOf(string? given, string otherwise = "Phone")
     {
         var name = new string([.. (given ?? "").Where(letter => !char.IsControl(letter))]).Trim();
-        return name.Length == 0 ? "Phone" : name.Length > LongestName ? name[..LongestName].Trim() : name;
+        return name.Length == 0 ? otherwise : name.Length > LongestName ? name[..LongestName].Trim() : name;
     }
 
     private static IResult WrongCode() => Problem("That code is not valid. Run `enkidu web pair` on the server for a new one.");

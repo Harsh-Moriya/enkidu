@@ -180,7 +180,7 @@ public sealed class WebStoreTests : IDisposable
         Assert.Equal((false, true, false), (expired, afterFour, codes.IsValid(guessed)));
     }
 
-    private sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 

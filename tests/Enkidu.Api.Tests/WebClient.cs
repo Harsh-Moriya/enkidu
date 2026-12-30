@@ -31,8 +31,13 @@ internal sealed class WebClient : IDisposable
     /// <summary>The session cookie, as name and value.</summary>
     public string? Cookie { get; set; }
 
-    /// <summary>The last cookie header the service sent, with its attributes.</summary>
+    /// <summary>The last session cookie header the service sent, with its attributes.</summary>
     public string? SetCookie { get; private set; }
+
+    /// <summary>What a computer with a passphrase is known by, as name and value.</summary>
+    public string? DeviceCookie { get; set; }
+
+    public string? SetDeviceCookie { get; private set; }
 
     public static int FreePort()
     {
@@ -53,9 +58,9 @@ internal sealed class WebClient : IDisposable
             request.Headers.Add("Origin", Origin);
         }
 
-        if (Cookie is not null)
+        if (string.Join("; ", new[] { Cookie, DeviceCookie }.OfType<string>()) is { Length: > 0 } kept)
         {
-            request.Headers.Add("Cookie", Cookie);
+            request.Headers.Add("Cookie", kept);
         }
 
         change?.Invoke(request);
@@ -63,9 +68,18 @@ internal sealed class WebClient : IDisposable
         var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ApiTestHost.Cancellation);
         if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
         {
-            SetCookie = cookies.Single();
-            var pair = SetCookie.Split(';')[0];
-            Cookie = pair.EndsWith('=') ? null : pair;
+            foreach (var cookie in cookies)
+            {
+                var pair = cookie.Split(';')[0];
+                if (pair.StartsWith("__Host-enkidu-device=", StringComparison.Ordinal))
+                {
+                    (SetDeviceCookie, DeviceCookie) = (cookie, pair);
+                }
+                else
+                {
+                    (SetCookie, Cookie) = (cookie, pair.EndsWith('=') ? null : pair);
+                }
+            }
         }
 
         return response;

@@ -95,6 +95,12 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
 {
     public const string Cookie = "__Host-enkidu";
 
+    /// <summary>What a computer that signs in with a passphrase keeps, without which the passphrase is not taken.</summary>
+    public const string DeviceCookie = "__Host-enkidu-device";
+
+    // The longest a browser keeps a cookie. Each sign-in with the passphrase starts it again.
+    private static readonly TimeSpan DeviceLife = TimeSpan.FromDays(400);
+
     private const string Listener = "enkidu.web";
 
     // Under which a signed-in request notes its device.
@@ -191,6 +197,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.Permissions),
         ("POST", SignInEndpoints.Confirm),
         ("POST", SignInEndpoints.ConfirmFinish),
+        ("POST", SignInEndpoints.ConfirmPassphrase),
     ];
 
     private static readonly HashSet<(string Method, string Route)> PasskeyAgain =
@@ -235,9 +242,11 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
 
     /// <summary>The answer to what takes the passkey, which the web app then asks its user for.</summary>
     public static IResult AsksPasskey() => ApiProblems.Result(
-        StatusCodes.Status403Forbidden, ErrorCodes.PasskeyNeeded, "Confirm it is you with this device's fingerprint or screen lock.");
+        StatusCodes.Status403Forbidden, ErrorCodes.PasskeyNeeded, "Confirm it is you with this device's passkey or passphrase.");
 
     public static void SetCookie(HttpContext context, string token) => context.Response.Cookies.Append(Cookie, token, Options(WebStore.SessionLife));
+
+    public static void SetDeviceCookie(HttpContext context, string key) => context.Response.Cookies.Append(DeviceCookie, key, Options(DeviceLife));
 
     public static void DeleteCookie(HttpContext context) => context.Response.Cookies.Delete(Cookie, Options(null));
 

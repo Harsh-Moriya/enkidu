@@ -48,6 +48,9 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
 
     protected string? ExtraPath { get; set; }
 
+    /// <summary>Set for a test that runs the script as the setup of a whole server does.</summary>
+    protected bool WithinSetup { get; set; }
+
     public ValueTask InitializeAsync()
     {
         _deadline.CancelAfter(TimeSpan.FromMinutes(4));
@@ -296,8 +299,14 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         environment.Remove("ENKIDU_API_TOKEN");
         environment.Remove("ENKIDU_VERSION");
         environment.Remove("ENKIDU_REMOTE_PROGRAM");
+        environment.Remove("ENKIDU_SETUP");
         if (asScript)
         {
+            if (WithinSetup)
+            {
+                environment["ENKIDU_SETUP"] = "1";
+            }
+
             environment["ENKIDU_RELEASE_URL"] = _server.Url;
             // A server named in the environment must not be what an update stops, which is why the scripts say --remote "".
             environment["ENKIDU_REMOTE"] = "nobody@nowhere.invalid";
@@ -351,7 +360,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
     protected sealed record RunResult(int ExitCode, string Output, string Errors);
 
     /// <summary>What the page of the releases answers: files by name, and 404 for the rest.</summary>
-    private sealed class ReleaseServer : IDisposable
+    internal sealed class ReleaseServer : IDisposable
     {
         private readonly HttpListener _listener = new();
         private readonly Dictionary<string, byte[]> _files = [];
@@ -505,6 +514,21 @@ public sealed class ShellInstallScriptTests : InstallScriptTests
         Assert.Equal(0, run.ExitCode);
         Assert.Equal(program, await File.ReadAllBytesAsync(installed, TestContext.Current.CancellationToken));
         Assert.Contains($"{Path.Combine(User, ".local", "bin")} is not on your PATH", run.Output);
+    }
+
+    [Fact]
+    public async Task Within_the_setup_of_a_server_the_next_steps_are_left_to_it()
+    {
+        Assert.SkipUnless(Runs, "This script runs on another system.");
+        WithinSetup = true;
+        Release(await PublishedProgram.ReadAsync());
+
+        var run = await RunScriptAsync();
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Matches(@"(?m)^Installed enkidu \d+\.\d+\.\d+", run.Output);
+        Assert.DoesNotContain("Next:", run.Output);
+        Assert.DoesNotContain("providers add", run.Output);
     }
 
     [Theory]

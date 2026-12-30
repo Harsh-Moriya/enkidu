@@ -93,6 +93,8 @@ public sealed class OtherProviderTests : IDisposable
         Assert.Contains($"There is no {display} API key", failure.Message);
         Assert.Contains($"enkidu providers add {provider}", failure.Message);
         Assert.Contains(keyName, failure.Message);
+        // Someone set up in one command has only the app open.
+        Assert.Contains("In the web app, add it under More, Models and providers.", failure.Message);
         Assert.Empty(_stub.Requests);
     }
 

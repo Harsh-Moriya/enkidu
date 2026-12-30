@@ -55,7 +55,7 @@ public sealed class OpenAiCompatibleModel(
         var key = apiKey() ?? throw new ModelException(
             TurnErrorCodes.MissingApiKey,
             $"There is no {provider.Display} API key. Run \"enkidu providers add {provider.Name}\" to store one in {secretsFile}, "
-            + $"or set the environment variable {keyName} and restart the service.");
+            + $"or set the environment variable {keyName} and restart the service. In the web app, add it under More, Models and providers.");
 
         // Common in files of this kind, and otherwise reported by the provider only as a refused key.
         if (key[0] is '"' or '\'')

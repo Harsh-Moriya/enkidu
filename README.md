@@ -36,6 +36,14 @@ enkidu providers add openrouter
 enkidu
 ```
 
+On Windows, one command can do the install and set up the [web app](#web-app) on this computer:
+
+```
+irm https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup.ps1 | iex
+```
+
+It installs or updates enkidu, has the service [start when you log in](#starting-at-login), serves the web app at `http://localhost:47319` and ends with a code. Open that address, type the code, and store your key under **More → Models and providers**. It needs no administrator rights. A web app address that is already set is kept. To reach it from your phone you need a name and HTTPS in front of it, as in [Web app](#web-app). A new Linux server has a command of its own, in [Run on a server](#run-on-a-server).
+
 The script downloads the program and the release's `SHA256SUMS`, and installs the program only if its checksum matches and it runs on this computer. Otherwise nothing is changed. It puts the program in `%LOCALAPPDATA%\Programs\enkidu` on Windows, which it adds to your own `PATH`, and in `~/.local/bin` on Linux, where it says so if that folder is not on your `PATH` (Debian and Ubuntu put it there at login once it exists). Open a new terminal on Windows for the `PATH` to be seen. A Linux computer needs `curl`; the checksum is checked with `sha256sum`.
 
 **To update, run the same command again.** If the release has a different program, the script:
@@ -1544,7 +1552,19 @@ Without lingering, systemd starts a user's services when the user first logs in 
 
 ## Run on a server
 
-A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On the server, as an administrator, one command prepares it:
+A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On a new one with `apt`, such as Debian or Ubuntu, point a DNS record for the name the [web app](#web-app) is to have at the server, open ports 80 and 443 in your provider's firewall, and run one command as an administrator:
+
+```
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup.sh | sudo sh -s -- app.example.com
+```
+
+It ends with an address and a code. Open the address on your phone and type the code. Then, in the app under **More**, store your provider key in **Models and providers** and set your [time zone](#time-zone) in **Settings**. Nothing else has to be typed on the server.
+
+The command takes the steps below, then turns on starting at boot and the web app. Your ssh keys reach the new user, so `ssh enkidu@server` logs in for the commands. Run it again to update enkidu or to get a new code. It is for a server that does not run enkidu yet: where one runs under another user, it would set up a second one beside it. To bring chats over from that one, see [Backup and restore](#backup-and-restore).
+
+### By hand
+
+Without the web app, or to take one step at a time. As an administrator, one command prepares the server:
 
 ```
 curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/server-setup.sh | sudo sh
@@ -1721,14 +1741,23 @@ enkidu --remote enkidu@server backup --output ~/backups
 
 `restore` works on this computer only, and only while no service is using the home folder, so run `enkidu stop` first. It checks the whole of the file before it changes anything: a file that is not a backup, one made by a newer enkidu than this, and one with names that would reach outside the home folder are refused. If the home folder already holds data, it stops and says so; with `--replace` that folder is moved beside it to `<home>-before-restore-<date>-<time>`, and is never deleted by enkidu. The next enkidu command starts the service on the restored home.
 
-To move to a new server: back up, copy the file there, and restore on the server as its enkidu user.
+To move to a new server: [set it up](#run-on-a-server), back up the old one and stop it, so that tasks and Telegram do not run twice, then copy the file over and restore it as the new server's enkidu user. On the old server:
 
 ```
 enkidu backup --output ~/backups
-scp ~/backups/enkidu-backup-20261216-093005.zip enkidu@server:
-ssh enkidu@server '~/enkidu/enkidu stop; ~/enkidu/enkidu restore ~/enkidu-backup-20261216-093005.zip --replace'
-ssh enkidu@server '~/enkidu/enkidu providers add openrouter'
+enkidu startup off
+enkidu stop
 ```
+
+Then from your computer:
+
+```
+scp oldserver:backups/enkidu-backup-20261216-093005.zip .
+scp enkidu-backup-20261216-093005.zip enkidu@server:
+ssh enkidu@server '~/.local/bin/enkidu stop; ~/.local/bin/enkidu restore ~/enkidu-backup-20261216-093005.zip --replace'
+```
+
+Keys are not in the file, so store them again, in the web app or with `enkidu providers add`.
 
 ## Telegram
 

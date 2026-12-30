@@ -34,6 +34,8 @@ describe('the fields of a custom tool', () => {
     // One not written yet is told by its ending.
     expect(scriptOf(['python3', '-X', 'new.py'], [])).toBe('new.py');
     expect(scriptOf(['bash', '-c', 'echo done.'], [])).toBeNull();
+    // The service writes only at the top of the folder, so one further in is not offered to be typed.
+    expect(scriptOf(['python3', 'src/run.py'], ['src/run.py'])).toBeNull();
     expect(scriptOf(['curl'], [])).toBeNull();
   });
 

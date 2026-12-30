@@ -57,10 +57,13 @@ export function schemaOf(rows: readonly Argument[]): object {
   };
 }
 
-/** The file among what runs that is the script: one the folder holds, or else one written as a file's name. */
+/**
+ * The file among what runs that is the script: one at the top of the folder, or else one written as a file's name. Only
+ * such a one can be saved.
+ */
 export function scriptOf(command: string[], files: string[]): string | null {
   return (
-    command.find(word => files.includes(word)) ??
+    command.find(word => files.includes(word) && !word.includes('/')) ??
     command.slice(1).find(word => /^[^-./\\\s][^/\\\s]*\.[A-Za-z0-9]+$/.test(word)) ??
     null
   );

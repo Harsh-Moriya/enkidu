@@ -53,6 +53,21 @@ public sealed class BrowserSetupScriptTests : IDisposable
         Assert.Contains("Done.", run.Output);
     }
 
+    // A minimal system has no xz, which the Node.js download needs.
+    [Fact]
+    public async Task What_unpacks_node_is_installed_where_it_is_missing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        File.Delete(Path.Combine(Stubs, "xz"));
+
+        var run = await RunAsync();
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal("apt-get install -y xz-utils", Changes[0]);
+        Assert.StartsWith("tar ", Changes[1]);
+    }
+
     // setup.sh gives the browser to enkidu itself.
     [Fact]
     public async Task Within_setup_it_names_no_next_step()
@@ -223,6 +238,7 @@ public sealed class BrowserSetupScriptTests : IDisposable
             + $"    printf '%s  %s\\n' \"$sum\" {Archive}.tar.xz \"$sum\" {ArmArchive}.tar.xz > \"$2\" ;;\n"
             + "  *.tar.xz) printf node > \"$2\" ;;\n  *) printf deb > \"$2\" ;;\nesac\n");
         Stub("tar", Note);
+        Stub("xz", Note);
         Stub("ln", Note);
         // Installing Chrome puts its command on the path, as installing the server makes npm know it.
         if (apt)

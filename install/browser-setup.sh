@@ -25,6 +25,11 @@ fetch() {
   curl -fsSL --proto '=https' -o "$2" "$1" < /dev/null || fail "$1 could not be downloaded."
 }
 
+# Installs a package with apt, refreshing the list of packages first when that is what it takes.
+add_package() {
+  apt-get install -y "$1" > /dev/null < /dev/null || { apt-get update > /dev/null < /dev/null && apt-get install -y "$1" > /dev/null < /dev/null; }
+}
+
 # Whether there is a Node.js new enough for the server, with npm.
 node_will_do() {
   command -v npm > /dev/null 2>&1 || return 1
@@ -64,6 +69,7 @@ node_will_do() {
     fetch "https://nodejs.org/dist/v$node_version/SHASUMS256.txt" "$work/SHASUMS256.txt"
     (cd "$work" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c - > /dev/null 2>&1) ||
       fail "the Node.js download does not match its checksum, and was not installed."
+    command -v xz > /dev/null 2>&1 || add_package xz-utils || fail "xz-utils, which unpacks Node.js, could not be installed."
     tar -xJf "$work/$name.tar.xz" -C /opt || fail "Node.js could not be unpacked."
     for program in node npm npx; do
       ln -sfn "/opt/$name/bin/$program" "/usr/local/bin/$program"

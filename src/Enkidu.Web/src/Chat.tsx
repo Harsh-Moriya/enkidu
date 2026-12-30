@@ -32,6 +32,7 @@ export function Chat({
   visible,
   onChanged,
   onEdit,
+  onUnarchived,
   notice,
 }: {
   id: string;
@@ -42,6 +43,7 @@ export function Chat({
   onChanged: () => void;
   /** The list is told what became of the chat, however far down it stands. */
   onEdit: (id: string, chat: Conversation | null) => void;
+  onUnarchived: () => void;
   notice: ReactNode;
 }) {
   const { chat, problem, offline, changed, reread, older } = useChat(id, visible, onChanged);
@@ -143,7 +145,12 @@ export function Chat({
           onCompacted={reread}
           onChange={changedTo => {
             changed(changedTo);
-            onEdit(id, changedTo);
+            if (summary.archivedAt && !changedTo.archivedAt) {
+              onUnarchived();
+            } else {
+              onEdit(id, changedTo);
+            }
+
             onChanged();
           }}
           onGone={() => {

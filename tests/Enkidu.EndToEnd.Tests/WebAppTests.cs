@@ -883,6 +883,24 @@ public sealed class WebAppTests : IDisposable
         Assert.InRange(now.Y, was - 2, was + 2);
         await Assertions.Expect(page.GetByText("Loading older messages…")).ToHaveCountAsync(0);
 
+        // Put away and brought back from its own screen, it is in the list again, however far down it stands.
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        await Button("Chat menu").ClickAsync();
+        await Button("Archive").ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(52);
+        await Button("Archived").ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(1);
+        await listed.First.ClickAsync();
+        await Button("Chat menu").ClickAsync();
+        await Button("Unarchive").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+        await Button("Back").ClickAsync();
+        await Button("Active").ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(50);
+        await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(53);
+        await listed.Last.ClickAsync();
+
         // Deleted from far down the list, it leaves the list at once.
         await page.GetByRole(AriaRole.Button, new() { Name = "Chat menu" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Delete chat" }).ClickAsync();

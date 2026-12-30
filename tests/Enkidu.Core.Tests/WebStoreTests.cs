@@ -72,6 +72,31 @@ public sealed class WebStoreTests : IDisposable
     }
 
     [Fact]
+    public void A_computer_with_a_passphrase_is_a_device_found_only_by_the_key_its_browser_keeps()
+    {
+        var phone = _web.Add("phone", Passkey());
+        var (laptop, key) = _web.AddWithPassphrase("Phone", "the-hash");
+
+        var found = _web.DeviceWithKey(key);
+        var session = _web.StartSession(laptop.Id);
+
+        Assert.Equal("Phone 2", laptop.Name);
+        Assert.Equal(new WebPassphraseDevice(laptop.Id, "Phone 2", "the-hash"), found);
+        Assert.Null(_web.DeviceWithKey(key + "x"));
+        Assert.Equal((null, "the-hash"), (_web.PassphraseOf(phone.Id), _web.PassphraseOf(laptop.Id)));
+        // It has no passkey, so nothing that works with passkeys takes it for one.
+        Assert.Equal([1, 2, 3], Assert.Single(_web.Passkeys()).CredentialId);
+        Assert.Null(_web.PasskeyOf(laptop.Id));
+        Assert.Equal(["phone", "Phone 2"], _web.Devices().Select(device => device.Name));
+        Assert.Equal(laptop.Id, _web.UseSession(session)!.DeviceId);
+
+        _web.Remove("Phone 2");
+
+        Assert.Null(_web.DeviceWithKey(key));
+        Assert.Null(_web.UseSession(session));
+    }
+
+    [Fact]
     public void A_name_that_is_taken_gets_a_number()
     {
         var names = new[] { _web.Add("phone", Passkey(1)), _web.Add("Phone", Passkey(2)), _web.Add("phone", Passkey(3)) };

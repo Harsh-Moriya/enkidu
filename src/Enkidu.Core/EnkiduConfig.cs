@@ -143,7 +143,7 @@ public sealed partial record EnkiduConfig(
         var line = value.Length == 0 ? "" : $"{key}: {value}{newline}";
         // The line that opens the section and every indented line under it, with the blank lines and comments between them.
         var section = Regex.Match(
-            text, $@"^{name}[ \t]*:[^\n]*(\n|$)((\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline);
+            text, $@"^{name}[ \t]*:[^\n]*(\n|$)(([ \t]*\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline);
         if (!section.Success)
         {
             return line.Length == 0 ? text : Appended(text, $"{name}:{newline}  {line}", newline);
@@ -202,7 +202,7 @@ public sealed partial record EnkiduConfig(
     private static partial Regex TimeZoneLine();
 
     // The line that opens the section and every indented line under it, with the blank lines between them.
-    [GeneratedRegex(@"^web[ \t]*:[^\n]*(\n|$)((\r?\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^web[ \t]*:[^\n]*(\n|$)(([ \t]*\r?\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline)]
     private static partial Regex WebSection();
 
     [GeneratedRegex(@"^([ \t]+)[^ \t\r\n#]", RegexOptions.Multiline)]

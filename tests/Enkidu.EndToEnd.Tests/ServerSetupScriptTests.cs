@@ -57,6 +57,19 @@ public sealed class ServerSetupScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task Within_the_setup_of_a_server_the_next_steps_are_left_to_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+
+        var run = await RunAsync(withinSetup: true);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain("install.sh | sh", run.Output);
+        Assert.Contains("admin has no ssh keys to copy", run.Output);
+    }
+
+    [Fact]
     public async Task Run_again_it_repeats_nothing_that_is_done_and_adds_only_the_key_that_is_new()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
@@ -322,7 +335,7 @@ public sealed class ServerSetupScriptTests : IDisposable
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string? script = null, int userId = 0, string? sudoUser = Admin, string? failing = null, bool restricted = false, string? useless = null)
+        string? script = null, int userId = 0, string? sudoUser = Admin, string? failing = null, bool restricted = false, string? useless = null, bool withinSetup = false)
     {
         var start = new ProcessStartInfo("/bin/sh")
         {
@@ -347,6 +360,11 @@ public sealed class ServerSetupScriptTests : IDisposable
 
         start.Environment["STUB_RESTRICTED"] = restricted ? "1" : "0";
         start.Environment["STUB_USELESS"] = useless ?? "";
+
+        if (withinSetup)
+        {
+            start.Environment["ENKIDU_SETUP"] = "1";
+        }
 
         if (failing is not null)
         {

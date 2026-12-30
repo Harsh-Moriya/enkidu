@@ -57,6 +57,20 @@ public sealed class WebSetupScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task Within_the_setup_of_a_server_the_next_steps_are_left_to_it()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare(resolves: false);
+
+        var run = await RunAsync([Domain], withinSetup: true);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain("enkidu web pair", run.Output);
+        // What the administrator still has to do is said all the same.
+        Assert.Contains($"{Domain} does not lead anywhere yet", run.Output);
+    }
+
+    [Fact]
     public async Task A_firewall_that_is_on_is_opened_for_the_two_ports()
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
@@ -293,7 +307,7 @@ public sealed class WebSetupScriptTests : IDisposable
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string[] arguments, string? script = null, int userId = 0, string? failing = null)
+        string[] arguments, string? script = null, int userId = 0, string? failing = null, bool withinSetup = false)
     {
         var start = new ProcessStartInfo("/bin/sh", ["-s", "--", .. arguments])
         {
@@ -310,6 +324,11 @@ public sealed class WebSetupScriptTests : IDisposable
         start.Environment["STUB_STUBS"] = Stubs;
         start.Environment["STUB_PACKAGE"] = Path.Combine(_root, "package-Caddyfile");
         start.Environment["STUB_UID"] = userId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (withinSetup)
+        {
+            start.Environment["ENKIDU_SETUP"] = "1";
+        }
+
         if (failing is not null)
         {
             start.Environment["STUB_FAIL"] = failing;

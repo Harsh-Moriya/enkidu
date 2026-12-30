@@ -135,12 +135,15 @@ configure_caddy() {
   getent ahosts "$domain" > /dev/null 2>&1 ||
     say "$domain does not lead anywhere yet. Point a DNS record for it at this server; Caddy gets its certificate once it does."
 
-  say ""
-  say "Done. As the user enkidu runs as, turn the web app on and add your phone:"
-  if [ "$port" = 47319 ]; then
-    say "  enkidu web on $domain"
-  else
-    say "  enkidu web on $domain --port $port"
+  # setup.sh takes these steps itself.
+  if [ -z "${ENKIDU_SETUP:-}" ]; then
+    say ""
+    say "Done. As the user enkidu runs as, turn the web app on and add your phone:"
+    if [ "$port" = 47319 ]; then
+      say "  enkidu web on $domain"
+    else
+      say "  enkidu web on $domain --port $port"
+    fi
+    say "  enkidu web pair"
   fi
-  say "  enkidu web pair"
 }

@@ -91,8 +91,11 @@ hash_of() {
       *":$dir:"*) ;;
       *) say "$dir is not on your PATH. For this shell, and put it in ~/.profile to keep it:  export PATH=\"$dir:\$PATH\"" ;;
     esac
-    say "Next: enkidu providers add openrouter   (stores your key; it asks without showing it), then enkidu to chat."
-    say "On a server also: enkidu startup on, and sudo loginctl enable-linger \$USER. See the README, Run on a server."
+    # setup.sh takes these steps itself.
+    if [ -z "${ENKIDU_SETUP:-}" ]; then
+      say "Next: enkidu providers add openrouter   (stores your key; it asks without showing it), then enkidu to chat."
+      say "On a server also: enkidu startup on, and sudo loginctl enable-linger \$USER. See the README, Run on a server."
+    fi
     exit 0
   fi
 

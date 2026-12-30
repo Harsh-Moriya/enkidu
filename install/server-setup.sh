@@ -110,9 +110,12 @@ home_of() {
     fi
   fi
 
-  say ""
-  say "Done. From your own computer, log in as $user and install enkidu:"
-  say "  ssh $user@<this server>"
-  say "  curl -fsSL $address/install.sh | sh"
-  say "Then log out and in once, so that ~/.local/bin is on the PATH, and run: enkidu startup on"
+  # setup.sh takes these steps itself.
+  if [ -z "${ENKIDU_SETUP:-}" ]; then
+    say ""
+    say "Done. From your own computer, log in as $user and install enkidu:"
+    say "  ssh $user@<this server>"
+    say "  curl -fsSL $address/install.sh | sh"
+    say "Then log out and in once, so that ~/.local/bin is on the PATH, and run: enkidu startup on"
+  fi
 }

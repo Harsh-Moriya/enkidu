@@ -43,6 +43,19 @@ public sealed class SystemPromptTests : IDisposable
     }
 
     [Fact]
+    public void With_the_web_app_on_the_model_is_told_where_it_is_and_to_send_the_user_there_before_a_file()
+    {
+        var off = Build(folder: null);
+        var on = SystemPrompt.Build(_home.Paths, new FixedTime(), workingDirectory: null, webApp: "https://app.example.com");
+
+        Assert.DoesNotContain("web app is on", off);
+        Assert.DoesNotContain("More > Permissions", off);
+        Assert.Contains("The user's web app is on, at https://app.example.com.", on);
+        Assert.Contains("More > Permissions", on);
+        Assert.Contains("before you tell them to edit a file or run a command", on);
+    }
+
+    [Fact]
     public void The_model_is_told_that_the_time_on_a_message_is_in_the_computers_own_zone()
     {
         Assert.Contains("in the time zone Enkidu keeps, which the line names, so there is no need to check either", Build(folder: null));

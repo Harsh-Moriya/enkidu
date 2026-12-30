@@ -17,7 +17,7 @@ public static class AboutTool
     private static readonly ToolDefinition Definition = new(
         Name,
         "Reads the guide to Enkidu, the program you are: what it can do, its commands and settings, tasks, approvals, "
-        + "Telegram and the rest. Give a topic, or none for the list of them.",
+        + "the web app, Telegram and the rest. Give a topic, or none for the list of them.",
         JsonElement.Parse(
             """
             {

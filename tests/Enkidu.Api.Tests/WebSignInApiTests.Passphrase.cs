@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Enkidu.Contracts;
+using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
 
@@ -19,6 +20,20 @@ public sealed partial class WebSignInApiTests
     {
         using var response = await browser.SendAsync(HttpMethod.Get, "/auth/device");
         return (await response.Content.ReadFromJsonAsync<DeviceSignIn>(Cancellation))!.Name;
+    }
+
+    [Fact]
+    public async Task A_chat_is_told_where_the_web_app_is()
+    {
+        var model = new ListedModel(ListedModel.Says("Hello."), ListedModel.Says("Greeting"));
+        await StartAsync("app.example.com", model);
+        var chat = await _host.CreateConversationAsync();
+        using var stream = await _host.FollowAsync(chat);
+
+        await _host.PostAsync(chat, "hello");
+        await stream.UntilAsync(EventTypes.TurnCompleted);
+
+        Assert.Contains(model.Requests, request => request.SystemPrompt?.Contains("at https://app.example.com.") == true);
     }
 
     [Fact]

@@ -273,7 +273,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 (folder, scope, answering) => SystemPrompt.Build(
                     paths, time, folder, scope.Agent, scope.Space, HandOffTargets.Of(paths, scope), scope.SubAgent,
                     UseServerTool.Visible(paths, scope), sandbox.Describe(SandboxRule.For(sandbox.Settings, scope)), scope.Interactive,
-                    scope.Review, answering),
+                    scope.Review, answering, config.Web?.Url),
                 compactor,
                 // A model the catalog does not know is given the images, as it may take them.
                 async (id, cancellationToken) => await catalog.FindAsync(id, cancellationToken) is not (ModelLookup.Found, { AcceptsImages: false }),

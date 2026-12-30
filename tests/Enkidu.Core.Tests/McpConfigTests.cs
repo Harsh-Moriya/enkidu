@@ -1,3 +1,4 @@
+using Enkidu.Contracts;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Tools;
@@ -58,6 +59,16 @@ public sealed class McpConfigTests : IDisposable
         Assert.Equal("Bearer ${GITHUB_TOKEN}", github.Headers["Authorization"]);
         Assert.Empty(github.Folders ?? []);
         Assert.False(github.Network);
+    }
+
+    [Fact]
+    public void A_server_is_changed_in_a_file_with_lines_that_hold_only_spaces()
+    {
+        Put("servers:\n  first:\n    command: one\n  \n  second:\n    command: two\n  \n    args: [a]\n");
+
+        McpConfig.Save(_home.Paths, null, "second", new McpServerEntry(Command: "three"), create: false);
+
+        Assert.Equal(["one", "three"], Scan().Servers.OrderBy(server => server.Name).Select(server => server.Command));
     }
 
     [Fact]

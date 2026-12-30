@@ -55,9 +55,10 @@ export function Inventory({
       </div>
     );
   };
+  // On a space's screen, what is added starts out as the space's.
   const add = (to: string, label: string) =>
     !chatId && (
-      <button type="button" className="btn" onClick={() => go(to)}>
+      <button type="button" className="btn" onClick={() => go(`${to}${placeQuery(within ?? null)}`)}>
         {label}
       </button>
     );

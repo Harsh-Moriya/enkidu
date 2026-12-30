@@ -1,10 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 /** Stands at the end of what has been read, and reads on as that end comes near. */
 export function Older({ after, read, children }: { after: string; read: () => Promise<unknown>; children: ReactNode }) {
   const here = useRef<HTMLParagraphElement>(null);
   const latest = useRef(read);
   latest.current = read;
+  const [failed, setFailed] = useState(false);
+  const [tries, setTries] = useState(0);
 
   // Watched anew from each place read up to, so that a screen not yet filled is read on at once.
   useEffect(() => {
@@ -13,10 +15,11 @@ export function Older({ after, read, children }: { after: string; read: () => Pr
       entries => {
         if (!reading && entries.some(entry => entry.isIntersecting)) {
           reading = true;
-          // One that failed is tried again when this is next come to.
+          setFailed(false);
+          // One that failed is also tried again when this is next come to.
           void latest
             .current()
-            .catch(() => {})
+            .catch(() => setFailed(true))
             .finally(() => (reading = false));
         }
       },
@@ -24,11 +27,18 @@ export function Older({ after, read, children }: { after: string; read: () => Pr
     );
     watch.observe(here.current!);
     return () => watch.disconnect();
-  }, [after]);
+  }, [after, tries]);
 
   return (
     <p className="note" ref={here}>
-      {children}
+      {failed ? (
+        // Where the loading words stood, so that it is not left under the bar at the foot of a phone.
+        <button type="button" className="btn" onClick={() => setTries(tries + 1)}>
+          Could not load older ones. Try again
+        </button>
+      ) : (
+        children
+      )}
     </p>
   );
 }

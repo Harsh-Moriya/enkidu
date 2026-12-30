@@ -267,6 +267,8 @@ public sealed class EnkiduConfigTests : IDisposable
     [InlineData("model:\n  default: a:one\n  cheap: a:two\ntimezone: UTC\n", "", null, null, "model:\n  cheap: a:two\ntimezone: UTC\n")]
     [InlineData("model:", null, null, "off", "model:\n  reasoning: off\n")]
     [InlineData("# mine\n", "", "", "", "# mine\n")]
+    // A line that holds only spaces does not end its section.
+    [InlineData("model:\n  cheap: a:two\n  \n  default: a:old\n", "a:one", null, null, "model:\n  cheap: a:two\n  \n  default: a:one\n")]
     public void Model_settings_are_saved_line_by_line(
         string before, string? defaultModel, string? cheapModel, string? reasoning, string after)
     {
@@ -309,7 +311,7 @@ public sealed class EnkiduConfigTests : IDisposable
     public void A_web_section_written_by_hand_is_replaced_whole_and_no_port_means_the_usual_one()
     {
         Directory.CreateDirectory(_home.Paths.Home);
-        File.WriteAllText(_home.Paths.ConfigFile, "web:\n  # where\n\n  domain: App.Example.com\ncaps:\n  daily_usd: 1\n");
+        File.WriteAllText(_home.Paths.ConfigFile, "web:\n  # where\n \t\n\n  domain: App.Example.com\ncaps:\n  daily_usd: 1\n");
 
         var read = EnkiduConfig.Load(_home.Paths).Web;
         EnkiduConfig.SaveWeb(_home.Paths, null);

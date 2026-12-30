@@ -235,7 +235,7 @@ public sealed class CustomToolLibraryTests : IDisposable
         var folder = Path.Combine(_home.Paths.ToolsDirectory, "say");
         var staging = Path.Combine(_home.Paths.StateDirectory, "tool-install");
 
-        var installed = CustomToolFiles.Install(draft, folder, staging, read);
+        var installed = CustomToolFiles.Install(draft, folder, staging, read, Path.Combine(_home.Paths.Home, "removed", "say"));
 
         Assert.False(installed);
         Assert.False(Directory.Exists(folder));

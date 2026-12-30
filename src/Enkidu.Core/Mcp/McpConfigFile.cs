@@ -132,7 +132,7 @@ public static partial class McpConfig
     private static string Put(string text, string name, McpEntry? entry, string newline)
     {
         // The line that opens the servers and every indented line under it, with the blank lines and comments between them.
-        var section = Regex.Match(text, @"^servers[ \t]*:[^\n]*(\n|$)((\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline);
+        var section = Regex.Match(text, @"^servers[ \t]*:[^\n]*(\n|$)(([ \t]*\r?\n|#[^\n]*\n)*[ \t]+\S[^\n]*(\n|$))*", RegexOptions.Multiline);
         if (!section.Success)
         {
             return entry is null ? text : EnkiduConfig.Appended(text, $"servers:{newline}{Block(name, entry, "  ", newline)}", newline);
@@ -144,7 +144,7 @@ public static partial class McpConfig
         // The line with the server's name and every line indented further than it.
         var found = Regex.Match(
             lines,
-            $@"^{indent}(['""]?){Regex.Escape(name)}\1[ \t]*:[^\n]*(\n|$)((\r?\n|[ \t]*#[^\n]*\n)*{indent}[ \t]+\S[^\n]*(\n|$))*",
+            $@"^{indent}(['""]?){Regex.Escape(name)}\1[ \t]*:[^\n]*(\n|$)(([ \t]*\r?\n|[ \t]*#[^\n]*\n)*{indent}[ \t]+\S[^\n]*(\n|$))*",
             RegexOptions.Multiline);
         if (found.Success)
         {

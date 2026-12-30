@@ -718,7 +718,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapFiles(files, sent);
         app.MapBackup(paths, database, time);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);
-        app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, logger);
+        app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, time, logger);
         app.MapMcp(paths, mcp, secrets, sandbox, run => LogRun(logger, run), logger);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);

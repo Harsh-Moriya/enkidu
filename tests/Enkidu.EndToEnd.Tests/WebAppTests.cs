@@ -529,12 +529,17 @@ public sealed class WebAppTests : IDisposable
             }
             """);
         await page.Locator("input[type=file]").SetInputFilesAsync(Upload("sky.png", "image/png", Convert.FromBase64String(drawn)));
+        await message.FillAsync("the sky today");
         await send.ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Open picture" }).ClickAsync();
         var picture = page.GetByRole(AriaRole.Dialog, new() { Name = "picture.png" });
         var shown = picture.GetByRole(AriaRole.Img);
         await Assertions.Expect(shown).ToBeVisibleAsync();
         var fitted = await WidthOf(shown);
+
+        // The message's menu is for the message, not for its picture while that is open.
+        await shown.ClickAsync(new() { Button = MouseButton.Right });
+        await Assertions.Expect(page.Locator("dialog.menu")).ToHaveCountAsync(0);
 
         // Twice pressed it is drawn larger, and twice more it fits again.
         await shown.DblClickAsync();
@@ -850,7 +855,15 @@ public sealed class WebAppTests : IDisposable
         await page.GetByRole(AriaRole.Navigation, new() { Name = "Places" }).GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
 
         await Assertions.Expect(listed).ToHaveCountAsync(50);
+        // A read that fails is said, with a way to try again.
+        var further = new Regex("[?&]before=");
+        await page.RouteAsync(further, route => route.AbortAsync());
         await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(page.GetByText("Could not load older ones.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("Loading older chats…")).ToHaveCountAsync(0);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-older-failed.png") });
+        await page.UnrouteAsync(further);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
         await Assertions.Expect(listed).ToHaveCountAsync(53);
         await Assertions.Expect(page.GetByText("Loading older chats…")).ToHaveCountAsync(0);
 
@@ -877,6 +890,24 @@ public sealed class WebAppTests : IDisposable
         var now = (await said.Nth(5).BoundingBoxAsync())!;
         Assert.InRange(now.Y, was - 2, was + 2);
         await Assertions.Expect(page.GetByText("Loading older messages…")).ToHaveCountAsync(0);
+
+        // Put away and brought back from its own screen, it is in the list again, however far down it stands.
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        await Button("Chat menu").ClickAsync();
+        await Button("Archive").ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(52);
+        await Button("Archived").ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(1);
+        await listed.First.ClickAsync();
+        await Button("Chat menu").ClickAsync();
+        await Button("Unarchive").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+        await Button("Back").ClickAsync();
+        await Button("Active").ClickAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(50);
+        await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(listed).ToHaveCountAsync(53);
+        await listed.Last.ClickAsync();
 
         // Deleted from far down the list, it leaves the list at once.
         await page.GetByRole(AriaRole.Button, new() { Name = "Chat menu" }).ClickAsync();
@@ -1255,6 +1286,17 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(sub).ToHaveTextAsync("in work");
         await Button("Back").ClickAsync();
 
+        // What is added from a space's screen is the space's, unless that is changed.
+        foreach (var add in new[] { "Add a tool", "Add an MCP server" })
+        {
+            await Row("Skills").ClickAsync();
+            await Assertions.Expect(sub).ToHaveTextAsync("in work");
+            await Button(add).ClickAsync();
+            await Assertions.Expect(page.Locator("#where")).ToContainTextAsync("work");
+            await page.GoBackAsync();
+            await page.GoBackAsync();
+        }
+
         await Button("Settings").ClickAsync();
         await page.GetByLabel("Folder on the server").FillAsync("nowhere");
         await Button("Save").ClickAsync();
@@ -1410,6 +1452,15 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(page.GetByLabel("Secret NOTE_KEY")).ToHaveValueAsync("");
         Assert.True(File.Exists(Path.Combine(_home.Paths.ToolsDirectory, "notify", "send.sh")));
         Assert.Contains("NOTE_KEY=a-note-key", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
+
+        // What becomes of a tool of the name is said before it is replaced.
+        await File.WriteAllTextAsync(Path.Combine(draft, "send.sh"), "echo sent again\n", Cancellation);
+        await OpenList();
+        await page.GetByRole(AriaRole.Region, new() { Name = "Written by Enkidu, not installed" }).GetByRole(AriaRole.Link).ClickAsync();
+        await Button("Install").ClickAsync();
+        await Assertions.Expect(page.GetByText("into removed/ on the server")).ToBeVisibleAsync();
+        await Button("Replace that tool").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Installed.");
 
         await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
         await Button("New chat").ClickAsync();

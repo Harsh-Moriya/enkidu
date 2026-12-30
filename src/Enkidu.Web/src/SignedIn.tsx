@@ -155,6 +155,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         visible={visible}
         onChanged={refresh}
         onEdit={editChat}
+        onUnarchived={forgetChats}
         notice={notice}
       />
     );

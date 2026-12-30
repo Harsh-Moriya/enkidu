@@ -118,6 +118,7 @@ public sealed class CustomToolLibraryTests : IDisposable
     [InlineData("texttime", "---\nname: texttime\ndescription: x\ncommand: [a]\ntimeout_seconds: soon\n---\n", "from 1 to 600")]
     [InlineData("apikey", "---\nname: apikey\ndescription: x\ncommand: [a]\nsecrets: [ENKIDU_API_TOKEN]\n---\n", "ENKIDU_API_TOKEN cannot be given")]
     [InlineData("openrouter", "---\nname: openrouter\ndescription: x\ncommand: [a]\nsecrets: [OPENROUTER_API_KEY]\n---\n", "OPENROUTER_API_KEY cannot be given")]
+    [InlineData("telegram", "---\nname: telegram\ndescription: x\ncommand: [a]\nsecrets: [ENKIDU_TELEGRAM_TOKEN]\n---\n", "ENKIDU_TELEGRAM_TOKEN cannot be given")]
     [InlineData("oddsecret", "---\nname: oddsecret\ndescription: x\ncommand: [a]\nsecrets: [\"A B\"]\n---\n", "A B cannot be given")]
     [InlineData("scalarsecrets", "---\nname: scalarsecrets\ndescription: x\ncommand: [a]\nsecrets: KEY\n---\n", "secrets must be a list")]
     [InlineData("notobject", "---\nname: notobject\ndescription: x\ncommand: [a]\nparameters: [a]\n---\n", "parameters must be a JSON schema")]
@@ -222,5 +223,22 @@ public sealed class CustomToolLibraryTests : IDisposable
 
         Assert.Equal(["shell", "lookup-invoice"], known);
         Assert.Equal(2, known.Count);
+    }
+
+    [Fact]
+    public void A_folder_that_is_not_what_was_read_when_it_is_copied_is_not_installed()
+    {
+        var draft = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "say")).FullName;
+        File.WriteAllText(Path.Combine(draft, "run.sh"), "echo one");
+        var read = ToolFolder.Read(draft).Folder!.Hash;
+        File.WriteAllText(Path.Combine(draft, "run.sh"), "echo two");
+        var folder = Path.Combine(_home.Paths.ToolsDirectory, "say");
+        var staging = Path.Combine(_home.Paths.StateDirectory, "tool-install");
+
+        var installed = CustomToolFiles.Install(draft, folder, staging, read);
+
+        Assert.False(installed);
+        Assert.False(Directory.Exists(folder));
+        Assert.False(Directory.Exists(staging));
     }
 }

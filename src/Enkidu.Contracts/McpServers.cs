@@ -37,3 +37,28 @@ public sealed record McpServerInfo(
 public sealed record McpProblemInfo(string Source, string Reason);
 
 public sealed record McpServerList(IReadOnlyList<McpServerInfo> Items, IReadOnlyList<McpProblemInfo> Problems);
+
+/// <summary>An MCP server as its entry in <c>mcp.yaml</c> writes it. A header or variable may name a secret as <c>${NAME}</c>.</summary>
+public sealed record McpServerEntry(
+    string? Description = null,
+    string? Command = null,
+    IReadOnlyList<string>? Args = null,
+    IReadOnlyDictionary<string, string>? Env = null,
+    string? Url = null,
+    IReadOnlyDictionary<string, string>? Headers = null,
+    int? TimeoutSeconds = null,
+    IReadOnlyList<string>? Folders = null,
+    bool? Network = null,
+    bool? SignIn = null);
+
+/// <summary>A secret something names, and whether <c>secrets.env</c> holds it. Its value is never sent.</summary>
+public sealed record SecretState(string Name, bool Set);
+
+public sealed record McpServerDetails(McpServerEntry Entry, IReadOnlyList<SecretState> Secrets);
+
+/// <param name="Secrets">Values to store in <c>secrets.env</c>, for names the entry uses. One left out stays as it is.</param>
+/// <param name="Create">Refuses to replace a server that has the name already.</param>
+public sealed record SaveMcpServerRequest(McpServerEntry Entry, IReadOnlyDictionary<string, string>? Secrets = null, bool Create = false);
+
+/// <summary>What connecting once, to see that a server works, gave.</summary>
+public sealed record McpTryResult(IReadOnlyList<string> Tools, string? Error);

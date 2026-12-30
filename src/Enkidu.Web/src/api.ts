@@ -1,6 +1,8 @@
 import type { Page } from './pages';
 import type { Models } from './models';
 import type { Skill } from './skills';
+import type { ServerEntry } from './connectionFields';
+import { placeQuery } from './placeQuery';
 
 /** What the service said was wrong, written for the user, with its code where it gave one. */
 export class Refusal extends Error {
@@ -357,6 +359,89 @@ export interface ServersThere {
 
 const there = <T>(what: 'skills' | 'tools' | 'mcp', spaceId: string | null) =>
   get<T>(`/v1/${what}${spaceId ? `?spaceId=${spaceId}` : ''}`);
+
+export interface SecretState {
+  name: string;
+  set: boolean;
+}
+
+export interface ServerDetails {
+  entry: ServerEntry;
+  secrets: SecretState[];
+}
+
+const server = (name: string, space: string | null, more = '') => `/v1/mcp/${encodeURIComponent(name)}${more}${placeQuery(space)}`;
+
+export const serverDetails = (name: string, space: string | null) => get<ServerDetails>(server(name, space));
+
+export const saveServer = (
+  name: string,
+  space: string | null,
+  body: { entry: ServerEntry; secrets: Record<string, string>; create: boolean },
+) => ask<ServerDetails>('PUT', server(name, space), body);
+
+export const removeServer = (name: string, space: string | null) => ask('DELETE', server(name, space));
+
+export const tryServer = (name: string, space: string | null) =>
+  post<{ tools: string[]; error: string | null }>(server(name, space, '/try'));
+
+export interface ToolForm {
+  description: string;
+  command: string[];
+  parameters: unknown;
+  secrets: string[];
+  timeoutSeconds: number;
+  network: boolean;
+}
+
+export interface ToolFile {
+  path: string;
+  /** Null for a file that is not text, or too long to read on a screen. */
+  text: string | null;
+  bytes: number;
+}
+
+export interface ToolDetails {
+  name: string;
+  form: ToolForm | null;
+  problem: string | null;
+  /** Null for a folder that is not yet a tool. */
+  trust: string | null;
+  secrets: SecretState[];
+  files: ToolFile[];
+  fingerprint: string | null;
+}
+
+export interface ToolDraftInfo {
+  folder: string;
+  name: string;
+  description: string;
+  problem: string | null;
+}
+
+const tool = (name: string, space: string | null) => `/v1/tools/${encodeURIComponent(name)}${placeQuery(space)}`;
+
+export const toolDetails = (name: string, space: string | null) => get<ToolDetails>(tool(name, space));
+
+export const saveTool = (
+  name: string,
+  space: string | null,
+  body: { form: ToolForm; scriptFile: string | null; scriptText: string | null; secrets: Record<string, string>; create: boolean },
+) => ask<ToolDetails>('PUT', tool(name, space), body);
+
+export const removeTool = (name: string, space: string | null) => ask('DELETE', tool(name, space));
+
+export const toolDrafts = () => get<{ items: ToolDraftInfo[] }>('/v1/tool-drafts');
+
+export const draftDetails = (folder: string) => get<ToolDetails>(`/v1/tool-drafts/files?${new URLSearchParams({ folder })}`);
+
+export const installTool = (body: {
+  folder: string;
+  fingerprint: string;
+  space: string | null;
+  secrets: Record<string, string>;
+  replace: boolean;
+}) => post<ToolDetails>('/v1/tool-drafts/install', body);
 
 export const inventory = (spaceId: string | null) =>
   Promise.all([there<SkillsThere>('skills', spaceId), there<ToolsThere>('tools', spaceId), there<ServersThere>('mcp', spaceId)]);

@@ -31,6 +31,9 @@ public static class ErrorCodes
     /// <summary>What was to be created, or renamed to, is there already.</summary>
     public const string AlreadyExists = "already_exists";
 
+    /// <summary>A folder to install changed after it was shown.</summary>
+    public const string DraftChanged = "draft_changed";
+
     /// <summary>The provider's key comes from an environment variable of the service, which the app cannot change.</summary>
     public const string KeyFromEnvironment = "key_from_environment";
 

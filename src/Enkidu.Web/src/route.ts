@@ -19,6 +19,9 @@ export type Route =
   | { view: 'space'; id: string }
   | { view: 'spaceForm'; id: string | null }
   | { view: 'skills'; spaceId: string | null; chatId: string | null }
+  | { view: 'connection'; name: string | null; space: string | null }
+  | { view: 'tool'; name: string | null; space: string | null }
+  | { view: 'toolDraft'; folder: string }
   | { view: 'knowledge'; spaceId: string | null }
   | { view: 'doc'; path: string; spaceId: string | null }
   | { view: 'docForm'; path: string | null; spaceId: string | null }
@@ -72,6 +75,20 @@ export function parseRoute(hash: string): Route {
 
   if (view === 'agent' && id) {
     return { view: 'agentForm', id, space: null };
+  }
+
+  // An MCP server or a custom tool, or a new one; the query names the space of one that is a space's.
+  if ((view === 'connection' && id) || (view === 'connections' && id === 'new')) {
+    return { view: 'connection', name: view === 'connection' ? id! : null, space: new URLSearchParams(query).get('space') };
+  }
+
+  if ((view === 'tool' && id) || (view === 'tools' && id === 'new')) {
+    return { view: 'tool', name: view === 'tool' ? id! : null, space: new URLSearchParams(query).get('space') };
+  }
+
+  const folder = view === 'tooldraft' ? new URLSearchParams(query).get('folder') : null;
+  if (folder) {
+    return { view: 'toolDraft', folder };
   }
 
   if (view === 'skills') {

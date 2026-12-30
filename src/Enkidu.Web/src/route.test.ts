@@ -15,5 +15,11 @@ describe('the address', () => {
     ['#/memory/edit?target=user', { view: 'memoryFile', target: 'user', space: null, agent: null }],
     ['#/memory/edit?target=agent&space=work&agent=writer', { view: 'memoryFile', target: 'agent', space: 'work', agent: 'writer' }],
     ['#/memory/edit', { view: 'memory' }],
+    ['#/connections/new', { view: 'connection', name: null, space: null }],
+    ['#/connection/github?space=work', { view: 'connection', name: 'github', space: 'work' }],
+    ['#/tools/new', { view: 'tool', name: null, space: null }],
+    ['#/tool/count', { view: 'tool', name: 'count', space: null }],
+    ['#/tooldraft?folder=%2Fhome%2Fme%2Ffiles%2Fchat%2Fnotify', { view: 'toolDraft', folder: '/home/me/files/chat/notify' }],
+    ['#/tooldraft', { view: 'today' }],
   ])('%s', (hash, route) => expect(parseRoute(hash)).toEqual(route));
 });

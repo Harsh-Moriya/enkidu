@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
@@ -10,6 +12,12 @@ namespace Enkidu.Core;
 /// <summary>The one way the user's YAML files are read.</summary>
 internal static partial class YamlFile
 {
+    /// <summary>The text written so that nothing in it is read as YAML: quoted and escaped as in JSON, which YAML reads the same way.</summary>
+    public static string Quoted(string value) => $"\"{JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping)}\"";
+
+    /// <summary>A list of such text, on one line.</summary>
+    public static string Quoted(IEnumerable<string> values) => $"[{string.Join(", ", values.Select(Quoted))}]";
+
     /// <summary>What the file holds; null when there is no file or it holds only comments.</summary>
     /// <exception cref="InvalidDataException">The file is not valid YAML, or names something unknown or twice.</exception>
     public static T? Read<T>(string file)

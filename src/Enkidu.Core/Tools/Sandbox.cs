@@ -61,10 +61,14 @@ public sealed record SandboxRule(SandboxMode Mode, bool Network)
         var own = scope.Incomplete
             ? new SandboxRule(global.Mode, Network: false)
             : new SandboxRule(
-                global.Mode == SandboxMode.Required ? SandboxMode.Required : scope.Space?.Sandbox ?? global.Mode,
+                ModeFor(global, scope.Space?.Sandbox),
                 scope.Space?.SandboxNetwork ?? global.Network);
         return scope.Caller is { } caller ? Stricter(own, For(global, caller)) : own;
     }
+
+    /// <summary>The space's mode over the global one, except that a global <see cref="SandboxMode.Required"/> is final.</summary>
+    public static SandboxMode ModeFor(SandboxSettings global, SandboxMode? space) =>
+        global.Mode == SandboxMode.Required ? SandboxMode.Required : space ?? global.Mode;
 
     private static SandboxRule Stricter(SandboxRule one, SandboxRule other) =>
         new((SandboxMode)Math.Max((int)one.Mode, (int)other.Mode), one.Network && other.Network);

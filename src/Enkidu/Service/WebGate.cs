@@ -125,6 +125,10 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("POST", ApiV1.KnowledgeLibrarian),
         ("GET", ApiV1.Tools),
         ("GET", ApiV1.Mcp),
+        ("GET", ApiV1.McpServerRoute),
+        ("GET", ApiV1.ToolRoute),
+        ("GET", ApiV1.ToolDrafts),
+        ("GET", ApiV1.ToolDraftFiles),
         ("GET", ApiV1.Suggestions),
         ("PATCH", ApiV1.SuggestionRoute),
         ("POST", ApiV1.SuggestionApproveRoute),
@@ -201,6 +205,12 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.Backup),
         ("PUT", ApiV1.DailyCap),
         ("PUT", ApiV1.Permissions),
+        ("PUT", ApiV1.McpServerRoute),
+        ("DELETE", ApiV1.McpServerRoute),
+        ("POST", ApiV1.McpTryRoute),
+        ("PUT", ApiV1.ToolRoute),
+        ("DELETE", ApiV1.ToolRoute),
+        ("POST", ApiV1.ToolInstall),
     ];
 
     private readonly PartitionedRateLimiter<string> _attempts = PartitionedRateLimiter.Create<string, string>(

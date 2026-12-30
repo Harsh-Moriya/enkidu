@@ -116,26 +116,36 @@ public static class CustomToolLibrary
         foreach (var folder in Folders(paths.ToolsDirectoryOf(space)))
         {
             var name = Path.GetFileName(folder);
-            var shown = space is null ? name : $"{space}:{name}";
-            try
+            var (tool, reason) = Read(folder, reserved);
+            if (tool is null)
             {
-                var text = SharedFile.ReadAllText(Path.Combine(folder, FileName));
-                var (tool, reason) = Load(name, folder, text, reserved);
-                if (tool is null)
-                {
-                    problems.Add(new ToolProblem(shown, reason!));
-                }
-                else
-                {
-                    tools[name] = tool with { Space = space, Source = text };
-                }
+                problems.Add(new ToolProblem(space is null ? name : $"{space}:{name}", reason!));
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            else
             {
-                problems.Add(new ToolProblem(shown, $"{FileName} could not be read: {exception.Message}"));
+                tools[name] = tool with { Space = space };
             }
         }
     }
+
+    /// <summary>The tool a folder with a <c>TOOL.md</c> holds, named as the folder is, or what is wrong with it.</summary>
+    public static (CustomToolDefinition? Tool, string? Problem) Read(string folder, IReadOnlyCollection<string> reserved)
+    {
+        try
+        {
+            var text = SharedFile.ReadAllText(Path.Combine(folder, FileName));
+            var (tool, reason) = Load(Path.GetFileName(folder), folder, text, reserved);
+            return (tool is null ? null : tool with { Source = text }, reason);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"{FileName} could not be read: {exception.Message}");
+        }
+    }
+
+    /// <summary>What would be wrong with a <c>TOOL.md</c> of this text in the folder; null when it would be a tool.</summary>
+    internal static string? Check(string name, string folder, string text, IReadOnlyCollection<string> reserved) =>
+        Load(name, folder, text, reserved).Problem;
 
     // The tool, or what is wrong with the file.
     private static (CustomToolDefinition? Tool, string? Problem) Load(
@@ -244,6 +254,7 @@ public static class CustomToolLibrary
         && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_')
         && name != Secrets.ApiTokenName
         && name != Secrets.PushKeyName
+        && name != Secrets.TelegramTokenName
         && !ProviderTable.IsKeyName(name);
 
     private static string? Scalar(YamlMappingNode map, string key) =>

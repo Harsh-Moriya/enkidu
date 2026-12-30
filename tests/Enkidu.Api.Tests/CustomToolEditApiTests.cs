@@ -133,6 +133,10 @@ public sealed class CustomToolEditApiTests : IAsyncLifetime
         var target = Path.Combine(_host.Paths.ToolsDirectory, "say");
         Assert.Equal(Body, File.ReadAllText(Path.Combine(target, Script)));
         Assert.Contains("BOT_KEY=a-second-bot-token", File.ReadAllText(_host.Paths.SecretsFile));
+        // It is listed again only when what Enkidu wrote differs from what is installed.
+        Assert.Empty(await DraftsAsync());
+        File.AppendAllText(Path.Combine(folder, Script), "\n# rewritten");
+        Assert.Single(await DraftsAsync());
         var tool = Assert.Single((await _host.Client.GetFromJsonAsync<CustomToolList>(ApiV1.Tools, Cancellation))!.Items);
         Assert.Equal(("say", ToolTrust.New), (tool.Name, tool.Trust));
         Assert.Equal(["say"], Directory.GetDirectories(_host.Paths.ToolsDirectory).Select(Path.GetFileName));
@@ -195,6 +199,9 @@ public sealed class CustomToolEditApiTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(folder, Script), Body);
         return folder;
     }
+
+    private async Task<IReadOnlyList<ToolDraftInfo>> DraftsAsync() =>
+        (await _host.Client.GetFromJsonAsync<ToolDraftList>(ApiV1.ToolDrafts, Cancellation))!.Items;
 
     private static CustomToolForm Form(string? secret = null) => new(
         "Says a word: \"it\" # loudly", Command, JsonElement.Parse(Schema), secret is null ? [] : [secret], 30);

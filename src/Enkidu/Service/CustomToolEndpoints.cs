@@ -122,7 +122,7 @@ internal static class CustomToolEndpoints
             });
         });
 
-        app.MapGet(ApiV1.ToolDrafts, () => new ToolDraftList(Drafts()));
+        app.MapGet(ApiV1.ToolDrafts, () => new ToolDraftList([.. Drafts().Where(draft => !Installed(draft))]));
 
         app.MapGet(ApiV1.ToolDraftFiles, IResult (string? folder) =>
             Draft(folder) is { } draft ? Answer(() => TypedResults.Ok(Shown(draft.Folder))) : NoSuchDraft());
@@ -231,6 +231,14 @@ internal static class CustomToolEndpoints
                 [paths.StateDirectory, paths.ToolsDirectory, .. spaces.Select(space => paths.ToolsDirectoryOf(space.Name))],
                 builtIn);
         }
+
+        // One that is installed as it stands, everywhere or in a space, has nothing left to do.
+        bool Installed(ToolDraftInfo draft) =>
+            ToolFolder.Read(draft.Folder).Folder?.Hash is { } written
+            && SpaceLibrary.Scan(paths).Spaces.Select(space => (string?)space.Name).Prepend(null).Any(space =>
+                CustomToolFiles.FolderOf(paths, space, draft.Name) is { } folder
+                && Directory.Exists(folder)
+                && ToolFolder.Read(folder).Folder?.Hash == written);
 
         // Only a folder that is listed is read or installed, so that no other path can be asked for.
         ToolDraftInfo? Draft(string? folder) => Drafts().FirstOrDefault(draft => draft.Folder == folder);

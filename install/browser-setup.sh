@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/browser-setup.sh | sudo sh
 #
-# For x86_64 systems with apt. All three go under /usr and /opt, which the sandbox shows to the programs it confines. It can be
+# For x86_64 and arm64 systems with apt. All three go under /usr and /opt, which the sandbox shows to the programs it confines. It can be
 # run again: only what is missing is installed. It touches no user's files and no enkidu; telling enkidu about the browser is
 # described in the README.
 #
@@ -41,7 +41,12 @@ node_will_do() {
   address=https://github.com/Harsh-Moriya/enkidu/releases/latest/download
 
   [ "$(uname -s)" = Linux ] || fail "this script is for Linux, and this is $(uname -s)."
-  [ "$(uname -m)" = x86_64 ] || fail "it installs Google Chrome, which is built for x86_64, and this is $(uname -m)."
+  # Node.js and Debian name the processors each in their own way.
+  case $(uname -m) in
+    x86_64) node_arch=x64 chrome_arch=amd64 ;;
+    aarch64 | arm64) node_arch=arm64 chrome_arch=arm64 ;;
+    *) fail "it installs Google Chrome, which is built for x86_64 and arm64, and this is $(uname -m)." ;;
+  esac
   [ "$(id -u)" = 0 ] || fail "it needs administrator rights. Run: curl -fsSL $address/browser-setup.sh | sudo sh"
   command -v apt-get > /dev/null 2>&1 || fail "it installs with apt, which this system does not have."
 
@@ -54,7 +59,7 @@ node_will_do() {
     say "Node.js $(node --version) is already installed."
   else
     say "Installing Node.js $node_version into /opt."
-    name=node-v$node_version-linux-x64
+    name=node-v$node_version-linux-$node_arch
     fetch "https://nodejs.org/dist/v$node_version/$name.tar.xz" "$work/$name.tar.xz"
     fetch "https://nodejs.org/dist/v$node_version/SHASUMS256.txt" "$work/SHASUMS256.txt"
     (cd "$work" && grep " $name.tar.xz\$" SHASUMS256.txt | sha256sum -c - > /dev/null 2>&1) ||
@@ -69,7 +74,7 @@ node_will_do() {
     say "Google Chrome is already installed."
   else
     say "Installing Google Chrome. Its package also adds Google's apt source, so that apt keeps it up to date."
-    fetch https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb "$work/chrome.deb"
+    fetch "https://dl.google.com/linux/direct/google-chrome-stable_current_$chrome_arch.deb" "$work/chrome.deb"
     export DEBIAN_FRONTEND=noninteractive
     apt-get install -y "$work/chrome.deb" > /dev/null < /dev/null ||
       { apt-get update > /dev/null < /dev/null && apt-get install -y "$work/chrome.deb" > /dev/null < /dev/null; } ||
@@ -85,5 +90,5 @@ node_will_do() {
   fi
 
   say ""
-  say "Done. To give the browser to enkidu, add it to mcp.yaml as the README says: https://github.com/Harsh-Moriya/enkidu#a-browser"
+  say "Done. To give the browser to enkidu, run as the user enkidu runs as: enkidu browser on"
 }

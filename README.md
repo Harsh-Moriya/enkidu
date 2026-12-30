@@ -690,7 +690,7 @@ OAuth sign-in is not supported, so a connector that needs it, such as Google's, 
 
 ## A browser
 
-`web_fetch` reads what a site sends before any script runs. For pages that need JavaScript, or that are to be clicked and filled in, give the model a browser: Playwright's MCP server, added like any other [MCP server](#mcp-servers). The steps below are tried on Ubuntu 24.04 (x86_64), where the [sandbox](#sandbox) confines the browser.
+`web_fetch` reads what a site sends before any script runs. For pages that need JavaScript, or that are to be clicked and filled in, give the model a browser: Playwright's MCP server, added like any other [MCP server](#mcp-servers). The script below takes x86_64 and arm64 servers; the steps are tried on Ubuntu 24.04 (x86_64), where the [sandbox](#sandbox) confines the browser.
 
 **1. Install Node.js, Google Chrome and the server**, as an administrator.
 

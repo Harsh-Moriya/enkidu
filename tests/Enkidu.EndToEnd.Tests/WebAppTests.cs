@@ -855,7 +855,15 @@ public sealed class WebAppTests : IDisposable
         await page.GetByRole(AriaRole.Navigation, new() { Name = "Places" }).GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
 
         await Assertions.Expect(listed).ToHaveCountAsync(50);
+        // A read that fails is said, with a way to try again.
+        var further = new Regex("[?&]before=");
+        await page.RouteAsync(further, route => route.AbortAsync());
         await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(page.GetByText("Could not load older ones.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("Loading older chats…")).ToHaveCountAsync(0);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "enkidu-phone-older-failed.png") });
+        await page.UnrouteAsync(further);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Try again" }).ClickAsync();
         await Assertions.Expect(listed).ToHaveCountAsync(53);
         await Assertions.Expect(page.GetByText("Loading older chats…")).ToHaveCountAsync(0);
 

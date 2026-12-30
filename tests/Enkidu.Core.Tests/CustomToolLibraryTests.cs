@@ -118,6 +118,7 @@ public sealed class CustomToolLibraryTests : IDisposable
     [InlineData("texttime", "---\nname: texttime\ndescription: x\ncommand: [a]\ntimeout_seconds: soon\n---\n", "from 1 to 600")]
     [InlineData("apikey", "---\nname: apikey\ndescription: x\ncommand: [a]\nsecrets: [ENKIDU_API_TOKEN]\n---\n", "ENKIDU_API_TOKEN cannot be given")]
     [InlineData("openrouter", "---\nname: openrouter\ndescription: x\ncommand: [a]\nsecrets: [OPENROUTER_API_KEY]\n---\n", "OPENROUTER_API_KEY cannot be given")]
+    [InlineData("telegram", "---\nname: telegram\ndescription: x\ncommand: [a]\nsecrets: [ENKIDU_TELEGRAM_TOKEN]\n---\n", "ENKIDU_TELEGRAM_TOKEN cannot be given")]
     [InlineData("oddsecret", "---\nname: oddsecret\ndescription: x\ncommand: [a]\nsecrets: [\"A B\"]\n---\n", "A B cannot be given")]
     [InlineData("scalarsecrets", "---\nname: scalarsecrets\ndescription: x\ncommand: [a]\nsecrets: KEY\n---\n", "secrets must be a list")]
     [InlineData("notobject", "---\nname: notobject\ndescription: x\ncommand: [a]\nparameters: [a]\n---\n", "parameters must be a JSON schema")]

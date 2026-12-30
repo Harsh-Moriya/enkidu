@@ -106,6 +106,7 @@ public sealed class McpConfigTests : IDisposable
     [InlineData("a line break in a value", "  broken:\n    command: a\n    env:\n      KEY: \"a\\nb\"\n", "text on one line")]
     [InlineData("one of Enkidu's own secrets", "  broken:\n    command: a\n    env:\n      KEY: ${ENKIDU_API_TOKEN}\n", "one of Enkidu's own")]
     [InlineData("the key to the model", "  broken:\n    command: a\n    env:\n      KEY: ${OPENROUTER_API_KEY}\n", "one of Enkidu's own")]
+    [InlineData("the token of the Telegram bot", "  broken:\n    command: a\n    env:\n      KEY: ${ENKIDU_TELEGRAM_TOKEN}\n", "one of Enkidu's own")]
     [InlineData("plain http to another computer", "  broken:\n    url: http://example.com/mcp\n", "https address")]
     [InlineData("an address that is not one", "  broken:\n    url: not an address\n", "https address")]
     [InlineData("a password in the address", "  broken:\n    url: https://user:pw@example.com/mcp\n", "cannot hold a name and password")]

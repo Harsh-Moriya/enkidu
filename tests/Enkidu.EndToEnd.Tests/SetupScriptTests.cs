@@ -14,7 +14,7 @@ public sealed class SetupScriptTests : IDisposable
 
     private static readonly string[] RealTools = ["sh", "env", "mktemp", "rm", "chmod", "cut", "tr", "mkdir", "cp", "grep", "cat"];
 
-    private static readonly string[] Parts = ["web-setup.sh", "server-setup.sh", "install.sh"];
+    private static readonly string[] Parts = ["web-setup.sh", "server-setup.sh", "browser-setup.sh", "install.sh"];
 
     private readonly string _root = Directory.CreateTempSubdirectory("enkidu-onesetup-").FullName;
 
@@ -29,6 +29,9 @@ public sealed class SetupScriptTests : IDisposable
     private string Failing => Path.Combine(_root, "fail");
 
     private string Program => Path.Combine(_root, "program");
+
+    // Stands for / in the script.
+    private string Root => Path.Combine(_root, "system");
 
     private string[] Calls => File.Exists(Log) ? File.ReadAllLines(Log) : [];
 
@@ -49,14 +52,18 @@ public sealed class SetupScriptTests : IDisposable
             [
                 From + "web-setup.sh",
                 From + "server-setup.sh",
+                From + "browser-setup.sh",
                 From + "install.sh",
                 "web-setup.sh app.example.com setup=1",
                 "server-setup.sh setup=1",
+                "browser-setup.sh setup=1",
                 "systemctl start user@1001.service",
                 "runuser -u enkidu",
                 "install.sh " + asUser,
                 "runuser -u enkidu",
                 "enkidu startup on",
+                "runuser -u enkidu",
+                "enkidu browser on",
                 "runuser -u enkidu",
                 "enkidu web on app.example.com",
                 "runuser -u enkidu",
@@ -68,6 +75,73 @@ public sealed class SetupScriptTests : IDisposable
         // What these two say on success would be next steps that are already taken.
         Assert.DoesNotContain("chatter of startup", run.Output);
         Assert.DoesNotContain("chatter of web on", run.Output);
+    }
+
+    [Theory]
+    [InlineData("--no-browser", Domain)]
+    [InlineData(Domain, "--no-browser")]
+    public async Task The_browser_can_be_left_out(string first, string second)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+
+        var run = await RunAsync([first, second]);
+
+        Assert.Equal((0, ""), (run.ExitCode, run.Errors));
+        Assert.DoesNotContain(Calls, call => call.Contains("browser", StringComparison.Ordinal));
+        Assert.Contains("enkidu web on app.example.com", Calls);
+    }
+
+    [Fact]
+    public async Task A_small_server_without_swap_gets_some_and_keeps_it_after_a_restart()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Machine(memory: 1_800_000, swap: "", free: 40_000_000);
+
+        var run = await RunAsync([Domain]);
+
+        Assert.Equal((0, ""), (run.ExitCode, run.Errors));
+        var swapfile = Path.Combine(Root, "swapfile");
+        Assert.Equal(
+            [$"fallocate -l 4G {swapfile}", $"mkswap {swapfile}", $"swapon {swapfile}"],
+            Calls.Where(call => call.StartsWith("fallocate", StringComparison.Ordinal) || call.Contains("swap", StringComparison.Ordinal)));
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(swapfile));
+        Assert.Equal($"/ /\n{swapfile} none swap sw 0 0\n", File.ReadAllText(Path.Combine(Root, "etc", "fstab")));
+    }
+
+    [Theory]
+    [InlineData(8_000_000, "", 40_000_000, false)]
+    [InlineData(1_800_000, "/dev/zram0 partition 1000 0 100", 40_000_000, false)]
+    [InlineData(1_800_000, "", 5_000_000, true)]
+    public async Task No_swap_is_added_where_there_is_memory_or_swap_enough_or_no_room_for_it(
+        int memory, string swap, int free, bool said)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Machine(memory, swap, free);
+
+        var run = await RunAsync([Domain]);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain(Calls, call => call.StartsWith("fallocate", StringComparison.Ordinal));
+        Assert.Equal(said, run.Output.Contains("No swap was added", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Swap_that_cannot_be_made_does_not_stop_the_setup()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Machine(memory: 1_800_000, swap: "", free: 40_000_000);
+        File.WriteAllText(Failing, "swapon\n");
+
+        var run = await RunAsync([Domain]);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains("No swap was added", run.Output);
+        Assert.False(File.Exists(Path.Combine(Root, "swapfile")));
+        Assert.Contains("enkidu web pair", Calls);
     }
 
     [Fact]
@@ -89,6 +163,8 @@ public sealed class SetupScriptTests : IDisposable
     [Theory]
     [InlineData("web-setup.sh", "server-setup.sh", "HTTPS was not set up")]
     [InlineData("server-setup.sh", "install.sh", "the server was not prepared")]
+    [InlineData("browser-setup.sh", "install.sh", "the browser was not installed")]
+    [InlineData("browser on", "enkidu web on", "the browser was not given to enkidu")]
     [InlineData("install.sh", "enkidu startup on", "enkidu was not installed")]
     [InlineData("startup on", "enkidu web on", "the service was not set to start at boot")]
     [InlineData("web on", "enkidu web pair", "the web app was not turned on")]
@@ -185,11 +261,29 @@ public sealed class SetupScriptTests : IDisposable
             note + "note enkidu \"$@\"\ncase \"$1 $2\" in 'web pair') may_fail 'web pair'; echo '    CODE-1234' ;; *) may_fail \"$1 $2\" ;; esac\n");
         File.SetUnixFileMode(Program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
+        File.WriteAllText(
+            Path.Combine(Release, "browser-setup.sh"), note + "note browser-setup.sh \"setup=${ENKIDU_SETUP:-}\"\nmay_fail browser-setup.sh\n");
+        Stub("fallocate", note + "note fallocate \"$@\"\n: > \"$3\"\n");
+        Stub("mkswap", note + "note mkswap \"$@\"\n");
+        Stub("swapon", note + "note swapon \"$@\"\nmay_fail swapon\n");
+        Machine(memory: 8_000_000, swap: "", free: 40_000_000);
+
         foreach (var tool in RealTools)
         {
             var real = new[] { "/usr/bin", "/bin" }.Select(folder => Path.Combine(folder, tool)).First(File.Exists);
             File.CreateSymbolicLink(Path.Combine(Stubs, tool), real);
         }
+    }
+
+    // What the script reads of the machine: its memory and the swap it has, in kB, and the free disk.
+    private void Machine(int memory, string swap, int free)
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "proc"));
+        Directory.CreateDirectory(Path.Combine(Root, "etc"));
+        File.WriteAllText(Path.Combine(Root, "proc", "meminfo"), $"MemTotal:       {memory} kB\nMemFree:  1000 kB\n");
+        File.WriteAllText(Path.Combine(Root, "proc", "swaps"), "Filename Type Size Used Priority\n" + (swap.Length > 0 ? swap + "\n" : ""));
+        File.WriteAllText(Path.Combine(Root, "etc", "fstab"), "/ /\n");
+        Stub("df", $"#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted'\necho '/dev/root 90000000 1 {free} 1% /'\n");
     }
 
     private void Stub(string name, string text)
@@ -213,6 +307,7 @@ public sealed class SetupScriptTests : IDisposable
         start.Environment["PATH"] = Stubs;
         start.Environment["TMPDIR"] = Directory.CreateDirectory(Path.Combine(_root, "tmp")).FullName;
         start.Environment["STUB_UID"] = userId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment["ENKIDU_SYSTEM_ROOT"] = Root;
         // What the administrator has set for themselves is not the new user's.
         start.Environment["XDG_CONFIG_HOME"] = "/root/.config";
         start.Environment["ENKIDU_HOME"] = "/root/enkidu";

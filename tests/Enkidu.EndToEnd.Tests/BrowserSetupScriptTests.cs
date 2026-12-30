@@ -53,6 +53,19 @@ public sealed class BrowserSetupScriptTests : IDisposable
         Assert.Contains("Done.", run.Output);
     }
 
+    // setup.sh gives the browser to enkidu itself.
+    [Fact]
+    public async Task Within_setup_it_names_no_next_step()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+
+        var run = await RunAsync(withinSetup: true);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain("enkidu browser on", run.Output);
+    }
+
     [Theory]
     [InlineData("aarch64")]
     [InlineData("arm64")]
@@ -241,7 +254,7 @@ public sealed class BrowserSetupScriptTests : IDisposable
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string? script = null, int userId = 0, string? failing = null, bool tampered = false)
+        string? script = null, int userId = 0, string? failing = null, bool tampered = false, bool withinSetup = false)
     {
         var start = new ProcessStartInfo("/bin/sh")
         {
@@ -259,6 +272,7 @@ public sealed class BrowserSetupScriptTests : IDisposable
         start.Environment["STUB_CHMOD"] = new[] { "/usr/bin/chmod", "/bin/chmod" }.First(File.Exists);
         start.Environment["STUB_UID"] = userId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["STUB_TAMPERED"] = tampered ? "1" : "";
+        start.Environment["ENKIDU_SETUP"] = withinSetup ? "1" : "";
         if (failing is not null)
         {
             start.Environment["STUB_FAIL"] = failing;

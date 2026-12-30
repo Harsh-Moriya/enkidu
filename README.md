@@ -692,7 +692,7 @@ OAuth sign-in is not supported, so a connector that needs it, such as Google's, 
 
 `web_fetch` reads what a site sends before any script runs. For pages that need JavaScript, or that are to be clicked and filled in, give the model a browser: Playwright's MCP server, added like any other [MCP server](#mcp-servers). The script below takes x86_64 and arm64 servers; the steps are tried on Ubuntu 24.04 (x86_64), where the [sandbox](#sandbox) confines the browser.
 
-**1. Install Node.js, Google Chrome and the server**, as an administrator.
+**1. Install Node.js, Google Chrome and the server**, as an administrator. On a server set up with [`setup.sh`](#run-on-a-server), this and the next step are done already.
 
 ```
 curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/browser-setup.sh | sudo sh
@@ -1560,7 +1560,7 @@ curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup
 
 It ends with an address and a code. Open the address on your phone and type the code. Then, in the app under **More**, store your provider key in **Models and providers** and set your [time zone](#time-zone) in **Settings**. Nothing else has to be typed on the server.
 
-The command takes the steps below, then turns on starting at boot and the web app. Your ssh keys reach the new user, so `ssh enkidu@server` logs in for the commands. Run it again to update enkidu or to get a new code. It is for a server that does not run enkidu yet: where one runs under another user, it would set up a second one beside it. To bring chats over from that one, see [Backup and restore](#backup-and-restore).
+The command takes the steps below, installs a [browser](#a-browser) for the model, then turns on starting at boot and the web app. Add `--no-browser` after the name to leave the browser out. A server with less than 4 GB of memory and no swap also gets a 4 GB swap file, where 8 GB of disk are free. Your ssh keys reach the new user, so `ssh enkidu@server` logs in for the commands. Run it again to update enkidu or to get a new code. It is for a server that does not run enkidu yet: where one runs under another user, it would set up a second one beside it. To bring chats over from that one, see [Backup and restore](#backup-and-restore).
 
 ### By hand
 

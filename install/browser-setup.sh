@@ -89,6 +89,9 @@ node_will_do() {
       fail "$server could not be installed."
   fi
 
-  say ""
-  say "Done. To give the browser to enkidu, run as the user enkidu runs as: enkidu browser on"
+  # setup.sh takes this step itself.
+  if [ -z "${ENKIDU_SETUP:-}" ]; then
+    say ""
+    say "Done. To give the browser to enkidu, run as the user enkidu runs as: enkidu browser on"
+  fi
 }

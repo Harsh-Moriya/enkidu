@@ -208,6 +208,19 @@ public static class ApiV1
     public const string Mcp = "/v1/mcp";
 
     /// <summary>
+    /// On one server (<c>?space=</c> for one of a space): GET returns its entry, PUT writes it and stores the secrets given,
+    /// and DELETE takes it out. PUT and DELETE take the passkey in the web app.
+    /// </summary>
+    public const string McpServerRoute = "/v1/mcp/{name}";
+
+    /// <summary>POST connects to the server once, lists its tools and disconnects. It takes the passkey, as it starts the program.</summary>
+    public const string McpTryRoute = "/v1/mcp/{name}/try";
+
+    public static string McpServer(string name) => $"{Mcp}/{Uri.EscapeDataString(name)}";
+
+    public static string McpTry(string name) => $"{McpServer(name)}/try";
+
+    /// <summary>
     /// GET: the agents a chat can be had with, the lead agent first. POST makes one from a <see cref="DefinitionChange"/>.
     /// On one agent, named <c>space:name</c> when it is a space's, GET returns what its file says as a <see cref="DefinitionChange"/>,
     /// PATCH changes or renames it and DELETE removes it.

@@ -93,6 +93,20 @@ public sealed class McpServersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_server_taken_out_of_its_file_is_ended()
+    {
+        var server = Define(StubMcp.Entry("stub"));
+        await _servers.StartAsync(server, null, Cancellation);
+
+        await _servers.EndAsync(null, "other");
+        var stillRunning = _servers.IsRunning(server, null);
+        await _servers.EndAsync(null, "stub");
+
+        Assert.True(stillRunning);
+        Assert.False(_servers.IsRunning(server, null));
+    }
+
+    [Fact]
     public async Task A_server_that_is_running_is_used_again_and_not_started_a_second_time()
     {
         var server = Define(StubMcp.Entry("stub"));

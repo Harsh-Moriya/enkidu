@@ -240,6 +240,10 @@ public sealed class McpServers(
     /// <summary>Ends the browsers of a chat, as when the task run it belongs to is over.</summary>
     public Task EndChatAsync(Guid chat) => EndEarlyAsync((copy, _) => copy.Chat == chat, "ended with its task run");
 
+    /// <summary>Ends a server that was taken out of its file, every copy of it.</summary>
+    public Task EndAsync(string? space, string name) =>
+        EndEarlyAsync((copy, _) => copy.Space == space && copy.Name == name, "ended as it was removed");
+
     /// <summary>Ends every browser that has gone unused for too long.</summary>
     internal Task EndIdleAsync() => EndEarlyAsync(
         (_, running) => running.SignIn && _time.GetElapsedTime(running.UsedAt) >= IdleLimit,

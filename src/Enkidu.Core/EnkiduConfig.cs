@@ -173,7 +173,7 @@ public sealed partial record EnkiduConfig(
     private static string Placed(string text, Regex setting, string line, string newline) =>
         setting.IsMatch(text) ? setting.Replace(text, line, 1) : Appended(text, line, newline);
 
-    private static string Appended(string text, string lines, string newline) =>
+    internal static string Appended(string text, string lines, string newline) =>
         lines.Length == 0 || text.Length == 0 || text.EndsWith('\n') ? text + lines : text + newline + lines;
 
     // Keeps the file as it was when it cannot be read with the change made.

@@ -224,4 +224,21 @@ public sealed class CustomToolLibraryTests : IDisposable
         Assert.Equal(["shell", "lookup-invoice"], known);
         Assert.Equal(2, known.Count);
     }
+
+    [Fact]
+    public void A_folder_that_is_not_what_was_read_when_it_is_copied_is_not_installed()
+    {
+        var draft = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "say")).FullName;
+        File.WriteAllText(Path.Combine(draft, "run.sh"), "echo one");
+        var read = ToolFolder.Read(draft).Folder!.Hash;
+        File.WriteAllText(Path.Combine(draft, "run.sh"), "echo two");
+        var folder = Path.Combine(_home.Paths.ToolsDirectory, "say");
+        var staging = Path.Combine(_home.Paths.StateDirectory, "tool-install");
+
+        var installed = CustomToolFiles.Install(draft, folder, staging, read);
+
+        Assert.False(installed);
+        Assert.False(Directory.Exists(folder));
+        Assert.False(Directory.Exists(staging));
+    }
 }

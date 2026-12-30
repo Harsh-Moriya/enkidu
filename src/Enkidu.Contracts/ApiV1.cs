@@ -202,6 +202,23 @@ public static class ApiV1
     public const string Tools = "/v1/tools";
 
     /// <summary>
+    /// On one tool (<c>?space=</c> for one of a space): GET returns what its folder holds, PUT writes <c>TOOL.md</c> and a
+    /// script and DELETE removes the folder. PUT and DELETE take the passkey in the web app.
+    /// </summary>
+    public const string ToolRoute = "/v1/tools/{name}";
+
+    /// <summary>GET lists the folders among Enkidu's files that could be installed as custom tools.</summary>
+    public const string ToolDrafts = "/v1/tool-drafts";
+
+    /// <summary>GET returns what one of those folders holds (<c>?folder=</c>).</summary>
+    public const string ToolDraftFiles = "/v1/tool-drafts/files";
+
+    /// <summary>POST installs one of those folders as a custom tool. It takes the passkey.</summary>
+    public const string ToolInstall = "/v1/tool-drafts/install";
+
+    public static string Tool(string name) => $"{Tools}/{Uri.EscapeDataString(name)}";
+
+    /// <summary>
     /// GET lists the MCP servers the user connected and whether each is running (<c>?spaceId=</c> for those a chat in that space
     /// is given; every server there is without it), and the entries of an <c>mcp.yaml</c> left out with the reason. Listing starts none.
     /// </summary>

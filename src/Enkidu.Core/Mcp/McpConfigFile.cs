@@ -1,6 +1,4 @@
 using System.Text;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Enkidu.Contracts;
 
@@ -178,14 +176,13 @@ public static partial class McpConfig
             }
         }
 
-        static string? Quoted(string? value) =>
-            value is null ? null : $"\"{JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping)}\"";
+        static string? Quoted(string? value) => value is null ? null : YamlFile.Quoted(value);
 
-        static string? List(List<string>? values) =>
-            values is not { Count: > 0 } ? null : $"[{string.Join(", ", values.Select(Quoted))}]";
+        static string? List(List<string>? values) => values is not { Count: > 0 } ? null : YamlFile.Quoted(values);
 
-        static string? Map(Dictionary<string, string>? values) =>
-            values is not { Count: > 0 } ? null : $"{{{string.Join(", ", values.Select(pair => $"{Quoted(pair.Key)}: {Quoted(pair.Value)}"))}}}";
+        static string? Map(Dictionary<string, string>? values) => values is not { Count: > 0 }
+            ? null
+            : $"{{{string.Join(", ", values.Select(pair => $"{YamlFile.Quoted(pair.Key)}: {YamlFile.Quoted(pair.Value)}"))}}}";
 
         static string? Flag(bool? value) => value is null ? null : value.Value ? "true" : "false";
 

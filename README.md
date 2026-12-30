@@ -601,6 +601,8 @@ enkidu tools    List the custom tools and whether each is trusted, with the fold
 lookup-invoice  Finds an invoice by its number and returns its status and amount. (new, asks before it runs)
 ```
 
+Tools can also be added, changed and removed in the [web app](#web-app). A tool Enkidu writes cannot be put in `tools/` by Enkidu itself. It saves the folder among its files, such as `files/chat/<name>/`, and the app lists it there: you read each file and install it. An installed tool still asks before its first call.
+
 A space can have tools of its own in `spaces/<name>/tools/`. They are given to the chats in that space only, and one with the name of a global tool takes its place there. A tool is given to every agent unless the agent's `tools` field lists tools, in which case it has to name the tool.
 
 ## MCP servers
@@ -1847,6 +1849,12 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `DELETE /v1/mcp/{name}` | `204` after the entry is taken out and a running copy of the server is ended. Secrets stay in `secrets.env` |
 | `POST /v1/mcp/{name}/try` | `200` after connecting once and disconnecting, with the `tools` it has, or an `error` that says why it could not. It starts the server's program |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
+| `GET /v1/tools/{name}` | `200` with what the tool's folder holds: its `form` as `TOOL.md` says, the `problem` when it cannot be used, `trust`, the `secrets` it names with whether each is `set`, its `files` with their text, and the folder's `fingerprint`. `space` names the space of one that is a space's |
+| `PUT /v1/tools/{name}` | `200` with the same after `TOOL.md`, and a script when one is given, are written. Body: `{"form": {"description": "...", "command": ["python3", "run.py"], "parameters": {"type": "object"}, "secrets": [], "timeoutSeconds": 60, "network": false}, "scriptFile": "run.py", "scriptText": "...", "secrets": {}, "create": true}`. The notes under the front matter of `TOOL.md` are kept. `400` for a tool that could not be used, `409` with `create` when the name is taken |
+| `DELETE /v1/tools/{name}` | `204` after the tool's folder is removed. Secrets stay in `secrets.env` |
+| `GET /v1/tool-drafts` | `200` with the folders that hold a `TOOL.md` among the agents' files, the chat folder and the folders of spaces |
+| `GET /v1/tool-drafts/files` | `200` with what one of them holds, as for a tool. Query: `folder`, as listed. `404` for any other folder |
+| `POST /v1/tool-drafts/install` | `200` with the tool after a copy of the folder is put in place. Body: `{"folder": "...", "fingerprint": "...", "space": null, "secrets": {}, "replace": false}`. `400` when the folder cannot be a tool or holds what cannot be shown (at most 20 text files of 100 KB each), `409` when it changed since it was shown (`draft_changed`) or a tool has its name and `replace` is not set |
 | `GET /v1/conversations` | `200` with the saved chats, most recently active first. Query: `archived` (`exclude`, the default, `only` or `all`), `query` (words to search for), `limit` (1 to 1000, 50 by default), `spaceId` (only the chats of that space), `subagents` (`true` to include the chats of [sub-agents](#sub-agents)) and `before`. `next` is `null` when there are no more, and else is given as `before` to read on |
 | `GET /v1/conversations/{id}` | `200` with the chat, everything said in it and where its events end. With `turns` (1 to 1000), only what was said in the newest of so many turns, and `earlier` says whether some were left out; `before` (a `turnId`) reads the turns ahead of that one, without `context` |
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |

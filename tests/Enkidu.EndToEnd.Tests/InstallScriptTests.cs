@@ -360,7 +360,7 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
     protected sealed record RunResult(int ExitCode, string Output, string Errors);
 
     /// <summary>What the page of the releases answers: files by name, and 404 for the rest.</summary>
-    private sealed class ReleaseServer : IDisposable
+    internal sealed class ReleaseServer : IDisposable
     {
         private readonly HttpListener _listener = new();
         private readonly Dictionary<string, byte[]> _files = [];

@@ -36,6 +36,14 @@ enkidu providers add openrouter
 enkidu
 ```
 
+On Windows, one command can do the install and set up the [web app](#web-app) on this computer:
+
+```
+irm https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup.ps1 | iex
+```
+
+It installs or updates enkidu, has the service [start when you log in](#starting-at-login), serves the web app at `http://localhost:47319` and ends with a code. Open that address, type the code, and store your key under **More → Models and providers**. It needs no administrator rights. A web app address that is already set is kept. To reach it from your phone you need a name and HTTPS in front of it, as in [Web app](#web-app). A new Linux server has a command of its own, in [Run on a server](#run-on-a-server).
+
 The script downloads the program and the release's `SHA256SUMS`, and installs the program only if its checksum matches and it runs on this computer. Otherwise nothing is changed. It puts the program in `%LOCALAPPDATA%\Programs\enkidu` on Windows, which it adds to your own `PATH`, and in `~/.local/bin` on Linux, where it says so if that folder is not on your `PATH` (Debian and Ubuntu put it there at login once it exists). Open a new terminal on Windows for the `PATH` to be seen. A Linux computer needs `curl`; the checksum is checked with `sha256sum`.
 
 **To update, run the same command again.** If the release has a different program, the script:

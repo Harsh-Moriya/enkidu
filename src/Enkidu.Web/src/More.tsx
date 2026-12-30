@@ -48,7 +48,7 @@ export function More({
         <h2 className="group">Team</h2>
         <div className="list">
           {row('agents', 'Agents', 'who does the work, and with what')}
-          {row('skills', 'Skills and tools', 'what they can use')}
+          {row('skills', 'Skills and tools', 'skills, your tools, MCP servers')}
         </div>
         <h2 className="group">Setup</h2>
         <div className="list">

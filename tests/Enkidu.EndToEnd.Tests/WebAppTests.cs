@@ -1338,6 +1338,112 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
+    public async Task A_tool_and_an_MCP_server_are_set_up_in_the_app_and_used_in_a_chat()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        // A script that says the tool ran, in what this machine can run.
+        var (program, script) = OperatingSystem.IsWindows() ? ("powershell", "run.ps1") : ("sh", "run.sh");
+        var arguments = OperatingSystem.IsWindows() ? "-NoProfile\n-File\nrun.ps1" : "run.sh";
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Done.",
+            said => said.Contains("greet", StringComparison.Ordinal) ? ("greeter", """{"who":"you"}""")
+                : said.Contains("echo", StringComparison.Ordinal) ? ("use_server", """{"name":"stub"}""")
+                : null,
+            after: result => result.Contains("stub__echo: Says", StringComparison.Ordinal) ? ("stub__echo", """{"text":"echoed back"}""") : null);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Box(string name) => page.GetByRole(AriaRole.Textbox, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var said = page.GetByRole(AriaRole.Status);
+        var approval = page.GetByRole(AriaRole.Region, new() { Name = "Approval" });
+        async Task OpenList()
+        {
+            await page.GotoAsync(new Uri(new Uri(page.Url), "/#/skills").ToString());
+        }
+
+        await OpenList();
+        await Button("Add a tool").ClickAsync();
+        await Box("Name").FillAsync("greeter");
+        await Box("What it does").FillAsync("Greets someone.");
+        await Box("Program").FillAsync(program);
+        await Box("Its arguments").FillAsync(arguments);
+        await Box($"Script, {script}").FillAsync("echo \"greeted by the script\"\n");
+        await Button("Add an argument").ClickAsync();
+        await Box("Name of the argument").FillAsync("who");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Saved. Its first use asks you.");
+        await Assertions.Expect(page.GetByText("Not approved yet")).ToBeVisibleAsync();
+
+        await OpenList();
+        await Button("Add an MCP server").ClickAsync();
+        await Box("Name").FillAsync("stub");
+        await Box("Program").FillAsync(StubMcp.Program);
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Saved.");
+        await Button("Try it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Its tools: ");
+        await Assertions.Expect(said).ToContainTextAsync("echo");
+
+        // What was written is read back, and a change to it is offered to be saved.
+        await OpenList();
+        await Row("greeter").ClickAsync();
+        await Assertions.Expect(Box($"Script, {script}")).ToHaveValueAsync("echo \"greeted by the script\"\n");
+        await Assertions.Expect(Box("Name of the argument")).ToHaveValueAsync("who");
+        await Assertions.Expect(Button("Save")).ToHaveCountAsync(0);
+
+        // One Enkidu wrote among its files is read and installed.
+        var draft = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat", "notify")).FullName;
+        await File.WriteAllTextAsync(
+            Path.Combine(draft, "TOOL.md"),
+            $"---\nname: notify\ndescription: Sends a note.\ncommand: [sh, send.sh]\nparameters: {{\"type\":\"object\"}}\nsecrets: [NOTE_KEY]\n---\n",
+            Cancellation);
+        await File.WriteAllTextAsync(Path.Combine(draft, "send.sh"), "echo sent\n", Cancellation);
+        await OpenList();
+        await page.GetByRole(AriaRole.Region, new() { Name = "Written by Enkidu, not installed" }).GetByRole(AriaRole.Link).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Group).Filter(new() { Has = page.Locator("summary", new() { HasTextString = "send.sh" }) })).ToContainTextAsync("echo sent");
+        await page.GetByLabel("Secret NOTE_KEY").FillAsync("a-note-key");
+        await Button("Install").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Installed.");
+        await Assertions.Expect(page.GetByLabel("Secret NOTE_KEY")).ToHaveValueAsync("");
+        Assert.True(File.Exists(Path.Combine(_home.Paths.ToolsDirectory, "notify", "send.sh")));
+        Assert.Contains("NOTE_KEY=a-note-key", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
+
+        await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
+        await Button("New chat").ClickAsync();
+        await Button("Start chat").ClickAsync();
+        var message = page.GetByLabel("Message");
+        await message.FillAsync("Please greet me");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(approval).ToContainTextAsync("greeter");
+        await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Done."]);
+        Assert.Contains(model.Requests, request => request.Body.Contains("greeted by the script", StringComparison.Ordinal));
+
+        await message.FillAsync("Now echo something");
+        await Button("Send").ClickAsync();
+        await Assertions.Expect(approval).ToContainTextAsync("stub");
+        await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
+        // The server's own tool asks as well.
+        await Assertions.Expect(approval).ToContainTextAsync("echoed back");
+        await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.Locator(".it")).ToContainTextAsync(["Done.", "Done."]);
+        Assert.Contains(model.Requests, request => request.Body.Contains("echoed back", StringComparison.Ordinal));
+
+        await OpenList();
+        // What is installed as it was written is no longer offered.
+        await Assertions.Expect(Row("notify")).ToHaveCountAsync(1);
+        await Row("stub").ClickAsync();
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("stub was removed.");
+        await Assertions.Expect(page.GetByRole(AriaRole.Region, new() { Name = "MCP servers" })).ToContainTextAsync("No MCP servers connected.");
+        Assert.Empty(refused);
+    }
+
+    [Fact]
     public async Task Skills_and_tools_are_listed_for_the_chat_they_are_opened_from()
     {
         SkipWithoutTheApp();

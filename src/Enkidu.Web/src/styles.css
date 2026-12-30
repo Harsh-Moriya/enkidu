@@ -1647,6 +1647,35 @@ button.row {
   background: var(--accent);
 }
 
+/* ##### Tools and MCP servers ##### */
+
+textarea.code,
+.file-text pre {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+}
+
+textarea.code {
+  white-space: pre;
+}
+
+fieldset.argument {
+  min-width: 0;
+}
+
+.file-text summary {
+  cursor: pointer;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.file-text pre,
+.card pre {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ##### Permission rules ##### */
 
 .rule {

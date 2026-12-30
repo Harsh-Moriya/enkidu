@@ -18,6 +18,9 @@ import { Icon } from './Icon';
 import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { Permissions } from './Permissions';
+import { Connection } from './Connection';
+import { Tool } from './Tool';
+import { ToolDraft } from './ToolDraft';
 import { Phone } from './Phone';
 import { Server } from './Server';
 import { Settings } from './Settings';
@@ -89,7 +92,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         ? 'changes'
         : route.view === 'agents' || route.view === 'agentForm'
           ? 'agents'
-          : route.view === 'skills' && !route.chatId && !route.spaceId
+          : (route.view === 'skills' && !route.chatId && !route.spaceId) || route.view === 'connection' || route.view === 'tool' || route.view === 'toolDraft'
             ? 'skills'
             : route.view === 'knowledge' || route.view === 'doc' || route.view === 'docForm'
               ? 'knowledge'
@@ -195,6 +198,12 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <DocumentPage key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
   } else if (route.view === 'docForm') {
     screen = <DocumentForm key={`${route.spaceId} ${route.path}`} path={route.path} spaceId={route.spaceId} />;
+  } else if (route.view === 'connection') {
+    screen = <Connection key={`${route.name} ${route.space}`} name={route.name} space={route.space} spaces={spaces} />;
+  } else if (route.view === 'tool') {
+    screen = <Tool key={`${route.name} ${route.space}`} name={route.name} space={route.space} spaces={spaces} />;
+  } else if (route.view === 'toolDraft') {
+    screen = <ToolDraft key={route.folder} folder={route.folder} spaces={spaces} />;
   } else if (route.view === 'permissions') {
     screen = <Permissions key={route.place} place={route.place} spaces={spaces} agents={agents} wide={wide} />;
   } else if (route.view === 'memory') {

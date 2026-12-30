@@ -16,13 +16,18 @@ internal sealed class StubOpenRouter : IDisposable
 {
     private readonly HttpListener _listener = new();
 
-    public StubOpenRouter(int port, string reply, Func<string, (string Name, string Arguments)?>? calls = null, bool sees = false)
+    public StubOpenRouter(
+        int port,
+        string reply,
+        Func<string, (string Name, string Arguments)?>? calls = null,
+        bool sees = false,
+        Func<string, (string Name, string Arguments)?>? after = null)
     {
         Address = $"http://localhost:{port}/api/v1";
         _listener.Prefixes.Add($"http://localhost:{port}/");
         _listener.Start();
         // The built-in model is said to take pictures only when a test sends one.
-        _ = ServeAsync(reply, calls, sees ? Models.Replace("\"context_length\":1048576,", "\"context_length\":1048576,\"architecture\":{\"input_modalities\":[\"text\",\"image\"]},", StringComparison.Ordinal) : Models);
+        _ = ServeAsync(reply, calls, after, sees ? Models.Replace("\"context_length\":1048576,", "\"context_length\":1048576,\"architecture\":{\"input_modalities\":[\"text\",\"image\"]},", StringComparison.Ordinal) : Models);
     }
 
     public string Address { get; }
@@ -52,13 +57,16 @@ internal sealed class StubOpenRouter : IDisposable
           "capabilities":{"image_input":{"supported":true},"effort":{"supported":true,"low":{"supported":true},"high":{"supported":true}}}}]}
         """;
 
-    private static byte[]? Called(string request, Func<string, (string Name, string Arguments)?> calls)
+    private static byte[]? Called(
+        string request,
+        Func<string, (string Name, string Arguments)?>? calls,
+        Func<string, (string Name, string Arguments)?>? after)
     {
         using var document = JsonDocument.Parse(request);
         if (!document.RootElement.TryGetProperty("tools", out _)
             || !document.RootElement.TryGetProperty("messages", out var messages)
-            || messages[messages.GetArrayLength() - 1] is var last && last.GetProperty("role").GetString() != "user"
-            || calls(last.GetProperty("content").GetRawText()) is not { } call)
+            || messages[messages.GetArrayLength() - 1] is var last
+            && (last.GetProperty("role").GetString() == "user" ? calls : after)?.Invoke(last.GetProperty("content").GetRawText()) is not { } call)
         {
             return null;
         }
@@ -69,7 +77,11 @@ internal sealed class StubOpenRouter : IDisposable
         return Encoding.UTF8.GetBytes($"data: {chunk}\n\ndata: [DONE]\n\n");
     }
 
-    private async Task ServeAsync(string reply, Func<string, (string Name, string Arguments)?>? calls, string models)
+    private async Task ServeAsync(
+        string reply,
+        Func<string, (string Name, string Arguments)?>? calls,
+        Func<string, (string Name, string Arguments)?>? after,
+        string models)
     {
         var anthropic = Encoding.UTF8.GetBytes(
             "data: " + """{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}""" + "\n\n"
@@ -99,7 +111,7 @@ internal sealed class StubOpenRouter : IDisposable
                 Requests.Enqueue((context.Request.Headers["Authorization"] ?? context.Request.Headers["x-api-key"], asked));
                 context.Response.ContentType = "text/event-stream";
                 var isMessages = context.Request.Url!.AbsolutePath.EndsWith("/messages", StringComparison.Ordinal);
-                var called = !isMessages && calls is not null ? Called(asked, calls) : null;
+                var called = isMessages ? null : Called(asked, calls, after);
                 await context.Response.OutputStream.WriteAsync(isMessages ? anthropic : called ?? events);
                 context.Response.Close();
             }

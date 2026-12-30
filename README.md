@@ -607,7 +607,7 @@ A space can have tools of its own in `spaces/<name>/tools/`. They are given to t
 
 ## MCP servers
 
-An [MCP](https://modelcontextprotocol.io) server gives the model tools of someone else's making, such as a GitHub connector or a server that reads a folder. You name the servers in `mcp.yaml` in your home folder, and each is one of two kinds: a program Enkidu starts, or a server that is running at an address.
+An [MCP](https://modelcontextprotocol.io) server gives the model tools of someone else's making, such as a GitHub connector or a server that reads a folder. You name the servers in `mcp.yaml` in your home folder, or add them in the [web app](#web-app), and each is one of two kinds: a program Enkidu starts, or a server that is running at an address.
 
 ```yaml
 servers:
@@ -1581,7 +1581,7 @@ If the ssh connection drops while a chat is open, the chat says that it lost the
 
 ## Web app
 
-The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes, set up providers, the vault and Telegram, see what was spent, download a backup and be notified. Editing settings, permissions, MCP servers, custom tools and memory is still done on the server.
+The service can also be used from a browser, such as the one on your phone. It is being built: so far you can chat and manage your chats, choose their model, run skills, send and get files, answer what is asked of you, manage your tasks, spaces, agents, knowledge and files, answer suggestions, undo changes, set up providers, the vault and Telegram, change settings, permissions, MCP servers, custom tools and memory, see what was spent, download a backup and be notified. Adding a space's working folders, hooks and skills is still done on the server.
 
 It is off until you give it an address:
 
@@ -1618,7 +1618,10 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Agents** lists the [agents](#agents). One shows its instructions, model, reasoning, tools and whom it may hand work to, to change, rename or remove; the lead agent can only be changed. A new one works everywhere or in one space.
 - **Knowledge** lists the [documents](#knowledge) of a space, or those in none. One is read as written text, and can be edited, moved or retired; **New document** writes one, and **Set up the librarian** makes the weekly tidying task.
 - **Files** lists what [agents made](#the-list-of-files) and what you put in the files folders, by space or from tasks, with the missing and removed ones apart. A file can be saved or shared, described, renamed, moved within its files folder or removed.
-- **Skills and tools** lists [skills](#skills), [your tools](#custom-tools) with whether you have trusted them, and [MCP servers](#mcp-servers) with whether they run. From a chat's menu it lists what that chat can use. They are added and changed on the server.
+- **Skills and tools** lists [skills](#skills), [your tools](#custom-tools) with whether you have trusted them, and [MCP servers](#mcp-servers) with whether they run. From a chat's menu it lists what that chat can use. Skills are changed on the server.
+  - **Add an MCP server**, or open one, to say the program or address it is, the variables or headers it is given and the values of the secrets they name, and whether it may use the network. **Try it** starts it and lists its tools. A secret that is stored is never shown.
+  - **Add a tool**, or open one, to write what it does, the program it runs and its script, what the model gives it, the secrets it is given and whether it may use the network. Saving does not approve it: it still asks before its first use, and again after a change.
+  - **Written by Enkidu, not installed** lists tool folders among its [files](#files). Open one, read every file, fill in its secrets and **Install** it. What is installed is what you were shown: if it has changed since, you are asked to read it again.
 - **Models and providers** lists the providers with where their [keys](#models) stand, and the models that can be used now. A provider's screen stores or removes its key, which is never shown.
 - **Vault** lists the [sign-ins](#password-vault) by site and username, and adds, replaces and removes them. No password is shown.
 - **Telegram** stores the bot's token, makes a [pairing](#telegram) code and turns Telegram off.
@@ -1657,7 +1660,7 @@ Notifications show the command or the question. With **Show what is asked** off 
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
-**Your passkey again.** Storing or removing a provider key or a vault sign-in, storing the Telegram token, making a pairing code, turning Telegram off, downloading a backup, changing the daily spending limit or a permission rule, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
+**Your passkey again.** Storing or removing a provider key or a vault sign-in, storing the Telegram token, making a pairing code, turning Telegram off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, saving, installing or removing a custom tool, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
 
 A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 

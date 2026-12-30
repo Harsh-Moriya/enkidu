@@ -43,6 +43,9 @@ public static class ErrorCodes
     /// <summary>The web app asked for what takes the device's passkey again, and it was not used a short while ago.</summary>
     public const string PasskeyNeeded = "passkey_needed";
 
+    /// <summary>The device has a passphrase and no passkey, so it confirms with that.</summary>
+    public const string PassphraseNeeded = "passphrase_needed";
+
     public const string MethodNotAllowed = "method_not_allowed";
 
     public const string InvalidRequest = "invalid_request";

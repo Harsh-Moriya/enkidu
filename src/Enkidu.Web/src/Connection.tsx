@@ -184,7 +184,7 @@ export function Connection({ name, space, spaces }: { name: string | null; space
                   Try it
                 </button>
               )}
-              <p className="note">Saving and trying ask for your passkey. A chat still asks before it starts a server.</p>
+              <p className="note">Saving and trying ask you to confirm it is you. A chat still asks before it starts a server.</p>
               {name && <RemoveButton what={name} busy={busy} onRemove={() => void remove()} />}
             </form>
           )}

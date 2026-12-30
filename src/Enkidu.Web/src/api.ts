@@ -289,6 +289,8 @@ async function ask<T>(method: string, path: string, body?: unknown): Promise<T> 
   )) as T;
 }
 
+export const computer = () => get<{ name: string | null }>('/auth/device');
+
 export const post = <T = unknown>(path: string, body?: unknown) => ask<T>('POST', path, body);
 
 /** A page of the chats of the list, or of the archived ones; with words, of those that say them. */

@@ -49,7 +49,7 @@ async function answer({ title, tag, data }, choice) {
       response.status === 401
         ? 'Sign in again to answer. Tap to open.'
         : response.status === 403
-          ? 'That takes your fingerprint or screen lock. Tap to answer in the app.'
+          ? 'That needs you to confirm it is you. Tap to answer in the app.'
         : response.status === 404 || response.status === 409
           ? 'That was answered already, or is over.'
           : 'It could not be answered. Tap to open.';

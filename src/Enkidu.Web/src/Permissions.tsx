@@ -60,7 +60,7 @@ export function Permissions({ place, spaces, agents, wide }: { place: string; sp
             {place
               ? 'A tool with nothing pressed follows the rule everywhere. Press the pressed one again to go back to that.'
               : 'Never, set here, cannot be loosened by a space or an agent.'}{' '}
-            Changing a rule asks for your passkey.
+            Changing a rule asks you to confirm it is you.
           </p>
           {items && (
             <div className="list">

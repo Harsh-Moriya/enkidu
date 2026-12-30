@@ -23,6 +23,10 @@ public sealed record WebPasskey(
     byte[] ClientDataJson,
     DateTimeOffset CreatedAt);
 
+/// <summary>A device that signs in with a passphrase.</summary>
+/// <param name="Hash">The passphrase's, to check what is typed against.</param>
+public sealed record WebPassphraseDevice(Guid DeviceId, string Name, string Hash);
+
 /// <param name="DeviceId">The device that is signed in.</param>
 /// <param name="Extended">Whether this use moved the end of the session, so that the cookie has to be sent again.</param>
 public sealed record WebSession(Guid DeviceId, bool Extended);
@@ -58,7 +62,7 @@ public sealed class WebStore(Database database, TimeProvider time)
     public IReadOnlyList<WebPasskey> Passkeys()
     {
         using var connection = database.Open();
-        return [.. connection.Query<PasskeyRow>($"SELECT {PasskeyColumns} FROM web_passkeys ORDER BY added_at").Select(Passkey)];
+        return [.. connection.Query<PasskeyRow>($"SELECT {PasskeyColumns} FROM web_passkeys WHERE credential_id IS NOT NULL ORDER BY added_at").Select(Passkey)];
     }
 
     public WebPasskey? FindPasskey(byte[] credentialId)
@@ -69,11 +73,11 @@ public sealed class WebStore(Database database, TimeProvider time)
         return row is null ? null : Passkey(row);
     }
 
-    /// <summary>The passkey of a device; null when there is none of the id.</summary>
+    /// <summary>The passkey of a device; null when it has none or there is no device of the id.</summary>
     public WebPasskey? PasskeyOf(Guid deviceId)
     {
         using var connection = database.Open();
-        var row = connection.QuerySingleOrDefault<PasskeyRow>($"SELECT {PasskeyColumns} FROM web_passkeys WHERE id = @deviceId", new { deviceId });
+        var row = connection.QuerySingleOrDefault<PasskeyRow>($"SELECT {PasskeyColumns} FROM web_passkeys WHERE id = @deviceId AND credential_id IS NOT NULL", new { deviceId });
         return row is null ? null : Passkey(row);
     }
 
@@ -85,8 +89,35 @@ public sealed class WebStore(Database database, TimeProvider time)
         return row is null ? null : Device(row);
     }
 
-    /// <summary>Adds a device. A name another one has is given a number.</summary>
-    public WebDevice Add(string name, WebPasskey passkey)
+    /// <summary>Adds a device with its passkey. A name another one has is given a number.</summary>
+    public WebDevice Add(string name, WebPasskey passkey) => Insert(name, passkey);
+
+    /// <summary>Adds a device that signs in with a passphrase. A name another one has is given a number.</summary>
+    /// <returns>With the device, the key its browser is to keep, which is not kept here.</returns>
+    public (WebDevice Device, string Key) AddWithPassphrase(string name, string passphraseHash)
+    {
+        var key = NewToken();
+        return (Insert(name, passkey: null, passphraseHash, Hash(key)), key);
+    }
+
+    /// <summary>The device whose browser keeps this key; null when there is none.</summary>
+    public WebPassphraseDevice? DeviceWithKey(string key)
+    {
+        using var connection = database.Open();
+        var row = connection.QuerySingleOrDefault<PassphraseRow>(
+            "SELECT id, name, passphrase_hash FROM web_passkeys WHERE device_key_hash = @hash", new { hash = Hash(key) });
+        return row is null ? null : new WebPassphraseDevice(Guid.Parse(row.Id), row.Name, row.PassphraseHash);
+    }
+
+    /// <summary>The hash of a device's passphrase; null when it has a passkey or there is no device of the id.</summary>
+    public string? PassphraseOf(Guid deviceId)
+    {
+        using var connection = database.Open();
+        return connection.QuerySingleOrDefault<string?>("SELECT passphrase_hash FROM web_passkeys WHERE id = @deviceId", new { deviceId });
+    }
+
+    // A device has one way of signing in, and the columns of the other are left empty.
+    private WebDevice Insert(string name, WebPasskey? passkey, string? passphraseHash = null, byte[]? deviceKeyHash = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -100,23 +131,25 @@ public sealed class WebStore(Database database, TimeProvider time)
         connection.Execute(
             """
             INSERT INTO web_passkeys (id, name, credential_id, public_key, sign_count, transports, user_verified, backup_eligible,
-              backed_up, attestation_object, client_data_json, added_at, last_used_at)
+              backed_up, attestation_object, client_data_json, passphrase_hash, device_key_hash, added_at, last_used_at)
             VALUES (@Id, @Name, @CredentialId, @PublicKey, @SignCount, @Transports, @IsUserVerified, @IsBackupEligible,
-              @IsBackedUp, @AttestationObject, @ClientDataJson, @AddedAt, @LastUsedAt)
+              @IsBackedUp, @AttestationObject, @ClientDataJson, @passphraseHash, @deviceKeyHash, @AddedAt, @LastUsedAt)
             """,
             new
             {
                 device.Id,
                 device.Name,
-                passkey.CredentialId,
-                passkey.PublicKey,
-                SignCount = (long)passkey.SignCount,
-                Transports = passkey.Transports is null ? null : JsonSerializer.Serialize(passkey.Transports),
-                passkey.IsUserVerified,
-                passkey.IsBackupEligible,
-                passkey.IsBackedUp,
-                passkey.AttestationObject,
-                passkey.ClientDataJson,
+                passkey?.CredentialId,
+                passkey?.PublicKey,
+                SignCount = (long?)passkey?.SignCount,
+                Transports = passkey?.Transports is { } transports ? JsonSerializer.Serialize(transports) : null,
+                passkey?.IsUserVerified,
+                passkey?.IsBackupEligible,
+                passkey?.IsBackedUp,
+                passkey?.AttestationObject,
+                passkey?.ClientDataJson,
+                passphraseHash,
+                deviceKeyHash,
                 device.AddedAt,
                 device.LastUsedAt,
             },
@@ -148,7 +181,7 @@ public sealed class WebStore(Database database, TimeProvider time)
     /// <returns>The value for its cookie, which is not kept.</returns>
     public string StartSession(Guid deviceId)
     {
-        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var token = NewToken();
         using var connection = database.Open();
         // Sessions nobody came back to are cleared out as new ones are made.
         connection.Execute("DELETE FROM web_sessions WHERE last_used_at <= @ended", new { ended = time.GetUtcNow() - SessionLife });
@@ -267,6 +300,9 @@ public sealed class WebStore(Database database, TimeProvider time)
     private static WebSubscription Subscription(SubscriptionRow row) =>
         new(Guid.Parse(row.PasskeyId), row.Endpoint, row.P256dh, row.Auth, row.Details, row.AddedAt);
 
+    private static string NewToken() =>
+        Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
     // The value is long and random, so one hash without salt is enough to make a copy of the database useless for signing in.
     private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));
 
@@ -319,6 +355,15 @@ public sealed class WebStore(Database database, TimeProvider time)
         public byte[] ClientDataJson { get; set; } = [];
 
         public DateTimeOffset AddedAt { get; set; }
+    }
+
+    private sealed class PassphraseRow
+    {
+        public string Id { get; set; } = "";
+
+        public string Name { get; set; } = "";
+
+        public string PassphraseHash { get; set; } = "";
     }
 
     private sealed class SubscriptionRow

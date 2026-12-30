@@ -19,6 +19,17 @@ public sealed record SetWebRequest(string? Domain, int? Port);
 /// <param name="Name">What the device is to be called.</param>
 public sealed record PairRequest(string? Code, string? Name);
 
+/// <summary>A computer asks to be added with a passphrase in place of a passkey.</summary>
+/// <param name="Code">The code <c>enkidu web pair</c> showed.</param>
+/// <param name="Name">What the computer is to be called.</param>
+public sealed record PassphrasePairRequest(string? Code, string? Name, string? Passphrase);
+
+/// <summary>A computer's passphrase, to sign in or to confirm with.</summary>
+public sealed record PassphraseRequest(string? Passphrase);
+
+/// <param name="Name">The computer this browser signs in as with a passphrase; null when it was not added with one.</param>
+public sealed record DeviceSignIn(string? Name);
+
 /// <param name="Ceremony">Names this attempt in the request that finishes it.</param>
 /// <param name="Options">What the browser is given to make or use a passkey.</param>
 public sealed record PasskeyChallenge(string Ceremony, JsonElement Options);

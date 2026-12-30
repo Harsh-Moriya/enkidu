@@ -57,7 +57,7 @@ public sealed class DatabaseTests : IDisposable
                 "web_sessions",
             ],
             tables);
-        Assert.Equal(21, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(22, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
     }
 
@@ -104,6 +104,35 @@ public sealed class DatabaseTests : IDisposable
         Assert.Equal(Database.SchemaVersion, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM conversations"));
         Assert.Equal((0, 0), (connection.ExecuteScalar<int>("SELECT COUNT(*) FROM changes"), connection.ExecuteScalar<int>("SELECT COUNT(*) FROM suggestions")));
+    }
+
+    [Fact]
+    public void Devices_from_before_passphrases_stay_signed_in_and_keep_their_notifications()
+    {
+        using var connection = _database.Open();
+        var assembly = typeof(Database).Assembly;
+        foreach (var script in assembly.GetManifestResourceNames().Where(name => name.StartsWith("Migrations/")).Order().Take(21))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
+            connection.Execute(reader.ReadToEnd());
+        }
+
+        connection.Execute(
+            """
+            PRAGMA user_version = 21;
+            INSERT INTO web_passkeys VALUES ('d', 'phone', x'01', x'02', 7, '["internal"]', 1, 0, 0, x'03', x'04', 'added', 'used');
+            INSERT INTO web_sessions VALUES (x'05', 'd', 'made', 'used');
+            INSERT INTO push_subscriptions VALUES ('d', 'https://push.example/one', 'key', 'auth', 1, 'added');
+            """);
+
+        _database.Migrate();
+
+        Assert.Equal(("phone", 7L, "used"), connection.QuerySingle<(string, long, string)>("SELECT name, sign_count, last_used_at FROM web_passkeys"));
+        Assert.Equal("made", connection.ExecuteScalar<string>("SELECT created_at FROM web_sessions WHERE passkey_id = 'd'"));
+        Assert.Equal("https://push.example/one", connection.ExecuteScalar<string>("SELECT endpoint FROM push_subscriptions WHERE passkey_id = 'd'"));
+        // What hangs from a device still goes with it.
+        connection.Execute("DELETE FROM web_passkeys");
+        Assert.Equal((0, 0), (Count("web_sessions"), Count("push_subscriptions")));
     }
 
     [Fact]

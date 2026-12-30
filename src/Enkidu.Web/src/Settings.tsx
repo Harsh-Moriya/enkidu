@@ -123,7 +123,7 @@ export function Settings({ wide }: { wide: boolean }) {
               <TypedSetting
                 id="dailyCap"
                 label="Most that tasks may spend in a day, in dollars"
-                hint="Changing it asks for your passkey. Empty for no limit."
+                hint="Changing it asks you to confirm it is you. Empty for no limit."
                 type="number"
                 min={0}
                 step="any"

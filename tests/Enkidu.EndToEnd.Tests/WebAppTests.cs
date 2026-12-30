@@ -529,12 +529,17 @@ public sealed class WebAppTests : IDisposable
             }
             """);
         await page.Locator("input[type=file]").SetInputFilesAsync(Upload("sky.png", "image/png", Convert.FromBase64String(drawn)));
+        await message.FillAsync("the sky today");
         await send.ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Open picture" }).ClickAsync();
         var picture = page.GetByRole(AriaRole.Dialog, new() { Name = "picture.png" });
         var shown = picture.GetByRole(AriaRole.Img);
         await Assertions.Expect(shown).ToBeVisibleAsync();
         var fitted = await WidthOf(shown);
+
+        // The message's menu is for the message, not for its picture while that is open.
+        await shown.ClickAsync(new() { Button = MouseButton.Right });
+        await Assertions.Expect(page.Locator("dialog.menu")).ToHaveCountAsync(0);
 
         // Twice pressed it is drawn larger, and twice more it fits again.
         await shown.DblClickAsync();

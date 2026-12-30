@@ -15,7 +15,8 @@ export interface HeldMessage {
 
 /** A message that was held or right-clicked, or nothing where it has no words. */
 export function heldMessage(event: MouseEvent<HTMLElement>, text: string, reply: boolean): HeldMessage | null {
-  if (!text) {
+  // React passes on what happens in an opened picture too, though it stands outside the message on the page.
+  if (!text || !event.currentTarget.contains(event.target as Node)) {
     return null;
   }
 

@@ -86,6 +86,7 @@ export function ToolDraft({ folder, spaces }: { folder: string; spaces: Named[] 
                       />
                     </Field>
                   )}
+                  {taken && <p className="note">Replacing it moves the folder of that tool, with everything in it, into removed/ on the server.</p>}
                   <button type="button" className="btn go" disabled={busy} onClick={() => void install()}>
                     {taken ? 'Replace that tool' : 'Install'}
                   </button>

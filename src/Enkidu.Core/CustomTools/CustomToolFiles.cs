@@ -159,11 +159,12 @@ public static class CustomToolFiles
     }
 
     /// <summary>
-    /// Puts a copy of the draft in the tool's place, replacing what is there. False, with nothing changed, when what was
-    /// copied is not what the fingerprint was taken of.
+    /// Puts a copy of the draft in the tool's place. What is there is moved to <paramref name="kept"/> with every file it
+    /// has. False, with nothing changed, when what was copied is not what the fingerprint was taken of.
     /// </summary>
     /// <param name="staging">A folder of its own on the same disk, which is removed afterwards.</param>
-    public static bool Install(string draft, string folder, string staging, string fingerprint)
+    /// <param name="kept">Where a replaced folder goes; a number is added when the name is taken.</param>
+    public static bool Install(string draft, string folder, string staging, string fingerprint, string kept)
     {
         lock (Writing)
         {
@@ -188,13 +189,31 @@ public static class CustomToolFiles
                     return false;
                 }
 
+                string? old = null;
                 if (Directory.Exists(folder))
                 {
-                    Directory.Move(folder, Path.Combine(staging, "old"));
+                    old = kept;
+                    for (var next = 2; Directory.Exists(old); next++)
+                    {
+                        old = $"{kept}-{next}";
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+                    Directory.Move(folder, old);
                 }
 
                 Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
-                Directory.Move(copy, folder);
+                try
+                {
+                    Directory.Move(copy, folder);
+                }
+                catch when (old is not null)
+                {
+                    // Else the tool would be gone from its place.
+                    Directory.Move(old, folder);
+                    throw;
+                }
+
                 return true;
             }
             finally

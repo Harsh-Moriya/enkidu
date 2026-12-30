@@ -153,6 +153,11 @@ public sealed class CustomToolEditApiTests : IAsyncLifetime
         var installedAfterStale = Directory.Exists(Path.Combine(_host.Paths.ToolsDirectory, "say"));
         using var first = await InstallAsync(new(folder, (await ShownAsync(folder)).Fingerprint!));
         File.WriteAllText(Path.Combine(folder, Script), Body);
+        // Something only the installed tool has, such as what was added to it by hand.
+        var installed = Path.Combine(_host.Paths.ToolsDirectory, "say");
+        File.WriteAllText(Path.Combine(installed, "chat_id.txt"), "42");
+        // With the home folder as the chat folder, what is kept of the old one must not be offered as a new draft.
+        using var home = await _host.Client.PutAsJsonAsync(ApiV1.ChatFolder, new SetChatFolderRequest(_host.Paths.Home), Cancellation);
         using var again = await InstallAsync(new(folder, (await ShownAsync(folder)).Fingerprint!));
         using var replaced = await InstallAsync(new(folder, (await ShownAsync(folder)).Fingerprint!, Replace: true));
 
@@ -163,7 +168,14 @@ public sealed class CustomToolEditApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Contains(ErrorCodes.AlreadyExists, await again.Content.ReadAsStringAsync(Cancellation));
         Assert.Equal(HttpStatusCode.OK, replaced.StatusCode);
-        Assert.Equal(Body, File.ReadAllText(Path.Combine(_host.Paths.ToolsDirectory, "say", Script)));
+        Assert.Equal(Body, File.ReadAllText(Path.Combine(installed, Script)));
+        Assert.False(File.Exists(Path.Combine(installed, "chat_id.txt")));
+        var kept = Assert.Single(Directory.GetDirectories(Path.Combine(_host.Paths.Home, "removed")));
+        Assert.EndsWith("-tool-say", kept);
+        Assert.Equal("42", File.ReadAllText(Path.Combine(kept, "chat_id.txt")));
+        Assert.Contains("# added after", File.ReadAllText(Path.Combine(kept, Script)));
+        Assert.Equal(HttpStatusCode.OK, home.StatusCode);
+        Assert.Empty(await DraftsAsync());
     }
 
     [Fact]

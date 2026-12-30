@@ -1411,6 +1411,15 @@ public sealed class WebAppTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_home.Paths.ToolsDirectory, "notify", "send.sh")));
         Assert.Contains("NOTE_KEY=a-note-key", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
 
+        // What becomes of a tool of the name is said before it is replaced.
+        await File.WriteAllTextAsync(Path.Combine(draft, "send.sh"), "echo sent again\n", Cancellation);
+        await OpenList();
+        await page.GetByRole(AriaRole.Region, new() { Name = "Written by Enkidu, not installed" }).GetByRole(AriaRole.Link).ClickAsync();
+        await Button("Install").ClickAsync();
+        await Assertions.Expect(page.GetByText("into removed/ on the server")).ToBeVisibleAsync();
+        await Button("Replace that tool").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Installed.");
+
         await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
         await Button("New chat").ClickAsync();
         await Button("Start chat").ClickAsync();

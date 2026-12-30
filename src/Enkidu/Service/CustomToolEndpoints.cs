@@ -10,6 +10,9 @@ namespace Enkidu.Service;
 
 internal static class CustomToolEndpoints
 {
+    // Where what is replaced goes, in the home folder.
+    private const string Removed = "removed";
+
     /// <param name="builtIn">The names of Enkidu's own tools, which a custom tool cannot take.</param>
     public static void MapCustomTools(
         this WebApplication app,
@@ -18,6 +21,7 @@ internal static class CustomToolEndpoints
         TrustedTools trusted,
         Secrets secrets,
         LiveLimits limits,
+        TimeProvider time,
         Logger logger)
     {
         app.MapGet(ApiV1.Tools, IResult (Guid? spaceId) =>
@@ -164,7 +168,9 @@ internal static class CustomToolEndpoints
                 }
 
                 var staging = Path.Combine(paths.StateDirectory, "tool-install", Guid.NewGuid().ToString("N"));
-                if (!CustomToolFiles.Install(draft.Folder, folder, staging, request.Fingerprint))
+                var kept = Path.Combine(
+                    paths.Home, Removed, $"{time.GetLocalNow():yyyyMMdd-HHmmss}-tool-{(request.Space is null ? "" : $"{request.Space}-")}{seen.Name}");
+                if (!CustomToolFiles.Install(draft.Folder, folder, staging, request.Fingerprint, kept))
                 {
                     return Changed();
                 }
@@ -228,7 +234,10 @@ internal static class CustomToolEndpoints
             ];
             return CustomToolFiles.Drafts(
                 roots.OfType<string>(),
-                [paths.StateDirectory, paths.ToolsDirectory, .. spaces.Select(space => paths.ToolsDirectoryOf(space.Name))],
+                [
+                    paths.StateDirectory, Path.Combine(paths.Home, Removed), paths.ToolsDirectory,
+                    .. spaces.Select(space => paths.ToolsDirectoryOf(space.Name)),
+                ],
                 builtIn);
         }
 

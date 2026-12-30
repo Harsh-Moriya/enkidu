@@ -1255,6 +1255,17 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(sub).ToHaveTextAsync("in work");
         await Button("Back").ClickAsync();
 
+        // What is added from a space's screen is the space's, unless that is changed.
+        foreach (var add in new[] { "Add a tool", "Add an MCP server" })
+        {
+            await Row("Skills").ClickAsync();
+            await Assertions.Expect(sub).ToHaveTextAsync("in work");
+            await Button(add).ClickAsync();
+            await Assertions.Expect(page.Locator("#where")).ToContainTextAsync("work");
+            await page.GoBackAsync();
+            await page.GoBackAsync();
+        }
+
         await Button("Settings").ClickAsync();
         await page.GetByLabel("Folder on the server").FillAsync("nowhere");
         await Button("Save").ClickAsync();

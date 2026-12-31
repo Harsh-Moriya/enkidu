@@ -1552,7 +1552,7 @@ Without lingering, systemd starts a user's services when the user first logs in 
 
 ## Run on a server
 
-A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On a new one with `apt`, such as Debian or Ubuntu, point a DNS record for the name the [web app](#web-app) is to have at the server, open ports 80 and 443 in your provider's firewall, and run one command as an administrator:
+A Linux server (a VPS, say) runs enkidu as an ordinary user of its own. On a new one with `apt`, such as Debian or Ubuntu, open ports 80 and 443 in your provider's firewall and run one command as an administrator, giving it the name the [web app](#web-app) is to have:
 
 ```
 curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup.sh | sudo sh -s -- app.example.com
@@ -1560,7 +1560,9 @@ curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup
 
 It ends with an address and a code. Open the address on your phone and type the code. Then, in the app under **More**, store your provider key in **Models and providers** and set your [time zone](#time-zone) in **Settings**. Nothing else has to be typed on the server.
 
-The command takes the steps below, installs a [browser](#a-browser) for the model, then turns on starting at boot and the web app. Add `--no-browser` after the name to leave the browser out. A server with less than 4 GB of memory and no swap also gets a 4 GB swap file, where 8 GB of disk are free. Your ssh keys reach the new user, so `ssh enkidu@server` logs in for the commands. Run it again to update enkidu or to get a new code. It is for a server that does not run enkidu yet: where one runs under another user, it would set up a second one beside it. To bring chats over from that one, see [Backup and restore](#backup-and-restore).
+Point a DNS record for that name at the server, before or while the command runs. Where the name does not reach the server yet, the command says so and waits, and only then turns on HTTPS, since a certificate asked for too early is refused and tried again only after a while. It gives up after about half an hour, and can be run again. Should it not see a name that already points there, press Ctrl+C and run it again with `--no-wait`.
+
+The command takes the steps below, installs a [browser](#a-browser) for the model, then turns on starting at boot and the web app. Add `--no-browser` after the name to leave the browser out. A server with less than 4 GB of memory and no swap also gets a 4 GB swap file, where 8 GB of disk are free. Your ssh keys reach the new user, so `ssh enkidu@server` logs in for the commands. Run it again to update enkidu or to get a new code. It is for a server that does not run enkidu yet: where one runs under another user, it would set up a second one beside it. To bring everything over from that one, see [Moving to another computer](#moving-to-another-computer).
 
 ### By hand
 
@@ -1753,14 +1755,21 @@ A backup says which folders it was made in: the home folder, and the folder of t
 2. Then it stops the service, turns off starting at boot and notes that this computer was moved. No command starts it from then on, so that tasks and Telegram do not run twice.
 3. Copy the file to the new computer and run `enkidu restore <file>` there, as the user that runs enkidu, adding `--replace` if it already has data. It asks for the code before it changes anything. Keys that were there are renamed and kept beside the new ones.
 
-On a server, from your own computer:
+**To a new server, one command on each side.** From your own computer:
 
 ```
 ssh enkidu@old '~/.local/bin/enkidu move --output ~/move.zip'
 scp enkidu@old:move.zip .
-scp move.zip enkidu@new:
-ssh -t enkidu@new '~/.local/bin/enkidu stop; ~/.local/bin/enkidu restore ~/move.zip --replace'
+scp move.zip admin@new:
 ```
+
+Here `admin@new` is the login the new server came with, such as `ubuntu`. Point your name's DNS record at the new server, then on it:
+
+```
+curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup.sh | sudo sh -s -- app.example.com move.zip
+```
+
+This is the [setup of a server](#run-on-a-server) with the file added. It asks for the code at the start, restores the file once enkidu is installed, and waits for the name before it turns on HTTPS. It restores only onto a server with no chats of its own. If it is interrupted after the restore, run it again without the file.
 
 Then remove the copies of the file. Signed-in phones stay signed in where the new server takes over the old one's name.
 

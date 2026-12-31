@@ -12,7 +12,7 @@ public sealed class SetupScriptTests : IDisposable
 {
     private const string Domain = "app.example.com";
 
-    private static readonly string[] RealTools = ["sh", "env", "mktemp", "rm", "chmod", "cut", "tr", "mkdir", "cp", "grep", "cat"];
+    private static readonly string[] RealTools = ["sh", "env", "mktemp", "rm", "chmod", "cut", "tr", "mkdir", "cp", "grep", "cat", "stat"];
 
     private static readonly string[] Parts = ["web-setup.sh", "server-setup.sh", "browser-setup.sh", "install.sh"];
 
@@ -54,7 +54,7 @@ public sealed class SetupScriptTests : IDisposable
                 From + "server-setup.sh",
                 From + "browser-setup.sh",
                 From + "install.sh",
-                "web-setup.sh app.example.com setup=1",
+                "web-setup.sh app.example.com setup=1 check=1",
                 "server-setup.sh setup=1",
                 "browser-setup.sh setup=1",
                 "systemctl start user@1001.service",
@@ -64,8 +64,9 @@ public sealed class SetupScriptTests : IDisposable
                 "enkidu startup on",
                 "runuser -u enkidu",
                 "enkidu browser on",
+                "web-setup.sh app.example.com setup=1 check=",
                 "runuser -u enkidu",
-                "enkidu web on app.example.com",
+                "enkidu web on app.example.com --port 47319",
                 "runuser -u enkidu",
                 "enkidu web pair",
             ],
@@ -89,7 +90,7 @@ public sealed class SetupScriptTests : IDisposable
 
         Assert.Equal((0, ""), (run.ExitCode, run.Errors));
         Assert.DoesNotContain(Calls, call => call.Contains("browser", StringComparison.Ordinal));
-        Assert.Contains("enkidu web on app.example.com", Calls);
+        Assert.Contains("enkidu web on app.example.com --port 47319", Calls);
     }
 
     [Fact]
@@ -161,7 +162,8 @@ public sealed class SetupScriptTests : IDisposable
     }
 
     [Theory]
-    [InlineData("web-setup.sh", "server-setup.sh", "HTTPS was not set up")]
+    [InlineData("web-setup.sh check", "server-setup.sh", "HTTPS was not set up, so nothing else was done")]
+    [InlineData("web-setup.sh", "enkidu web on", "HTTPS was not set up")]
     [InlineData("server-setup.sh", "install.sh", "the server was not prepared")]
     [InlineData("browser-setup.sh", "install.sh", "the browser was not installed")]
     [InlineData("browser on", "enkidu web on", "the browser was not given to enkidu")]
@@ -227,6 +229,168 @@ public sealed class SetupScriptTests : IDisposable
         Assert.Empty(Calls);
     }
 
+    // ##### Taking a move file #####
+
+    [Fact]
+    public async Task A_move_file_is_restored_before_the_service_starts_with_the_code_that_is_typed()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Typed("GOOD-CODE");
+
+        var run = await RunAsync([Domain, MoveFile()]);
+
+        Assert.Equal((0, ""), (run.ExitCode, run.Errors.Replace("Code of the move file: ", "")));
+        var enkidu = Calls.Where(call => call.StartsWith("enkidu ", StringComparison.Ordinal) || call.StartsWith("code ", StringComparison.Ordinal)
+            || call.StartsWith("copy ", StringComparison.Ordinal)).ToArray();
+        Assert.Equal("enkidu stop", enkidu[0]);
+        Assert.Matches(@"^enkidu restore /\S+/move\.zip --if-unused$", enkidu[1]);
+        Assert.Equal(["code GOOD-CODE", "copy -rw------- the chats", "enkidu startup on"], enkidu[2..5]);
+        Assert.Contains("chown enkidu", string.Join('\n', Calls));
+    }
+
+    [Fact]
+    public async Task A_code_that_does_not_open_the_file_is_asked_for_again()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Typed("WRONG", "GOOD-CODE");
+
+        var run = await RunAsync([Domain, MoveFile()]);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal(["code WRONG", "code GOOD-CODE"], Calls.Where(call => call.StartsWith("code ", StringComparison.Ordinal)));
+        Assert.Contains("enkidu web pair", Calls);
+    }
+
+    [Theory]
+    // Three wrong codes, though a fourth would have opened it.
+    [InlineData(false, 3)]
+    // A server with chats of its own is not written over, however good the code.
+    [InlineData(true, 1)]
+    public async Task A_move_file_that_is_not_restored_stops_the_setup_and_leaves_the_server_running(bool hasChats, int asked)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Typed(hasChats ? ["GOOD-CODE"] : ["A", "B", "C", "GOOD-CODE"]);
+        if (hasChats)
+        {
+            File.WriteAllText(Path.Combine(_root, "has-chats"), "");
+        }
+
+        var run = await RunAsync([Domain, MoveFile()]);
+
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Contains("the move file was not restored", run.Errors);
+        Assert.Equal(asked, Calls.Count(call => call.StartsWith("code ", StringComparison.Ordinal)));
+        Assert.Contains("enkidu startup on", Calls);
+        Assert.DoesNotContain(Calls, call => call.StartsWith("enkidu web", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("there is no file", false, true)]
+    [InlineData("needs a terminal", true, false)]
+    public async Task Without_its_move_file_or_a_terminal_nothing_is_done(string said, bool file, bool terminal)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        if (terminal)
+        {
+            Typed("GOOD-CODE");
+        }
+
+        var run = await RunAsync([Domain, file ? MoveFile() : Path.Combine(_root, "absent.zip")]);
+
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Contains(said, run.Errors);
+        Assert.Empty(Calls);
+    }
+
+    // ##### Waiting for the name #####
+
+    [Fact]
+    public async Task The_certificate_is_asked_for_only_once_the_name_reaches_this_server()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Name(leadsTo: "203.0.113.9", own: "10.0.0.5");
+        // It arrives after the second wait.
+        File.WriteAllText(Path.Combine(_root, "arrives-after"), "2");
+
+        var run = await RunAsync([Domain]);
+
+        Assert.Equal((0, ""), (run.ExitCode, run.Errors));
+        Assert.Contains($"point an A record for {Domain} at this server", run.Output);
+        Assert.Contains("It leads to 203.0.113.9 now", run.Output);
+        var calls = Calls.ToList();
+        var certificate = calls.IndexOf("web-setup.sh app.example.com setup=1 check=");
+        Assert.Equal(2, calls.Take(certificate).Count(call => call == "sleep 10"));
+        // The service runs while it waits.
+        Assert.True(calls.IndexOf("enkidu startup on") < calls.IndexOf("sleep 10"));
+    }
+
+    [Theory]
+    // The address is this server's own.
+    [InlineData("203.0.113.9", "10.0.0.5 203.0.113.9", false, false)]
+    // The name has a site already, from a run before.
+    [InlineData("203.0.113.9", "10.0.0.5", true, false)]
+    // Said by the person, who knows better.
+    [InlineData("203.0.113.9", "10.0.0.5", false, true)]
+    public async Task There_is_no_wait_where_the_name_is_here_or_was_before_or_the_person_says_so(
+        string leadsTo, string own, bool site, bool told)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Name(leadsTo, own);
+        if (site)
+        {
+            Directory.CreateDirectory(Path.Combine(Root, "etc", "caddy"));
+            File.WriteAllText(Path.Combine(Root, "etc", "caddy", "enkidu.caddy"), $"{Domain} {{\n\treverse_proxy 127.0.0.1:47319\n}}\n");
+        }
+
+        var run = await RunAsync(told ? [Domain, "--no-wait"] : [Domain]);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain(Calls, call => call.StartsWith("sleep 10", StringComparison.Ordinal));
+        Assert.Contains("enkidu web pair", Calls);
+    }
+
+    [Fact]
+    public async Task A_name_that_never_arrives_is_given_up_on_without_asking_for_a_certificate()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Name(leadsTo: "", own: "10.0.0.5");
+
+        var run = await RunAsync([Domain]);
+
+        Assert.NotEqual(0, run.ExitCode);
+        Assert.Contains("run this again, without the move file", run.Errors);
+        Assert.Contains("It leads to nothing now", run.Output);
+        Assert.DoesNotContain("web-setup.sh app.example.com setup=1 check=", Calls);
+    }
+
+    // What the person types, one line for each question, in the stand-in for the terminal.
+    private void Typed(params string[] lines)
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "dev"));
+        File.WriteAllText(Path.Combine(Root, "dev", "tty"), string.Concat(lines.Select(line => line + "\n")));
+    }
+
+    private string MoveFile()
+    {
+        var path = Path.Combine(_root, "enkidu-move.zip");
+        File.WriteAllText(path, "the chats");
+        return path;
+    }
+
+    // Where the name leads, and the addresses this server has itself.
+    private void Name(string leadsTo, string own)
+    {
+        File.WriteAllText(Path.Combine(_root, "leads"), leadsTo.Length > 0 ? $"{leadsTo}  STREAM\n{leadsTo}  DGRAM\n" : "");
+        File.WriteAllText(Path.Combine(_root, "own"), own + "\n");
+    }
+
     private static string ScriptPath => Path.Combine(PublishedProgram.RepositoryRoot, "install", "setup.sh");
 
     private void Prepare(string system = "Linux")
@@ -239,14 +403,27 @@ public sealed class SetupScriptTests : IDisposable
 
         Stub("uname", $"#!/bin/sh\necho {system}\n");
         Stub("id", "#!/bin/sh\nif [ \"${2:-}\" = enkidu ]; then echo 1001; else echo \"${STUB_UID:-0}\"; fi\n");
-        Stub("getent", $"#!/bin/sh\necho 'enkidu:x:1001:1001::{NewHome}:/bin/bash'\n");
+        // The user's line of passwd, or where the name leads.
+        Stub("getent", $"#!/bin/sh\nif [ \"$1\" = passwd ]; then echo 'enkidu:x:1001:1001::{NewHome}:/bin/bash'; else cat '{_root}/leads'; fi\n");
+        Stub("hostname", $"#!/bin/sh\ncat '{_root}/own'\n");
+        Name(leadsTo: "203.0.113.9", own: "203.0.113.9");
+        Stub("chown", note + "note chown \"$1\"\n");
+        Stub("ss", "#!/bin/sh\nexit 0\n");
+        Stub("python3", "#!/bin/sh\nexit 0\n");
+        // Counted, so that the name can arrive after a while.
+        Stub("sleep", note + "note sleep \"$1\"\n[ \"$1\" = 10 ] || exit 0\n"
+            + $"[ -f '{_root}/arrives-after' ] || exit 0\nwaited=$(grep -cx 'sleep 10' '{Log}')\n"
+            + $"[ \"$waited\" -lt \"$(cat '{_root}/arrives-after')\" ] || : > '{_root}/arrived'\n");
         Stub("systemctl", note + "note systemctl \"$@\"\n");
         Stub("runuser", note + "note runuser \"$1\" \"$2\"\nshift 3\nexec \"$@\"\n");
-        Stub("curl", note + "for word in \"$@\"; do address=$word; done\nnote curl \"$address\"\n"
+        Stub("curl", note + "for word in \"$@\"; do address=$word; done\n"
+            + $"case $address in http://{Domain}/*) [ ! -f '{_root}/arrived' ] || printf '%s' \"${{address##*/}}\"; exit 0 ;; esac\n"
+            + "note curl \"$address\"\n"
             + "while [ \"$1\" != --output ]; do shift; done\n"
             + $"cp '{Release}/'\"${{address##*/}}\" \"$2\"\n");
 
-        File.WriteAllText(Path.Combine(Release, "web-setup.sh"), note + "note web-setup.sh \"$1\" \"setup=${ENKIDU_SETUP:-}\"\nmay_fail web-setup.sh\n");
+        File.WriteAllText(Path.Combine(Release, "web-setup.sh"), note + "note web-setup.sh \"$1\" \"setup=${ENKIDU_SETUP:-}\" \"check=${ENKIDU_WEB_CHECK:-}\"\n"
+            + "may_fail \"web-setup.sh${ENKIDU_WEB_CHECK:+ check}\"\n");
         File.WriteAllText(
             Path.Combine(Release, "server-setup.sh"),
             note + $"note server-setup.sh \"setup=${{ENKIDU_SETUP:-}}\"\nmay_fail server-setup.sh\nmkdir -p '{NewHome}'\n");
@@ -258,7 +435,13 @@ public sealed class SetupScriptTests : IDisposable
                 + $"cp '{Program}' \"$HOME/.local/bin/enkidu\"\n");
         File.WriteAllText(
             Program,
-            note + "note enkidu \"$@\"\ncase \"$1 $2\" in 'web pair') may_fail 'web pair'; echo '    CODE-1234' ;; *) may_fail \"$1 $2\" ;; esac\n");
+            note + "note enkidu \"$@\"\n"
+                // As the program answers a restore: a code from a line of its own, and what it refuses.
+                + "if [ \"$1\" = restore ]; then\n  read -r typed; note code \"$typed\"\n"
+                + $"  [ ! -f '{_root}/has-chats' ] || {{ echo 'enkidu: it already holds data.'; exit 1; }}\n"
+                + "  [ \"$typed\" = GOOD-CODE ] || { echo 'enkidu: That code does not open the keys in this file.'; exit 1; }\n"
+                + "  note copy \"$(stat -c %A \"$2\")\" \"$(cat \"$2\")\"\nfi\n"
+                + "case \"$1 $2\" in 'web pair') may_fail 'web pair'; echo '    CODE-1234' ;; *) may_fail \"$1 $2\" ;; esac\n");
         File.SetUnixFileMode(Program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
         File.WriteAllText(

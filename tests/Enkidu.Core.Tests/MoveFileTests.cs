@@ -1,6 +1,8 @@
 using System.IO.Compression;
 using System.Text;
 using Enkidu.Core.Backup;
+using Enkidu.Core.Conversations;
+using Enkidu.Core.Storage;
 
 namespace Enkidu.Core.Tests;
 
@@ -123,6 +125,32 @@ public sealed class MoveFileTests : IDisposable
         Assert.Equal(["vault.yaml"], restored.Keys);
         Assert.Equal([_new.Paths.VaultFile], Directory.GetFiles(_new.Paths.ConfigDirectory));
         Assert.False(File.Exists(Path.Combine(_new.Paths.ConfigDirectory, "..", "outside.txt")));
+    }
+
+    // What setup.sh asks on a server that may or may not have been used.
+    [Fact]
+    public void Over_a_home_nobody_has_spoken_in_it_restores_and_over_one_with_messages_it_does_not_even_ask()
+    {
+        var code = Write();
+        HomeBootstrap.Run(_new.Paths);
+        // A chat that was only opened is nothing to keep a move out for.
+        InNewHome(store => store.Create(spaceId: null));
+
+        var restored = HomeBackup.Restore(_new.Paths, _archive, replace: false, TimeProvider.System, code: () => code, replaceUnused: true);
+        InNewHome(store => Assert.NotNull(store.PostMessage(store.Create(spaceId: null).Id, "hello")));
+        var refused = Assert.Throws<IOException>(() => HomeBackup.Restore(
+            _new.Paths, _archive, replace: false, TimeProvider.System, code: () => throw new InvalidOperationException(), replaceUnused: true));
+
+        Assert.NotNull(restored.SetAside);
+        Assert.Contains("already holds data", refused.Message);
+    }
+
+    private void InNewHome(Action<ConversationStore> act)
+    {
+        using var database = new Database(_new.Paths.DatabaseFile);
+        database.Migrate();
+        act(new ConversationStore(
+            database, new EventLog(database, TimeProvider.System), TimeProvider.System, new ImageFiles(_new.Paths.AttachmentsDirectory)));
     }
 
     private string Write()

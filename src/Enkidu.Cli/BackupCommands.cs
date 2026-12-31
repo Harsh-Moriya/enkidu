@@ -56,17 +56,22 @@ internal static class BackupCommands
         {
             Description = "When this computer's home folder already holds data, move it aside, to a folder beside it that is kept, and restore into a fresh one.",
         };
+        var ifUnused = new Option<bool>("--if-unused")
+        {
+            Description = "Also restore over a home folder where nothing has been said yet, such as one a new service has made, setting it aside.",
+        };
         var restore = new Command(
             "restore", "Put a backup in place of this computer's home folder. The service must be stopped. Only a move file holds keys.")
         {
             file,
             replace,
+            ifUnused,
         };
         restore.SetAction(result =>
         {
             CliApp.RefuseRemote(installation, "restore");
-            var outcome = (installation.Restore ?? throw new ServiceException("This enkidu cannot restore."))(
-                Path.GetFullPath(result.GetValue(file)!), result.GetValue(replace), () => Code(terminal, openOutput()));
+            var outcome = (installation.Restore ?? throw new ServiceException("This enkidu cannot restore."))(new RestoreRequest(
+                Path.GetFullPath(result.GetValue(file)!), result.GetValue(replace), result.GetValue(ifUnused), () => Code(terminal, openOutput())));
             var output = openOutput();
             output.WriteLine(
                 $"Restored {outcome.Files} files into {outcome.Home}, from a backup made by enkidu {outcome.Version} on {outcome.CreatedAt:yyyy-MM-dd HH:mm} UTC.");

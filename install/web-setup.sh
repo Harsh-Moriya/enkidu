@@ -4,7 +4,8 @@
 #
 #   curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/web-setup.sh | sudo sh -s -- app.example.com
 #
-# A second word is the port the app listens on, 47319 unless `enkidu web on` is given another. For systems with apt. Caddy
+# A second word is the port the app listens on, 47319 unless `enkidu web on` is given another. With ENKIDU_WEB_CHECK=1 it
+# only says whether the name, the port and the system will do, and changes nothing. For systems with apt. Caddy
 # comes from its own apt repository, so that apt keeps it up to date. It can be run again, such as for another name, and
 # leaves the other sites of a Caddy that is there as they are. It touches no user's files and no enkidu: turning the web app
 # on is `enkidu web on`, run as the user enkidu runs as.
@@ -111,6 +112,7 @@ configure_caddy() {
 
   others=$(ss -Htlnp '( sport = :80 or sport = :443 )' | grep -v '"caddy"' || true)
   [ -z "$others" ] || fail "another program listens on port 80 or 443, which Caddy needs: $others"
+  [ -z "${ENKIDU_WEB_CHECK:-}" ] || exit 0
 
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT

@@ -95,12 +95,16 @@ public sealed class SetupScriptTests : IDisposable
         Assert.Contains("enkidu web on app.example.com --port 47319", Calls);
     }
 
-    [Fact]
-    public async Task A_small_server_without_swap_gets_some_and_keeps_it_after_a_restart()
+    // With and without a newline at its end, the last line of fstab stays a line of its own.
+    [Theory]
+    [InlineData("/ /\n")]
+    [InlineData("/ /")]
+    public async Task A_small_server_without_swap_gets_some_and_keeps_it_after_a_restart(string fstab)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
         Prepare();
         Machine(memory: 1_800_000, swap: "", free: 40_000_000);
+        File.WriteAllText(Path.Combine(Root, "etc", "fstab"), fstab);
 
         var run = await RunAsync([Domain]);
 
@@ -110,7 +114,9 @@ public sealed class SetupScriptTests : IDisposable
             [$"fallocate -l 4G {swapfile}", $"mkswap {swapfile}", $"swapon {swapfile}"],
             Calls.Where(call => call.StartsWith("fallocate", StringComparison.Ordinal) || call.Contains("swap", StringComparison.Ordinal)));
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(swapfile));
-        Assert.Equal($"/ /\n{swapfile} none swap sw 0 0\n", File.ReadAllText(Path.Combine(Root, "etc", "fstab")));
+        Assert.Equal(
+            ["/ /", $"{swapfile} none swap sw 0 0"],
+            File.ReadAllLines(Path.Combine(Root, "etc", "fstab")).Where(line => line.Length > 0));
     }
 
     [Theory]
@@ -372,6 +378,37 @@ public sealed class SetupScriptTests : IDisposable
         Assert.DoesNotContain("web-setup.sh app.example.com setup=1 check=", Calls);
     }
 
+    // The message of the wait says to press Ctrl+C, and a server left on port 80 would refuse the next run.
+    [Fact]
+    public async Task Interrupted_while_it_waits_for_the_name_it_leaves_no_server_on_port_80()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Name(leadsTo: "203.0.113.9", own: "10.0.0.5");
+        var served = Path.Combine(_root, "served");
+        // The server of the probe, which stays until it is killed and says who it is and who started it.
+        Stub("python3", $"#!/bin/sh\necho \"$$ $PPID\" > '{served}'\nexec /bin/sleep 30\n");
+        File.WriteAllText(Path.Combine(_root, "interrupt"), "");
+
+        var run = await RunAsync([Domain]);
+
+        Assert.Equal(130, run.ExitCode);
+        var server = int.Parse(File.ReadAllText(served).Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture);
+        // It goes a moment after it is told to.
+        for (var tries = 0; tries < 50 && Directory.Exists($"/proc/{server}"); tries++)
+        {
+            await Task.Delay(100, TestContext.Current.CancellationToken);
+        }
+
+        var left = Directory.Exists($"/proc/{server}");
+        if (left)
+        {
+            Process.GetProcessById(server).Kill();
+        }
+
+        Assert.False(left, "the server on port 80 was left running");
+    }
+
     // What the person types, one line for each question, in the stand-in for the terminal.
     private void Typed(params string[] lines)
     {
@@ -419,6 +456,9 @@ public sealed class SetupScriptTests : IDisposable
         Stub("systemctl", note + "note systemctl \"$@\"\n");
         Stub("runuser", note + "note runuser \"$1\" \"$2\"\nshift 3\nexec \"$@\"\n");
         Stub("curl", note + "for word in \"$@\"; do address=$word; done\n"
+            // Ctrl+C while the name is tried: the script is told, and what it waits for ends.
+            + $"case $address in http://{Domain}/*) [ ! -f '{_root}/interrupt' ] || {{ while [ ! -s '{_root}/served' ]; do /bin/sleep 0.1; done; "
+            + $"read -r server script < '{_root}/served'; kill -INT \"$script\"; exit 130; }} ;; esac\n"
             + $"case $address in http://{Domain}/*) [ ! -f '{_root}/arrived' ] || printf '%s' \"${{address##*/}}\"; exit 0 ;; esac\n"
             + "note curl \"$address\"\n"
             + "while [ \"$1\" != --output ]; do shift; done\n"

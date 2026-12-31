@@ -320,25 +320,30 @@ public sealed class ServerSetupScriptTests : IDisposable
         Assert.Empty(Calls);
     }
 
-    // The home of an administrator is closed to others, so what is written there would fail.
+    // The home of an administrator is closed to others, and /home is closed to writing, so a file written there would fail.
     [Theory]
-    [InlineData("move", true)]
-    [InlineData("status", false)]
-    public async Task From_a_folder_enkidu_cannot_read_it_runs_in_its_own_home_and_says_so_where_files_matter(string command, bool said)
+    [InlineData("move", false, true)]
+    [InlineData("status", false, true)]
+    [InlineData("move", true, true)]
+    [InlineData("backup", true, true)]
+    [InlineData("restore", true, false)]
+    [InlineData("status", true, false)]
+    public async Task From_a_folder_enkidu_cannot_use_it_runs_in_its_own_home_and_says_so_where_files_matter(
+        string command, bool readable, bool left)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
-        Assert.SkipWhen(Environment.UserName == "root", "root can read every folder.");
+        Assert.SkipWhen(Environment.UserName == "root", "root can use every folder.");
         Prepare();
         Assert.Equal(0, (await RunAsync()).ExitCode);
         Program();
         var closed = Directory.CreateDirectory(Path.Combine(_root, "closed")).FullName;
-        File.SetUnixFileMode(closed, UnixFileMode.UserExecute);
+        File.SetUnixFileMode(closed, UnixFileMode.UserExecute | (readable ? UnixFileMode.UserRead : UnixFileMode.None));
         try
         {
             var run = await CommandAsync(1000, closed, command);
 
-            Assert.Contains($"cwd={NewHome} ", run.Output);
-            Assert.Equal(said, run.Errors.Contains($"running in {NewHome}", StringComparison.Ordinal));
+            Assert.Contains($"cwd={(left ? NewHome : closed)} ", run.Output);
+            Assert.Equal(left && command != "status", run.Errors.Contains($"running in {NewHome}", StringComparison.Ordinal));
         }
         finally
         {

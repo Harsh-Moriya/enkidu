@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 using Dapper;
+using Enkidu.Core.Spaces;
 using Enkidu.Core.Storage;
 using Microsoft.Data.Sqlite;
 
@@ -10,11 +11,17 @@ namespace Enkidu.Core.Backup;
 /// <param name="Format">The layout of the archive.</param>
 /// <param name="Version">The enkidu that made it.</param>
 /// <param name="Schema">The version of the database it holds.</param>
-public sealed record BackupManifest(int Format, string Version, int Schema, DateTimeOffset CreatedAt);
+/// <param name="Home">The home folder it was made from; null in a backup of an older enkidu.</param>
+/// <param name="UserHome">The folder of the user enkidu ran as; null likewise.</param>
+public sealed record BackupManifest(
+    int Format, string Version, int Schema, DateTimeOffset CreatedAt, string? Home = null, string? UserHome = null);
 
 /// <param name="Files">How many files were restored.</param>
 /// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
-public sealed record RestoreResult(BackupManifest Manifest, int Files, string? SetAside);
+/// <param name="Missing">Folders that chats or spaces are set to work in and that this computer does not have.</param>
+/// <param name="FromAnotherSystem">The archive was made on Windows and restored elsewhere, or the other way round, so no folder was renamed.</param>
+public sealed record RestoreResult(
+    BackupManifest Manifest, int Files, string? SetAside, IReadOnlyList<string> Missing, bool FromAnotherSystem);
 
 /// <summary>
 /// A zip of the home folder: the settings, agents, knowledge and files, and the database as one consistent copy. Left out are the
@@ -36,10 +43,13 @@ public static class HomeBackup
     private const string ScratchPrefix = "backup-tmp-";
 
     /// <summary>Writes the archive of a home folder that a service may be using, to a stream that need not seek.</summary>
+    /// <param name="userHome">The folder of the user enkidu runs as, when it is not the one of this process.</param>
     /// <returns>The number of files in it.</returns>
-    public static int Write(Stream output, EnkiduPaths paths, Database database, TimeProvider time, CancellationToken cancellationToken)
+    public static int Write(
+        Stream output, EnkiduPaths paths, Database database, TimeProvider time, CancellationToken cancellationToken, string? userHome = null)
     {
-        var manifest = new BackupManifest(CurrentFormat, Contracts.ProductVersion.Current, Database.SchemaVersion, time.GetUtcNow());
+        var manifest = new BackupManifest(
+            CurrentFormat, Contracts.ProductVersion.Current, Database.SchemaVersion, time.GetUtcNow(), paths.Home, userHome ?? UserHome);
         using var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
         var entry = archive.CreateEntry(ManifestName);
         using (var writer = entry.Open())
@@ -144,11 +154,12 @@ public static class HomeBackup
     /// <summary>
     /// Puts the contents of an archive in place of the home folder. Nothing is touched unless the archive is whole and not newer
     /// than this enkidu, no service is using the folder, and the folder is empty or <paramref name="replace"/> is given, in which
-    /// case what is there is moved aside, never deleted.
+    /// case what is there is moved aside, never deleted. Settings that name a folder of the computer the archive was made on
+    /// name the one of this computer.
     /// </summary>
     /// <exception cref="InvalidDataException">The file is not an archive made by enkidu, or is unsafe or newer.</exception>
     /// <exception cref="IOException">A service is using the home folder, or it holds data and was not to be replaced.</exception>
-    public static RestoreResult Restore(EnkiduPaths paths, string archivePath, bool replace, TimeProvider time)
+    public static RestoreResult Restore(EnkiduPaths paths, string archivePath, bool replace, TimeProvider time, string? userHome = null)
     {
         using var archive = ZipFile.OpenRead(archivePath);
         var manifest = ReadManifest(archive);
@@ -172,6 +183,15 @@ public static class HomeBackup
             }
 
             Extract(entries, staging);
+            try
+            {
+                MovedPaths.Between(manifest, paths.Home, userHome ?? UserHome)?.Apply(staging);
+            }
+            catch
+            {
+                Directory.Delete(staging, recursive: true);
+                throw;
+            }
         }
 
         string? setAside = null;
@@ -207,7 +227,37 @@ public static class HomeBackup
             throw;
         }
 
-        return new RestoreResult(manifest, entries.Count(entry => !entry.FullName.EndsWith('/')), setAside);
+        var fromAnotherSystem = manifest.Home is { } made && made.StartsWith('/') != paths.Home.StartsWith('/');
+        return new RestoreResult(
+            manifest, entries.Count(entry => !entry.FullName.EndsWith('/')), setAside, Missing(paths), fromAnotherSystem);
+    }
+
+    private static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    // What the restored settings name and is not here, such as a project folder, which no backup holds.
+    private static string[] Missing(EnkiduPaths paths)
+    {
+        var folders = new List<string>();
+        using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = paths.DatabaseFile, Pooling = false }.ToString()))
+        {
+            if (File.Exists(paths.DatabaseFile))
+            {
+                connection.Open();
+                folders.AddRange(connection.Query<string>("SELECT DISTINCT working_dir FROM conversations WHERE working_dir IS NOT NULL"));
+            }
+        }
+
+        // A setting that cannot be read is said where it is used.
+        try
+        {
+            folders.AddRange(SpaceLibrary.Scan(paths).Spaces.Select(space => space.WorkingFolder).OfType<string>());
+            folders.AddRange(EnkiduConfig.Load(paths).ChatFolder is { } chats ? [chats] : Array.Empty<string>());
+        }
+        catch (InvalidDataException)
+        {
+        }
+
+        return [.. folders.Distinct(StringComparer.Ordinal).Where(folder => !Directory.Exists(folder)).Order(StringComparer.Ordinal)];
     }
 
     private static BackupManifest ReadManifest(ZipArchive archive)

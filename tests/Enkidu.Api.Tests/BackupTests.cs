@@ -167,6 +167,21 @@ public sealed class BackupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Restore_names_the_folders_that_did_not_come_over()
+    {
+        var missing = Enumerable.Range(1, 12).Select(number => $"/srv/project-{number:00}").ToList();
+        var outcome = new RestoreOutcome(
+            "/home/enkidu/.enkidu", 41, "0.1.0", DateTimeOffset.UnixEpoch, SetAside: null, FromAnotherSystem: true, Missing: missing);
+
+        var said = await RunAsync(["restore", "kept.zip"], restore: (_, _) => outcome);
+
+        Assert.Contains("Windows and Linux name folders differently, so no folder setting was changed.\n", said.Output);
+        Assert.Contains("Not on this computer, though chats or settings name them:\n  /srv/project-01\n", said.Output);
+        Assert.Contains("  /srv/project-10\n  and 2 more.\n", said.Output);
+        Assert.DoesNotContain("project-11", said.Output);
+    }
+
+    [Fact]
     public async Task Restore_is_for_this_computer_only()
     {
         var asked = false;

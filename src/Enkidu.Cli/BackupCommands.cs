@@ -5,6 +5,8 @@ namespace Enkidu.Cli;
 /// <summary>The commands <c>enkidu backup</c> and <c>enkidu restore</c>.</summary>
 internal static class BackupCommands
 {
+    private const int NamedFolders = 10;
+
     public static Command Backup(Installation installation, Func<DateTime> now, Func<TextWriter> openOutput)
     {
         var output = new Option<string?>("--output")
@@ -71,6 +73,25 @@ internal static class BackupCommands
             if (outcome.SetAside is not null)
             {
                 output.WriteLine($"What was there is now {outcome.SetAside}. Delete it once you no longer need it.");
+            }
+
+            if (outcome.FromAnotherSystem)
+            {
+                output.WriteLine("The backup is from another kind of system: Windows and Linux name folders differently, so no folder setting was changed.");
+            }
+
+            if (outcome.Missing is { Count: > 0 } missing)
+            {
+                output.WriteLine("Not on this computer, though chats or settings name them:");
+                foreach (var folder in missing.Take(NamedFolders))
+                {
+                    output.WriteLine($"  {TerminalText.Clean(folder)}");
+                }
+
+                if (missing.Count > NamedFolders)
+                {
+                    output.WriteLine($"  and {missing.Count - NamedFolders} more.");
+                }
             }
 
             output.WriteLine("Keys are not in a backup: store them again with `enkidu providers add`. The service starts with your next enkidu command.");

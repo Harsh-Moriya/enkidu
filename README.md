@@ -1729,7 +1729,7 @@ What it leaves out:
 
 - **Keys.** The API keys, the service's token and the key that notifications are signed with live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault). After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts. A new notification key is made too, and each device takes it up the next time the app is opened on it.
 - What only a running service needs: its logs, its lock and record, and the state of the `claude` program.
-- Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it.
+- Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it. Restore names those that are not on the computer.
 
 A zip is not encrypted, and holds your chats and files, so keep it as private as they are.
 
@@ -1740,6 +1740,8 @@ enkidu --remote enkidu@server backup --output ~/backups
 ```
 
 `restore` works on this computer only, and only while no service is using the home folder, so run `enkidu stop` first. It checks the whole of the file before it changes anything: a file that is not a backup, one made by a newer enkidu than this, and one with names that would reach outside the home folder are refused. If the home folder already holds data, it stops and says so; with `--replace` that folder is moved beside it to `<home>-before-restore-<date>-<time>`, and is never deleted by enkidu. The next enkidu command starts the service on the restored home.
+
+A backup says which folders it was made in: the home folder, and the folder of the user enkidu ran as. Where the new ones are named differently, as after a move from `/home/harsh` to `/home/enkidu`, restore renames them in the folder each chat works in and in the `working_folder` settings and `mcp.yaml` files. What you, your agents and the model have written is left as it is. Between Windows and Linux nothing is renamed, since neither has the other's folders, and restore says so. A backup made before 1.4.0 does not say where it was made, and is put back as it is.
 
 To move to a new server: [set it up](#run-on-a-server), back up the old one and stop it, so that tasks and Telegram do not run twice, then copy the file over and restore it as the new server's enkidu user. On the old server:
 

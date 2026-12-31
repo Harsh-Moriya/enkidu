@@ -26,7 +26,8 @@ internal static class LocalInstallation
             {
                 var restored = HomeBackup.Restore(paths, archive, replace, TimeProvider.System);
                 return new RestoreOutcome(
-                    paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside);
+                    paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside,
+                    restored.FromAnotherSystem, restored.Missing);
             },
             Home: paths.RealHome,
             BrowserOn: OperatingSystem.IsLinux() ? () => TurnBrowserOn(paths) : null);

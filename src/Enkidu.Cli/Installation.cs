@@ -19,7 +19,9 @@ public sealed record Installation(
 
 /// <summary>What a restore did.</summary>
 /// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
-public sealed record RestoreOutcome(string Home, int Files, string Version, DateTimeOffset CreatedAt, string? SetAside);
+public sealed record RestoreOutcome(
+    string Home, int Files, string Version, DateTimeOffset CreatedAt, string? SetAside,
+    bool FromAnotherSystem = false, IReadOnlyList<string>? Missing = null);
 
 /// <summary>What giving the agent a browser did.</summary>
 /// <param name="Server">Whether the browser was added to mcp.yaml.</param>

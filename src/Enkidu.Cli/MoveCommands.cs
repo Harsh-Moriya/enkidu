@@ -42,8 +42,27 @@ internal static class MoveCommands
                 throw new ServiceException($"{target} already exists. Choose another name, or remove it first.");
             }
 
-            var movedBefore = moving.Refusal() is not null;
+            // The home folder goes into the file, so a file written there would be read into itself without end.
+            if (installation.Home is { } home && Path.GetFullPath(target).StartsWith(
+                    Path.TrimEndingDirectorySeparator(home) + Path.DirectorySeparatorChar,
+                    OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                throw new ServiceException($"{target} is inside the home folder, which goes into the file. Name a place outside it with --output.");
+            }
+
             var partial = target + ".part";
+            // Tried before anything is touched: a move that cannot write its file must not cost the service.
+            try
+            {
+                File.Create(partial).Dispose();
+                File.Delete(partial);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw new ServiceException($"{target} cannot be written: {exception.Message}");
+            }
+
+            var movedBefore = moving.Refusal() is not null;
             string code;
             // Left before the service stops, so that nothing starts it again while the file is written.
             moving.Leave();

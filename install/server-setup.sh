@@ -53,8 +53,8 @@ program=$home/.local/bin/enkidu
 
 uid=$(id -u "$user")
 # The home folder of an administrator is closed to others. Said for the commands that read or write a file there.
-run='[ -r . ] && [ -x . ] || { cd "$HOME" || exit 1
-  case ${1:-} in move | backup | restore) printf "enkidu: running in %s, since the user enkidu cannot read the folder you are in.\n" "$HOME" >&2 ;; esac; }
+run='[ -r . ] && [ -x . ] && case ${1:-} in move | backup) [ -w . ] ;; esac || { cd "$HOME" || exit 1
+  case ${1:-} in move | backup | restore) printf "enkidu: running in %s, since the user enkidu cannot use the folder you are in.\n" "$HOME" >&2 ;; esac; }
 exec "$0" "$@"'
 if [ "$(id -u)" = 0 ]; then through=runuser; else through=sudo; fi
 exec "$through" -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" \

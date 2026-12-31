@@ -457,6 +457,21 @@ public sealed class ChatTests : IAsyncLifetime
         var token = File.ReadAllText(_home.Paths.SecretsFile);
         var file = Path.Combine(Root, "move.zip");
 
+        // Refused before anything is touched: a folder that is not there, and the folder that goes into the file.
+        foreach (var (target, said) in new[]
+        {
+            (Path.Combine(Root, "absent", "move.zip"), "cannot be written"),
+            (Path.Combine(_home.Paths.Home, "files", "move.zip"), "inside the home folder"),
+        })
+        {
+            var unfit = await RunAsync("", ["move", "--output", target]);
+            Assert.Equal(1, unfit.ExitCode);
+            Assert.Contains(said, unfit.Errors);
+            Assert.DoesNotContain("has stopped", unfit.Output);
+            Assert.NotNull(await FindServiceAsync(_deadline.Token));
+            Assert.False(File.Exists(_home.Paths.MovedFile));
+        }
+
         var moved = await RunAsync("", ["move", "--output", file]);
 
         Assert.Equal(0, moved.ExitCode);

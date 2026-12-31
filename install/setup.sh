@@ -67,7 +67,8 @@ add_swap() {
   fi
 
   if { fallocate -l 4G "$swapfile" && chmod 600 "$swapfile" && mkswap "$swapfile" && swapon "$swapfile"; } > /dev/null 2>&1 < /dev/null; then
-    printf '%s\n' "$swapfile none swap sw 0 0" >> "$root/etc/fstab"
+    # On a line of its own even where the last line of the file has no end; an empty line there does no harm.
+    printf '\n%s\n' "$swapfile none swap sw 0 0" >> "$root/etc/fstab"
     say "Added 4 GB of swap, since this server has little memory."
   else
     rm -f "$swapfile"
@@ -112,6 +113,14 @@ leads_to() {
   }
 }
 
+# Ends the server on port 80 where one is up, so that none stays behind to take the port from Caddy or a later run.
+stop_server() {
+  [ -n "$server" ] || return 0
+  kill "$server" 2> /dev/null || true
+  wait "$server" 2> /dev/null || true
+  server=
+}
+
 # Whether what is sent to the name arrives here: the name is this server's own address, or a file served on port 80 comes back
 # by way of it, as it must for a server whose public address is its provider's.
 reaches_here() {
@@ -128,8 +137,7 @@ reaches_here() {
   server=$!
   sleep 1
   answer=$(curl --silent --max-time 5 "http://$domain/$name" 2> /dev/null < /dev/null) || answer=
-  kill "$server" 2> /dev/null || true
-  wait "$server" 2> /dev/null || true
+  stop_server
   [ "$answer" = "$name" ]
 }
 
@@ -211,7 +219,12 @@ quietly_as_user() {
   fi
 
   work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  server=
+  trap 'stop_server; rm -rf "$work"' EXIT
+  # So that an interrupted run cleans up too. A program started in the background does not hear Ctrl+C itself.
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   # All of them before any of them runs, so that a release that lacks one changes nothing.
   for script in web-setup.sh server-setup.sh ${browser:+browser-setup.sh} install.sh; do

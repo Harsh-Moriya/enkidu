@@ -6,6 +6,7 @@ namespace Enkidu.Cli;
 /// <param name="LogDirectory">Where the service writes its logs.</param>
 /// <param name="Remote">Another computer whose service is used in place of one on this computer; null for this one.</param>
 /// <param name="Home">This computer's home folder, links followed, which a service used from here has to serve.</param>
+/// <param name="BrowserOn">Gives this computer's agent a browser; null where it cannot.</param>
 /// <param name="Restore">Puts a backup in place of this computer's home folder, as the executable does since the CLI reads no files; null where it cannot.</param>
 public sealed record Installation(
     Func<ServiceEndpoint> ReadEndpoint,
@@ -13,11 +14,18 @@ public sealed record Installation(
     string LogDirectory,
     RemoteTarget? Remote = null,
     Func<string, bool, RestoreOutcome>? Restore = null,
-    string? Home = null);
+    string? Home = null,
+    Func<BrowserOutcome>? BrowserOn = null);
 
 /// <summary>What a restore did.</summary>
 /// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
 public sealed record RestoreOutcome(string Home, int Files, string Version, DateTimeOffset CreatedAt, string? SetAside);
+
+/// <summary>What giving the agent a browser did.</summary>
+/// <param name="Server">Whether the browser was added to mcp.yaml.</param>
+/// <param name="Rules">Whether rules for its tools were added to the policy.</param>
+/// <param name="Installed">Whether the program the entry names is on the path.</param>
+public sealed record BrowserOutcome(bool Server, bool Rules, bool Installed);
 
 /// <summary>A service on another computer, reached over ssh.</summary>
 /// <param name="Destination">What ssh is given to name the computer: a host, user@host, or a name from its config file.</param>

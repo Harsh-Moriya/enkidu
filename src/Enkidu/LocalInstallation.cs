@@ -2,6 +2,8 @@ using Enkidu.Cli;
 using Enkidu.Client;
 using Enkidu.Core;
 using Enkidu.Core.Backup;
+using Enkidu.Core.Mcp;
+using Enkidu.Core.Tools;
 
 namespace Enkidu;
 
@@ -26,7 +28,19 @@ internal static class LocalInstallation
                 return new RestoreOutcome(
                     paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside);
             },
-            Home: paths.RealHome);
+            Home: paths.RealHome,
+            BrowserOn: OperatingSystem.IsLinux() ? () => TurnBrowserOn(paths) : null);
+    }
+
+    private static BrowserOutcome TurnBrowserOn(EnkiduPaths paths)
+    {
+        var settings = EnkiduConfig.Load(paths).Sandbox ?? new SandboxSettings();
+        var sandbox = Sandbox.Detect(settings, []);
+        var added = BrowserServer.TurnOn(paths, confined: sandbox.Unavailable is null && settings.Mode != SandboxMode.Off);
+        var installed = (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+            .Any(folder => File.Exists(Path.Combine(folder, BrowserServer.Program)));
+        return new BrowserOutcome(added.Server, added.Rules, installed);
     }
 
     private static ServiceEndpoint ReadEndpoint(EnkiduPaths paths, Func<string, string?> environment)

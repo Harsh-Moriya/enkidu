@@ -12,6 +12,8 @@ public sealed class BrowserSetupScriptTests : IDisposable
 {
     private const string Archive = "node-v24.24.0-linux-x64";
 
+    private const string ArmArchive = "node-v24.24.0-linux-arm64";
+
     private static readonly string[] RealTools = ["grep", "sha256sum", "mktemp", "rm", "chmod"];
 
     private readonly string _root = Directory.CreateTempSubdirectory("enkidu-browser-").FullName;
@@ -49,6 +51,51 @@ public sealed class BrowserSetupScriptTests : IDisposable
         Assert.Contains(Calls, call => call.EndsWith($"https://nodejs.org/dist/v24.24.0/{Archive}.tar.xz", StringComparison.Ordinal));
         Assert.Contains(Calls, call => call.EndsWith("https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb", StringComparison.Ordinal));
         Assert.Contains("Done.", run.Output);
+    }
+
+    // A minimal system has no xz, which the Node.js download needs.
+    [Fact]
+    public async Task What_unpacks_node_is_installed_where_it_is_missing()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        File.Delete(Path.Combine(Stubs, "xz"));
+
+        var run = await RunAsync();
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal("apt-get install -y xz-utils", Changes[0]);
+        Assert.StartsWith("tar ", Changes[1]);
+    }
+
+    // setup.sh gives the browser to enkidu itself.
+    [Fact]
+    public async Task Within_setup_it_names_no_next_step()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+
+        var run = await RunAsync(withinSetup: true);
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.DoesNotContain("enkidu browser on", run.Output);
+    }
+
+    [Theory]
+    [InlineData("aarch64")]
+    [InlineData("arm64")]
+    public async Task An_arm_server_gets_the_arm_builds(string machine)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare(machine: machine);
+
+        var run = await RunAsync();
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Contains($"tar -xJf <work>/{ArmArchive}.tar.xz -C /opt", Changes);
+        Assert.Contains($"ln -sfn /opt/{ArmArchive}/bin/node /usr/local/bin/node", Changes);
+        Assert.Contains(Calls, call => call.EndsWith($"https://nodejs.org/dist/v24.24.0/{ArmArchive}.tar.xz", StringComparison.Ordinal));
+        Assert.Contains(Calls, call => call.EndsWith("https://dl.google.com/linux/direct/google-chrome-stable_current_arm64.deb", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -129,7 +176,7 @@ public sealed class BrowserSetupScriptTests : IDisposable
 
     [Theory]
     [InlineData("Darwin", "x86_64", 0, "this script is for Linux")]
-    [InlineData("Linux", "aarch64", 0, "built for x86_64, and this is aarch64")]
+    [InlineData("Linux", "armv7l", 0, "built for x86_64 and arm64, and this is armv7l")]
     [InlineData("Linux", "x86_64", 1000, "| sudo sh")]
     public async Task Another_system_another_processor_or_no_administrator_rights_is_refused_before_anything_is_done(
         string system, string machine, int userId, string said)
@@ -188,9 +235,10 @@ public sealed class BrowserSetupScriptTests : IDisposable
             Note + "while [ \"$1\" != -o ]; do shift; done\ncase \"$3\" in\n"
             + "  *SHASUMS256.txt) if [ -n \"${STUB_TAMPERED:-}\" ]; then sum=0000000000000000000000000000000000000000000000000000000000000000; "
             + "else sum=$(printf node | sha256sum); sum=${sum%% *}; fi\n"
-            + $"    printf '%s  %s\\n' \"$sum\" {Archive}.tar.xz > \"$2\" ;;\n"
+            + $"    printf '%s  %s\\n' \"$sum\" {Archive}.tar.xz \"$sum\" {ArmArchive}.tar.xz > \"$2\" ;;\n"
             + "  *.tar.xz) printf node > \"$2\" ;;\n  *) printf deb > \"$2\" ;;\nesac\n");
         Stub("tar", Note);
+        Stub("xz", Note);
         Stub("ln", Note);
         // Installing Chrome puts its command on the path, as installing the server makes npm know it.
         if (apt)
@@ -222,7 +270,7 @@ public sealed class BrowserSetupScriptTests : IDisposable
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string? script = null, int userId = 0, string? failing = null, bool tampered = false)
+        string? script = null, int userId = 0, string? failing = null, bool tampered = false, bool withinSetup = false)
     {
         var start = new ProcessStartInfo("/bin/sh")
         {
@@ -240,6 +288,7 @@ public sealed class BrowserSetupScriptTests : IDisposable
         start.Environment["STUB_CHMOD"] = new[] { "/usr/bin/chmod", "/bin/chmod" }.First(File.Exists);
         start.Environment["STUB_UID"] = userId.ToString(System.Globalization.CultureInfo.InvariantCulture);
         start.Environment["STUB_TAMPERED"] = tampered ? "1" : "";
+        start.Environment["ENKIDU_SETUP"] = withinSetup ? "1" : "";
         if (failing is not null)
         {
             start.Environment["STUB_FAIL"] = failing;

@@ -1,6 +1,7 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Backup;
 using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
@@ -96,6 +97,11 @@ public sealed class EnkiduService : IAsyncDisposable
     {
         // The programs the service runs would otherwise keep its requests and time limits waiting.
         ThreadFloor.Raise();
+
+        if (MovedNote.Refusal(paths) is { } moved)
+        {
+            throw new IOException(moved);
+        }
 
         // The lock comes first: only its holder may create the token, migrate the database or write the log.
         var instanceLock = ServiceLock.TryAcquire(paths)

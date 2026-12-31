@@ -152,7 +152,7 @@ public sealed class BackupTests : IAsyncLifetime
         var outcome = new RestoreOutcome("/home/enkidu/.enkidu", 41, "0.1.0", new DateTimeOffset(2026, 12, 1, 8, 5, 0, TimeSpan.Zero), "/home/enkidu/.enkidu-before-restore-1");
 
         var said = await RunAsync(
-            ["restore", "kept.zip", "--replace"], restore: (path, replace) =>
+            ["restore", "kept.zip", "--replace"], restore: (path, replace, _) =>
             {
                 asked.Add((path, replace));
                 return outcome;
@@ -173,7 +173,7 @@ public sealed class BackupTests : IAsyncLifetime
         var outcome = new RestoreOutcome(
             "/home/enkidu/.enkidu", 41, "0.1.0", DateTimeOffset.UnixEpoch, SetAside: null, FromAnotherSystem: true, Missing: missing);
 
-        var said = await RunAsync(["restore", "kept.zip"], restore: (_, _) => outcome);
+        var said = await RunAsync(["restore", "kept.zip"], restore: (_, _, _) => outcome);
 
         Assert.Contains("Windows and Linux name folders differently, so no folder setting was changed.\n", said.Output);
         Assert.Contains("Not on this computer, though chats or settings name them:\n  /srv/project-01\n", said.Output);
@@ -187,7 +187,7 @@ public sealed class BackupTests : IAsyncLifetime
         var asked = false;
 
         var remote = await Assert.ThrowsAsync<ServiceException>(() => RunAsync(
-            ["restore", "kept.zip"], remote: new RemoteTarget("box", "enkidu"), restore: (_, _) =>
+            ["restore", "kept.zip"], remote: new RemoteTarget("box", "enkidu"), restore: (_, _, _) =>
             {
                 asked = true;
                 throw new InvalidOperationException();
@@ -202,7 +202,7 @@ public sealed class BackupTests : IAsyncLifetime
     private Task<(string Output, int ExitCode)> RunAsync(params string[] arguments) => RunAsync(arguments, token: null);
 
     private async Task<(string Output, int ExitCode)> RunAsync(
-        string[] arguments, string? token = null, RemoteTarget? remote = null, Func<string, bool, RestoreOutcome>? restore = null, Uri? address = null)
+        string[] arguments, string? token = null, RemoteTarget? remote = null, Func<string, bool, Func<string>, RestoreOutcome>? restore = null, Uri? address = null)
     {
         var installation = new Installation(
             () => new ServiceEndpoint(address ?? _host.Service?.Address ?? new Uri("http://127.0.0.1:1"), token ?? _host.Token),
@@ -211,7 +211,7 @@ public sealed class BackupTests : IAsyncLifetime
             remote,
             restore);
         var output = new StringWriter { NewLine = "\n" };
-        var root = new RootCommand { BackupCommands.Backup(installation, () => Moment, () => output), BackupCommands.Restore(installation, () => output) };
+        var root = new RootCommand { BackupCommands.Backup(installation, () => Moment, () => output), BackupCommands.Restore(installation, () => output, new ProviderTerminal(TextReader.Null, null, () => null)) };
         var exitCode = await root.Parse(arguments).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, Cancellation);
         return (output.ToString(), exitCode);
     }

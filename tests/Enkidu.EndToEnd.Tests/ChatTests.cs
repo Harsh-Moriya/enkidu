@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core;
@@ -446,6 +447,51 @@ public sealed class ChatTests : IAsyncLifetime
         using var asked = JsonDocument.Parse(sent.Body);
         Assert.Equal("claude-sonnet-5-5", asked.RootElement.GetProperty("model").GetString());
         Assert.True(asked.RootElement.GetProperty("stream").GetBoolean());
+        Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
+    }
+
+    [Fact]
+    public async Task A_move_leaves_the_old_home_off_and_its_file_opens_in_another_with_the_code()
+    {
+        await RunAsync("héllo ✓\n/exit\n", []);
+        var token = File.ReadAllText(_home.Paths.SecretsFile);
+        var file = Path.Combine(Root, "move.zip");
+
+        var moved = await RunAsync("", ["move", "--output", file]);
+
+        Assert.Equal(0, moved.ExitCode);
+        Assert.Contains("The enkidu service has stopped.", moved.Output);
+        var code = Regex.Match(moved.Output, "[0-9A-Z]{4}(-[0-9A-Z]{4}){3}").Value;
+        Assert.NotEmpty(code);
+        Assert.Null(await FindServiceAsync(_deadline.Token));
+        foreach (var command in new[] { "chat", "serve" })
+        {
+            var refused = await RunAsync("", [command]);
+            Assert.Equal(1, refused.ExitCode);
+            Assert.Contains("was moved to another computer", refused.Errors);
+            // Said at once, without an attempt to start a service.
+            Assert.DoesNotContain("Starting the enkidu service", refused.Errors);
+        }
+
+        var elsewhere = new Dictionary<string, string>
+        {
+            ["ENKIDU_HOME"] = Path.Combine("new", "home"),
+            ["ENKIDU_CONFIG_DIR"] = Path.Combine("new", "config"),
+        };
+        var newSecrets = Path.Combine(Root, "new", "config", "secrets.env");
+        var wrong = await RunAsync("0000-0000-0000-0000\n", ["restore", file], environment: elsewhere);
+        Assert.Equal(1, wrong.ExitCode);
+        Assert.Contains("That code does not open", wrong.Errors);
+        Assert.False(File.Exists(newSecrets));
+
+        var restored = await RunAsync(code + "\n", ["restore", file], environment: elsewhere);
+
+        Assert.Equal(0, restored.ExitCode);
+        Assert.Contains("The keys came with it, in secrets.env", restored.Output);
+        Assert.Equal(token, File.ReadAllText(newSecrets));
+
+        Assert.Equal(0, (await RunAsync("", ["move", "--cancel"])).ExitCode);
+        Assert.Equal(0, (await RunAsync("", ["chat"])).ExitCode);
         Assert.Equal(0, (await RunAsync("", ["stop"])).ExitCode);
     }
 

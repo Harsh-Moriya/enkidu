@@ -20,17 +20,20 @@ public sealed record BackupManifest(
 /// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
 /// <param name="Missing">Folders that chats or spaces are set to work in and that this computer does not have.</param>
 /// <param name="FromAnotherSystem">The archive was made on Windows and restored elsewhere, or the other way round, so no folder was renamed.</param>
+/// <param name="Keys">The files of keys that came with it, now in the config folder; empty for a plain backup.</param>
 public sealed record RestoreResult(
-    BackupManifest Manifest, int Files, string? SetAside, IReadOnlyList<string> Missing, bool FromAnotherSystem);
+    BackupManifest Manifest, int Files, string? SetAside, IReadOnlyList<string> Missing, bool FromAnotherSystem, IReadOnlyList<string> Keys);
 
 /// <summary>
 /// A zip of the home folder: the settings, agents, knowledge and files, and the database as one consistent copy. Left out are the
 /// secrets, which are kept apart from the home folder, and what only the running service needs: its logs, its lock and record,
-/// and the state of the claude program.
+/// and the state of the claude program. A move file is such a zip with one more entry, the secrets sealed with a code.
 /// </summary>
 public static class HomeBackup
 {
     public const string ManifestName = "backup.json";
+
+    private const string KeysEntry = "keys.enc";
 
     private const int CurrentFormat = 1;
 
@@ -44,9 +47,11 @@ public static class HomeBackup
 
     /// <summary>Writes the archive of a home folder that a service may be using, to a stream that need not seek.</summary>
     /// <param name="userHome">The folder of the user enkidu runs as, when it is not the one of this process.</param>
-    /// <returns>The number of files in it.</returns>
+    /// <param name="code">A code from <see cref="MoveCode.New"/>, to take the keys along, sealed with it; null leaves them out.</param>
+    /// <returns>The number of files in it, the keys apart.</returns>
     public static int Write(
-        Stream output, EnkiduPaths paths, Database database, TimeProvider time, CancellationToken cancellationToken, string? userHome = null)
+        Stream output, EnkiduPaths paths, Database database, TimeProvider time, CancellationToken cancellationToken,
+        string? userHome = null, string? code = null)
     {
         var manifest = new BackupManifest(
             CurrentFormat, Contracts.ProductVersion.Current, Database.SchemaVersion, time.GetUtcNow(), paths.Home, userHome ?? UserHome);
@@ -59,8 +64,17 @@ public static class HomeBackup
 
         var files = AddDatabase(archive, paths, database);
         files += AddFolder(archive, paths.Home, "", cancellationToken);
+        if (code is not null)
+        {
+            var keys = KeyFiles(paths).Where(File.Exists).ToDictionary(path => Path.GetFileName(path), SharedFile.ReadAllText);
+            using var target = archive.CreateEntry(KeysEntry, CompressionLevel.NoCompression).Open();
+            target.Write(MoveCode.Seal(code, keys));
+        }
+
         return files;
     }
+
+    private static string[] KeyFiles(EnkiduPaths paths) => [paths.SecretsFile, paths.VaultFile];
 
     private static int AddDatabase(ZipArchive archive, EnkiduPaths paths, Database database)
     {
@@ -155,20 +169,23 @@ public static class HomeBackup
     /// Puts the contents of an archive in place of the home folder. Nothing is touched unless the archive is whole and not newer
     /// than this enkidu, no service is using the folder, and the folder is empty or <paramref name="replace"/> is given, in which
     /// case what is there is moved aside, never deleted. Settings that name a folder of the computer the archive was made on
-    /// name the one of this computer.
+    /// name the one of this computer. Keys that come with the archive replace those here, which are renamed and kept.
     /// </summary>
+    /// <param name="code">Asked for the code of an archive that holds keys, before anything is touched.</param>
     /// <exception cref="InvalidDataException">The file is not an archive made by enkidu, or is unsafe or newer.</exception>
     /// <exception cref="IOException">A service is using the home folder, or it holds data and was not to be replaced.</exception>
-    public static RestoreResult Restore(EnkiduPaths paths, string archivePath, bool replace, TimeProvider time, string? userHome = null)
+    public static RestoreResult Restore(
+        EnkiduPaths paths, string archivePath, bool replace, TimeProvider time, string? userHome = null, Func<string>? code = null)
     {
         using var archive = ZipFile.OpenRead(archivePath);
         var manifest = ReadManifest(archive);
-        var entries = archive.Entries.Where(entry => entry.FullName != ManifestName).ToArray();
+        var entries = archive.Entries.Where(entry => entry.FullName is not (ManifestName or KeysEntry)).ToArray();
         foreach (var entry in entries)
         {
             CheckName(entry.FullName);
         }
 
+        var keys = archive.GetEntry(KeysEntry) is { } sealedKeys ? OpenKeys(sealedKeys, code) : [];
         var staging = $"{paths.Home.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}.restoring-{time.GetUtcNow():yyyyMMdd-HHmmss}";
         var held = ServiceLock.TryAcquire(paths)
             ?? throw new IOException($"A service is using {paths.Home}. Run `enkidu stop` first, then restore.");
@@ -227,9 +244,52 @@ public static class HomeBackup
             throw;
         }
 
+        var restoredKeys = PutKeys(paths, keys, time);
+        // What is here now is what is in use.
+        MovedNote.Remove(paths);
         var fromAnotherSystem = manifest.Home is { } made && made.StartsWith('/') != paths.Home.StartsWith('/');
         return new RestoreResult(
-            manifest, entries.Count(entry => !entry.FullName.EndsWith('/')), setAside, Missing(paths), fromAnotherSystem);
+            manifest, entries.Count(entry => !entry.FullName.EndsWith('/')), setAside, Missing(paths), fromAnotherSystem, restoredKeys);
+    }
+
+    private static Dictionary<string, string> OpenKeys(ZipArchiveEntry entry, Func<string>? code)
+    {
+        if (code is null)
+        {
+            throw new InvalidDataException("This file holds keys, so it takes its code to restore. Use `enkidu restore`.");
+        }
+
+        using var content = new MemoryStream();
+        using (var stream = entry.Open())
+        {
+            stream.CopyTo(content);
+        }
+
+        return MoveCode.Open(code(), content.ToArray());
+    }
+
+    // Only the files that are known to hold keys, whatever else the sealed entry may name.
+    private static List<string> PutKeys(EnkiduPaths paths, Dictionary<string, string> keys, TimeProvider time)
+    {
+        var put = new List<string>();
+        foreach (var file in KeyFiles(paths))
+        {
+            var name = Path.GetFileName(file);
+            if (!keys.TryGetValue(name, out var content))
+            {
+                continue;
+            }
+
+            if (File.Exists(file))
+            {
+                File.Move(file, $"{file}.before-restore-{time.GetUtcNow():yyyyMMdd-HHmmss}");
+            }
+
+            OwnerOnlyFile.Write(file, content);
+            put.Add(name);
+        }
+
+        return put;
     }
 
     private static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

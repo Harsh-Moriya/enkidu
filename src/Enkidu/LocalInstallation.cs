@@ -23,9 +23,10 @@ internal static class LocalInstallation
                 [EnkiduPaths.ConfigDirectoryVariable] = paths.ConfigDirectory,
             },
             paths.LogDirectory,
-            Restore: (archive, replace, code) =>
+            Restore: request =>
             {
-                var restored = HomeBackup.Restore(paths, archive, replace, TimeProvider.System, code: code);
+                var restored = HomeBackup.Restore(
+                    paths, request.Archive, request.Replace, TimeProvider.System, code: request.Code, replaceUnused: request.IfUnused);
                 return new RestoreOutcome(
                     paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside,
                     restored.FromAnotherSystem, restored.Missing, restored.Keys);

@@ -76,8 +76,11 @@ internal static class MoveCommands
 
             await said.WriteLineAsync(
                 "This Enkidu is off and will not start here again, so that tasks and Telegram run in one place. `enkidu move --cancel` undoes that.");
+            await said.WriteLineAsync("The file holds your chats too, so keep it private. To move to a new server, copy it there and run:");
             await said.WriteLineAsync(
-                "The file holds your chats too, so keep it private. On the new computer, `enkidu restore <file>` takes it and asks for the code.");
+                "  curl -fsSL https://github.com/Harsh-Moriya/enkidu/releases/latest/download/setup.sh | sudo sh -s -- <name> "
+                + Path.GetFileName(target));
+            await said.WriteLineAsync("On another computer that has enkidu, `enkidu restore <file>` takes it.");
             return 0;
         });
         return move;

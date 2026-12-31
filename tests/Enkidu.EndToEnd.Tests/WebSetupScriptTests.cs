@@ -70,6 +70,23 @@ public sealed class WebSetupScriptTests : IDisposable
         Assert.Contains($"{Domain} does not lead anywhere yet", run.Output);
     }
 
+    // What setup.sh asks before it does anything, leaving the certificate for when the name has arrived.
+    [Theory]
+    [InlineData(Domain, "", 0)]
+    [InlineData("localhost", "", 1)]
+    [InlineData(Domain, "LISTEN 0 4096 *:80 *:* users:((\"nginx\",pid=1,fd=6))", 1)]
+    public async Task Asked_only_to_check_it_changes_nothing(string domain, string listening, int exitCode)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare(caddy: false, listening: listening);
+
+        var run = await RunAsync([domain], checkOnly: true);
+
+        Assert.Equal(exitCode, run.ExitCode);
+        Assert.DoesNotContain(Calls, call => !call.StartsWith("ss ", StringComparison.Ordinal));
+        Assert.False(File.Exists(Site));
+    }
+
     [Fact]
     public async Task A_firewall_that_is_on_is_opened_for_the_two_ports()
     {
@@ -307,7 +324,7 @@ public sealed class WebSetupScriptTests : IDisposable
     }
 
     private async Task<(int ExitCode, string Output, string Errors)> RunAsync(
-        string[] arguments, string? script = null, int userId = 0, string? failing = null, bool withinSetup = false)
+        string[] arguments, string? script = null, int userId = 0, string? failing = null, bool withinSetup = false, bool checkOnly = false)
     {
         var start = new ProcessStartInfo("/bin/sh", ["-s", "--", .. arguments])
         {
@@ -327,6 +344,11 @@ public sealed class WebSetupScriptTests : IDisposable
         if (withinSetup)
         {
             start.Environment["ENKIDU_SETUP"] = "1";
+        }
+
+        if (checkOnly)
+        {
+            start.Environment["ENKIDU_WEB_CHECK"] = "1";
         }
 
         if (failing is not null)

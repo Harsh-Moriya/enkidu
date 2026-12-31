@@ -172,10 +172,12 @@ public static class HomeBackup
     /// name the one of this computer. Keys that come with the archive replace those here, which are renamed and kept.
     /// </summary>
     /// <param name="code">Asked for the code of an archive that holds keys, before anything is touched.</param>
+    /// <param name="replaceUnused">Also set aside and replace a home folder that holds data but no chats.</param>
     /// <exception cref="InvalidDataException">The file is not an archive made by enkidu, or is unsafe or newer.</exception>
     /// <exception cref="IOException">A service is using the home folder, or it holds data and was not to be replaced.</exception>
     public static RestoreResult Restore(
-        EnkiduPaths paths, string archivePath, bool replace, TimeProvider time, string? userHome = null, Func<string>? code = null)
+        EnkiduPaths paths, string archivePath, bool replace, TimeProvider time, string? userHome = null, Func<string>? code = null,
+        bool replaceUnused = false)
     {
         using var archive = ZipFile.OpenRead(archivePath);
         var manifest = ReadManifest(archive);
@@ -185,20 +187,22 @@ public static class HomeBackup
             CheckName(entry.FullName);
         }
 
-        var keys = archive.GetEntry(KeysEntry) is { } sealedKeys ? OpenKeys(sealedKeys, code) : [];
         var staging = $"{paths.Home.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)}.restoring-{time.GetUtcNow():yyyyMMdd-HHmmss}";
         var held = ServiceLock.TryAcquire(paths)
             ?? throw new IOException($"A service is using {paths.Home}. Run `enkidu stop` first, then restore.");
         bool holdsData;
+        Dictionary<string, string> keys;
         using (held)
         {
             holdsData = Directory.EnumerateFiles(paths.Home, "*", SearchOption.AllDirectories)
                 .Any(file => !string.Equals(file, paths.LockFile, StringComparison.OrdinalIgnoreCase));
-            if (holdsData && !replace)
+            if (holdsData && !replace && !(replaceUnused && !HasChats(paths)))
             {
                 throw new IOException($"{paths.Home} already holds data. Add --replace to set it aside and restore into a fresh one.");
             }
 
+            // Once it is known that the archive may be restored, and before anything of it is written.
+            keys = archive.GetEntry(KeysEntry) is { } sealedKeys ? OpenKeys(sealedKeys, code) : [];
             Extract(entries, staging);
             try
             {
@@ -290,6 +294,19 @@ public static class HomeBackup
         }
 
         return put;
+    }
+
+    // Whether anything was ever said here. A chat that was only opened does not count.
+    private static bool HasChats(EnkiduPaths paths)
+    {
+        if (!File.Exists(paths.DatabaseFile))
+        {
+            return false;
+        }
+
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = paths.DatabaseFile, Pooling = false }.ToString());
+        connection.Open();
+        return connection.ExecuteScalar<bool>("SELECT EXISTS (SELECT 1 FROM messages)");
     }
 
     private static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

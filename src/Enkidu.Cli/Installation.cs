@@ -14,7 +14,7 @@ public sealed record Installation(
     IReadOnlyDictionary<string, string> ServiceEnvironment,
     string LogDirectory,
     RemoteTarget? Remote = null,
-    Func<string, bool, Func<string>, RestoreOutcome>? Restore = null,
+    Func<RestoreRequest, RestoreOutcome>? Restore = null,
     string? Home = null,
     Func<BrowserOutcome>? BrowserOn = null,
     Moving? Moving = null);
@@ -24,6 +24,12 @@ public sealed record Installation(
 public sealed record RestoreOutcome(
     string Home, int Files, string Version, DateTimeOffset CreatedAt, string? SetAside,
     bool FromAnotherSystem = false, IReadOnlyList<string>? Missing = null, IReadOnlyList<string>? Keys = null);
+
+/// <summary>What <c>enkidu restore</c> was asked.</summary>
+/// <param name="Replace">Move a home folder that holds data aside and restore into a fresh one.</param>
+/// <param name="IfUnused">The same, but only for a home folder that holds no chats.</param>
+/// <param name="Code">Asks for the code of a file that holds keys.</param>
+public sealed record RestoreRequest(string Archive, bool Replace, bool IfUnused, Func<string> Code);
 
 /// <summary>What <c>enkidu move</c> needs of this computer's folders, done by the executable since the CLI reads no files.</summary>
 /// <param name="Refusal">Why the service does not start here, once moved; null when it may.</param>

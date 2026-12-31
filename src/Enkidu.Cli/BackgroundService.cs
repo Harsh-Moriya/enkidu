@@ -32,6 +32,11 @@ internal static class BackgroundService
             return running;
         }
 
+        if (installation.Moving?.Refusal() is { } moved)
+        {
+            throw new ServiceException(moved);
+        }
+
         await notices.WriteLineAsync("Starting the enkidu service...");
         // Where the user turned on starting at login, systemd runs the service, and keeps it up.
         using var process = StartedThroughSystemd(installation) ? null : Start(installation.ServiceEnvironment);

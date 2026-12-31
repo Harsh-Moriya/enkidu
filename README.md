@@ -1719,6 +1719,8 @@ enkidu backup                       Save enkidu-backup-<date>-<time>.zip in the 
 enkidu backup --output ~/backups    Or in that folder, or under that file name
 enkidu restore <file.zip>           Put a backup in place of this computer's home folder
 enkidu restore <file.zip> --replace Set the home folder that is there aside first
+enkidu move                         Save it all, keys too, and leave this computer off
+enkidu move --cancel                Let it start here again
 ```
 
 The [web app](#web-app) downloads a backup under **More → Server**. Restoring is done with the command.
@@ -1727,7 +1729,7 @@ A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settin
 
 What it leaves out:
 
-- **Keys.** The API keys, the service's token and the key that notifications are signed with live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault). After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts. A new notification key is made too, and each device takes it up the next time the app is opened on it.
+- **Keys.** The API keys, the service's token and the key that notifications are signed with live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault); only a [move file](#moving-to-another-computer) holds them, sealed with a code. After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts. A new notification key is made too, and each device takes it up the next time the app is opened on it.
 - What only a running service needs: its logs, its lock and record, and the state of the `claude` program.
 - Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it. Restore names those that are not on the computer.
 
@@ -1743,23 +1745,26 @@ enkidu --remote enkidu@server backup --output ~/backups
 
 A backup says which folders it was made in: the home folder, and the folder of the user enkidu ran as. Where the new ones are named differently, as after a move from `/home/harsh` to `/home/enkidu`, restore renames them in the folder each chat works in and in the `working_folder` settings and `mcp.yaml` files. What you, your agents and the model have written is left as it is. Between Windows and Linux nothing is renamed, since neither has the other's folders, and restore says so. A backup made before 1.4.0 does not say where it was made, and is put back as it is.
 
-To move to a new server: [set it up](#run-on-a-server), back up the old one and stop it, so that tasks and Telegram do not run twice, then copy the file over and restore it as the new server's enkidu user. On the old server:
+### Moving to another computer
+
+`enkidu move` takes everything to another computer, and leaves the one you ran it on off. It works between any two computers that run enkidu 1.4.0 or later:
+
+1. On the old computer, `enkidu move` writes `enkidu-move-<date>-<time>.zip` in the folder you are in (`--output` names another): a backup, and your keys (`secrets.env` and the [vault](#password-vault)) sealed with a code. **Write the code down: it is shown once and kept nowhere.**
+2. Then it stops the service, turns off starting at boot and notes that this computer was moved. No command starts it from then on, so that tasks and Telegram do not run twice.
+3. Copy the file to the new computer and run `enkidu restore <file>` there, as the user that runs enkidu, adding `--replace` if it already has data. It asks for the code before it changes anything. Keys that were there are renamed and kept beside the new ones.
+
+On a server, from your own computer:
 
 ```
-enkidu backup --output ~/backups
-enkidu startup off
-enkidu stop
+ssh enkidu@old '~/.local/bin/enkidu move --output ~/move.zip'
+scp enkidu@old:move.zip .
+scp move.zip enkidu@new:
+ssh -t enkidu@new '~/.local/bin/enkidu stop; ~/.local/bin/enkidu restore ~/move.zip --replace'
 ```
 
-Then from your computer:
+Then remove the copies of the file. Signed-in phones stay signed in where the new server takes over the old one's name.
 
-```
-scp oldserver:backups/enkidu-backup-20261216-093005.zip .
-scp enkidu-backup-20261216-093005.zip enkidu@server:
-ssh enkidu@server '~/.local/bin/enkidu stop; ~/.local/bin/enkidu restore ~/enkidu-backup-20261216-093005.zip --replace'
-```
-
-Keys are not in the file, so store them again, in the web app or with `enkidu providers add`.
+If you change your mind, or lose the code: `enkidu move --cancel` lets the old computer start again (`enkidu startup on` turns starting at boot back on), and `enkidu move` can be run again for a new file and code. A key that is set only in an environment variable is not in the file.
 
 ## Telegram
 

@@ -7,21 +7,30 @@ namespace Enkidu.Cli;
 /// <param name="Remote">Another computer whose service is used in place of one on this computer; null for this one.</param>
 /// <param name="Home">This computer's home folder, links followed, which a service used from here has to serve.</param>
 /// <param name="BrowserOn">Gives this computer's agent a browser; null where it cannot.</param>
+/// <param name="Moving">What a move needs; null where it cannot be done.</param>
 /// <param name="Restore">Puts a backup in place of this computer's home folder, as the executable does since the CLI reads no files; null where it cannot.</param>
 public sealed record Installation(
     Func<ServiceEndpoint> ReadEndpoint,
     IReadOnlyDictionary<string, string> ServiceEnvironment,
     string LogDirectory,
     RemoteTarget? Remote = null,
-    Func<string, bool, RestoreOutcome>? Restore = null,
+    Func<string, bool, Func<string>, RestoreOutcome>? Restore = null,
     string? Home = null,
-    Func<BrowserOutcome>? BrowserOn = null);
+    Func<BrowserOutcome>? BrowserOn = null,
+    Moving? Moving = null);
 
 /// <summary>What a restore did.</summary>
 /// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>
 public sealed record RestoreOutcome(
     string Home, int Files, string Version, DateTimeOffset CreatedAt, string? SetAside,
-    bool FromAnotherSystem = false, IReadOnlyList<string>? Missing = null);
+    bool FromAnotherSystem = false, IReadOnlyList<string>? Missing = null, IReadOnlyList<string>? Keys = null);
+
+/// <summary>What <c>enkidu move</c> needs of this computer's folders, done by the executable since the CLI reads no files.</summary>
+/// <param name="Refusal">Why the service does not start here, once moved; null when it may.</param>
+/// <param name="Leave">Notes that it was moved.</param>
+/// <param name="Cancel">Takes the note away.</param>
+/// <param name="Write">Writes the move file to a path where nothing is, and returns its code.</param>
+public sealed record Moving(Func<string?> Refusal, Action Leave, Action Cancel, Func<string, string> Write);
 
 /// <summary>What giving the agent a browser did.</summary>
 /// <param name="Server">Whether the browser was added to mcp.yaml.</param>

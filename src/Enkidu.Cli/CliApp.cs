@@ -144,7 +144,8 @@ public static class CliApp
 
         var root = new RootCommand("A personal agent you run yourself.")
         {
-            remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput),
+            remote, remoteProgram, RemoteCommand.Create(installation), BackupCommands.Backup(installation, () => DateTime.Now, OpenOutput), BackupCommands.Restore(installation, OpenOutput, Terminal()),
+            MoveCommands.Create(installation, () => DateTime.Now, OpenOutput, () => StopAsync(installation), () => TurnStartupOff(installation)),
             TimeZoneCommands.Create(installation, OpenOutput),
             WebCommands.Create(installation, OpenOutput, () => RestartAsync(installation)), BrowserCommands.Create(installation, OpenOutput),
             chat, Chats(installation), Models(installation), Providers(installation), VaultCommands.Create(installation, OpenOutput, Terminal()), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), AnswerCommand.Create(installation), Tools(installation), Knowledge(installation), ChangeCommands.Changes(installation, OpenOutput), ChangeCommands.Undo(installation, OpenOutput), SuggestionCommands.Create(installation, OpenOutput), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
@@ -338,6 +339,11 @@ public static class CliApp
         startup.SetAction((result, _) =>
         {
             RefuseRemote(installation, "startup");
+            if (result.GetValue(action) == "on" && installation.Moving?.Refusal() is { } moved)
+            {
+                throw new ServiceException(moved);
+            }
+
             var (exitCode, message) = (0, "");
             if (OperatingSystem.IsWindows())
             {
@@ -366,6 +372,29 @@ public static class CliApp
             return Task.FromResult(exitCode);
         });
         return startup;
+    }
+
+    // Only the entry that starts this install: another one serves another home folder, and is left alone.
+    private static string? TurnStartupOff(Installation installation)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var command = Startup.Command(Environment.ProcessPath!, Environment.GetCommandLineArgs());
+            var entry = new StartupEntry(StartupEntry.RunKey, StartupEntry.ValueName);
+            return entry.Read() == command ? Startup.Apply("off", entry, command).Message : null;
+        }
+
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+
+        var unit = LinuxStartup.UnitText(
+            Startup.Program(Environment.ProcessPath!, Environment.GetCommandLineArgs()), installation.ServiceEnvironment);
+        var path = LinuxStartup.UnitPath(Environment.GetEnvironmentVariable);
+        return File.Exists(path) && File.ReadAllText(path) == unit
+            ? LinuxStartup.Apply("off", path, unit, Environment.UserName, serviceRunning: false, LinuxStartup.RunProgram).Message
+            : null;
     }
 
     private static Command Approvals(Installation installation)

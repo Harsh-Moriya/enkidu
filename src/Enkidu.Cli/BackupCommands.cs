@@ -21,7 +21,7 @@ internal static class BackupCommands
         };
         backup.SetAction(async (result, _) =>
         {
-            var target = Target(result.GetValue(output), now());
+            var target = Target(result.GetValue(output), "enkidu-backup", now());
             // Refused before anything is fetched, so that no existing file is replaced.
             if (File.Exists(target))
             {
@@ -49,15 +49,15 @@ internal static class BackupCommands
         return backup;
     }
 
-    public static Command Restore(Installation installation, Func<TextWriter> openOutput)
+    public static Command Restore(Installation installation, Func<TextWriter> openOutput, ProviderTerminal terminal)
     {
-        var file = new Argument<string>("file") { Description = "A zip made by enkidu backup." };
+        var file = new Argument<string>("file") { Description = "A zip made by enkidu backup or enkidu move." };
         var replace = new Option<bool>("--replace")
         {
             Description = "When this computer's home folder already holds data, move it aside, to a folder beside it that is kept, and restore into a fresh one.",
         };
         var restore = new Command(
-            "restore", "Put a backup in place of this computer's home folder. The service must be stopped. Keys are not in a backup.")
+            "restore", "Put a backup in place of this computer's home folder. The service must be stopped. Only a move file holds keys.")
         {
             file,
             replace,
@@ -66,7 +66,7 @@ internal static class BackupCommands
         {
             CliApp.RefuseRemote(installation, "restore");
             var outcome = (installation.Restore ?? throw new ServiceException("This enkidu cannot restore."))(
-                Path.GetFullPath(result.GetValue(file)!), result.GetValue(replace));
+                Path.GetFullPath(result.GetValue(file)!), result.GetValue(replace), () => Code(terminal, openOutput()));
             var output = openOutput();
             output.WriteLine(
                 $"Restored {outcome.Files} files into {outcome.Home}, from a backup made by enkidu {outcome.Version} on {outcome.CreatedAt:yyyy-MM-dd HH:mm} UTC.");
@@ -94,16 +94,30 @@ internal static class BackupCommands
                 }
             }
 
-            output.WriteLine("Keys are not in a backup: store them again with `enkidu providers add`. The service starts with your next enkidu command.");
+            output.WriteLine(outcome.Keys is { Count: > 0 } keys
+                ? $"The keys came with it, in {string.Join(" and ", keys)}; what was here before is kept beside them. The service starts with your next enkidu command."
+                : "Keys are not in a backup: store them again with `enkidu providers add`. The service starts with your next enkidu command.");
             return 0;
         });
         return restore;
     }
 
-    // A folder is given the name a backup gets; anything else is the file.
-    private static string Target(string? output, DateTime now)
+    // Asked, or read from a line that is piped in, as by a script.
+    private static string Code(ProviderTerminal terminal, TextWriter output)
     {
-        var name = $"enkidu-backup-{now:yyyyMMdd-HHmmss}.zip";
+        if (terminal.ReadKey is null)
+        {
+            return terminal.Input.ReadLine()?.Trim() ?? "";
+        }
+
+        output.Write("Code of this move file: ");
+        return terminal.ReadLine()?.Trim() ?? "";
+    }
+
+    /// <summary>Where a zip is saved: a folder is given the usual name, and anything else is the file.</summary>
+    public static string Target(string? output, string prefix, DateTime now)
+    {
+        var name = $"{prefix}-{now:yyyyMMdd-HHmmss}.zip";
         if (output is null)
         {
             return Path.Combine(Environment.CurrentDirectory, name);

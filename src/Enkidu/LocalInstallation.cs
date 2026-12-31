@@ -3,6 +3,7 @@ using Enkidu.Client;
 using Enkidu.Core;
 using Enkidu.Core.Backup;
 using Enkidu.Core.Mcp;
+using Enkidu.Core.Storage;
 using Enkidu.Core.Tools;
 
 namespace Enkidu;
@@ -22,15 +23,37 @@ internal static class LocalInstallation
                 [EnkiduPaths.ConfigDirectoryVariable] = paths.ConfigDirectory,
             },
             paths.LogDirectory,
-            Restore: (archive, replace) =>
+            Restore: (archive, replace, code) =>
             {
-                var restored = HomeBackup.Restore(paths, archive, replace, TimeProvider.System);
+                var restored = HomeBackup.Restore(paths, archive, replace, TimeProvider.System, code: code);
                 return new RestoreOutcome(
                     paths.Home, restored.Files, restored.Manifest.Version, restored.Manifest.CreatedAt, restored.SetAside,
-                    restored.FromAnotherSystem, restored.Missing);
+                    restored.FromAnotherSystem, restored.Missing, restored.Keys);
             },
             Home: paths.RealHome,
-            BrowserOn: OperatingSystem.IsLinux() ? () => TurnBrowserOn(paths) : null);
+            BrowserOn: OperatingSystem.IsLinux() ? () => TurnBrowserOn(paths) : null,
+            Moving: new Moving(
+                () => MovedNote.Refusal(paths), () => MovedNote.Leave(paths, TimeProvider.System), () => MovedNote.Remove(paths),
+                path => WriteMoveFile(paths, path)));
+    }
+
+    private static string WriteMoveFile(EnkiduPaths paths, string path)
+    {
+        HomeBootstrap.Run(paths);
+        using var held = ServiceLock.TryAcquire(paths)
+            ?? throw new IOException($"A service is still using {paths.Home}, so nothing was written. Run `enkidu stop` and try again.");
+        using var database = new Database(paths.DatabaseFile);
+        database.Migrate();
+        var code = MoveCode.New();
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using var file = new FileStream(path, options);
+        HomeBackup.Write(file, paths, database, TimeProvider.System, CancellationToken.None, code: code);
+        return code;
     }
 
     private static BrowserOutcome TurnBrowserOn(EnkiduPaths paths)

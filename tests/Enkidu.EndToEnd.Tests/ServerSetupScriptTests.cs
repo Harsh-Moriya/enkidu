@@ -12,7 +12,7 @@ public sealed class ServerSetupScriptTests : IDisposable
 {
     private const string Admin = "admin";
 
-    private static readonly string[] RealTools = ["uname", "grep", "cut", "mkdir", "chmod"];
+    private static readonly string[] RealTools = ["uname", "grep", "cut", "mkdir", "chmod", "cat", "sh", "env"];
 
     private readonly string _root = Directory.CreateTempSubdirectory("enkidu-setup-").FullName;
 
@@ -283,6 +283,129 @@ public sealed class ServerSetupScriptTests : IDisposable
     /// The commands the script calls, as small scripts that note their call. The tools that only read or write files are the
     /// real ones, so that the script has nothing else on its path, bubblewrap included, unless a test puts it there.
     /// </summary>
+    // ##### enkidu from the administrator's login #####
+
+    [Theory]
+    [InlineData(1000, "sudo -u enkidu --")]
+    [InlineData(0, "runuser -u enkidu --")]
+    public async Task The_administrator_gets_an_enkidu_command_that_runs_it_as_its_own_user(int userId, string through)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Assert.Equal(0, (await RunAsync()).ExitCode);
+        Program();
+        File.WriteAllText(Path.Combine(_root, "log"), "");
+
+        var run = await CommandAsync(userId, Path.Combine(_root, "admin-home"), "status", "--all of it");
+
+        Assert.Equal((0, ""), (run.ExitCode, run.Errors));
+        Assert.StartsWith($"{through} env -i HOME={NewHome} USER=enkidu LOGNAME=enkidu", Calls[0], StringComparison.Ordinal);
+        Assert.Equal(
+            $"arguments=[status][--all of it] home={NewHome} runtime=/run/user/1001 cwd={Path.Combine(_root, "admin-home")} inherited=\n",
+            run.Output);
+    }
+
+    [Fact]
+    public async Task The_user_enkidu_runs_the_program_itself()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Assert.Equal(0, (await RunAsync()).ExitCode);
+        Program();
+        File.WriteAllText(Path.Combine(_root, "log"), "");
+
+        var run = await CommandAsync(1001, _root, "status");
+
+        Assert.StartsWith("arguments=[status] ", run.Output);
+        Assert.Empty(Calls);
+    }
+
+    // The home of an administrator is closed to others, so what is written there would fail.
+    [Theory]
+    [InlineData("move", true)]
+    [InlineData("status", false)]
+    public async Task From_a_folder_enkidu_cannot_read_it_runs_in_its_own_home_and_says_so_where_files_matter(string command, bool said)
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Assert.SkipWhen(Environment.UserName == "root", "root can read every folder.");
+        Prepare();
+        Assert.Equal(0, (await RunAsync()).ExitCode);
+        Program();
+        var closed = Directory.CreateDirectory(Path.Combine(_root, "closed")).FullName;
+        File.SetUnixFileMode(closed, UnixFileMode.UserExecute);
+        try
+        {
+            var run = await CommandAsync(1000, closed, command);
+
+            Assert.Contains($"cwd={NewHome} ", run.Output);
+            Assert.Equal(said, run.Errors.Contains($"running in {NewHome}", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.SetUnixFileMode(closed, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Fact]
+    public async Task An_enkidu_that_someone_else_put_there_is_left_alone()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "This script runs on Linux.");
+        Prepare();
+        Directory.CreateDirectory(Path.GetDirectoryName(Command)!);
+        File.WriteAllText(Command, "#!/bin/sh\necho mine\n");
+
+        var run = await RunAsync();
+
+        Assert.Equal(0, run.ExitCode);
+        Assert.Equal("#!/bin/sh\necho mine\n", File.ReadAllText(Command));
+        Assert.Contains($"{Command} is there already", run.Output);
+    }
+
+    private string Command => Path.Combine(_root, "system", "usr", "local", "bin", "enkidu");
+
+    // The program as install.sh puts it in the new user's home, saying how it was run.
+    private void Program()
+    {
+        var program = Path.Combine(NewHome, ".local", "bin", "enkidu");
+        Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+        File.WriteAllText(
+            program,
+            "#!/bin/sh\nprintf arguments=\nfor word in \"$@\"; do printf '[%s]' \"$word\"; done\n"
+            + "echo \" home=$HOME runtime=${XDG_RUNTIME_DIR:-} cwd=$(pwd -P) inherited=${ENKIDU_HOME:-}\"\n");
+        File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    private async Task<(int ExitCode, string Output, string Errors)> CommandAsync(int userId, string folder, params string[] arguments)
+    {
+        Directory.CreateDirectory(folder);
+        // What switches the user records how it was asked, and runs what follows.
+        const string Switch = "#!/bin/sh\nprintf '%s\\n' \"${0##*/} $*\" >> \"$STUB_LOG\"\nshift 3\nexec \"$@\"\n";
+        Stub("sudo", Switch);
+        Stub("runuser", Switch);
+        Stub(
+            "id",
+            "#!/bin/sh\ncase \"$1 ${2:-}\" in '-u enkidu') echo 1001 ;; '-un ') [ \"$STUB_UID\" = 1001 ] && echo enkidu || echo someone ;; *) echo \"$STUB_UID\" ;; esac\n");
+        var start = new ProcessStartInfo(Command, arguments)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            WorkingDirectory = folder,
+        };
+        start.Environment.Clear();
+        // The real folders too, for the sh that the command starts with a path of its own.
+        start.Environment["PATH"] = Stubs;
+        start.Environment["STUB_LOG"] = Path.Combine(_root, "log");
+        start.Environment["STUB_UID"] = userId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment["STUB_NEW_HOME"] = NewHome;
+        start.Environment["ENKIDU_HOME"] = "/home/admin/enkidu";
+        using var process = Process.Start(start)!;
+        var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+        var errors = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        return (process.ExitCode, await output, await errors);
+    }
+
     private void Prepare(bool apt = true, bool systemd = true, string? system = null, bool sandboxBlocked = false)
     {
         Directory.CreateDirectory(Stubs);
@@ -353,6 +476,7 @@ public sealed class ServerSetupScriptTests : IDisposable
         start.Environment["STUB_ADMIN_HOME"] = Path.Combine(_root, "admin-home");
         start.Environment["STUB_ROOT_HOME"] = Path.Combine(_root, "root-home");
         start.Environment["STUB_UID"] = userId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        start.Environment["ENKIDU_SYSTEM_ROOT"] = Path.Combine(_root, "system");
         if (sudoUser is not null)
         {
             start.Environment["SUDO_USER"] = sudoUser;

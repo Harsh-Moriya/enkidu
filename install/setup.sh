@@ -259,5 +259,6 @@ quietly_as_user() {
 
   say ""
   say "Then, in the app, under More: store your provider key in Models and providers, and set your time zone in Settings."
+  say "Enkidu runs as a user of its own, $user. \`enkidu status\` and its other commands work from this login too."
   say "Run this command again to update enkidu, or for a new code."
 }

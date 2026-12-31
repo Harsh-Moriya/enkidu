@@ -73,6 +73,8 @@ public sealed class SetupScriptTests : IDisposable
             Calls);
         Assert.Contains("CODE-1234", run.Output);
         Assert.Contains("Models and providers", run.Output);
+        // Said, since a command not found was what it looked like before.
+        Assert.Contains("Enkidu runs as a user of its own, enkidu.", run.Output);
         // What these two say on success would be next steps that are already taken.
         Assert.DoesNotContain("chatter of startup", run.Output);
         Assert.DoesNotContain("chatter of web on", run.Output);

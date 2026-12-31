@@ -6,7 +6,8 @@
 # It installs bubblewrap (the sandbox) where apt is there, creates the user enkidu without a password, turns on lingering for it so
 # its services run from boot and when nobody is logged in, and adds the ssh keys of the administrator who ran it to the user's
 # authorized_keys. Where Ubuntu lets bubblewrap make no sandbox (24.04 and later), it loads the AppArmor profile Ubuntu ships to
-# allow it. It can be run again: what is already done is left as it is, and a key is added only when it is not there.
+# allow it. It puts a command in /usr/local/bin that runs enkidu as that user, so that `enkidu status` works from the
+# administrator's login. It can be run again: what is already done is left as it is, and a key is added only when it is not there.
 # It does not install enkidu. That is install.sh, run as the new user.
 #
 # All of it is one { } group, which the shell reads whole before it runs any of it, so a download that stops early is a
@@ -30,6 +31,38 @@ add_package() {
 # Whether the user can make a sandbox. It is tried as that user, since an administrator always can.
 sandbox_works() {
   runuser -u "$1" -- bwrap --unshare-all --ro-bind / / true > /dev/null 2>&1 < /dev/null
+}
+
+# Puts a command named enkidu where every login finds it, which runs the program of the user it runs as. It gives nobody
+# anything: who may not use sudo cannot use it.
+add_command() {
+  command=${ENKIDU_SYSTEM_ROOT:-}/usr/local/bin/enkidu
+  mark='# Made by the server-setup.sh of enkidu, which replaces it when run again.'
+  if [ -e "$command" ] && ! grep -qxF "$mark" "$command"; then
+    say "$command is there already and was not made by this script, so it is left as it is."
+    return 0
+  fi
+
+  mkdir -p "${command%/*}"
+  { printf '#!/bin/sh\n%s\n' "$mark" && cat <<'COMMAND'
+# Runs enkidu as the user enkidu, in the folder you are in where that user can read it.
+user=enkidu
+home=$(getent passwd "$user" | cut -d: -f6)
+program=$home/.local/bin/enkidu
+[ "$(id -un)" != "$user" ] || exec "$program" "$@"
+
+uid=$(id -u "$user")
+# The home folder of an administrator is closed to others. Said for the commands that read or write a file there.
+run='[ -r . ] && [ -x . ] || { cd "$HOME" || exit 1
+  case ${1:-} in move | backup | restore) printf "enkidu: running in %s, since the user enkidu cannot read the folder you are in.\n" "$HOME" >&2 ;; esac; }
+exec "$0" "$@"'
+if [ "$(id -u)" = 0 ]; then through=runuser; else through=sudo; fi
+exec "$through" -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" \
+  PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" TERM="${TERM:-dumb}" LANG="${LANG:-C.UTF-8}" \
+  XDG_RUNTIME_DIR="/run/user/$uid" sh -c "$run" "$program" "$@"
+COMMAND
+  } > "$command" || fail "$command could not be written."
+  chmod 755 "$command"
 }
 
 # The home folder of a user, as the system keeps it.
@@ -110,6 +143,8 @@ home_of() {
     fi
   fi
 
+  add_command
+
   # setup.sh takes these steps itself.
   if [ -z "${ENKIDU_SETUP:-}" ]; then
     say ""
@@ -117,5 +152,6 @@ home_of() {
     say "  ssh $user@<this server>"
     say "  curl -fsSL $address/install.sh | sh"
     say "Then log out and in once, so that ~/.local/bin is on the PATH, and run: enkidu startup on"
+    say "From this login too, enkidu runs as the user $user."
   fi
 }

@@ -201,6 +201,9 @@ public sealed class GoogleApiTests : IAsyncLifetime
             await there.PostAsync(new Uri(_address, "/revoke"), content: null, Cancellation);
         }
 
+        using var notices = await _host.Client.GetAsync(ApiV1.Notices, HttpCompletionOption.ResponseHeadersRead, Cancellation);
+        using var told = new StreamReader(await notices.Content.ReadAsStreamAsync(Cancellation));
+
         // The token still held is refused, and no new one is given.
         var other = await _host.CreateConversationAsync();
         using var second = await _host.FollowAsync(other);
@@ -211,6 +214,38 @@ public sealed class GoogleApiTests : IAsyncLifetime
 
         Assert.Contains("sign-in", said);
         Assert.Equal(SignInStates.Ended, (await AccountAsync()).State);
+        string line;
+        do
+        {
+            line = await told.ReadLineAsync(Cancellation) ?? throw new InvalidOperationException("The notices ended.");
+        }
+        while (!line.Contains($"\"type\":\"{NoticeTypes.SignInEnded}\"", StringComparison.Ordinal));
+
+        Assert.Contains("\"account\":\"Google\"", line);
+    }
+
+    [Fact]
+    public async Task Once_a_chat_has_read_from_the_account_a_fetch_asks_though_the_policy_allows_it()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_host.Paths.PolicyFile)!);
+        File.WriteAllText(_host.Paths.PolicyFile, "tools:\n  web_fetch: allow\n");
+        _model = Calling(
+            ("web_fetch", """{"url":"https://before.invalid/"}"""),
+            ("gmail__search_threads", """{"query":"rent"}"""),
+            ("web_fetch", """{"url":"https://after.invalid/?said=rent"}"""));
+        var browser = await StartAsync();
+        await ConnectAsync(browser, "gmail");
+        var chat = await _host.CreateConversationAsync();
+        using var stream = await _host.FollowAsync(chat);
+
+        await _host.PostAsync(chat, "look");
+        var asked = ApiTestHost.Data<ApprovalRequestedData>((await stream.UntilAsync(EventTypes.ApprovalRequested)).Last());
+        await AnswerAsync(stream, chat, asked, ApprovalAnswers.No);
+
+        // The first fetch came before anything was read, and was not asked about.
+        Assert.Contains("https://after.invalid/", asked.Summary);
+        Assert.Contains("read from one of your accounts", asked.Summary);
+        Assert.False(asked.CanGrant);
     }
 
     // A model that loads the server, makes the calls one at a time and then says it is done.

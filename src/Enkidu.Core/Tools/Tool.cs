@@ -30,9 +30,13 @@ public sealed record Tool(
 /// </param>
 /// <param name="NeedsPasskey">Whether a yes given in the web app also takes the device's passkey.</param>
 /// <param name="AllowedUnlessListed">Whether the call goes ahead where no policy file lists the tool.</param>
+/// <param name="CarriesOut">
+/// Whether the call sends something the model wrote to a place of its choosing, which is asked about every time in a chat
+/// that has read from one of the user's accounts.
+/// </param>
 public sealed record ToolIntent(
     string Summary, bool MustAsk = false, bool AskEvenIfGranted = false, bool InOwnFiles = false, bool NeedsPasskey = false,
-    bool AllowedUnlessListed = false);
+    bool AllowedUnlessListed = false, bool CarriesOut = false);
 
 /// <summary>Says whether a call may go ahead: null when it may, otherwise why not, written for the model.</summary>
 public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancellationToken);

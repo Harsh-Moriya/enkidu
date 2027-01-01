@@ -24,4 +24,21 @@ public sealed class AccountStoreTests : IDisposable
         // A sign-in is held under one address and is not given to another.
         Assert.Null(store.Find(new Uri("https://service0.example/other")));
     }
+
+    [Fact]
+    public void An_ended_sign_in_is_told_of_once_until_it_is_signed_in_to_again()
+    {
+        var told = new List<string>();
+        var store = new AccountStore(_home.Paths, told.Add);
+        var address = new Uri("https://service.example/mcp");
+        var tokens = new TokenContainer { TokenType = "Bearer", AccessToken = "a", ObtainedAt = DateTimeOffset.UnixEpoch };
+        store.Save(address, tokens);
+
+        store.End(address);
+        store.End(address);
+        store.Save(address, tokens);
+        store.End(address);
+
+        Assert.Equal([address.AbsoluteUri, address.AbsoluteUri], told);
+    }
 }

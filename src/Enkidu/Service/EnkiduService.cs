@@ -292,7 +292,9 @@ public sealed class EnkiduService : IAsyncDisposable
             toolNames.Add(SignInTool.Name);
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, time);
-            var accounts = new AccountStore(paths);
+            // A sign-in is held under a server's address, or under the name of an account.
+            var accounts = new AccountStore(
+                paths, key => notices?.SignInEnded(Uri.TryCreate(key, UriKind.Absolute, out var server) ? server.Host : key == Google.Key ? "Google" : key));
             var google = new Google(accounts, time, GoogleStandInOf(environment, logger));
             var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time, accounts, google);
             var agent = new AgentLoop(

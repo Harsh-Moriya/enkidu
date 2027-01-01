@@ -156,6 +156,13 @@ internal sealed class PushSender : IAsyncDisposable
             case NoticeTypes.RunEnded when notice.Run is { } run:
                 await ReportAsync(run);
                 break;
+            case NoticeTypes.SignInEnded when notice.Account is { } account && _web.Store.Subscribers().Count > 0:
+                var tag = $"account {account}";
+                await SendAsync(
+                    new PushNotice("Sign in again", Short($"The sign-in to {account} has ended. Sign in under More, Accounts.", LongestBody), null, null, tag),
+                    new PushNotice("Enkidu", "A sign-in has ended.", null, null, tag),
+                    Kept);
+                break;
         }
     }
 

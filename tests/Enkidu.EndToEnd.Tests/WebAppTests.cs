@@ -889,6 +889,45 @@ public sealed class WebAppTests : IDisposable
 
     // Chats have their own test of this, and suggestions theirs.
     [Fact]
+    public async Task A_server_is_signed_in_to_from_its_screen_and_signed_out_of_from_the_accounts()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        var (server, url) = await StubMcp.StartHttpAsync(folder: AppContext.BaseDirectory, signIn: true);
+        try
+        {
+            Directory.CreateDirectory(_home.Paths.Home);
+            await File.WriteAllTextAsync(_home.Paths.McpFile, $"servers:\n  notes:\n    url: {url}\n", Cancellation);
+            await page.ReloadAsync();
+            await page.EvaluateAsync("() => { location.hash = '/connection/notes'; }");
+
+            await Button("Sign in").ClickAsync();
+            // The other service's page agrees at once and sends the browser back.
+            await Assertions.Expect(page.GetByText("Signed in to 127.0.0.1.")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Back to Enkidu" }).ClickAsync();
+            await Assertions.Expect(Row("notes")).ToContainTextAsync("connected");
+
+            await Row("notes").ClickAsync(new() { Button = MouseButton.Right });
+            await page.GetByRole(AriaRole.Dialog, new() { Name = "Account", Exact = true })
+                .GetByRole(AriaRole.Button, new() { Name = "Sign out", Exact = true })
+                .ClickAsync();
+            await Button("Sign out").ClickAsync();
+            await Assertions.Expect(page.GetByText("Nothing is signed in to yet.")).ToBeVisibleAsync();
+            Assert.Empty(refused);
+        }
+        finally
+        {
+            server.Kill();
+            server.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task Every_list_offers_what_can_be_done_to_a_held_row()
     {
         SkipWithoutTheApp();

@@ -74,7 +74,7 @@ public static class HomeBackup
         return files;
     }
 
-    private static string[] KeyFiles(EnkiduPaths paths) => [paths.SecretsFile, paths.VaultFile];
+    private static string[] KeyFiles(EnkiduPaths paths) => [paths.SecretsFile, paths.VaultFile, paths.AccountsFile];
 
     private static int AddDatabase(ZipArchive archive, EnkiduPaths paths, Database database)
     {

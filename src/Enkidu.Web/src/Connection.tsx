@@ -1,5 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { removeServer, said, saveServer, serverDetails, tryServer, type Named, type SecretState } from './api';
+import {
+  removeServer,
+  said,
+  saveServer,
+  serverDetails,
+  signInToServer,
+  signOutOfServer,
+  tryServer,
+  type Named,
+  type SecretState,
+  type ServerDetails,
+} from './api';
 import { emptyServer, entryOf, fieldsOf, secretsNamed, type ServerEntry, type ServerFields } from './connectionFields';
 import { Field } from './Field';
 import { PageBar } from './PageBar';
@@ -18,16 +29,18 @@ export function Connection({ name, space, spaces }: { name: string | null; space
   const [called, setCalled] = useState(name ?? '');
   const [where, setWhere] = useState(space ?? '');
   const [states, setStates] = useState<SecretState[]>([]);
+  const [signIn, setSignIn] = useState<ServerDetails['signIn']>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(told);
   const [problem, setProblem] = useState('');
 
-  function show({ entry, secrets }: { entry: ServerEntry; secrets: SecretState[] }) {
+  function show({ entry, secrets, signIn }: ServerDetails) {
     const read = fieldsOf(entry);
     setFields(read);
     setSaved(JSON.stringify(read));
     setStates(secrets);
+    setSignIn(signIn);
     setValues({});
   }
 
@@ -85,6 +98,20 @@ export function Connection({ name, space, spaces }: { name: string | null; space
       } else {
         setDone(tools.length === 0 ? 'It answered, and has no tools.' : `It answered. Its tools: ${tools.join(', ')}`);
       }
+    });
+
+  // The browser leaves for the other service's page, and is sent back once the user has signed in there.
+  const startSignIn = () =>
+    attempt(async () => {
+      const { url } = await confirmed(() => signInToServer(name!, space));
+      window.location.assign(url);
+    });
+
+  const signOut = () =>
+    attempt(async () => {
+      await confirmed(() => signOutOfServer(name!, space));
+      setSignIn('none');
+      setDone('Signed out.');
     });
 
   const remove = () =>
@@ -184,7 +211,21 @@ export function Connection({ name, space, spaces }: { name: string | null; space
                   Try it
                 </button>
               )}
-              <p className="note">Saving and trying ask you to confirm it is you. A chat still asks before it starts a server.</p>
+              {signIn && !changed && (
+                <>
+                  <p className="note">
+                    {signIn === 'connected'
+                      ? 'You are signed in to it.'
+                      : signIn === 'ended'
+                        ? 'The sign-in ended. Sign in again to use it.'
+                        : 'If it asks you to sign in, do that here.'}
+                  </p>
+                  <button type="button" className="btn" disabled={busy} onClick={() => void (signIn === 'connected' ? signOut() : startSignIn())}>
+                    {signIn === 'connected' ? 'Sign out' : signIn === 'ended' ? 'Sign in again' : 'Sign in'}
+                  </button>
+                </>
+              )}
+              <p className="note">Saving, trying and signing in ask you to confirm it is you. A chat still asks before it starts a server.</p>
               {name && <RemoveButton what={name} busy={busy} onRemove={() => void remove()} />}
             </form>
           )}

@@ -16,6 +16,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(PermissionRules))]
 [JsonSerializable(typeof(SetPermissionRequest))]
 [JsonSerializable(typeof(McpServerDetails))]
+[JsonSerializable(typeof(AccountList))]
+[JsonSerializable(typeof(SignInStarted))]
 [JsonSerializable(typeof(SaveMcpServerRequest))]
 [JsonSerializable(typeof(McpTryResult))]
 [JsonSerializable(typeof(CustomToolDetails))]

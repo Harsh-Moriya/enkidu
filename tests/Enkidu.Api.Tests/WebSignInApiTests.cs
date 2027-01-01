@@ -84,7 +84,10 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         var stranger = Browser();
         var device = Browser();
         await device.PairAsync((await CodeAsync()).Code);
-        var routes = _host.Service.Routes.Where(route => !route.Route.StartsWith("/auth", StringComparison.Ordinal)).ToList();
+        // Apart from signing in, and from the address another service sends the browser back to, which have their own tests.
+        var routes = _host.Service.Routes
+            .Where(route => !route.Route.StartsWith("/auth", StringComparison.Ordinal) && route.Route != ApiV1.SignInReturn)
+            .ToList();
         var reached = new List<string>();
         var asksAgain = new List<string>();
 
@@ -139,7 +142,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.TelegramNotify}", $"PATCH {ApiV1.TelegramNotify}", $"POST {ApiV1.TelegramNotifyTest}",
             $"GET {ApiV1.ModelSettings}", $"PATCH {ApiV1.ModelSettings}",
             $"GET {ApiV1.Settings}", $"PUT {ApiV1.ChatFolder}", $"GET {ApiV1.Memory}", $"GET {ApiV1.MemoryFile}", $"PUT {ApiV1.MemoryFile}", $"GET {ApiV1.Permissions}",
-            $"GET {ApiV1.McpServerRoute}", $"GET {ApiV1.ToolRoute}", $"GET {ApiV1.ToolDrafts}", $"DELETE {ApiV1.ToolDrafts}", $"GET {ApiV1.ToolDraftFiles}",
+            $"GET {ApiV1.McpServerRoute}", $"GET {ApiV1.Accounts}", $"GET {ApiV1.ToolRoute}", $"GET {ApiV1.ToolDrafts}", $"DELETE {ApiV1.ToolDrafts}", $"GET {ApiV1.ToolDraftFiles}",
         ];
         string[] behindThePasskey =
         [
@@ -148,6 +151,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"PUT {ApiV1.TelegramNotifyToken}", $"POST {ApiV1.TelegramNotifyPairing}", $"DELETE {ApiV1.TelegramNotify}",
             $"PUT {ApiV1.DailyCap}", $"PUT {ApiV1.Permissions}",
             $"PUT {ApiV1.McpServerRoute}", $"DELETE {ApiV1.McpServerRoute}", $"POST {ApiV1.McpTryRoute}",
+            $"POST {ApiV1.McpSignInRoute}", $"DELETE {ApiV1.McpSignInRoute}",
             $"PUT {ApiV1.ToolRoute}", $"DELETE {ApiV1.ToolRoute}", $"POST {ApiV1.ToolInstall}",
         ];
         Assert.True(routes.Count > 40, $"only {routes.Count} routes were found");

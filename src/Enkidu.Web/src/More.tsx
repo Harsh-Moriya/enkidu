@@ -57,6 +57,7 @@ export function More({
           {row('settings', 'gear', 'Settings', 'models, limits, time zone')}
           {row('models', 'sliders', 'Models and providers', 'what answers, and the keys for it')}
           {row('permissions', 'shield', 'Permissions', 'what runs, what asks, what never does')}
+          {row('accounts', 'plug', 'Accounts', 'services you signed in to')}
           {row('vault', 'key', 'Vault', 'sign-ins for agents to use')}
           {row('telegram', 'plane', 'Telegram', 'the bot and its chat')}
           {row('notify', 'bell', 'Telegram notifications', 'a second bot that only sends')}

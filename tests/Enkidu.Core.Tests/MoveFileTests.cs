@@ -12,6 +12,8 @@ public sealed class MoveFileTests : IDisposable
     private const string Secret = "OPENROUTER_API_KEY=sk-or-very-secret-value-1234567890\nENKIDU_API_TOKEN=abc123def456\n";
     private const string Passwords = "entries:\n  shop:\n    site: https://shop.example\n    username: harsh\n    password: hunter2-is-not-a-password\n";
 
+    private const string SignIns = """{"https://mail.example/mcp":{"Tokens":{"AccessToken":"an-access-token-123"}}}""";
+
     private readonly TemporaryStore _old = new();
     private readonly TemporaryHome _new = new();
     private readonly string _archive;
@@ -21,6 +23,7 @@ public sealed class MoveFileTests : IDisposable
         _archive = Path.Combine(Path.GetDirectoryName(_old.Paths.Home)!, "move.zip");
         Put(_old.Paths.SecretsFile, Secret);
         Put(_old.Paths.VaultFile, Passwords);
+        Put(_old.Paths.AccountsFile, SignIns);
         Put(Path.Combine(_old.Paths.Home, "files", "report.md"), "# Report");
     }
 
@@ -39,7 +42,8 @@ public sealed class MoveFileTests : IDisposable
         // As a person types it: in small letters, and without the dashes.
         var restored = Restore(code.Replace("-", "").ToLowerInvariant());
 
-        Assert.Equal(["secrets.env", "vault.yaml"], restored.Keys);
+        Assert.Equal(["secrets.env", "vault.yaml", "accounts.json"], restored.Keys);
+        Assert.Equal(SignIns, File.ReadAllText(_new.Paths.AccountsFile));
         Assert.Equal(Secret, File.ReadAllText(_new.Paths.SecretsFile));
         Assert.Equal(Passwords, File.ReadAllText(_new.Paths.VaultFile));
         var kept = Assert.Single(Directory.GetFiles(_new.Paths.ConfigDirectory, "secrets.env.before-restore-*"));
@@ -69,6 +73,7 @@ public sealed class MoveFileTests : IDisposable
             var text = Encoding.Latin1.GetString(content.ToArray());
             Assert.DoesNotContain("very-secret-value", text);
             Assert.DoesNotContain("hunter2", text);
+            Assert.DoesNotContain("an-access-token", text);
             Assert.DoesNotContain(code, text);
         }
 

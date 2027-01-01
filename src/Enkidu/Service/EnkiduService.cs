@@ -1,6 +1,7 @@
 using System.Net;
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Accounts;
 using Enkidu.Core.Backup;
 using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
@@ -288,7 +289,8 @@ public sealed class EnkiduService : IAsyncDisposable
             toolNames.Add(SignInTool.Name);
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, time);
-            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time);
+            var accounts = new AccountStore(paths);
+            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time, accounts);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
@@ -780,7 +782,11 @@ public sealed class EnkiduService : IAsyncDisposable
         var bin = new RemovedBin(paths, database, time, changes, files, tasks, trusted);
         app.MapRemoved(bin, logger);
         app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, time, bin, logger);
-        app.MapMcp(paths, mcp, secrets, sandbox, run => LogRun(logger, run), logger);
+        var accounts = new AccountStore(paths);
+        var signIns = new AccountSignIns(accounts, time);
+        app.Lifetime.ApplicationStopping.Register(() => _ = signIns.DisposeAsync());
+        app.MapMcp(paths, mcp, secrets, sandbox, run => LogRun(logger, run), accounts, logger);
+        app.MapAccounts(paths, accounts, signIns, mcp, secrets, web, logger);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);

@@ -1,12 +1,15 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Enkidu.Contracts;
+using Enkidu.Core.Accounts;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 using ModelContextProtocol;
+using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -29,8 +32,10 @@ public enum McpState
 /// <param name="report">Told of each start, call and early end, for the service log.</param>
 /// <param name="chatOf">Gives the chat that handed on a conversation's work, whose browser it uses; null takes each conversation as a chat of its own.</param>
 /// <param name="time">The clock that a browser's being unused is measured by.</param>
+/// <param name="accounts">The sign-ins a server at an address is called with.</param>
 public sealed class McpServers(
-    Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null, Func<Guid, Guid>? chatOf = null, TimeProvider? time = null) : IAsyncDisposable
+    Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null, Func<Guid, Guid>? chatOf = null, TimeProvider? time = null,
+    AccountStore? accounts = null) : IAsyncDisposable
 {
     private const int ConnectSeconds = 60;
 
@@ -244,6 +249,13 @@ public sealed class McpServers(
     public Task EndAsync(string? space, string name) =>
         EndEarlyAsync((copy, _) => copy.Space == space && copy.Name == name, "ended as it was removed");
 
+    /// <summary>Ends the server and forgets why it failed, so that its next use goes by a sign-in that has changed.</summary>
+    public Task SignInChangedAsync(string? space, string name)
+    {
+        _failed.TryRemove((space, name), out _);
+        return EndEarlyAsync((copy, _) => copy.Space == space && copy.Name == name, "ended as its sign-in changed");
+    }
+
     /// <summary>Ends every browser that has gone unused for too long.</summary>
     internal Task EndIdleAsync() => EndEarlyAsync(
         (_, running) => running.SignIn && _time.GetElapsedTime(running.UsedAt) >= IdleLimit,
@@ -265,6 +277,36 @@ public sealed class McpServers(
             return ended;
         }
     }
+
+    /// <summary>Whether the server is one that is signed in to on its own page: at an address, and given no key of the user's.</summary>
+    public static bool MaySignIn(McpServerDefinition server) =>
+        server.Url is not null && !server.Headers.Keys.Contains("Authorization", StringComparer.OrdinalIgnoreCase);
+
+    // Only where there is a sign-in already: one is made by the user in the web app, never by a chat or a task.
+    private ClientOAuthOptions? SignedInTo(McpServerDefinition server)
+    {
+        if (accounts is not { } kept || !MaySignIn(server) || kept.Find(server.Url!) is null)
+        {
+            return null;
+        }
+
+        return new ClientOAuthOptions
+        {
+            // Asked for by the client, and used only when signing in, which is not done from here.
+            RedirectUri = new Uri("http://127.0.0.1/oauth/callback"),
+            TokenCache = kept.TokensFor(server.Url!),
+            AuthorizationCallbackHandler = (_, _) =>
+            {
+                kept.End(server.Url!);
+                throw new ToolException(
+                    $"The sign-in to the MCP server {server.Name} has ended. The user signs in again in the web app, on the server's screen under Skills and tools.");
+            },
+        };
+    }
+
+    private static bool AsksToSignIn(Exception exception) =>
+        exception is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized }
+        || (exception.InnerException is { } inner && AsksToSignIn(inner));
 
     public async ValueTask DisposeAsync()
     {
@@ -421,6 +463,7 @@ public sealed class McpServers(
                     Endpoint = server.Url!,
                     Name = server.Name,
                     AdditionalHeaders = headers,
+                    OAuth = SignedInTo(server),
                 });
             // A program is started before the client first waits, so it is started from the thread that Processes keeps.
             client = await await Processes.StartAsync(() => McpClient.CreateAsync(
@@ -454,6 +497,14 @@ public sealed class McpServers(
             lock (errors)
             {
                 tail = errors.Count == 0 ? "" : $" It said:\n{string.Join('\n', errors)}";
+            }
+
+            if (MaySignIn(server) && AsksToSignIn(exception))
+            {
+                var ask = $"The MCP server {server.Name} asks you to sign in. The user does that in the web app, on the server's screen under Skills and tools.";
+                _failed[Named(server)] = ask;
+                Forget(server);
+                throw new ToolException(ask);
             }
 
             var reason = exception is OperationCanceledException

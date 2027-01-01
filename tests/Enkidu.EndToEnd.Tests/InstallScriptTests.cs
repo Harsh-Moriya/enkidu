@@ -159,7 +159,8 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
         Assert.SkipUnless(Runs, "This script runs on another system.");
         var program = await PublishedProgram.ReadAsync();
         Release(program);
-        Assert.Equal(0, (await RunScriptAsync()).ExitCode);
+        var install = await RunScriptAsync();
+        Assert.True(install.ExitCode == 0, install.Output);
         var before = ProcessId(await RunProgramAsync("status"));
 
         var run = await RunScriptAsync();

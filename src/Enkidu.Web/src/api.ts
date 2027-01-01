@@ -249,14 +249,6 @@ export interface PushState {
   details: boolean;
 }
 
-/** A file an agent made. */
-export interface Made {
-  id: string;
-  name: string;
-  sizeBytes: number;
-  state: string;
-}
-
 export type Answer = 'yes' | 'no' | 'yes_for_chat' | 'reply';
 
 /** The tool whose "approval" is a question, answered in words. */
@@ -492,7 +484,11 @@ export const writeDocument = async (method: 'POST' | 'PATCH' | 'DELETE', path: s
 export const setUpLibrarian = (spaceId: string | null) => post<{ message: string }>(`/v1/knowledge-librarian${inSpace(spaceId)}`);
 
 /** A file an agent made, or that was put in a files folder. */
-export interface AgentFile extends Made {
+export interface AgentFile {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  state: string;
   /** Relative to the home folder on the server. */
   path: string;
   description: string | null;
@@ -505,6 +501,15 @@ export interface AgentFile extends Made {
 }
 
 export const filesIn = async (state: string) => (await get<{ items: AgentFile[] }>(`/v1/files?state=${state}`)).items;
+
+/** What was made in a chat, and what the user sent to it, of the files that are still there. */
+export async function filesOfChat(id: string): Promise<{ made: AgentFile[]; sent: AgentFile[] }> {
+  const [made, sent] = await Promise.all(
+    ['conversationId', 'sentTo'].map(async by => (await get<{ items: AgentFile[] }>(`/v1/files?state=present&${by}=${id}`)).items),
+  );
+  // One that was sent and then changed here is the chat's own work.
+  return { made: made!, sent: sent!.filter(file => !made!.some(other => other.id === file.id)) };
+}
 
 export const fileOf = (id: string) => get<AgentFile>(`/v1/files/${id}`);
 
@@ -707,7 +712,6 @@ export async function upload(id: string, file: File): Promise<string> {
   return ((await read(response)) as { note: string }).note;
 }
 
-export const madeIn = async (id: string) => (await get<{ items: Made[] }>(`/v1/files?conversationId=${id}`)).items;
 
 export const stop = (id: string, turnId: string) => post(`${chat(id)}/turns/${turnId}/cancel`);
 

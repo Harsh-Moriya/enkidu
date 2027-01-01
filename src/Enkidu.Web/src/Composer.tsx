@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { said, skillsOf } from './api';
 import { largest } from './files';
-import { Icon } from './Icon';
+import { Icon, Lead } from './Icon';
+import { Sheet } from './Sheet';
 import { request, typing, type Skill } from './skills';
 
 /**
@@ -12,14 +13,14 @@ export function Composer({
   onSend,
   onStop,
   holds,
-  below,
+  model,
   spaceId,
 }: {
   onSend: (text: string, files: File[]) => Promise<unknown>;
   onStop?: () => void;
   holds?: boolean;
-  /** What stands under the box, before the word on the keyboard. */
-  below?: ReactNode;
+  /** What answers, which is chosen in the box. */
+  model?: ReactNode;
   /** The chat's space, whose skills "/" offers. */
   spaceId: string | null;
 }) {
@@ -31,6 +32,7 @@ export function Composer({
   const empty = !text.trim() && files.length === 0;
   const held = holds && sending;
   const stops = onStop && empty;
+  const [adding, setAdding] = useState(false);
   // With a keyboard of its own, Enter sends. On a phone it starts a line, and the button sends.
   const keyboard = matchMedia('(pointer: fine)').matches;
 
@@ -135,9 +137,6 @@ export function Composer({
         </div>
       )}
       <div className="field">
-        <button type="button" className="attach" aria-label="Attach a file" disabled={held} onClick={() => choose.current!.click()}>
-          <Icon name="attach" />
-        </button>
         <input
           ref={choose}
           type="file"
@@ -158,20 +157,61 @@ export function Composer({
           onChange={event => setText(event.target.value)}
           onKeyDown={key}
         />
-        <button
-          type="button"
-          className="send"
-          aria-label={stops ? 'Stop' : 'Send'}
-          disabled={!stops && (sending || empty)}
-          onClick={() => (stops ? onStop() : void submit())}
-        >
-          <Icon name={stops ? 'stop' : 'send'} />
-        </button>
+        <div className="tools">
+          <button type="button" className="round" aria-label="Add a file or a skill" disabled={held} onClick={() => setAdding(true)}>
+            <Icon name="plus" />
+          </button>
+          {model}
+          <button
+            type="button"
+            className="round send"
+            aria-label={stops ? 'Stop' : 'Send'}
+            disabled={!stops && (sending || empty)}
+            onClick={() => (stops ? onStop() : void submit())}
+          >
+            <Icon name={stops ? 'stop' : 'send'} />
+          </button>
+        </div>
       </div>
-      <div className="hint">
-        {below}
-        {keyboard && <span>Enter sends, Shift+Enter starts a line</span>}
-      </div>
+      {keyboard && <p className="hint">Enter sends, Shift+Enter starts a line</p>}
+      {adding && (
+        <Sheet label="Add a file or a skill" onClose={() => setAdding(false)}>
+          <div className="list">
+            <button
+              type="button"
+              className="row"
+              onClick={() => {
+                setAdding(false);
+                choose.current!.click();
+              }}
+            >
+              <Lead icon="attach" />
+              <span>
+                <span className="t">Photo or file</span>
+                <span className="small">up to 20 MB</span>
+              </span>
+            </button>
+            {!text && (
+              <button
+                type="button"
+                className="row"
+                onClick={() => {
+                  setAdding(false);
+                  setText('/');
+                  // Once the sheet has gone, as the page behind it cannot be written in.
+                  setTimeout(() => box.current!.focus());
+                }}
+              >
+                <Lead icon="bulb" />
+                <span>
+                  <span className="t">Skills</span>
+                  <span className="small">the same as typing /</span>
+                </span>
+              </button>
+            )}
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

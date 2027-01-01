@@ -1468,7 +1468,7 @@ How it works, and what to know before you use it:
 
 ### Choosing a model
 
-In the [web app](#web-app), the name under the message box is the chat's model, and **More → Settings** sets the default.
+In the [web app](#web-app), the name in the message box is the chat's model, and **More → Settings** sets the default.
 
 Each chat can use its own model and reasoning level, and keeps them when you resume it. `enkidu models` lists what OpenRouter offers, and the models of the other providers whose key is set, with the context length, the prices in US dollars per million tokens sent and written, and the reasoning levels the model allows, as far as the provider says:
 
@@ -1682,7 +1682,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
 - Holding a chat in the list, or right-clicking it, renames, archives, exports or deletes it without opening it. Held so, a message offers **Copy**, **Select text** and, where the browser can, **Share**. The browser's own menu is left only on fields, commands and codes. An iPhone does not report a hold, so there this takes a computer.
-- The name under the message box is the chat's [model](#models): press it for another one, or for how much it reasons. The top of the chat says how full the model's context is, and **Make room in the context** in the menu sums up the earlier turns.
+- The name in the message box is the chat's [model](#models): press it for another one, or for how much it reasons. The top of the chat says how full the model's context is, and **Make room in the context** in the menu sums up the earlier turns.
 - Write `/` to run a [skill](#skills) of the chat's space.
 - Puts a call that needs a yes, or a question, in its chat and on Today, including those of tasks. Answering one anywhere takes it away everywhere. On a phone a chat says when something waits elsewhere.
 - On a phone it shows one screen at a time. On a computer Today has three columns and the list stays beside the chat; `Enter` sends, `Shift+Enter` starts a line and `Ctrl+K` searches.
@@ -1691,9 +1691,9 @@ A reply is shown without any HTML in it, and a picture in it is a link, so that 
 
 **Files** go both ways.
 
-- Attach them with the paperclip, or on a computer drop them on the chat, up to 20 MB each. Each is saved in `received/` in the chat's working folder, as files sent over [Telegram](#telegram) are, and the message says where, so the agent can use it, such as to put a picture in a document. A PNG, JPEG, GIF or WebP picture goes with the message too, for the model to see if it can, up to 8 to a message, and one over 5 MB is made smaller for that; the saved file stays whole.
+- Attach them with the plus in the message box, or on a computer drop them on the chat, up to 20 MB each. Each is saved in `received/` in the chat's working folder, as files sent over [Telegram](#telegram) are, and the message says where, so the agent can use it, such as to put a picture in a document. A PNG, JPEG, GIF or WebP picture goes with the message too, for the model to see if it can, up to 8 to a message, and one over 5 MB is made smaller for that; the saved file stays whole.
 - A file the agent sends with [`send_file`](#approvals) shows in the chat, where you can save it, or share it to another app where the browser can do that for its kind. Ask for it, such as "send me the report". The app keeps its own copy under `state/sent`, so it stays as it was sent, and is removed with the chat. A copy is made only while a device is signed in.
-- The files made in a chat are listed below it, those of a task run included, to be saved as they are now.
+- **Files** in the chat's menu lists what was made in the chat, a task run's included, and what you sent to it.
 - Pressing a file's name, or a picture, opens it over the screen, with **Save** and **Share**; the phone's back gesture closes it. Pictures and PDFs can be enlarged with two fingers, or on a computer by double-clicking or with `Ctrl` and the wheel. A PDF is drawn in the browser, its pages one under another; one that needs a password can only be saved. Text, Markdown and CSV files are shown as text, a page and a table, up to their first megabyte or 1,000 rows. Other kinds are only saved.
 
 **Notifications** reach a phone or computer while the app is closed. Turn them on for a device from the card on Today or under More, and let the browser allow them. They are sent for:

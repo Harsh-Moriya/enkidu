@@ -8,6 +8,7 @@ export type Route =
   | { view: 'task'; id: string }
   | { view: 'taskForm'; id: string | null }
   | { view: 'chat'; id: string }
+  | { view: 'chatFiles'; id: string }
   | { view: 'new'; agentId: string | null; spaceId: string | null }
   | { view: 'more' }
   | { view: 'phone' }
@@ -46,7 +47,7 @@ export function parseRoute(hash: string): Route {
   const [path, query] = hash.replace(/^#\/?/, '').split('?');
   const [view, id, more] = (path ?? '').split('/');
   if (view === 'chat' && id) {
-    return { view, id };
+    return { view: more === 'files' ? 'chatFiles' : view, id };
   }
 
   if (view === 'tasks' && id === 'new') {

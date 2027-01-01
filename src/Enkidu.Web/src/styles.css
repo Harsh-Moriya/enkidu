@@ -601,14 +601,22 @@ h2.group {
 
 .it {
   align-self: flex-start;
-  max-width: 92%;
+  width: 100%;
   min-width: 0;
-  background: var(--surface);
-  padding: 11px 15px;
-  border-radius: 20px 20px 20px 6px;
+  padding: 2px 4px;
+  line-height: 1.55;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 11px;
+}
+
+.it li + li {
+  margin-top: 5px;
+}
+
+.it li::marker {
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .it ul,
@@ -650,8 +658,52 @@ pre code {
   font-size: inherit;
 }
 
+.snippet {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.snippet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 13px;
+  background: var(--raised);
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--dim);
+}
+
+.snippet header button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 9px;
+}
+
+.snippet .icon-shape {
+  width: 15px;
+  height: 15px;
+}
+
+.snippet pre {
+  border-radius: 0;
+  background: var(--surface);
+  padding: 11px 13px;
+}
+
+/* A table in a frame, in which a wide one scrolls by itself. */
 .wide {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
   overflow-x: auto;
+}
+
+.wide table {
+  width: 100%;
+  font-size: 14px;
 }
 
 table {
@@ -667,28 +719,61 @@ td {
   text-align: left;
 }
 
+.wide th,
+.wide td {
+  border-width: 0 0 1px;
+  padding: 8px 12px;
+}
+
+.wide th {
+  background: var(--raised);
+  font-size: 13px;
+}
+
+.wide tr:last-child td {
+  border-bottom: 0;
+}
+
 .tool {
   align-self: flex-start;
   max-width: 100%;
   display: flex;
   gap: 8px;
   align-items: center;
-  font-size: 13px;
+  min-height: 32px;
+  padding: 0 4px;
+  font-size: 13.5px;
   color: var(--dim);
-  background: var(--raised);
-  border-radius: 16px;
-  padding: 5px 12px;
   text-align: left;
 }
 
 .tool .icon-shape {
   flex: none;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   color: var(--accent);
 }
 
-.tool.failed .icon-shape {
+/* The sign that it opens. */
+.tool span + .icon-shape {
+  width: 13px;
+  height: 13px;
+  color: var(--dim);
+}
+
+.tool[aria-expanded='true'] span + .icon-shape {
+  transform: rotate(180deg);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  border-left: 2px solid var(--line);
+  margin: -6px 0 0 11px;
+  padding-left: 12px;
+}
+
+.tool.failed > .icon-shape:first-child {
   color: var(--bad);
 }
 
@@ -709,8 +794,20 @@ a.banner {
   flex: none;
   width: 100%;
   max-width: 808px;
-  margin: 0 auto;
-  padding: 8px 12px 12px;
+  /* Over the end of the chat, which fades out beneath it. */
+  margin: -46px auto 0;
+  padding: 46px 12px 12px;
+  position: relative;
+  background: linear-gradient(transparent, var(--bg) 46px);
+  pointer-events: none;
+}
+
+.box > * {
+  pointer-events: auto;
+}
+
+.scroll:has(> .thread) {
+  padding-bottom: 54px;
 }
 
 .offered {
@@ -729,13 +826,11 @@ a.banner {
 }
 
 .field {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
   background: var(--surface);
   border: 1px solid var(--edge);
   border-radius: 24px;
-  padding: 5px 6px;
+  padding: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 16%);
 }
 
 .field:focus-within {
@@ -743,49 +838,77 @@ a.banner {
 }
 
 .field textarea {
-  flex: 1;
-  min-width: 0;
+  display: block;
+  width: 100%;
   resize: none;
   outline: 0;
   line-height: 24px;
-  padding: 6px 0;
+  padding: 7px 10px 6px;
   field-sizing: content;
   max-height: 160px;
 }
 
-.send {
-  width: 36px;
-  height: 36px;
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.round {
+  width: 38px;
+  height: 38px;
   display: grid;
   place-items: center;
   flex: none;
   border-radius: 50%;
+  color: var(--dim);
+}
+
+.round .icon-shape {
+  width: 20px;
+  height: 20px;
+}
+
+.send {
+  margin-left: auto;
   background: var(--accent);
   color: var(--on);
 }
 
-.send .icon-shape {
-  width: 18px;
-  height: 18px;
+.tools .model {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 99px;
+  font-size: 13px;
+  color: var(--dim);
+}
+
+.tools .model span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tools .model .icon-shape {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.round:hover:not(.send, :disabled),
+.tools .model:hover {
+  background: var(--raised);
 }
 
 .hint {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  column-gap: 14px;
   font-size: 11.5px;
   color: var(--dim);
   text-align: center;
   padding-top: 6px;
-}
-
-.hint .model {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-decoration: underline;
 }
 
 /* ##### Questions ##### */
@@ -926,7 +1049,7 @@ a.banner {
 }
 
 .select .icon-shape,
-.sheet .row .icon-shape {
+.sheet .row > .icon-shape {
   flex: none;
   width: 18px;
   height: 18px;
@@ -1580,12 +1703,6 @@ button.row {
   filter: brightness(0.95);
 }
 
-.made {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
 .me .with {
   display: flex;
   gap: 6px;
@@ -1595,16 +1712,6 @@ button.row {
 .me .with .icon-shape {
   width: 16px;
   height: 16px;
-}
-
-.attach {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  flex: none;
-  border-radius: 50%;
-  color: var(--dim);
 }
 
 .attached {

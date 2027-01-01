@@ -14,7 +14,8 @@ export function ToolLine({ call }: { call: Extract<Item, { kind: 'tool' }> }) {
     <>
       <button type="button" className={`tool ${call.state}`} onClick={() => setOpen(true)}>
         {call.state === 'running' ? <span className="dot live" /> : <Icon name={call.state === 'failed' ? 'cross' : 'check'} />}
-        <span>{line} · tap for details</span>
+        <span>{line}</span>
+        <Icon name="next" />
       </button>
       {open && (
         <Sheet label="Tool call" onClose={() => setOpen(false)}>

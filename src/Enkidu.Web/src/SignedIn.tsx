@@ -5,6 +5,7 @@ import type { Status } from './api';
 import { ChangePage } from './ChangePage';
 import { Changes } from './Changes';
 import { Chat } from './Chat';
+import { ChatFiles } from './ChatFiles';
 import { ChatList } from './ChatList';
 import { DocumentForm } from './DocumentForm';
 import { DocumentPage } from './DocumentPage';
@@ -125,7 +126,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       waiting={waiting}
       agents={agents}
       spaces={spaces}
-      open={route.view === 'chat' ? route.id : route.view === 'skills' ? route.chatId : null}
+      open={route.view === 'chat' || route.view === 'chatFiles' ? route.id : route.view === 'skills' ? route.chatId : null}
       wide={wide}
       onNew={() => setChoosing(true)}
       onChanged={refresh}
@@ -159,6 +160,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
         notice={notice}
       />
     );
+  } else if (route.view === 'chatFiles') {
+    screen = <ChatFiles key={route.id} id={route.id} title={chats?.find(one => one.id === route.id)?.title ?? null} />;
   } else if (route.view === 'task' || route.view === 'taskForm') {
     const task = planned?.items.find(one => one.id === route.id);
     // The form of a task that is there waits until it has been read.

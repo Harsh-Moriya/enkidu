@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { change, imageUrl, madeIn, stop, type Change, type Conversation, type Made, type Named } from './api';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { change, imageUrl, stop, type Change, type Conversation, type Named } from './api';
 import { sendWith } from './attach';
 import { ChatMenu } from './ChatMenu';
 import { Composer } from './Composer';
@@ -16,13 +16,11 @@ import { Older } from './Older';
 import { Question } from './Question';
 import { back, goInstead } from './route';
 import { shown } from './skills';
+import { folded, type Call, type Shown } from './steps';
+import { StepsLine } from './StepsLine';
 import { ToolLine } from './ToolLine';
-import type { Item } from './transcript';
 import { useChat } from './useChat';
 import { Viewer } from './Viewer';
-
-// How many of a chat's files are listed until the rest are asked for.
-const newest = 10;
 
 export function Chat({
   id,
@@ -51,9 +49,6 @@ export function Chat({
   const [over, setOver] = useState<'menu' | 'model' | null>(null);
   const [held, setHeld] = useState<HeldMessage | null>(null);
   const thread = useRef<HTMLDivElement>(null);
-  // What the agent made here, read again when a reply ends.
-  const [made, setMade] = useState<Made[]>([]);
-  const [all, setAll] = useState(false);
   // New words are followed down, unless the reader has gone back up.
   const atEnd = useRef(true);
   const items = chat?.transcript.items;
@@ -73,7 +68,7 @@ export function Chat({
     } else {
       toEnd();
     }
-  }, [items, made]);
+  }, [items]);
   const keepPlace = () => {
     const box = thread.current;
     fromEnd.current = box && box.scrollHeight - box.scrollTop;
@@ -83,17 +78,6 @@ export function Chat({
   const last = items?.at(-1);
   // Something says that a reply is coming when nothing else does.
   const thinking = current && last?.kind !== 'approval' && !(last?.kind === 'tool' && last.state === 'running') && last?.kind !== 'reply';
-
-  useEffect(() => {
-    let wanted = true;
-    madeIn(id).then(
-      files => wanted && setMade(files.filter(file => file.state === 'present')),
-      () => {},
-    );
-    return () => {
-      wanted = false;
-    };
-  }, [id, current]);
 
   const summary = chat?.detail.summary;
   const full = percent(chat?.detail.context);
@@ -178,23 +162,7 @@ export function Chat({
               Loading older messages…
             </Older>
           )}
-          {items?.map(item => (
-            <Line key={item.key} item={item} conversationId={id} onHold={setHeld} />
-          ))}
-          {/* Out of the way while a reply is written, so that it stays at the end. */}
-          {!current && made.length > 0 && (
-            <section className="made" aria-label="Files made in this chat">
-              <h2 className="group">Made in this chat</h2>
-              {(all ? made : made.slice(0, newest)).map(file => (
-                <FileCard key={file.id} url={`/v1/files/${file.id}/content`} name={file.name} size={file.sizeBytes} />
-              ))}
-              {!all && made.length > newest && (
-                <button type="button" className="link" onClick={() => setAll(true)}>
-                  Show all {made.length}
-                </button>
-              )}
-            </section>
-          )}
+          {items && folded(items).map(item => <Line key={item.key} item={item} conversationId={id} onHold={setHeld} />)}
           {thinking && (
             <p className="tool">
               <span className="dot live" />
@@ -214,7 +182,7 @@ export function Chat({
         spaceId={summary?.spaceId ?? null}
         onSend={post}
         onStop={current ? () => void stop(id, current).catch(() => {}) : undefined}
-        below={summary && <ModelChoice model={summary.model ?? usual} reasoning={summary.reasoning} onClick={() => setOver('model')} />}
+        model={summary && <ModelChoice model={summary.model ?? usual} reasoning={summary.reasoning} onClick={() => setOver('model')} />}
       />
     </>
   );
@@ -233,7 +201,7 @@ function SentPicture({ url, type }: { url: string; type: string }) {
   );
 }
 
-function Line({ item, conversationId, onHold }: { item: Item; conversationId: string; onHold: (held: HeldMessage | null) => void }) {
+function Line({ item, conversationId, onHold }: { item: Shown; conversationId: string; onHold: (held: HeldMessage | null) => void }) {
   switch (item.kind) {
     case 'user': {
       const { text, files } = received(item.text, item.images.length);
@@ -262,14 +230,15 @@ function Line({ item, conversationId, onHold }: { item: Item; conversationId: st
       return (
         <>
           <ToolLine call={item} />
-          {item.files?.map(file => (
-            <FileCard
-              key={file.id}
-              url={`/v1/sent/${file.id}`}
-              name={file.name}
-              size={file.size}
-              caption={item.name === 'send_file' ? captionOf(item.args) : undefined}
-            />
+          <SentFiles call={item} />
+        </>
+      );
+    case 'steps':
+      return (
+        <>
+          <StepsLine calls={item.calls} />
+          {item.calls.map(call => (
+            <SentFiles key={call.key} call={call} />
           ))}
         </>
       );
@@ -279,6 +248,17 @@ function Line({ item, conversationId, onHold }: { item: Item; conversationId: st
       return <p className={item.bad ? 'note problem' : 'note'}>{item.text}</p>;
   }
 }
+
+const SentFiles = ({ call }: { call: Call }) =>
+  call.files?.map(file => (
+    <FileCard
+      key={file.id}
+      url={`/v1/sent/${file.id}`}
+      name={file.name}
+      size={file.size}
+      caption={call.name === 'send_file' ? captionOf(call.args) : undefined}
+    />
+  ));
 
 // The call's arguments are the model's own text, so they may not be what the tool asked for.
 function captionOf(args: string): string | undefined {

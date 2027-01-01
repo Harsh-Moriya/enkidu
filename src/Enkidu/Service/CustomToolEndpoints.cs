@@ -183,9 +183,9 @@ internal static class CustomToolEndpoints
                     return Taken(seen.Name);
                 }
 
-                // Judged before the old folder is moved away.
+                // Judged before the old folder is moved away. An approval is carried only over the very tool that was compared.
                 string? carried = null;
-                if (draft.Update && draft.Space == request.Space && request.Replaces is not null)
+                if (draft.Update && request.Replaces is not null)
                 {
                     if (Changes(draft) is not { } update || update.Replaces != request.Replaces)
                     {

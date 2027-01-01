@@ -635,12 +635,21 @@ export interface ModelSettings {
   defaultModel: string;
   cheapModel: string;
   imageModel: string;
+  speechModel: string;
+  tidiesSpeech: boolean;
   /** 'off' or 'default' for every model; null when neither is set. */
   reasoning: string | null;
   builtInModel: string;
 }
 
-export type ModelChange = Partial<{ defaultModel: string; cheapModel: string; imageModel: string; reasoning: string }>;
+export type ModelChange = Partial<{
+  defaultModel: string;
+  cheapModel: string;
+  imageModel: string;
+  speechModel: string;
+  tidiesSpeech: boolean;
+  reasoning: string;
+}>;
 
 export const modelSettings = () => get<ModelSettings>('/v1/settings/models');
 
@@ -771,8 +780,24 @@ export const create = (spaceId: string | null, agentId: string | null) =>
 export const send = (id: string, content: string, images?: { mediaType: string; data: string }[], imageModel?: string) =>
   post(`${chat(id)}/messages`, { content, images, imageModel });
 
+/** The models that do one job, such as making pictures, and the one set for it. */
+export interface NamedModels {
+  items: { id: string; name: string }[];
+  default: string;
+}
+
 /** The models that make pictures; none while none can be made. */
-export const imageModels = () => get<{ items: { id: string; name: string }[]; default: string }>('/v1/image-models');
+export const imageModels = () => get<NamedModels>('/v1/image-models');
+
+/** The models that write out speech; none while nothing can be. */
+export const speechModels = () => get<NamedModels>('/v1/speech-models');
+
+/** The words of a recording. Neither it nor they are kept. */
+export async function writeOut(recording: Blob, conversationId?: string): Promise<string> {
+  const query = conversationId ? `?conversationId=${conversationId}` : '';
+  const response = await fetch(`/v1/speech${query}`, { method: 'POST', body: recording });
+  return ((await read(response)) as { text: string }).text;
+}
 
 /** Keeps a file in the chat's folder, and gives the line a message carries to say where it is. */
 export async function upload(id: string, file: File): Promise<string> {

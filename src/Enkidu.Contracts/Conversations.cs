@@ -130,3 +130,6 @@ public sealed record ReceivedFile(string Note)
     /// <summary>The most bytes a file may have.</summary>
     public const int Largest = 20 * 1024 * 1024;
 }
+
+/// <summary>What was said in a recording; empty when nothing was heard.</summary>
+public sealed record SpeechText(string Text);

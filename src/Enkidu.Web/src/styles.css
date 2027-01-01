@@ -837,6 +837,10 @@ a.banner {
   border-color: var(--accent);
 }
 
+.field textarea[hidden] {
+  display: none;
+}
+
 .field textarea {
   display: block;
   width: 100%;
@@ -869,8 +873,53 @@ a.banner {
   height: 20px;
 }
 
+.mic,
 .send {
   margin-left: auto;
+}
+
+.mic + .send {
+  margin-left: 0;
+}
+
+.timer {
+  margin: 0 auto;
+  font-size: 13px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 37px;
+  padding: 0 10px;
+  color: var(--accent);
+}
+
+.wave i {
+  flex: 1;
+  height: 100%;
+  border-radius: 9px;
+  background: currentColor;
+  transform: scaleY(0.2);
+  animation: wave 800ms ease-in-out infinite alternate;
+}
+
+@keyframes wave {
+  to {
+    transform: scaleY(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave i {
+    animation: none;
+  }
+}
+
+.send {
   background: var(--accent);
   color: var(--on);
 }

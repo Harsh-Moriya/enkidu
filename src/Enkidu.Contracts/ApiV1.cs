@@ -66,8 +66,17 @@ public static class ApiV1
     /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
     public const string Models = "/v1/models";
 
-    /// <summary>GET gives an <see cref="ImageModelList"/>.</summary>
+    /// <summary>GET gives a <see cref="NamedModelList"/> of the models that make pictures.</summary>
     public const string ImageModels = "/v1/image-models";
+
+    /// <summary>
+    /// POST takes a recording as the body, its <c>Content-Type</c> saying what kind, and gives a <see cref="SpeechText"/>
+    /// (<c>?conversationId=</c> the chat it is said in, if there is one yet). The recording is not kept.
+    /// </summary>
+    public const string Speech = "/v1/speech";
+
+    /// <summary>GET gives a <see cref="NamedModelList"/> of the models that write out speech.</summary>
+    public const string SpeechModels = "/v1/speech-models";
 
     /// <summary>
     /// GET lists the providers that are used with a key, and whether each key is set and where. The keys are never returned.

@@ -41,6 +41,14 @@ public sealed partial record EnkiduConfig(
     /// <summary>Makes pictures when a message chooses no model for it. One of OpenRouter's.</summary>
     public string ImageModel { get; init; } = BuiltInImageModel;
 
+    public const string BuiltInSpeechModel = "openrouter:openai/whisper-large-v3-turbo";
+
+    /// <summary>Writes out what is said into the microphone. One of OpenRouter's.</summary>
+    public string SpeechModel { get; init; } = BuiltInSpeechModel;
+
+    /// <summary>Whether the small-job model takes the fillers out of what was said and punctuates it.</summary>
+    public bool TidiesSpeech { get; init; } = true;
+
     /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad value.</exception>
     public static EnkiduConfig Load(EnkiduPaths paths)
     {
@@ -87,7 +95,9 @@ public sealed partial record EnkiduConfig(
             timeZone,
             WebOf(document?.Web, port, paths))
         {
-            ImageModel = ImageModelOf(document?.Model?.Images, paths),
+            ImageModel = OpenRouterModel("model.images", document?.Model?.Images ?? BuiltInImageModel, BuiltInImageModel, paths),
+            SpeechModel = OpenRouterModel("model.speech", document?.Model?.Speech ?? BuiltInSpeechModel, BuiltInSpeechModel, paths),
+            TidiesSpeech = document?.Model?.TidySpeech ?? true,
         };
     }
 
@@ -117,10 +127,12 @@ public sealed partial record EnkiduConfig(
     /// </summary>
     /// <returns>The settings as the file has them afterwards.</returns>
     /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
-    public static EnkiduConfig SaveModels(EnkiduPaths paths, string? defaultModel, string? cheapModel, string? reasoning, string? imageModel = null) =>
+    public static EnkiduConfig SaveModels(EnkiduPaths paths, string? defaultModel, string? cheapModel, string? reasoning, string? imageModel = null, string? speechModel = null, bool? tidiesSpeech = null) =>
         Save(paths, (text, newline) =>
         {
-            foreach (var (key, value) in new[] { ("default", defaultModel), ("cheap", cheapModel), ("reasoning", reasoning), ("images", imageModel) })
+            foreach (var (key, value) in new[] { ("default", defaultModel), ("cheap", cheapModel), ("reasoning", reasoning), ("images", imageModel), ("speech", speechModel),
+                // Tidying is what is done unasked, so only its being off is written.
+                ("tidy_speech", tidiesSpeech is { } tidies ? tidies ? "" : "false" : null) })
             {
                 if (value is not null)
                 {
@@ -245,13 +257,13 @@ public sealed partial record EnkiduConfig(
     public bool SkipsReasoning(string modelId) =>
         Reasoning is null ? modelId == BuiltInDefaultModel || modelId == BuiltInCheapModel : Reasoning == "off";
 
-    // Only OpenRouter makes pictures.
-    private static string ImageModelOf(string? given, EnkiduPaths paths)
+    // Only OpenRouter makes pictures and writes out speech here.
+    private static string OpenRouterModel(string setting, string given, string suchAs, EnkiduPaths paths)
     {
-        var model = ModelId("model.images", given ?? BuiltInImageModel, paths);
+        var model = ModelId(setting, given, paths);
         return model.StartsWith($"{Models.ProviderTable.OpenRouterName}:", StringComparison.Ordinal)
             ? model
-            : throw new InvalidDataException($"model.images in {paths.ConfigFile} must be one of OpenRouter's, such as {BuiltInImageModel}, not \"{model}\".");
+            : throw new InvalidDataException($"{setting} in {paths.ConfigFile} must be one of OpenRouter's, such as {suchAs}, not \"{model}\".");
     }
 
     private static List<string> ClaudeModelNames(List<string>? names, EnkiduPaths paths)
@@ -357,6 +369,10 @@ public sealed partial record EnkiduConfig(
         public string? Reasoning { get; set; }
 
         public string? Images { get; set; }
+
+        public string? Speech { get; set; }
+
+        public bool? TidySpeech { get; set; }
     }
 
     private sealed class ClaudeSection

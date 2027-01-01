@@ -17,6 +17,12 @@ public sealed class LiveModels(EnkiduPaths paths, EnkiduConfig config)
     /// <inheritdoc cref="EnkiduConfig.ImageModel"/>
     public string Image => _now.ImageModel;
 
+    /// <inheritdoc cref="EnkiduConfig.SpeechModel"/>
+    public string Speech => _now.SpeechModel;
+
+    /// <inheritdoc cref="EnkiduConfig.TidiesSpeech"/>
+    public bool TidiesSpeech => _now.TidiesSpeech;
+
     /// <inheritdoc cref="EnkiduConfig.Reasoning"/>
     public string? Reasoning => _now.Reasoning;
 
@@ -24,12 +30,20 @@ public sealed class LiveModels(EnkiduPaths paths, EnkiduConfig config)
     public bool SkipsReasoning(string modelId) => _now.SkipsReasoning(modelId);
 
     /// <summary>Writes the settings to <c>config.yaml</c> and uses them from now on. See <see cref="EnkiduConfig.SaveModels"/>.</summary>
-    public void Save(string? defaultModel, string? cheapModel, string? reasoning, string? imageModel = null)
+    public void Save(string? defaultModel, string? cheapModel, string? reasoning, string? imageModel = null, string? speechModel = null, bool? tidiesSpeech = null)
     {
         lock (_saving)
         {
-            var read = EnkiduConfig.SaveModels(paths, defaultModel, cheapModel, reasoning, imageModel);
-            _now = _now with { DefaultModel = read.DefaultModel, CheapModel = read.CheapModel, Reasoning = read.Reasoning, ImageModel = read.ImageModel };
+            var read = EnkiduConfig.SaveModels(paths, defaultModel, cheapModel, reasoning, imageModel, speechModel, tidiesSpeech);
+            _now = _now with
+            {
+                DefaultModel = read.DefaultModel,
+                CheapModel = read.CheapModel,
+                Reasoning = read.Reasoning,
+                ImageModel = read.ImageModel,
+                SpeechModel = read.SpeechModel,
+                TidiesSpeech = read.TidiesSpeech,
+            };
         }
     }
 }

@@ -63,9 +63,21 @@ internal sealed record ImageResponse(IReadOnlyList<ImageData>? Data, ChunkError?
 
 internal sealed record ImageData([property: JsonPropertyName("b64_json")] string? B64Json);
 
-internal sealed record ImageModels(IReadOnlyList<ImageModel>? Data);
+internal sealed record ModelNames(IReadOnlyList<ModelName>? Data);
 
-internal sealed record ImageModel(string? Id, string? Name);
+internal sealed record ModelName(string? Id, string? Name);
+
+internal sealed record SpeechRequest(string Model, SpeechAudio InputAudio);
+
+/// <param name="Data">The sound in base64, with no data URI around it.</param>
+internal sealed record SpeechAudio(string Data, string Format);
+
+internal sealed record SpeechResponse(string? Text, ChunkError? Error, SpeechUsage? Usage = null);
+
+internal sealed record SpeechUsage(long? InputTokens, long? OutputTokens, double? Cost)
+{
+    public ModelUsage ToModelUsage() => new(InputTokens ?? 0, OutputTokens ?? 0, Cost);
+}
 
 /// <summary>One event of a streamed reply, or the body of a refused request.</summary>
 internal sealed record CompletionChunk(IReadOnlyList<ChunkChoice>? Choices, ChunkUsage? Usage, ChunkError? Error);
@@ -99,5 +111,7 @@ internal sealed record ChunkError(JsonElement Code, string? Message);
 [JsonSerializable(typeof(SearchResponse))]
 [JsonSerializable(typeof(ImageRequest))]
 [JsonSerializable(typeof(ImageResponse))]
-[JsonSerializable(typeof(ImageModels))]
+[JsonSerializable(typeof(ModelNames))]
+[JsonSerializable(typeof(SpeechRequest))]
+[JsonSerializable(typeof(SpeechResponse))]
 internal sealed partial class OpenRouterJson : JsonSerializerContext;

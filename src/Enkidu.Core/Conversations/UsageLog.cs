@@ -66,15 +66,16 @@ public sealed class UsageLog(Database database, TimeProvider time)
         return connection;
     }
 
+    /// <param name="conversationId">Null for what was done before there was a chat to do it in.</param>
     /// <param name="model">As <c>provider:model</c>; null takes the turn's.</param>
-    public void Record(Guid conversationId, Guid? turnId, string purpose, string? model, ModelUsage usage)
+    public void Record(Guid? conversationId, Guid? turnId, string purpose, string? model, ModelUsage usage)
     {
         using var connection = database.Open();
         connection.Execute(InsertSql, Parameters(conversationId, turnId, purpose, model, usage, time.GetUtcNow()));
     }
 
     internal static object Parameters(
-        Guid conversationId, Guid? turnId, string purpose, string? model, ModelUsage usage, DateTimeOffset now) => new
+        Guid? conversationId, Guid? turnId, string purpose, string? model, ModelUsage usage, DateTimeOffset now) => new
     {
         Id = Guid.CreateVersion7(),
         ConversationId = conversationId,
@@ -101,7 +102,7 @@ public sealed class UsageLog(Database database, TimeProvider time)
             UsageDimensions.Day => (LocalDay, "NULL", ""),
             UsageDimensions.Agent => ("COALESCE(u.agent_id, '')", "NULL", ""),
             UsageDimensions.Model => ("u.model", "NULL", ""),
-            UsageDimensions.Chat => ("u.conversation_id", "MAX(c.title)", "LEFT JOIN conversations c ON c.id = u.conversation_id"),
+            UsageDimensions.Chat => ("COALESCE(u.conversation_id, '')", "MAX(c.title)", "LEFT JOIN conversations c ON c.id = u.conversation_id"),
             UsageDimensions.Purpose => ("u.purpose", "NULL", ""),
             _ => throw new ArgumentException($"There is nothing to group by called {by}.", nameof(by)),
         };

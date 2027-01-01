@@ -29,6 +29,7 @@ describe('usage', () => {
     expect(groupName(group({ key: 'openrouter:vendor/thinker' }), 'model')).toBe('thinker');
     expect(groupName(group({ key: 'reply' }), 'purpose')).toBe('reply');
     expect(groupName(group({ key: '0199' }), 'chat')).toBe('a deleted chat');
+    expect(groupName(group({ key: '' }), 'chat')).toBe('outside a chat');
     expect(groupName(group({ key: '0199', label: 'scout' }), 'agent')).toBe('scout');
   });
 

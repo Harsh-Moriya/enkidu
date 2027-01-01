@@ -296,6 +296,12 @@ Enkidu can make a picture, or change one, with an image model of OpenRouter. Ask
 
 The model for it is `google/gemini-2.5-flash-image` unless you choose another, under **Settings** in the web app or as `model.images` in `config.yaml`.
 
+### Speaking instead of typing
+
+In the [web app](#web-app), press the microphone in the message box, say what you want and press the tick. A speech model of OpenRouter writes it out, the model for small jobs takes out the fillers and punctuates it, and the words land in the box for you to read over and send. A recording has at most five minutes. Neither the sound nor the words are kept on the way, and nothing is sent to a chat until you send it. The browser asks once whether the site may use the microphone.
+
+The speech model is `openai/whisper-large-v3-turbo` unless you choose another, under **Settings** in the web app or as `model.speech` in `config.yaml`. Switch off **Clean up what I say** there, or write `model.tidy_speech: false`, to have the words exactly as they were heard. It needs an OpenRouter [key](#provider-keys).
+
 ## Tools
 
 The model can call tools while it answers, and is asked again with what they return until it replies in words.
@@ -1414,10 +1420,11 @@ model:
   default: openrouter:deepseek/deepseek-v4.1-flash
   cheap: openrouter:deepseek/deepseek-v4.1-flash
   images: openrouter:google/gemini-2.5-flash-image
+  speech: openrouter:openai/whisper-large-v3-turbo
   reasoning: off
 ```
 
-`default` answers your messages. `cheap` is for small jobs on the side: it makes the web searches and the chat titles. `images` [makes pictures](#making-pictures), and must be one of OpenRouter's.
+`default` answers your messages. `cheap` is for small jobs on the side: it makes the web searches and the chat titles. `images` [makes pictures](#making-pictures) and `speech` [writes out what you say](#speaking-instead-of-typing); both must be OpenRouter's.
 
 Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
 
@@ -1534,7 +1541,7 @@ To send the requests through a proxy or another server that speaks the same API,
 
 The [web app](#web-app) shows these figures under **More → Usage**.
 
-Every call to a model is recorded: each step of a reply, the title of a chat, a summary of earlier turns, a web search and a picture. A row holds the chat, the turn when there is one, the agent that owns the chat, the model, the tokens sent and received, the tokens the provider served from its cache, and the cost the provider reported.
+Every call to a model is recorded: each step of a reply, the title of a chat, a summary of earlier turns, a web search, a picture, and writing out and tidying what you say. A row holds the chat, the turn when there is one, the agent that owns the chat, the model, the tokens sent and received, the tokens the provider served from its cache, and the cost the provider reported.
 
 ```
 $ enkidu usage --by purpose
@@ -1546,7 +1553,7 @@ title       2     252      14       0  <$0.0001
 total      12  24,681     447  15,232   $0.0158
 ```
 
-`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary`, `search` or `image`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day in Enkidu's [time zone](#time-zone).
+`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary`, `search`, `image` or `speech`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day in Enkidu's [time zone](#time-zone).
 
 Things to know:
 
@@ -1719,6 +1726,7 @@ A reply is shown without any HTML in it, and a picture in it is a link, so that 
 
 **Files** go both ways.
 
+- [Speak](#speaking-instead-of-typing) into the message box with the microphone in it.
 - [Make a picture](#making-pictures) with the plus in the message box, or just ask for one.
 - Attach them with the plus in the message box, or on a computer drop them on the chat, up to 20 MB each. Each is saved in `received/` in the chat's working folder, as files sent over [Telegram](#telegram) are, and the message says where, so the agent can use it, such as to put a picture in a document. A PNG, JPEG, GIF or WebP picture goes with the message too, for the model to see if it can, up to 8 to a message, and one over 5 MB is made smaller for that; the saved file stays whole.
 - A file the agent sends with [`send_file`](#approvals) shows in the chat, where you can save it, or share it to another app where the browser can do that for its kind. Ask for it, such as "send me the report". The app keeps its own copy under `state/sent`, so it stays as it was sent, and is removed with the chat. A copy is made only while a device is signed in.
@@ -1936,8 +1944,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |
 | `PATCH /v1/spaces/{name}`, `PATCH /v1/agents/{name}` | `200` when it was changed or renamed |
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
-| `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `imageModel`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
-| `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel`, `imageModel` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
+| `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `imageModel`, `speechModel`, `tidiesSpeech`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
+| `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel`, `imageModel`, `speechModel`, `tidiesSpeech` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
 | `GET /v1/settings` | `200` with `dailyCapUsd` (`null` for no limit), `chatFolder` (`null` when none is set), `standardChatFolder`, `port` and `claudePath` |
 | `PUT /v1/settings/daily-cap` | `200` with the settings, after the [daily limit](#spending-limits-on-runs) is set or, with `null`, taken away. Body: `{"usd": 5}`. It applies at once and is written to `config.yaml`. `400` for a limit of 0 or less |
 | `PUT /v1/settings/chat-folder` | `200` with the settings, after the folder of chats that name none is set or, with `null` or `""`, taken out. Body: `{"path": "/home/you/projects"}`. It applies to chats made from then on. `400` for a path that is not full or is no folder |
@@ -1948,6 +1956,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `PUT /v1/memory/file?target=...&space=...&agent=...` | `200` with the `text` and `limit` after saving. Body: `{"text": "...", "was": "..."}`, where `was` is the text that was read. `409` with `memory_changed` when the file no longer holds it, `400` for more than the limit. Saving is a [change](#changes-in-the-api) that can be undone |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
 | `GET /v1/image-models` | `200` with `items`, each `id` and `name` of a model that makes pictures, and `default`, the one used when a message chooses none. `items` is empty while OpenRouter has no key. `502` when the list cannot be had |
+| `GET /v1/speech-models` | `200` with `items` and `default` as above, of the models that write out speech. `502` when the list cannot be had |
+| `POST /v1/speech` | `200` with `text`, what was said in the recording sent as the body, empty when nothing was heard. Its `Content-Type` is `audio/webm`, `mp4`, `ogg`, `mpeg`, `wav`, `aac` or `flac`; query `conversationId`, the chat it is said in, if there is one. `400` for another type, an empty recording or when OpenRouter has no key, `404` for no such chat, `413` for more than 20 MB, `502` when it cannot be written out |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in Enkidu's time zone, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |

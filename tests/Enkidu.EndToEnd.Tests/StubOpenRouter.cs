@@ -66,6 +66,11 @@ internal sealed class StubOpenRouter : IDisposable
          "usage":{"prompt_tokens":10,"completion_tokens":1290,"cost":0.0387}}
         """;
 
+    private const string SpeechModels = """{"data":[{"id":"openai/whisper-large-v3-turbo","name":"OpenAI: Whisper Large V3 Turbo"}]}""";
+
+    /// <summary>What every recording is heard as.</summary>
+    public const string Heard = "um remind me to water the plants";
+
     private static byte[]? Called(
         string request,
         Func<string, (string Name, string Arguments)?>? calls,
@@ -107,6 +112,24 @@ internal sealed class StubOpenRouter : IDisposable
             {
                 var context = await _listener.GetContextAsync();
                 var path = context.Request.Url!.AbsolutePath;
+                // Ahead of the models' own list, which its list's address ends like.
+                if (path.Contains("/audio/transcriptions", StringComparison.Ordinal))
+                {
+                    using var recording = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+                    var sent = await recording.ReadToEndAsync();
+                    var posted = context.Request.HttpMethod == "POST";
+                    if (posted)
+                    {
+                        Requests.Enqueue((context.Request.Headers["Authorization"], sent));
+                    }
+
+                    context.Response.ContentType = "application/json";
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(
+                        posted ? $$$"""{"text":"{{{Heard}}}","usage":{"seconds":1,"cost":0.0001}}""" : SpeechModels));
+                    context.Response.Close();
+                    continue;
+                }
+
                 if (path.EndsWith("/images/models", StringComparison.Ordinal) || path.EndsWith("/images", StringComparison.Ordinal))
                 {
                     using var picture = new StreamReader(context.Request.InputStream, Encoding.UTF8);

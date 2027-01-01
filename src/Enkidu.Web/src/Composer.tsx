@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { imageModels, said, skillsOf } from './api';
+import { canRecord, clock, useDictation } from './dictate';
 import { largest } from './files';
 import { Icon, Lead } from './Icon';
 import { modelName } from './models';
@@ -16,6 +17,7 @@ export function Composer({
   holds,
   model,
   spaceId,
+  chat,
   hint = 'Message Enkidu',
 }: {
   onSend: (text: string, files: File[], imageModel?: string) => Promise<unknown>;
@@ -25,6 +27,8 @@ export function Composer({
   model?: ReactNode;
   /** The chat's space, whose skills "/" offers. */
   spaceId: string | null;
+  /** The chat, which what is said aloud is counted under; none before there is one. */
+  chat?: string;
   /** What stands in the empty box. */
   hint?: string;
 }) {
@@ -56,6 +60,8 @@ export function Composer({
   const part = typing(text);
   const offered = part === null ? [] : skills.filter(skill => skill.name.startsWith(part));
   const box = useRef<HTMLTextAreaElement>(null);
+  // What is said goes after what is written, to be read over before it is sent.
+  const voice = useDictation(chat, words => setText(now => (now.trim() ? `${now.trimEnd()} ${words}` : words)), setProblem);
   useEffect(() => {
     if (command) {
       skillsOf(spaceId).then(setSkills, () => {});
@@ -87,7 +93,7 @@ export function Composer({
   }, []);
 
   async function submit() {
-    if (empty || sending) {
+    if (empty || sending || voice.listening || voice.writing) {
       return;
     }
 
@@ -118,6 +124,11 @@ export function Composer({
     <div className="box">
       <p className="problem" role="alert">
         {problem}
+        {voice.again && (
+          <button type="button" className="link" onClick={voice.again}>
+            Try again
+          </button>
+        )}
       </p>
       {files.length > 0 && (
         <ul className="attached" aria-label="Attached">
@@ -162,39 +173,77 @@ export function Composer({
             event.target.value = '';
           }}
         />
+        {voice.listening && (
+          <div className="wave" aria-hidden="true">
+            {Array.from({ length: 32 }, (_, bar) => (
+              <i key={bar} style={{ animationDelay: `${((bar * 7) % 11) * -90}ms` }} />
+            ))}
+          </div>
+        )}
         <textarea
+          hidden={voice.listening}
           ref={box}
           rows={1}
           aria-label="Message"
-          placeholder={hint}
+          placeholder={voice.writing ? 'Writing it out…' : hint}
           value={text}
           readOnly={held}
           onChange={event => setText(event.target.value)}
           onKeyDown={key}
         />
-        <div className="tools">
-          <button type="button" className="round" aria-label="Add a file or a skill" disabled={held} onClick={() => setAdding(true)}>
-            <Icon name="plus" />
-          </button>
-          {drawer ? (
-            <button type="button" className="model on" aria-label={`Do not create an image with ${modelName(drawer)}`} onClick={() => setDrawer(null)}>
-              <Icon name="image" />
-              <span>{modelName(drawer)}</span>
+        {voice.listening ? (
+          <div className="tools">
+            <button type="button" className="round" aria-label="Cancel recording" onClick={voice.cancel}>
               <Icon name="cross" />
             </button>
-          ) : (
-            model
-          )}
-          <button
-            type="button"
-            className="round send"
-            aria-label={stops ? 'Stop' : 'Send'}
-            disabled={!stops && (sending || empty)}
-            onClick={() => (stops ? onStop() : void submit())}
-          >
-            <Icon name={stops ? 'stop' : 'send'} />
-          </button>
-        </div>
+            <span className="timer" role="timer">
+              {clock(voice.seconds)}
+            </span>
+            <button type="button" className="round send" aria-label="Finish recording" onClick={voice.finish}>
+              <Icon name="check" />
+            </button>
+          </div>
+        ) : (
+          <div className="tools">
+            <button type="button" className="round" aria-label="Add a file or a skill" disabled={held} onClick={() => setAdding(true)}>
+              <Icon name="plus" />
+            </button>
+            {drawer ? (
+              <button type="button" className="model on" aria-label={`Do not create an image with ${modelName(drawer)}`} onClick={() => setDrawer(null)}>
+                <Icon name="image" />
+                <span>{modelName(drawer)}</span>
+                <Icon name="cross" />
+              </button>
+            ) : (
+              model
+            )}
+            {canRecord() && (
+              <button
+                type="button"
+                className="round mic"
+                aria-label="Speak"
+                disabled={held || voice.writing}
+                onClick={() => void voice.start()}
+              >
+                <Icon name="mic" />
+              </button>
+            )}
+            <button
+              type="button"
+              className="round send"
+              aria-label={stops ? 'Stop' : 'Send'}
+              disabled={!stops && (sending || empty || voice.writing)}
+              onClick={() => (stops ? onStop() : void submit())}
+            >
+              <Icon name={stops ? 'stop' : 'send'} />
+            </button>
+          </div>
+        )}
+        {voice.writing && text && (
+          <p className="hint" role="status">
+            Writing it out…
+          </p>
+        )}
       </div>
       {keyboard && <p className="hint">Enter sends, Shift+Enter starts a line</p>}
       {adding && (

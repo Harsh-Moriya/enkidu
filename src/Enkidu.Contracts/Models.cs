@@ -56,15 +56,16 @@ public sealed record ModelList(IReadOnlyList<ModelInfo> Items, string DefaultMod
 /// without reasoning.
 /// </param>
 /// <param name="BuiltInModel">The model used where none was ever set.</param>
-public sealed record ModelSettings(string DefaultModel, string CheapModel, string? Reasoning, string BuiltInModel, string ImageModel);
+public sealed record ModelSettings(string DefaultModel, string CheapModel, string? Reasoning, string BuiltInModel, string ImageModel, string SpeechModel, bool TidiesSpeech);
 
 /// <summary>What to change; a field left out stays as it is, and an empty one goes back to what Enkidu does unasked.</summary>
-public sealed record SetModelSettingsRequest(string? DefaultModel = null, string? CheapModel = null, string? Reasoning = null, string? ImageModel = null);
+public sealed record SetModelSettingsRequest(string? DefaultModel = null, string? CheapModel = null, string? Reasoning = null, string? ImageModel = null,
+    string? SpeechModel = null, bool? TidiesSpeech = null);
 
-/// <summary>A model that makes pictures.</summary>
+/// <summary>A model that does one job, such as making pictures.</summary>
 /// <param name="Id">As <c>provider:model</c>.</param>
-public sealed record ImageModelInfo(string Id, string Name);
+public sealed record NamedModel(string Id, string Name);
 
 /// <param name="Items">The models that make pictures; empty while none can be made, as when OpenRouter has no key.</param>
 /// <param name="Default">The one used when a message chooses none.</param>
-public sealed record ImageModelList(IReadOnlyList<ImageModelInfo> Items, string Default);
+public sealed record NamedModelList(IReadOnlyList<NamedModel> Items, string Default);

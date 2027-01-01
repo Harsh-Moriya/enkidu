@@ -454,6 +454,7 @@ export const saveTool = (
 export const removeTool = (name: string, space: string | null) => ask('DELETE', tool(name, space));
 
 export const toolDrafts = () => get<{ items: ToolDraftInfo[] }>('/v1/tool-drafts');
+export const removeDraft = (folder: string) => ask('DELETE', `/v1/tool-drafts?${new URLSearchParams({ folder })}`);
 
 export const draftDetails = (folder: string) => get<ToolDetails>(`/v1/tool-drafts/files?${new URLSearchParams({ folder })}`);
 
@@ -776,6 +777,8 @@ export interface RemovedEntry {
   taken: boolean;
   /** Where it goes back to was read from its name, as nothing recorded it. */
   guessed: boolean;
+  /** A folder a tool was written in, and not an installed tool. */
+  draft?: boolean;
 }
 
 export const removedThings = async () => (await get<{ items: RemovedEntry[] }>('/v1/removed')).items;

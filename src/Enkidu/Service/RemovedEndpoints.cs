@@ -17,8 +17,10 @@ internal static class RemovedEndpoints
 
         app.MapPost(ApiV1.RemovedRestoreRoute, IResult (RestoreRemovedRequest request, HttpContext context) =>
         {
-            // A tool can act on the computer, so putting one back takes the passkey, as installing one does.
-            if (WebGate.LacksPasskey(context) && bin.List().Any(entry => entry.Path == request.Path && entry.Kind == RemovedKinds.Tool))
+            // A tool can act on the computer, so putting one back takes the passkey, as installing one does. A folder one was
+            // written in only goes back among the files.
+            if (WebGate.LacksPasskey(context)
+                && bin.List().Any(entry => entry.Path == request.Path && entry.Kind == RemovedKinds.Tool && !entry.Draft))
             {
                 return WebGate.AsksPasskey();
             }

@@ -20,6 +20,10 @@ export function goesBack(entry: RemovedEntry): string | null {
   }
 
   const inSpace = entry.space ? ` in ${entry.space}` : '';
+  if (entry.draft) {
+    return `The folder it was written in${inSpace}`;
+  }
+
   switch (entry.kind) {
     case 'file':
       return `Files${inSpace}`;
@@ -33,6 +37,9 @@ export function goesBack(entry: RemovedEntry): string | null {
       return `${removedKinds[entry.kind].filter}${inSpace}`;
   }
 }
+
+/** What one is, in words. */
+export const wordOf = (entry: RemovedEntry) => (entry.draft ? 'tool, not installed' : removedKinds[entry.kind].word);
 
 /** The kinds that are among what was removed, in the order they are filtered by. */
 export const kindsAmong = (items: RemovedEntry[]) =>

@@ -5,7 +5,7 @@ import { Lead } from './Icon';
 import { when } from './names';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
-import { goesBack, kindsAmong, removedKinds } from './removedFields';
+import { goesBack, kindsAmong, removedKinds, wordOf } from './removedFields';
 import { Sheet } from './Sheet';
 
 /** Everything that was moved aside, each to restore or delete for good. */
@@ -81,7 +81,7 @@ export function Removed({ wide }: { wide: boolean }) {
                   <Lead icon={removedKinds[entry.kind].icon} />
                   <span>
                     <span className="t">{entry.name}</span>
-                    <span className="small">{`${removedKinds[entry.kind].word} · ${when(entry.removedAt)} · ${sizeOf(entry.sizeBytes)}`}</span>
+                    <span className="small">{`${wordOf(entry)} · ${when(entry.removedAt)} · ${sizeOf(entry.sizeBytes)}`}</span>
                   </span>
                 </button>
               ))}
@@ -126,7 +126,7 @@ function One({ entry, onClose, onDone }: { entry: RemovedEntry; onClose: () => v
       <dl className="card facts">
         <div>
           <dt>What it was</dt>
-          <dd>{`a ${removedKinds[entry.kind].word}`}</dd>
+          <dd>{`a ${wordOf(entry)}`}</dd>
         </div>
         <div>
           <dt>Removed</dt>

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { draftDetails, installTool, Refusal, said, type Named, type ToolDetails } from './api';
+import { draftDetails, installTool, Refusal, removeDraft, said, type Named, type ToolDetails } from './api';
 import { Diff } from './Diff';
 import { Field } from './Field';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { placeQuery } from './placeQuery';
+import { RemoveButton } from './RemoveButton';
 import { goInstead } from './route';
 import { SecretFields, typedSecrets } from './SecretFields';
 import { Select } from './Select';
@@ -57,6 +58,18 @@ export function ToolDraft({ folder, spaces }: { folder: string; spaces: Named[] 
     }
 
     setBusy(false);
+  }
+
+  async function remove() {
+    setBusy(true);
+    setProblem('');
+    try {
+      await removeDraft(folder);
+      goInstead('/skills', `${read!.name} was removed.`);
+    } catch (failure) {
+      setProblem(said(failure));
+      setBusy(false);
+    }
   }
 
   const form = read?.form;
@@ -144,6 +157,14 @@ export function ToolDraft({ folder, spaces }: { folder: string; spaces: Named[] 
                 </div>
               )}
             </>
+          )}
+          {read && !update && (
+            <RemoveButton
+              what={read.name}
+              warning="It goes to Removed, where you can restore it or delete it for good."
+              busy={busy}
+              onRemove={() => void remove()}
+            />
           )}
           <p className="problem stuck" role="alert">
             {problem}

@@ -282,7 +282,14 @@ export function Tool({ name, space, spaces }: { name: string | null; space: stri
             </form>
           )}
           {read && <ToolFiles files={fields ? held.filter(one => one.path !== script && one.path !== 'TOOL.md') : held} />}
-          {name && read && <RemoveButton what={name} busy={busy} onRemove={() => void remove()} />}
+          {name && read && (
+            <RemoveButton
+              what={name}
+              warning="It goes to Removed, with the folder Enkidu wrote it in, where you can restore it or delete it for good."
+              busy={busy}
+              onRemove={() => void remove()}
+            />
+          )}
           <p className="note said" role="status">
             {done}
           </p>

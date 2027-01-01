@@ -1555,6 +1555,26 @@ public sealed class WebAppTests : IDisposable
         await Button("Remove it").ClickAsync();
         await Assertions.Expect(said).ToContainTextAsync("stub was removed.");
         await Assertions.Expect(page.GetByRole(AriaRole.Region, new() { Name = "MCP servers" })).ToContainTextAsync("No MCP servers connected.");
+
+        // A removed tool takes the folder it was written in, and one never installed is removed from its own screen.
+        var written = page.GetByRole(AriaRole.Region, new() { Name = "Written by Enkidu, not installed" });
+        await Row("notify").ClickAsync();
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("notify was removed.");
+        await Assertions.Expect(written).ToHaveCountAsync(0);
+        Assert.False(Directory.Exists(draft));
+
+        var other = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat", "other")).FullName;
+        await File.WriteAllTextAsync(
+            Path.Combine(other, "TOOL.md"), "---\nname: other\ndescription: Another.\ncommand: [sh, run.sh]\n---\n", Cancellation);
+        await page.ReloadAsync();
+        await written.GetByRole(AriaRole.Link).ClickAsync();
+        await Button("Remove").ClickAsync();
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("other was removed.");
+        await Assertions.Expect(written).ToHaveCountAsync(0);
+        Assert.False(Directory.Exists(other));
         Assert.Empty(refused);
     }
 

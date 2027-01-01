@@ -150,7 +150,8 @@ public sealed record TaskChange(
 public sealed record TaskActionResult(string Message, IReadOnlyList<Guid> Runs);
 
 /// <param name="Items">The task's runs, newest first.</param>
-public sealed record TaskRunList(IReadOnlyList<TaskRunInfo> Items);
+/// <param name="Next">Where to read on from, as <c>before</c>; null when there are no more.</param>
+public sealed record TaskRunList(IReadOnlyList<TaskRunInfo> Items, string? Next = null);
 
 /// <summary>A question about a call that is waiting for an answer.</summary>
 /// <param name="ApprovalId">What was asked.</param>

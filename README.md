@@ -2078,10 +2078,10 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Changes in the API
 
-`GET /v1/changes` lists the [recorded changes](#undoing-a-change), newest first. `kind` (`memory`, `knowledge`, `skill`, `agent` or `space`), `spaceId` and `limit` (1 to 500, default 50) narrow it; anything else for those is a 400. An item holds `id`, `kind`, `summary`, `createdAt`, the space it belongs to (`spaceId`, `space`), the chat that made it (`conversationId`, `conversationTitle`, `agentId`; all null for a change made by a command, and `conversationId` and its title null once the chat is deleted), `undoesId` for a change that took another back, and `undoneAt` while it has been taken back.
+`GET /v1/changes` lists the [recorded changes](#undoing-a-change), newest first. `kind` (`memory`, `knowledge`, `skill`, `agent` or `space`), `spaceId` and `limit` (1 to 500, default 50) narrow it; anything else for those is a 400. `next` is given as `before` to read on, and is `null` when there are no more. An item holds `id`, `kind`, `summary`, `createdAt`, the space it belongs to (`spaceId`, `space`), the chat that made it (`conversationId`, `conversationTitle`, `agentId`; all null for a change made by a command, and `conversationId` and its title null once the chat is deleted), `undoesId` for a change that took another back, and `undoneAt` while it has been taken back.
 
 ```json
-{"items":[{"id":"01a28d50-f360-754b-adfb-bf6523dfb78e","kind":"knowledge","summary":"Added the document career/cv to the knowledge that works everywhere","createdAt":"2026-12-19T08:00:22.3685643+00:00","spaceId":null,"space":null,"conversationId":"01a28d50-c355-79a4-88cb-4f925aec020d","conversationTitle":"Save user preference for tea","agentId":null,"undoesId":null,"undoneAt":"2026-12-19T08:01:06.8358985+00:00"}]}
+{"items":[{"id":"01a28d50-f360-754b-adfb-bf6523dfb78e","kind":"knowledge","summary":"Added the document career/cv to the knowledge that works everywhere","createdAt":"2026-12-19T08:00:22.3685643+00:00","spaceId":null,"space":null,"conversationId":"01a28d50-c355-79a4-88cb-4f925aec020d","conversationTitle":"Save user preference for tea","agentId":null,"undoesId":null,"undoneAt":"2026-12-19T08:01:06.8358985+00:00"}],"next":null}
 ```
 
 `GET /v1/changes/{id}` returns `{"change":{...},"diff":"..."}`, where `diff` lists what the change moved and the files it wrote as lines removed and added, and is a 404 when there is no such change.
@@ -2094,10 +2094,10 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Files in the API
 
-`GET /v1/files` lists the [files](#the-list-of-files), newest change first, after looking at the files folders. Query: `spaceId`, `taskId`, `runId`, `conversationId` and `state` (`present`, `missing` or `removed`; without it, the files that are present or missing). A `state` that is none of the three is a 400.
+`GET /v1/files` lists the [files](#the-list-of-files), newest change first, after looking at the files folders. Query: `spaceId`, `taskId`, `runId`, `conversationId`, `sentTo` (a chat, for the files the user sent to it), `noSpace` (`true` for those in no space), `byTask` (`true` for those a task made) and `state` (`present`, `missing` or `removed`; without it, the files that are present or missing). A `state` that is none of the three is a 400. With `limit` (1 to 200) it answers a page at a time: `total` says how many there are, with the first page, and `next` is given as `before` to read on, and is `null` when there are no more.
 
 ```json
-{"items":[{"id":"01a27543-e474-7fe4-a75f-03e0bc20fe6e","path":"files/removed/page-20261214-155524.html","name":"page-20261214-155524.html","description":null,"mediaType":"text/html","sizeBytes":10,"sha256":"ad60668963d8dc89c3214a05722e59d7bbd6873ea17a2434c17434ebaf45971a","state":"removed","createdAt":"2026-12-14T15:55:13.3907399+00:00","updatedAt":"2026-12-14T15:55:24.6032114+00:00","spaceId":null,"space":null,"conversationId":null,"conversationTitle":null,"runId":null,"taskId":null,"task":null,"agentId":null,"fullPath":"/home/you/.enkidu/files/removed/page-20261214-155524.html"}]}
+{"items":[{"id":"01a27543-e474-7fe4-a75f-03e0bc20fe6e","path":"files/removed/page-20261214-155524.html","name":"page-20261214-155524.html","description":null,"mediaType":"text/html","sizeBytes":10,"sha256":"ad60668963d8dc89c3214a05722e59d7bbd6873ea17a2434c17434ebaf45971a","state":"removed","createdAt":"2026-12-14T15:55:13.3907399+00:00","updatedAt":"2026-12-14T15:55:24.6032114+00:00","spaceId":null,"space":null,"conversationId":null,"conversationTitle":null,"runId":null,"taskId":null,"task":null,"agentId":null,"fullPath":"/home/you/.enkidu/files/removed/page-20261214-155524.html"}],"next":null,"total":null}
 ```
 
 `path` is relative to the home folder, and `fullPath` is where the file is on this computer. `conversationId`, `runId`, `taskId` and `agentId` say who made the file or changed it last, and are `null` for a file put there by hand; `agentId` is also `null` for the lead agent. `GET /v1/files/{id}` returns one file, and is a 404 when there is none. `GET /v1/files/{id}/content` returns what is in it with its `mediaType` as `Content-Type`, as a download, under a `Content-Security-Policy` that keeps a page or script in it from running; a file that is missing or removed is a 404.
@@ -2164,10 +2164,10 @@ The reply says what was done, and what that opens:
 {"message":"Released the task again. It was started.","runs":["01a26ac3-c6cf-79b1-8d00-759df6e269da"]}
 ```
 
-`GET /v1/tasks/{name}/runs` lists the task's 50 newest runs. `status` is `queued`, `running`, `completed`, `failed`, `skipped` or `stopped`, `reason` says why a run failed, was skipped or was stopped, `conversationId` is its chat, `null` while it is queued and after the chat is deleted, and `costUsd` is what it spent, `null` when nothing is known to have been:
+`GET /v1/tasks/{name}/runs` lists the task's runs, newest first. `limit` (1 to 200, 50 by default) says how many, and `next` is given as `before` to read on, and is `null` when there are no more. `status` is `queued`, `running`, `completed`, `failed`, `skipped` or `stopped`, `reason` says why a run failed, was skipped or was stopped, `conversationId` is its chat, `null` while it is queued and after the chat is deleted, and `costUsd` is what it spent, `null` when nothing is known to have been:
 
 ```json
-{"items":[{"id":"01a26ea6-3f72-7c28-b250-007af39bdbda","status":"stopped","reason":"This run has spent $0.000446, which is its limit of $0.000001, so it was stopped.","conversationId":"01a26ea6-3fa6-749b-bca8-5d4976fbc9ca","dueAt":null,"createdAt":"2026-12-13T09:05:18.706417+00:00","startedAt":"2026-12-13T09:05:18.7945121+00:00","endedAt":"2026-12-13T09:05:21.5325201+00:00","costUsd":0.00044576}]}
+{"items":[{"id":"01a26ea6-3f72-7c28-b250-007af39bdbda","status":"stopped","reason":"This run has spent $0.000446, which is its limit of $0.000001, so it was stopped.","conversationId":"01a26ea6-3fa6-749b-bca8-5d4976fbc9ca","dueAt":null,"createdAt":"2026-12-13T09:05:18.706417+00:00","startedAt":"2026-12-13T09:05:18.7945121+00:00","endedAt":"2026-12-13T09:05:21.5325201+00:00","costUsd":0.00044576}],"next":null}
 ```
 
 ### Questions waiting

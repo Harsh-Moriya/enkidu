@@ -229,6 +229,29 @@ public sealed class TaskApiTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(directory, $"{name}.md"), $"---\nname: {name}\n{front}\n---\n{prompt}");
     }
 
+    [Fact]
+    public async Task The_runs_past_the_first_fifty_are_reached_by_reading_on()
+    {
+        WriteTask("tidy", "title: Tidy up", "Sort the downloads folder.");
+        var task = (await ListAsync()).Items.Single().Id;
+        // Every two share a time, which the place read up to has to tell apart.
+        var ids = Enumerable.Range(0, 51).Select(_ => Guid.CreateVersion7()).ToList();
+        Execute(string.Join('\n', ids.Select((id, at) =>
+            $"INSERT INTO task_runs (id, task_id, status, created_at) VALUES ('{id}', '{task}', 'completed', '2026-12-12T09:{at / 2:00}:00.0000000+00:00');")));
+
+        var first = (await _host.Client.GetFromJsonAsync<TaskRunList>(ApiV1.TaskRuns("tidy"), Cancellation))!;
+        var rest = (await _host.Client.GetFromJsonAsync<TaskRunList>($"{ApiV1.TaskRuns("tidy")}?before={first.Next}", Cancellation))!;
+        var few = (await _host.Client.GetFromJsonAsync<TaskRunList>($"{ApiV1.TaskRuns("tidy")}?limit=6", Cancellation))!;
+        var after = (await _host.Client.GetFromJsonAsync<TaskRunList>($"{ApiV1.TaskRuns("tidy")}?limit=1&before={few.Next}", Cancellation))!;
+        using var refused = await _host.Client.GetAsync($"{ApiV1.TaskRuns("tidy")}?before=here", Cancellation);
+
+        Assert.Equal(50, first.Items.Count);
+        Assert.Null(rest.Next);
+        Assert.Equal(ids.Order(), first.Items.Concat(rest.Items).Select(run => run.Id).Order());
+        Assert.Equal(first.Items.Take(7).Select(run => run.Id), few.Items.Concat(after.Items).Select(run => run.Id));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+    }
+
     private void Execute(string sql)
     {
         using var database = new Database(_host.Paths.DatabaseFile);

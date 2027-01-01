@@ -122,16 +122,18 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
     /// <summary>The changes, newest first: in the order they were made, which their dates do not keep when the clock is set back.</summary>
     /// <param name="kind">One of <see cref="ChangeKinds"/>; null for every kind.</param>
     /// <param name="spaceId">Only the changes to this space's files; null for all.</param>
-    public IReadOnlyList<ChangeInfo> List(string? kind, Guid? spaceId, int limit)
+    /// <param name="before">Only those made before this one; null starts at the newest.</param>
+    public IReadOnlyList<ChangeInfo> List(string? kind, Guid? spaceId, int limit, Guid? before = null)
     {
         using var connection = database.Open();
         var rows = connection.Query<Row>(
             $"""
             SELECT {Columns} FROM {From}
             WHERE (@kind IS NULL OR c.kind = @kind) AND (@spaceId IS NULL OR c.space_id = @spaceId)
+              AND (@before IS NULL OR c.rowid < (SELECT rowid FROM changes WHERE id = @before))
             ORDER BY c.rowid DESC LIMIT @limit
             """,
-            new { kind, spaceId, limit }).ToList();
+            new { kind, spaceId, limit, before }).ToList();
         return Describe(rows);
     }
 

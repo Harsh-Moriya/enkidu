@@ -50,7 +50,9 @@ public sealed record AgentFile(
     Guid? AgentId = null,
     string? FullPath = null);
 
-public sealed record AgentFileList(IReadOnlyList<AgentFile> Items);
+/// <param name="Next">Where to read on from, as <c>before</c>; null when there are no more.</param>
+/// <param name="Total">How many there are in all; said only with the first page of a list that is read in pages.</param>
+public sealed record AgentFileList(IReadOnlyList<AgentFile> Items, string? Next = null, int? Total = null);
 
 /// <summary>
 /// A change to a file. Whatever is null stays as it is. <paramref name="Name"/> renames the file where it is, and

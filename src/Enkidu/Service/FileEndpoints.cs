@@ -1,5 +1,6 @@
 using Enkidu.Contracts;
 using Enkidu.Core.Files;
+using Enkidu.Core.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 
@@ -9,8 +10,21 @@ internal static class FileEndpoints
 {
     public static void MapFiles(this WebApplication app, FileCatalog catalog, SentFiles sent)
     {
-        app.MapGet(ApiV1.Files, IResult (Guid? spaceId, Guid? taskId, Guid? runId, Guid? conversationId, string? state, Guid? sentTo) =>
-            Answer(() => TypedResults.Ok(new AgentFileList(catalog.List(new FileFilter(spaceId, taskId, runId, conversationId, state, sentTo))))));
+        app.MapGet(ApiV1.Files, IResult (Guid? spaceId, Guid? taskId, Guid? runId, Guid? conversationId, string? state, Guid? sentTo, bool? noSpace, bool? byTask, int? limit, string? before) =>
+            Paging.Refuse(limit, before, out var place) ?? Answer(() =>
+            {
+                var filter = new FileFilter(spaceId, taskId, runId, conversationId, state, sentTo, noSpace ?? false, byTask ?? false);
+                if (limit is not { } most)
+                {
+                    return TypedResults.Ok(new AgentFileList(catalog.List(filter, before: place)));
+                }
+
+                var found = catalog.List(filter, most + 1, place);
+                return TypedResults.Ok(new AgentFileList(
+                    [.. found.Take(most)],
+                    found.Count > most ? new ListPlace(found[most - 1].UpdatedAt, found[most - 1].Id).ToString() : null,
+                    place is null ? catalog.Count(filter) : null));
+            }));
 
         app.MapGet(ApiV1.FileRoute, IResult (Guid id) =>
             catalog.Get(id) is { } file ? TypedResults.Ok(file) : ApiProblems.Result(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"There is no file with the id {id}."));

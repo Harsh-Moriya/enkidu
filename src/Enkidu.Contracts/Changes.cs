@@ -39,7 +39,8 @@ public sealed record ChangeInfo(
     Guid? UndoesId = null,
     DateTimeOffset? UndoneAt = null);
 
-public sealed record ChangeList(IReadOnlyList<ChangeInfo> Items);
+/// <param name="Next">Where to read on from, as <c>before</c>; null when there are no more.</param>
+public sealed record ChangeList(IReadOnlyList<ChangeInfo> Items, string? Next = null);
 
 /// <summary>A change and what it did to the files.</summary>
 /// <param name="Diff">The folders it moved and the files it wrote, as lines removed and added.</param>

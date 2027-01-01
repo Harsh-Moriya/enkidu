@@ -5,6 +5,7 @@ using Enkidu.Core;
 using Enkidu.Core.Agents;
 using Enkidu.Core.Files;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Storage;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Team;
 using Microsoft.AspNetCore.Builder;
@@ -47,11 +48,21 @@ internal static class TaskEndpoints
         app.MapPost($"{ApiV1.Tasks}/{{name}}/release", (string name) => Act(() => runs.Release(runs.Find(name))));
         app.MapPost($"{ApiV1.Tasks}/{{name}}/hold", (string name) => Act(() => (runs.Hold(runs.Find(name)), [])));
         app.MapPost($"{ApiV1.Tasks}/{{name}}/run", (string name) => Act(() => runs.Run(runs.Find(name))));
-        app.MapGet($"{ApiV1.Tasks}/{{name}}/runs", IResult (string name) =>
+        app.MapGet($"{ApiV1.Tasks}/{{name}}/runs", IResult (string name, int? limit, string? before) =>
         {
+            if (Paging.Refuse(limit, before, out var place) is { } refusal)
+            {
+                return refusal;
+            }
+
             try
             {
-                return TypedResults.Ok(new TaskRunList([.. store.Runs(runs.Find(name).Id, MostRuns).Select(run => run with { Files = files.PathsOfRun(run.Id) })]));
+                var most = limit ?? UsualRuns;
+                // One more than asked for says whether there are more.
+                var found = store.Runs(runs.Find(name).Id, most + 1, place);
+                return TypedResults.Ok(new TaskRunList(
+                    [.. found.Take(most).Select(run => run with { Files = files.PathsOfRun(run.Id) })],
+                    found.Count > most ? new ListPlace(found[most - 1].CreatedAt, found[most - 1].Id).ToString() : null));
             }
             catch (TeamException refused)
             {
@@ -123,7 +134,7 @@ internal static class TaskEndpoints
         });
     }
 
-    private const int MostRuns = 50;
+    private const int UsualRuns = 50;
 
     private static IResult Act(Func<(string Message, IReadOnlyList<Guid> Runs)> action)
     {

@@ -256,6 +256,7 @@ internal sealed class TelegramNotifier : IAsyncDisposable
         var offset = 0L;
         var confirmed = 0L;
         var paired = 0L;
+        var failures = 0;
         try
         {
             while (true)
@@ -276,7 +277,44 @@ internal sealed class TelegramNotifier : IAsyncDisposable
 
                 // Asking from past an update takes it off Telegram's queue. That is done for the last ones too, once the
                 // code is done with, or the guesses at this code would count against the next.
-                var updates = await _api.GetUpdatesAsync(offset, wait, stopping);
+                IReadOnlyList<TelegramUpdate> updates;
+                try
+                {
+                    updates = await _api.GetUpdatesAsync(offset, wait, stopping);
+                }
+                // A lost connection or a busy Telegram passes, so neither a waiting code nor a paired chat is dropped for it.
+                catch (Exception exception) when ((paired != 0 || wait > 0) && !stopping.IsCancellationRequested
+                    && !TurnedAway(exception) && exception is not TelegramException { IsConflict: true })
+                {
+                    _logger.Warning("The bot that sends notifications could not be listened to: {Reason}", Describe(exception));
+                    if (paired != 0)
+                    {
+                        lock (_gate)
+                        {
+                            _listens = false;
+                        }
+
+                        break;
+                    }
+
+                    lock (_gate)
+                    {
+                        _problem = $"The bot could not be reached: {Describe(exception)}";
+                    }
+
+                    await Task.Delay(Backoff(failures++), _time, stopping);
+                    continue;
+                }
+
+                if (failures > 0)
+                {
+                    failures = 0;
+                    lock (_gate)
+                    {
+                        _problem = null;
+                    }
+                }
+
                 confirmed = offset;
                 foreach (var update in updates)
                 {
@@ -336,6 +374,8 @@ internal sealed class TelegramNotifier : IAsyncDisposable
         }
     }
 
+    private TimeSpan Backoff(int failures) => TimeSpan.FromTicks(Math.Min(LongestRetry.Ticks, _retry.Ticks << Math.Min(failures, 10)));
+
     // Follows what happens in the service, and after a failure lists what was missed.
     private async Task FollowAsync(CancellationToken stopping)
     {
@@ -376,7 +416,7 @@ internal sealed class TelegramNotifier : IAsyncDisposable
 
             try
             {
-                await Task.Delay(TimeSpan.FromTicks(Math.Min(LongestRetry.Ticks, _retry.Ticks << Math.Min(failures++, 10))), _time, stopping);
+                await Task.Delay(Backoff(failures++), _time, stopping);
             }
             catch (OperationCanceledException)
             {

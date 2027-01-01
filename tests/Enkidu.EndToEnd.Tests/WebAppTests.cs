@@ -1596,6 +1596,9 @@ public sealed class WebAppTests : IDisposable
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Speak" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Timer)).ToHaveTextAsync("0:01");
+        var off = await page.GetByRole(AriaRole.Timer).EvaluateAsync<double>(
+            "timer => { const t = timer.getBoundingClientRect(), f = timer.closest('.field').getBoundingClientRect(); return Math.abs((t.left + t.right - f.left - f.right) / 2); }");
+        Assert.True(off < 2, $"The timer is {off} px from the middle.");
         await page.GetByRole(AriaRole.Button, new() { Name = "Finish recording" }).ClickAsync();
 
         await Assertions.Expect(page.GetByLabel("Message")).ToHaveValueAsync("Remind me to water the plants.");

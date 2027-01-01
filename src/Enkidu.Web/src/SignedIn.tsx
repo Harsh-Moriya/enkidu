@@ -44,7 +44,7 @@ import { TaskPage } from './TaskPage';
 import { TaskRuns } from './TaskRuns';
 import { Tasks } from './Tasks';
 import { keep } from './push';
-import { Telegram } from './Telegram';
+import { Telegram, TelegramNotify } from './Telegram';
 import { Today } from './Today';
 import { Vault } from './Vault';
 import { VaultEntryPage } from './VaultEntryPage';
@@ -112,7 +112,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   ? 'models'
                   : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                     ? 'vault'
-                    : route.view === 'telegram' || route.view === 'usage' || route.view === 'server' || route.view === 'settings' || route.view === 'phone' || route.view === 'permissions'
+                    : route.view === 'telegram' || route.view === 'notify' || route.view === 'usage' || route.view === 'server' || route.view === 'settings' || route.view === 'phone' || route.view === 'permissions'
                       ? route.view
                       : null;
   const ofMore = under !== null;
@@ -252,6 +252,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <VaultForm key={route.name} name={route.name} />;
   } else if (route.view === 'telegram') {
     screen = <Telegram wide={wide} />;
+  } else if (route.view === 'notify') {
+    screen = <TelegramNotify wide={wide} />;
   } else if (route.view === 'usage') {
     screen = <Usage since={route.since} by={route.by} wide={wide} />;
   } else if (route.view === 'settings') {

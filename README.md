@@ -347,6 +347,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
 | `create_image` | Makes a [picture](#making-pictures) from a description and up to 3 pictures of up to 10 MB each, in one of seven shapes. It is offered only while OpenRouter has a key. The description, and the pictures, are sent to OpenRouter and the model's host. A picture outside the chat's working folder and the files folders is asked about even though the tool is allowed |
 | `send_file` | Sends a file of up to 50 MB to your phone, with a few words if asked: to the [web app](#web-app), where it shows in the chat, and through [Telegram](#telegram) to the paired chat only. It is offered while either is set up, a device signed in to the app or a phone paired with the bot, and goes to each that is. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
+| `notify_user` | Sends a message of up to 2,000 characters to your phone through the [bot that only sends](#a-second-bot-that-only-sends), for when you asked to be told something, such as "message me when it is done". It is offered only while that bot is paired and **When you ask for it** is on. It reaches only the paired chat, and secrets that Enkidu knows are taken out of it |
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
 
@@ -377,9 +378,10 @@ tools:
   web_fetch: ask
   send_file: allow
   create_image: allow
+  notify_user: allow
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `check_enkidu`, `read_knowledge`, `delegate`, `spawn` and `create_image`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `check_enkidu`, `read_knowledge`, `delegate`, `spawn`, `create_image` and `notify_user`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share. Where the [sandbox](#sandbox) confines the chat, such a read is refused instead.
 
@@ -606,7 +608,7 @@ Notes for people. The model is not shown this part.
 | `name`, `description` | As for a [skill](#skills). The name is what the model calls the tool, so it cannot be one of Enkidu's own tools |
 | `command` | The program and its arguments, as a list, run in the tool's folder. A file in the folder is meant before a program of the same name elsewhere, and a path in the folder cannot lead out of it. On Windows a `.cmd` or `.bat` file cannot be run directly, since the arguments could be taken for commands; run it through a program, such as `[pwsh, -File, run.ps1]` |
 | `parameters` | What the model is told the arguments are, as a JSON schema of an object, written as YAML. Optional; without it the tool takes none. Only the names under `required` are checked before the call, and the script does the rest |
-| `secrets` | The names of lines in `secrets.env` the tool is given. Optional. A name that is not set stops the call before the tool starts. Enkidu's own keys cannot be given: `ENKIDU_API_TOKEN`, the Telegram bot's token and the keys of the model providers. A tool that sends Telegram messages needs a second bot, whose token you store under a name of your own |
+| `secrets` | The names of lines in `secrets.env` the tool is given. Optional. A name that is not set stops the call before the tool starts. Enkidu's own keys cannot be given: `ENKIDU_API_TOKEN`, the tokens of the two Telegram bots and the keys of the model providers. To have the agent message you, set up the [bot that only sends](#a-second-bot-that-only-sends); a tool that sends Telegram messages of its own needs a further bot, whose token you store under a name of your own |
 | `timeout_seconds` | 1 to 600, and 60 if not given |
 | `network` | Optional, `true` or `false`: whether the tool may reach the network when it runs in the [sandbox](#sandbox). `false` if not given |
 
@@ -1692,7 +1694,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Today** shows what waits for you, with when a call is declined if nobody answers, how many [suggestions](#suggestions) wait, what is running, which tasks come next and what finished today.
 - **Tasks** lists your [tasks](#tasks) by where they stand: released with the next time, held, and done. A task's page runs, releases or holds it, edits, renames or removes it, and lists its runs, each with its chat. **New task** makes one, with its schedule chosen from plain fields, or written as cron. A new time is in your phone's time zone unless you change it.
 - **Spaces** lists your [spaces](#spaces), and **New space** makes one.
-- **More** leads to **Suggestions**, **Changes**, **Knowledge**, **Files**, **Memory**, **Agents**, **Skills and tools**, **Removed**, **Settings**, **Models and providers**, **Permissions**, **Vault**, **Telegram**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
+- **More** leads to **Suggestions**, **Changes**, **Knowledge**, **Files**, **Memory**, **Agents**, **Skills and tools**, **Removed**, **Settings**, **Models and providers**, **Permissions**, **Vault**, **Telegram**, **Telegram notifications**, **Usage**, **Server** and **This phone**. This phone has the device's notifications, light or dark, the devices that can sign in, with removing another one, and signing out.
 - **Suggestions** lists what waits and what you rejected. One shows why it was made and what it would change, and you approve it, edit it and approve, or reject it. An approval is of what is on the screen: if the files changed since, you are shown how it reads now. The weekly review is set up from here.
 - **Changes** lists what was changed, of one kind if you like. One shows where it came from and what it did to the files, and [undoes](#undoing-a-change) it.
 - A [space](#spaces)'s page has its chats, its tasks, its agents, its knowledge and files, and its suggestions and changes. From there you start a chat in it, or open its settings: description, instructions, lead agent and folder on the server, and rename or remove it.
@@ -1708,6 +1710,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Models and providers** lists the providers with where their [keys](#models) stand, and the models that can be used now. A provider's screen stores or removes its key, which is never shown.
 - **Vault** lists the [sign-ins](#password-vault) by site and username, and adds, replaces and removes them. No password is shown.
 - **Telegram** stores the bot's token, makes a [pairing](#telegram) code and turns Telegram off.
+- **Telegram notifications** sets up the [bot that only sends](#a-second-bot-that-only-sends): its token and pairing, what it sends, and a test message.
 - **Usage** shows what the models were asked and what it cost, for the last 7 or 30 days or since a day, by day, agent, model, chat or purpose.
 - **Memory** shows the notes that go with prompts: `USER.md`, `ENKIDU.md`, `LEARNING.md` and the memory of each space and agent. Each is read and changed as a whole, and a save is a [change](#undoing-a-change) you can undo. If an agent wrote to the file while you had it open, your save is refused rather than written over it.
 - **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen, and the [daily spending limit](#spending-limits-on-runs), the folder a chat works in and the [time zone](#time-zone). All of them apply without a restart.
@@ -1745,7 +1748,7 @@ Notifications show the command or the question. With **Show what is asked** off 
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
-**Your passkey again.** On a computer with a passphrase, that is what is asked. Storing or removing a provider key or a vault sign-in, storing the Telegram token, making a pairing code, turning Telegram off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, saving, installing, removing or restoring a custom tool, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey or passphrase once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
+**Your passkey again.** On a computer with a passphrase, that is what is asked. Storing or removing a provider key or a vault sign-in, storing either Telegram bot's token, making a pairing code, turning either bot off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, saving, installing, removing or restoring a custom tool, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey or passphrase once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
 
 A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
@@ -1854,6 +1857,23 @@ Only one program may receive a bot's messages. If another one does, or the bot h
 
 The token is kept out of logs and out of what commands and tools see. It is not in a [backup](#backup-and-restore), so after a restore run `enkidu telegram setup` again. `ENKIDU_TELEGRAM_TOKEN` in the service's environment wins over the file; then `enkidu telegram setup` and `off` cannot change it. `ENKIDU_TELEGRAM_ADDRESS` sends the bot's requests to another address than `https://api.telegram.org`, such as a stand-in for Telegram.
 
+### A second bot that only sends
+
+A second bot of your own can put messages on your phone without reading any. Set it up in the [web app](#web-app) under **More → Telegram notifications**:
+
+1. Make another bot with [BotFather](https://t.me/BotFather) and store its token there. It has to be a bot other than the one that chats with you.
+2. Press **Pair a chat** and send `/pair <code>` to the new bot from your private chat, within ten minutes. The bot reads what is sent to it only while that code waits. Afterwards nothing written there is read or answered, so it is no way into Enkidu.
+
+It sends:
+
+| Switch | What arrives |
+|---|---|
+| **When you ask for it**, on | What the agent sends with [`notify_user`](#approvals), when you asked to be told something |
+| **Task reports**, on | The report of each run that ends, with its files and a link to its chat. The chat bot leaves these out while this is on, so a report comes once. It cannot be replied to: open the link and carry on in the app |
+| **Approvals and questions**, off | That a call waits for your approval or a question for your answer, where, and a link to the chat. What is to be run or asked is read and answered in the app. It comes for a task run, and for a chat that nothing is following |
+
+The links are there when the [web app](#web-app) has an address. **Send a test message** shows that it works, and **Turn off** removes the token and the pairing. The token is kept as `ENKIDU_TELEGRAM_NOTIFY_TOKEN` in `secrets.env`, is kept out of logs and of what commands and tools see as the other token is, and is not in a [backup](#backup-and-restore). The variable of that name in the service's environment wins over the file. The two bots are set up and turned off apart from each other.
+
 ## Run the service in the foreground
 
 ```
@@ -1934,6 +1954,11 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/telegram`, `DELETE /v1/telegram` | `200` with whether the [Telegram](#telegram) bot has a token (`configured`, and its `source`), its user name, whether a chat is `paired`, the `pairing` code while one is valid (the web app is given it only within 5 minutes of its passkey), and a `problem`. DELETE removes the token and the pairing. The token is never returned |
 | `PUT /v1/telegram/token` | `200` with the status after the token `{"token": "..."}` was checked with Telegram and stored. `400` for a text that is no token or one Telegram does not accept, `502` when Telegram cannot be reached, `409` when the token comes from the environment |
 | `POST /v1/telegram/pairing` | `200` with a new six-digit pairing code in the status. `400` while there is no token |
+| `GET /v1/telegram/notifications`, `DELETE /v1/telegram/notifications` | `200` with the [bot that only sends](#a-second-bot-that-only-sends): `configured`, `source`, `bot`, `paired`, `pairing`, `problem` as for the chat bot, and whether it sends `whenAsked`, `reports` and `approvals`. DELETE removes its token and pairing |
+| `PATCH /v1/telegram/notifications` | `200` with the status after `{"whenAsked": true, "reports": false, "approvals": true}`, any of which may be left out |
+| `PUT /v1/telegram/notifications/token` | As for the chat bot's token, and `400` for a token of the chat bot |
+| `POST /v1/telegram/notifications/pairing` | `200` with a new pairing code in the status. `400` while there is no token |
+| `POST /v1/telegram/notifications/test` | `200` once a test message was sent. `400` while no chat is paired, `502` when Telegram did not take it |
 | `GET /v1/notices` | A server-sent event stream of what happens in the service, described under the table |
 | `GET /v1/runs?endedAfter=<time>` | `200` with the runs of every task that ended after the time, oldest first, each with its task's name. `400` for a time that is not one |
 | `GET /v1/backup` | `200` with a zip of the home folder, streamed as `application/zip` under a name such as `enkidu-backup-20261216-093005.zip`. See [Backup and restore](#backup-and-restore) |

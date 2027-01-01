@@ -37,6 +37,7 @@ const paths = {
   shield: 'M12 3l8 3v6c0 4.5-3.4 7.6-8 9-4.6-1.4-8-4.5-8-9V6z',
   key: 'M14 14a5 5 0 10-4-4l-7 7v4h4v-3h3v-3z',
   plane: 'M21 4L3 11l6 3 3 6zM9 14l12-10',
+  bell: 'M6 9a6 6 0 0112 0c0 7 2 8 2 8H4s2-1 2-8M10 21h4',
   chart: 'M5 20V11M12 20V4M19 20v-6',
   server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
   phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2',

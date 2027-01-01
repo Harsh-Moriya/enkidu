@@ -1128,16 +1128,19 @@ public sealed class WebAppTests : IDisposable
             async spaceId => {
               const send = async (path, body) =>
                 (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
-              const long = (await send('/v1/conversations', {})).id;
-              for (let said = 1; said <= 25; said++) {
-                await send(`/v1/conversations/${long}/messages`, { content: `message ${said}` });
-                while ((await (await fetch(`/v1/conversations/${long}?turns=1`)).json()).active) {
+              // Each turn is waited for: a chat whose turn ends moves up its list, which then holds more than one page.
+              const said = async (chat, content) => {
+                await send(`/v1/conversations/${chat}/messages`, { content });
+                while ((await (await fetch(`/v1/conversations/${chat}?turns=1`)).json()).active) {
                   await new Promise(done => setTimeout(done, 20));
                 }
+              };
+              const long = (await send('/v1/conversations', {})).id;
+              for (let one = 1; one <= 25; one++) {
+                await said(long, `message ${one}`);
               }
               for (let one = 1; one <= 52; one++) {
-                const chat = (await send('/v1/conversations', { spaceId })).id;
-                await send(`/v1/conversations/${chat}/messages`, { content: `chat ${one}` });
+                await said((await send('/v1/conversations', { spaceId })).id, `chat ${one}`);
               }
             }
             """,

@@ -510,7 +510,7 @@ h2.group {
   border-bottom: 0;
 }
 
-.row > span:not(.dot, .tag, .lead) {
+.row > span:not(.dot, .tag, .lead, .tick) {
   flex: 1;
   min-width: 0;
 }
@@ -1311,6 +1311,98 @@ a.banner {
 .pop .bad .icon-shape {
   color: var(--bad);
 }
+
+/* ##### Picking several ##### */
+
+/* The tick stands where a row's icon or dot did, and nothing leads on. */
+.row.picking > .lead,
+.row.picking > .dot,
+.row.picking > .icon-shape {
+  display: none;
+}
+
+.row.picking[aria-checked='true'] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.tick {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 5px;
+  border: 1.8px solid var(--edge);
+  border-radius: 50%;
+}
+
+.picking[aria-checked='true'] .tick {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on);
+}
+
+.tick .icon-shape {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.8;
+}
+
+.pickbar {
+  flex: none;
+  align-self: center;
+  display: flex;
+  gap: 4px;
+  max-width: calc(100% - 20px);
+  margin: 6px 10px calc(14px + env(safe-area-inset-bottom));
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  box-shadow: 0 6px 22px rgb(0 0 0 / 18%);
+}
+
+.pickbar button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pickbar .bad {
+  color: var(--bad);
+}
+
+.pickbar button:disabled {
+  opacity: 0.4;
+}
+
+/* The actions stand where a phone's places are. */
+body:has(.pickbar) .tabs {
+  display: none;
+}
+
+body .narrow-app:has(.pickbar) .scroll {
+  padding-bottom: 14px;
+}
+
+/* Select beside what else heads a list. */
+.picks {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.picks > :first-child {
+  flex: 1;
+}
+
+/* ##### A held row ##### */
 
 /* What was held, over the dimmed page where it stood. */
 .lifted {

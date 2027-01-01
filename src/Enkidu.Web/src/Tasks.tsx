@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import { cost, due, repeats, when } from './names';
 import { go } from './route';
 import { Sheet } from './Sheet';
+import { useSelection, PickHead, SelectButton, type Selection } from './useSelection';
 import { useTaskMenu } from './useTaskMenu';
 
 const groups: [Task['status'], string][] = [
@@ -28,7 +29,9 @@ export function Tasks({
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
-  const menu = useTaskMenu(onChanged);
+  const selection = useSelection<Task>(inGroups(planned?.items ?? []), task => task.id);
+  const menu = useTaskMenu(onChanged, selection);
+  const select = !!planned?.items.length && <SelectButton onStart={() => selection.start()} />;
   const released = planned?.items.filter(task => task.status === 'released' && task.nextDue).length ?? 0;
   const held = planned?.items.filter(task => task.status === 'held').length ?? 0;
 
@@ -46,11 +49,16 @@ export function Tasks({
 
   return (
     <>
-      {wide ? (
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : wide ? (
         <div className="top">
-          <button type="button" className="btn go" onClick={() => go('/tasks/new')}>
-            New task
-          </button>
+          <div className="picks">
+            <button type="button" className="btn go" onClick={() => go('/tasks/new')}>
+              New task
+            </button>
+            {select}
+          </div>
         </div>
       ) : (
         <header className="bar">
@@ -58,13 +66,14 @@ export function Tasks({
             <span className="sub">{planned ? `${released} scheduled` : ' '}</span>
             Tasks
           </h1>
+          {select}
           <button type="button" className="icon" aria-label="New task" onClick={() => go('/tasks/new')}>
             <Icon name="plus" />
           </button>
         </header>
       )}
       <div className="scroll">
-        <Grouped tasks={planned?.items ?? []} open={open} onHold={menu.hold} onReleaseAll={() => setAsking(true)} />
+        <Grouped tasks={planned?.items ?? []} open={open} selection={selection} onHold={menu.hold} onReleaseAll={() => setAsking(true)} />
         {menu.menu}
         {done && (
           <p className="note said" role="status">
@@ -81,6 +90,7 @@ export function Tasks({
           </p>
         ))}
       </div>
+      {menu.picking}
       {asking && (
         <Sheet label="Release all held" onClose={() => setAsking(false)}>
           <p>{`Release ${held === 1 ? 'the held task' : `the ${held} held tasks`}? Those with no time start at once.`}</p>
@@ -98,15 +108,20 @@ export function Tasks({
   );
 }
 
+/** Tasks in the order they are listed in: by where they stand. */
+export const inGroups = (tasks: Task[]) => groups.flatMap(([status]) => tasks.filter(task => task.status === status));
+
 /** Tasks by where they stand. */
 export function Grouped({
   tasks,
   open,
+  selection,
   onHold,
   onReleaseAll,
 }: {
   tasks: Task[];
   open: string | null;
+  selection: Selection<Task>;
   onHold: (task: Task) => MouseEventHandler<HTMLElement>;
   onReleaseAll?: () => void;
 }) {
@@ -117,11 +132,23 @@ export function Grouped({
         <section key={status} className="col" aria-label={label}>
           <h2 className="group">{label}</h2>
           <div className="list">
-            {listed.map(task => (
-              <Row key={task.id} task={task} open={task.id === open} onHold={onHold(task)} />
-            ))}
+            {listed.map(task =>
+              selection.on ? (
+                selection.row(task, <Inside task={task} />)
+              ) : (
+                <a
+                  key={task.id}
+                  className="row holdable"
+                  href={`#/task/${task.id}`}
+                  aria-current={task.id === open ? 'page' : undefined}
+                  onContextMenu={onHold(task)}
+                >
+                  <Inside task={task} />
+                </a>
+              ),
+            )}
           </div>
-          {status === 'held' && onReleaseAll && (
+          {status === 'held' && onReleaseAll && !selection.on && (
             <button type="button" className="btn" onClick={onReleaseAll}>
               Release all held
             </button>
@@ -151,11 +178,11 @@ export function standing(task: Task) {
   };
 }
 
-function Row({ task, open, onHold }: { task: Task; open: boolean; onHold: MouseEventHandler<HTMLElement> }) {
+function Inside({ task }: { task: Task }) {
   const { dot, words } = standing(task);
   const run = task.lastRun;
   return (
-    <a className="row holdable" href={`#/task/${task.id}`} aria-current={open ? 'page' : undefined} onContextMenu={onHold}>
+    <>
       <span className={dot} />
       <span>
         <span className="t">{task.name}</span>
@@ -163,6 +190,6 @@ function Row({ task, open, onHold }: { task: Task; open: boolean; onHold: MouseE
       </span>
       {run && run.costUsd !== null && <span className="tag">{cost(run.costUsd)}</span>}
       <Icon name="next" />
-    </a>
+    </>
   );
 }

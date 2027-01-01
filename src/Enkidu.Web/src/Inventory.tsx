@@ -6,10 +6,14 @@ import { PageBar } from './PageBar';
 import { confirmed } from './passkey';
 import { placeQuery } from './placeQuery';
 import { go, told } from './route';
+import { counted, toEach } from './selection';
 import { useMenu } from './useMenu';
+import { PickActions, PickHead, SelectButton, useSelection } from './useSelection';
 
 /** A row that can be removed from the list: its screen, and what is said and done to take it away. */
 interface Removable {
+  key: string;
+  kind: 'tool' | 'server';
   name: string;
   to: string;
   /** What opening it is called. */
@@ -40,6 +44,8 @@ export function Inventory({
   const [removing, setRemoving] = useState<Removable | null>(null);
   const menu = useMenu<Removable>('Tool or server', one => [
     { label: one.open ?? 'Open', icon: one.open ? 'file' : 'next', press: () => go(one.to) },
+    // Several servers are not removed at once: their entries are not kept.
+    ...(one.kind === 'tool' ? [{ label: 'Select', icon: 'list' as const, press: () => selection.start(one) }] : []),
     { label: 'Remove', icon: 'bin', bad: true, press: () => setRemoving(one) },
   ]);
   useEffect(() => void inventory(spaceId).then(setRead, failure => setProblem(said(failure))), [spaceId, removed]);
@@ -53,13 +59,44 @@ export function Inventory({
   }, [chatId, spaceId, removed]);
 
   const given = <T extends { space: string | null }>(items: T[]) => (chatId && !spaceId ? items.filter(one => !one.space) : items);
+  const ofTool = (tool: ToolsThere['items'][number]): Removable => ({
+    key: `tool ${tool.name} ${tool.space}`,
+    kind: 'tool',
+    name: tool.name,
+    to: `/tool/${tool.name}${placeQuery(tool.space)}`,
+    warning: 'It goes to Removed, with the folder Enkidu wrote it in, where you can restore it or delete it for good.',
+    remove: () => confirmed(() => removeTool(tool.name, tool.space)),
+  });
+  const ofDraft = (draft: ToolDraftInfo): Removable => ({
+    key: `draft ${draft.folder}`,
+    kind: 'tool',
+    name: draft.name,
+    to: `/tooldraft?${new URLSearchParams({ folder: draft.folder })}`,
+    open: 'Read it',
+    warning: 'It goes to Removed, where you can restore it or delete it for good.',
+    remove: () => removeDraft(draft.folder),
+  });
+  // Those never installed first, as removing an installed tool takes what else was written under its name.
+  const tools = read && !chatId ? [...drafts.map(ofDraft), ...given(read[1].items).map(ofTool)] : [];
+  const selection = useSelection<Removable>(tools, one => one.key);
+  const [removingThese, setRemovingThese] = useState<Removable[] | null>(null);
+
+  async function removeThese(these: Removable[]) {
+    setProblem('');
+    const result = await toEach(these, one => one.name, one => one.remove());
+    selection.stop();
+    setDone(result.done.length === 0 ? '' : `Removed ${counted(result.done.length, 'tool')}.`);
+    setProblem(result.problem);
+    setRemoved(count => count + 1);
+  }
+
   // One that has a screen of its own is a link to it; from a chat, the list is only read.
   const row = (
     icon: IconName,
     key: string,
     name: string,
     detail: ReactNode,
-    { tag, bad, to, onHold }: { tag?: string | null; bad?: boolean; to?: string; onHold?: MouseEventHandler<HTMLElement> } = {},
+    { tag, bad, to, onHold, pick }: { tag?: string | null; bad?: boolean; to?: string; onHold?: MouseEventHandler<HTMLElement>; pick?: Removable } = {},
   ) => {
     const inside = (
       <>
@@ -71,6 +108,10 @@ export function Inventory({
         {tag && <span className={bad ? 'tag bad' : 'tag'}>{tag}</span>}
       </>
     );
+    if (selection.on && pick) {
+      return selection.row(pick, inside);
+    }
+
     return to && !chatId ? (
       <a key={key} className="row holdable" href={to} onContextMenu={onHold}>
         {inside}
@@ -102,11 +143,16 @@ export function Inventory({
 
   return (
     <>
-      <PageBar
-        title="Skills and tools"
-        sub={sub}
-        backTo={chatId ? `/chat/${chatId}` : spaceId ? `/space/${spaceId}` : wide ? undefined : '/more'}
-      />
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : (
+        <PageBar
+          title="Skills and tools"
+          sub={sub}
+          backTo={chatId ? `/chat/${chatId}` : spaceId ? `/space/${spaceId}` : wide ? undefined : '/more'}
+          action={tools.length > 0 && <SelectButton onStart={() => selection.start()} />}
+        />
+      )}
       <div className="scroll">
         <div className="narrow">
           {done && (
@@ -116,15 +162,16 @@ export function Inventory({
           )}
           {read && (
             <>
-              {group(
-                'Skills',
-                given(read[0].items).map(skill => row('bulb', `${skill.name} ${skill.space}`, `/${skill.name}`, skill.description, { tag: skill.space })),
-                'No skills.',
-              )}
+              {!selection.on &&
+                group(
+                  'Skills',
+                  given(read[0].items).map(skill => row('bulb', `${skill.name} ${skill.space}`, `/${skill.name}`, skill.description, { tag: skill.space })),
+                  'No skills.',
+                )}
               {group(
                 'Your tools',
                 given(read[1].items).map(tool => {
-                  const to = `#/tool/${tool.name}${placeQuery(tool.space)}`;
+                  const one = ofTool(tool);
                   return row(
                     'wrench',
                     `${tool.name} ${tool.space}`,
@@ -132,17 +179,7 @@ export function Inventory({
                     [tool.description, tool.space && `in ${tool.space}`, tool.secrets.length > 0 && `given ${tool.secrets.join(', ')}`]
                       .filter(Boolean)
                       .join(' · '),
-                    {
-                      tag: tool.update ? 'update ready' : tool.trust,
-                      bad: !tool.update && tool.trust === 'changed',
-                      to,
-                      onHold: menu.hold({
-                        name: tool.name,
-                        to: to.slice(1),
-                        warning: 'It goes to Removed, with the folder Enkidu wrote it in, where you can restore it or delete it for good.',
-                        remove: () => confirmed(() => removeTool(tool.name, tool.space)),
-                      }),
-                    },
+                    { tag: tool.update ? 'update ready' : tool.trust, bad: !tool.update && tool.trust === 'changed', to: `#${one.to}`, onHold: menu.hold(one), pick: one },
                   );
                 }),
                 'No tools of your own.',
@@ -151,22 +188,13 @@ export function Inventory({
                 group(
                   'Written by Enkidu, not installed',
                   drafts.map(draft => {
-                    const to = `#/tooldraft?${new URLSearchParams({ folder: draft.folder })}`;
-                    return row('wrench', draft.folder, draft.name, draft.problem ?? draft.description, {
-                      to,
-                      onHold: menu.hold({
-                        name: draft.name,
-                        to: to.slice(1),
-                        open: 'Read it',
-                        warning: 'It goes to Removed, where you can restore it or delete it for good.',
-                        remove: () => removeDraft(draft.folder),
-                      }),
-                    });
+                    const one = ofDraft(draft);
+                    return row('wrench', draft.folder, draft.name, draft.problem ?? draft.description, { to: `#${one.to}`, onHold: menu.hold(one), pick: one });
                   }),
                   '',
                 )}
-              {add('/tools/new', 'Add a tool')}
-              {group(
+              {!selection.on && add('/tools/new', 'Add a tool')}
+              {!selection.on && group(
                 'MCP servers',
                 given(read[2].items).map(server => {
                   const to = `#/connection/${server.name}${placeQuery(server.space)}`;
@@ -185,6 +213,8 @@ export function Inventory({
                       bad: server.state === 'failed',
                       to,
                       onHold: menu.hold({
+                        key: `server ${server.name} ${server.space}`,
+                        kind: 'server',
                         name: server.name,
                         to: to.slice(1),
                         warning: 'This cannot be undone.',
@@ -195,8 +225,8 @@ export function Inventory({
                 }),
                 'No MCP servers connected.',
               )}
-              {add('/connections/new', 'Add an MCP server')}
-              <p className="note">A tool is trusted when you approve its first use in a chat. Skills are changed on the server.</p>
+              {!selection.on && add('/connections/new', 'Add an MCP server')}
+              {!selection.on && <p className="note">A tool is trusted when you approve its first use in a chat. Skills are changed on the server.</p>}
             </>
           )}
           {problems.map(one => (
@@ -223,6 +253,21 @@ export function Inventory({
           )}
         </div>
       </div>
+      {selection.on && (
+        <PickActions
+          count={selection.chosen.length}
+          actions={[{ label: 'Remove', icon: 'bin', bad: true, press: () => setRemovingThese(selection.chosen) }]}
+        />
+      )}
+      {removingThese && (
+        <Confirm
+          label="Remove tools"
+          question={`Remove ${counted(removingThese.length, 'tool')}? ${removingThese.length === 1 ? 'It goes' : 'They go'} to Removed, where you can restore ${removingThese.length === 1 ? 'it' : 'them'} or delete ${removingThese.length === 1 ? 'it' : 'them'} for good.`}
+          yes="Remove"
+          action={() => removeThese(removingThese)}
+          onClose={() => setRemovingThese(null)}
+        />
+      )}
     </>
   );
 }

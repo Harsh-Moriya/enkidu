@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { deleteAllRemoved, deleteRemoved, removedText, removedThings, restoreRemoved, said, type RemovedEntry, type RemovedKind } from './api';
+import { deleteAllRemoved, deleteRemoved, Refusal, removedText, removedThings, restoreRemoved, said, type RemovedEntry, type RemovedKind } from './api';
 import { Confirm } from './Confirm';
 import { sizeOf } from './files';
 import { Lead } from './Icon';
@@ -7,8 +7,10 @@ import { when } from './names';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { goesBack, kindsAmong, removedKinds, wordOf } from './removedFields';
+import { counted, toEach } from './selection';
 import { Sheet } from './Sheet';
 import { useMenu } from './useMenu';
+import { PickActions, PickHead, SelectButton, useSelection } from './useSelection';
 
 /** Everything that was moved aside, each to restore or delete for good. */
 export function Removed({ wide }: { wide: boolean }) {
@@ -28,10 +30,32 @@ export function Removed({ wide }: { wide: boolean }) {
   const shown = items?.filter(entry => !filter || entry.kind === filter) ?? [];
   const size = items?.reduce((sum, entry) => sum + entry.sizeBytes, 0) ?? 0;
   const [deleting, setDeleting] = useState<RemovedEntry | null>(null);
+  // Several that are to be deleted for good.
+  const [deletingThese, setDeletingThese] = useState<string[] | null>(null);
+  const selection = useSelection<RemovedEntry>(shown, entry => entry.path);
   const menu = useMenu<RemovedEntry>('Removed', entry => [
     ...(entry.canRestore && !entry.taken ? [{ label: 'Restore', icon: 'undo' as const, press: () => void restore(entry) }] : []),
+    { label: 'Select', icon: 'list', press: () => selection.start(entry) },
     { label: 'Delete for good', icon: 'bin', bad: true, press: () => setDeleting(entry) },
   ]);
+
+  async function restoreThese(entries: RemovedEntry[]) {
+    setDone('');
+    const { done, problem } = await toEach(
+      entries,
+      entry => entry.name,
+      async entry => {
+        if (!entry.canRestore || entry.taken) {
+          throw new Refusal(entry.taken ? 'Something else has that name now.' : 'It cannot be put back.');
+        }
+
+        await confirmed(() => restoreRemoved(entry.path));
+      },
+    );
+    selection.stop();
+    await after(done.length === 0 ? '' : `Restored ${counted(done.length, 'thing')}.`);
+    setProblem(problem);
+  }
 
   async function restore(entry: RemovedEntry) {
     setDone('');
@@ -53,14 +77,19 @@ export function Removed({ wide }: { wide: boolean }) {
 
   return (
     <>
-      <PageBar
-        title="Removed"
-        sub={items ? `${items.length} ${items.length === 1 ? 'thing' : 'things'} · ${sizeOf(size)}` : undefined}
-        backTo={wide ? undefined : '/more'}
-      />
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : (
+        <PageBar
+          title="Removed"
+          sub={items ? `${counted(items.length, 'thing')} · ${sizeOf(size)}` : undefined}
+          backTo={wide ? undefined : '/more'}
+          action={shown.length > 0 && <SelectButton onStart={() => selection.start()} />}
+        />
+      )}
       <div className="scroll">
         <div className="narrow">
-          {kinds.length > 1 && (
+          {!selection.on && kinds.length > 1 && (
             <div className="chips" role="group" aria-label="Kind">
               <button type="button" aria-pressed={!filter} onClick={() => setKind('')}>
                 All
@@ -85,33 +114,64 @@ export function Removed({ wide }: { wide: boolean }) {
           {items?.length === 0 && <p className="note">Nothing has been removed.</p>}
           {shown.length > 0 && (
             <div className="list">
-              {shown.map(entry => (
-                <button
-                  key={entry.path}
-                  type="button"
-                  className="row holdable"
-                  onClick={() => {
-                    setDone('');
-                    setChosen(entry);
-                  }}
-                  onContextMenu={menu.hold(entry)}
-                >
-                  <Lead icon={removedKinds[entry.kind].icon} />
-                  <span>
-                    <span className="t">{entry.name}</span>
-                    <span className="small">{`${wordOf(entry)} · ${when(entry.removedAt)} · ${sizeOf(entry.sizeBytes)}`}</span>
-                  </span>
-                </button>
-              ))}
+              {shown.map(entry => {
+                const inside = (
+                  <>
+                    <Lead icon={removedKinds[entry.kind].icon} />
+                    <span>
+                      <span className="t">{entry.name}</span>
+                      <span className="small">{`${wordOf(entry)} · ${when(entry.removedAt)} · ${sizeOf(entry.sizeBytes)}`}</span>
+                    </span>
+                  </>
+                );
+                return selection.on ? (
+                  selection.row(entry, inside)
+                ) : (
+                  <button
+                    key={entry.path}
+                    type="button"
+                    className="row holdable"
+                    onClick={() => {
+                      setDone('');
+                      setChosen(entry);
+                    }}
+                    onContextMenu={menu.hold(entry)}
+                  >
+                    {inside}
+                  </button>
+                );
+              })}
             </div>
           )}
-          {shown.length > 0 && (
+          {!selection.on && shown.length > 0 && (
             <button type="button" className="btn bad" onClick={() => setAll(true)}>
               {filter ? `Delete all ${removedKinds[filter].filter.toLowerCase()} for good` : 'Delete all for good'}
             </button>
           )}
         </div>
       </div>
+      {selection.on && (
+        <PickActions
+          count={selection.chosen.length}
+          actions={[
+            { label: 'Restore', icon: 'undo', press: () => restoreThese(selection.chosen) },
+            { label: 'Delete for good', icon: 'bin', bad: true, press: () => setDeletingThese(selection.chosen.map(entry => entry.path)) },
+          ]}
+        />
+      )}
+      {deletingThese && (
+        <Confirm
+          label="Delete for good"
+          question={`Delete ${counted(deletingThese.length, 'thing')} for good? This cannot be undone.`}
+          yes="Delete for good"
+          action={async () => {
+            const { message } = await deleteAllRemoved(deletingThese);
+            selection.stop();
+            await after(message);
+          }}
+          onClose={() => setDeletingThese(null)}
+        />
+      )}
       {menu.menu}
       {deleting && (
         <Confirm

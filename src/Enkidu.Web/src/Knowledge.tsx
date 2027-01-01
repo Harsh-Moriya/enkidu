@@ -4,9 +4,11 @@ import { knowledge, said, setUpLibrarian, writeDocument, type Doc, type Knowledg
 import { Icon } from './Icon';
 import { dayOf } from './names';
 import { PageBar } from './PageBar';
+import { counted, toEach } from './selection';
 import { go, goInstead, told } from './route';
 import { standing } from './Tasks';
 import { useMenu } from './useMenu';
+import { PickActions, PickHead, SelectButton, useSelection } from './useSelection';
 
 /** The documents agents can read, of one space or those in none. */
 export function Knowledge({
@@ -31,15 +33,27 @@ export function Knowledge({
   const [removing, setRemoving] = useState<Doc | null>(null);
   useEffect(() => void knowledge(spaceId).then(setListed, failure => setProblem(said(failure))), [spaceId, removed]);
   const addressOf = (one: Doc) => `/doc?path=${encodeURIComponent(one.path)}${spaceId ? `&space=${spaceId}` : ''}`;
+  const [removingThese, setRemovingThese] = useState<Doc[] | null>(null);
+  // A space is given what works everywhere as well, which is changed where it is listed.
+  const documents = listed?.items.filter(one => !spaceId || one.space !== null);
+  const selection = useSelection<Doc>(documents ?? [], one => one.path);
   const menu = useMenu<Doc>('Document', one => [
     { label: 'Open', icon: 'next', press: () => go(addressOf(one)) },
+    { label: 'Select', icon: 'list', press: () => selection.start(one) },
     { label: 'Remove', icon: 'bin', bad: true, press: () => setRemoving(one) },
   ]);
 
+  async function remove(these: Doc[]) {
+    setProblem('');
+    const result = await toEach(these, one => `${one.path}.md`, one => writeDocument('DELETE', one.path, spaceId));
+    selection.stop();
+    setDone(result.done.length === 0 ? '' : `Removed ${counted(result.done.length, 'document')}.`);
+    setProblem(result.problem);
+    setRemoved(count => count + 1);
+  }
+
   const inSpace = spaceId ? `?space=${spaceId}` : '';
   const space = spaces.find(one => one.id === spaceId)?.name ?? '';
-  // A space is given what works everywhere as well, which is changed where it is listed.
-  const documents = listed?.items.filter(one => !spaceId || one.space !== null);
   const librarian = planned?.items.find(
     task => task.name.slice(task.name.indexOf(':') + 1) === 'knowledge-librarian' && (task.space ?? '') === space,
   );
@@ -59,14 +73,19 @@ export function Knowledge({
 
   return (
     <>
-      <PageBar
-        title="Knowledge"
-        sub={documents ? `${documents.length} ${documents.length === 1 ? 'document' : 'documents'}` : undefined}
-        backTo={spaceId ? `/space/${spaceId}` : wide ? undefined : '/more'}
-      />
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : (
+        <PageBar
+          title="Knowledge"
+          sub={documents ? counted(documents.length, 'document') : undefined}
+          backTo={spaceId ? `/space/${spaceId}` : wide ? undefined : '/more'}
+          action={!!documents?.length && <SelectButton onStart={() => selection.start()} />}
+        />
+      )}
       <div className="scroll">
         <div className="narrow">
-          {spaces.length > 0 && (
+          {!selection.on && spaces.length > 0 && (
             <div className="chips">
               {[{ id: null, name: 'No space' }, ...spaces].map(one => (
                 <button
@@ -85,21 +104,32 @@ export function Knowledge({
               {done}
             </p>
           )}
-          <button type="button" className="btn go" onClick={() => go(`/docform${inSpace}`)}>
-            New document
-          </button>
+          {!selection.on && (
+            <button type="button" className="btn go" onClick={() => go(`/docform${inSpace}`)}>
+              New document
+            </button>
+          )}
           {documents && documents.length > 0 && (
             <div className="list">
-              {documents.map(one => (
-                <a key={one.path} className="row holdable" href={`#${addressOf(one)}`} onContextMenu={menu.hold(one)}>
-                  <span>
-                    <span className="t">{one.path}.md</span>
-                    <span className="small">{[one.description, dayOf(one.updated)].filter(Boolean).join(' · ')}</span>
-                  </span>
-                  {one.oversized && <span className="tag">long</span>}
-                  <Icon name="next" />
-                </a>
-              ))}
+              {documents.map(one => {
+                const inside = (
+                  <>
+                    <span>
+                      <span className="t">{one.path}.md</span>
+                      <span className="small">{[one.description, dayOf(one.updated)].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    {one.oversized && <span className="tag">long</span>}
+                    <Icon name="next" />
+                  </>
+                );
+                return selection.on ? (
+                  selection.row(one, inside)
+                ) : (
+                  <a key={one.path} className="row holdable" href={`#${addressOf(one)}`} onContextMenu={menu.hold(one)}>
+                    {inside}
+                  </a>
+                );
+              })}
             </div>
           )}
           {documents?.length === 0 && <p className="note">No documents yet. What is written here, agents can read when it matters.</p>}
@@ -109,23 +139,27 @@ export function Knowledge({
               {one.path}: {one.reason}
             </p>
           ))}
-          <h2 className="group">Librarian</h2>
-          {librarian ? (
-            <div className="list">
-              <a className="row" href={`#/task/${librarian.id}`}>
-                <span>
-                  <span className="t">{librarian.name}</span>
-                  <span className="small">{standing(librarian).words}</span>
-                </span>
-                <Icon name="next" />
-              </a>
-            </div>
-          ) : (
-            <button type="button" className="btn" disabled={busy} onClick={() => void setUp()}>
-              Set up the librarian
-            </button>
+          {!selection.on && (
+            <>
+              <h2 className="group">Librarian</h2>
+              {librarian ? (
+                <div className="list">
+                  <a className="row" href={`#/task/${librarian.id}`}>
+                    <span>
+                      <span className="t">{librarian.name}</span>
+                      <span className="small">{standing(librarian).words}</span>
+                    </span>
+                    <Icon name="next" />
+                  </a>
+                </div>
+              ) : (
+                <button type="button" className="btn" disabled={busy} onClick={() => void setUp()}>
+                  Set up the librarian
+                </button>
+              )}
+              <p className="note">A weekly task that tidies these documents and asks you about every change.</p>
+            </>
           )}
-          <p className="note">A weekly task that tidies these documents and asks you about every change.</p>
           <p className="problem" role="alert">
             {problem}
           </p>
@@ -144,6 +178,21 @@ export function Knowledge({
           )}
         </div>
       </div>
+      {selection.on && (
+        <PickActions
+          count={selection.chosen.length}
+          actions={[{ label: 'Remove', icon: 'bin', bad: true, press: () => setRemovingThese(selection.chosen) }]}
+        />
+      )}
+      {removingThese && (
+        <Confirm
+          label="Remove documents"
+          question={`Remove ${counted(removingThese.length, 'document')}? ${removingThese.length === 1 ? 'It moves' : 'They move'} into removed/ on the server, where ${removingThese.length === 1 ? 'it is' : 'they are'} kept and no longer read.`}
+          yes="Remove"
+          action={() => remove(removingThese)}
+          onClose={() => setRemovingThese(null)}
+        />
+      )}
     </>
   );
 }

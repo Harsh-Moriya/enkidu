@@ -778,6 +778,8 @@ public sealed class WebAppTests : IDisposable
         {
             await Button("New chat").ClickAsync();
             await Button("Start chat").ClickAsync();
+            // Else the words can go into the box of the chat that was open.
+            await Assertions.Expect(page.Locator(".it")).ToHaveCountAsync(0);
             await page.GetByLabel("Message").FillAsync(said);
             await Button("Send").ClickAsync();
             await Assertions.Expect(page.Locator(".it")).ToContainTextAsync("Noted.");
@@ -866,6 +868,23 @@ public sealed class WebAppTests : IDisposable
         await held.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
         await Button("Delete for good").ClickAsync();
         await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+
+        // Several are put away at once, and deleted at once, which asks how many.
+        await page.SetViewportSizeAsync(1280, 800);
+        var actions = page.GetByRole(AriaRole.Toolbar);
+        await StartAsync("The first of several");
+        await StartAsync("The second of several");
+        await Button("Select").ClickAsync();
+        await Button("All").ClickAsync();
+        await actions.GetByRole(AriaRole.Button, new() { Name = "Archive" }).ClickAsync();
+        await Assertions.Expect(page.GetByText("No chats yet.")).ToBeVisibleAsync();
+        await Button("Archived").ClickAsync();
+        await Button("Select").ClickAsync();
+        await Button("All").ClickAsync();
+        await actions.GetByRole(AriaRole.Button, new() { Name = "Delete" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToContainTextAsync("Delete 2 chats and everything in them?");
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("Nothing is archived.")).ToBeVisibleAsync();
         Assert.Empty(refused);
     }
 
@@ -998,6 +1017,98 @@ public sealed class WebAppTests : IDisposable
         await ChooseAsync("github", "Sign-in", "Remove");
         await Button("Remove it").ClickAsync();
         await Assertions.Expect(page.GetByText("No sign-ins are stored.")).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
+    [Fact]
+    public async Task Several_rows_are_picked_and_dealt_with_at_once()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        ILocator Ticked(string name) => page.GetByRole(AriaRole.Checkbox).Filter(new() { HasText = name });
+        var actions = page.GetByRole(AriaRole.Toolbar);
+        var sheet = page.GetByRole(AriaRole.Dialog);
+        var tabs = page.Locator(".tabs");
+        var head = page.Locator(".bar .title");
+        Task GoAsync(string to) => page.EvaluateAsync("to => { location.hash = to; }", to);
+        ILocator Act(string name) => actions.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.FilesDirectory, "chat")).FullName;
+        foreach (var name in new[] { "one.txt", "two.txt", "three.txt" })
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, name), name, Cancellation);
+        }
+
+        var tool = Directory.CreateDirectory(Path.Combine(_home.Paths.ToolsDirectory, "hello")).FullName;
+        await File.WriteAllTextAsync(
+            Path.Combine(tool, "TOOL.md"), "---\nname: hello\ndescription: Greets.\ncommand: [sh, run.sh]\n---\n", Cancellation);
+        var draft = Directory.CreateDirectory(Path.Combine(folder, "other")).FullName;
+        await File.WriteAllTextAsync(
+            Path.Combine(draft, "TOOL.md"), "---\nname: other\ndescription: Another.\ncommand: [sh, run.sh]\n---\n", Cancellation);
+        await RunAsync("tasks", "add", "nightly", "--title", "Nightly", "--prompt", "tidy up", "--cron", "0 2 * * *");
+        await RunAsync("tasks", "add", "weekly", "--title", "Weekly", "--prompt", "tidy more", "--cron", "0 3 * * 1");
+        await page.SetViewportSizeAsync(390, 844);
+        await page.ReloadAsync();
+
+        // Picking starts from the head of a list, and leaves what is not picked.
+        await GoAsync("/files");
+        await Button("Select").ClickAsync();
+        await Assertions.Expect(Act("Remove")).ToBeDisabledAsync();
+        await Ticked("one.txt").ClickAsync();
+        await Ticked("two.txt").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("2 selected");
+        await Act("Remove").ClickAsync();
+        await Assertions.Expect(sheet).ToContainTextAsync("Remove 2 files?");
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
+        await Assertions.Expect(Row("one.txt")).ToHaveCountAsync(0);
+        await Assertions.Expect(Row("three.txt")).ToHaveCountAsync(1);
+
+        // Or from a held row. One whose name is taken again is named as left.
+        await File.WriteAllTextAsync(Path.Combine(folder, "one.txt"), "a later one", Cancellation);
+        await GoAsync("/removed");
+        await Row("two.txt").ClickAsync(new() { Button = MouseButton.Right });
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Select", Exact = true }).ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("1 selected");
+        await Button("All").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("2 selected");
+        await Act("Restore").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Left as they were: one.txt. Something else has that name now.");
+        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Restored 1 thing.");
+        await Button("Select").ClickAsync();
+        await Button("All").ClickAsync();
+        await Act("Delete for good").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Delete for good" }).ClickAsync();
+        await Assertions.Expect(page.GetByText("Nothing has been removed.")).ToBeVisibleAsync();
+
+        // On a main screen the actions stand where a phone's places are.
+        await GoAsync("/tasks");
+        await Assertions.Expect(tabs).ToBeVisibleAsync();
+        await Button("Select").ClickAsync();
+        await Assertions.Expect(tabs).ToBeHiddenAsync();
+        await Button("All").ClickAsync();
+        await Act("Release").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Region, new() { Name = "Released" }).GetByRole(AriaRole.Link)).ToHaveCountAsync(2);
+        await Button("Select").ClickAsync();
+        await Button("All").ClickAsync();
+        await page.Keyboard.PressAsync("Escape");
+        await Assertions.Expect(actions).ToHaveCountAsync(0);
+        await Assertions.Expect(tabs).ToBeVisibleAsync();
+
+        // One passkey prompt covers every tool that is removed.
+        await GoAsync("/skills");
+        await Button("Select").ClickAsync();
+        await Button("All").ClickAsync();
+        await Assertions.Expect(head).ToHaveTextAsync("2 selected");
+        await Act("Remove").ClickAsync();
+        await sheet.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Status)).ToHaveTextAsync("Removed 2 tools.");
+        Assert.False(Directory.Exists(tool));
+        Assert.False(Directory.Exists(draft));
         Assert.Empty(refused);
     }
 

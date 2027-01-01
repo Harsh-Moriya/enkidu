@@ -5,11 +5,14 @@
   --raised: #ebefec;
   --text: #141815;
   --dim: #626a64;
-  --line: #dfe5e0;
+  --line: #cbd4cd;
+  --edge: #b4c0b7;
   --accent: #1f7a44;
   --on: #fff;
   --bad: #cf222e;
 }
+
+/* --edge outlines what stands on the page by itself; --line parts what is inside it. */
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -19,7 +22,8 @@
     --raised: #1f2421;
     --text: #e9eeea;
     --dim: #929c95;
-    --line: #282e2a;
+    --line: #343c37;
+    --edge: #414b45;
     --accent: #2e9e5b;
     --on: #05140b;
     --bad: #e5534b;
@@ -34,7 +38,8 @@
   --raised: #1f2421;
   --text: #e9eeea;
   --dim: #929c95;
-  --line: #282e2a;
+  --line: #343c37;
+  --edge: #414b45;
   --accent: #2e9e5b;
   --on: #05140b;
   --bad: #e5534b;
@@ -190,7 +195,7 @@ code {
 .input {
   width: 100%;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 14px;
   padding: 13px 16px;
 }
@@ -254,7 +259,7 @@ code {
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 18px;
   padding: 14px 16px;
   display: flex;
@@ -384,7 +389,7 @@ a.btn {
   padding: 6px;
   background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(14px);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 22px;
   box-shadow: 0 6px 22px rgb(0 0 0 / 18%);
 }
@@ -465,7 +470,7 @@ h2.group {
 
 .list {
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 20px;
   overflow: hidden;
   display: flex;
@@ -710,7 +715,7 @@ a.banner {
   align-items: flex-end;
   gap: 6px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 24px;
   padding: 5px 6px;
 }
@@ -845,7 +850,7 @@ a.banner {
   max-width: 640px;
   max-height: 85%;
   margin: auto auto 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 24px 24px 0 0;
   background: var(--bg);
   color: var(--text);
@@ -876,7 +881,7 @@ a.banner {
   width: 100%;
   min-height: 50px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 14px;
   padding: 8px 16px;
   text-align: left;
@@ -973,7 +978,7 @@ a.banner {
   flex-direction: column;
   min-width: 212px;
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 18px;
   padding: 6px;
   box-shadow: 0 14px 40px rgb(0 0 0 / 0.32);
@@ -1506,7 +1511,7 @@ button.row {
   align-self: flex-start;
   width: min(92%, 380px);
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: 16px;
   padding: 10px 12px;
   display: flex;

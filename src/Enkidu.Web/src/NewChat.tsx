@@ -97,13 +97,13 @@ export function NewChat({
   const [choosing, setChoosing] = useState(false);
   const usual = agents.find(agent => (agentId ? agent.id === agentId : !spaceId && agent.orchestrator))?.model ?? null;
 
-  async function post(text: string, files: File[]) {
+  async function post(text: string, files: File[], imageModel?: string) {
     made.current ??= (await create(spaceId, agentId)).id;
     if (chosen.model || chosen.reasoning) {
       await change(made.current, chosen);
     }
 
-    await sendWith(made.current, text, files);
+    await sendWith(made.current, text, files, imageModel);
     onChanged();
     goInstead(`/chat/${made.current}`);
   }

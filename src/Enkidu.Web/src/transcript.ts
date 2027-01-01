@@ -44,7 +44,7 @@ export const eventTypes = [
 const unfinished = 'it did not finish';
 
 // Only a tool that sends is read, since another's result could hold such a line from a file or a page.
-const sends = ['send_file', 'delegate', 'spawn'];
+const sends = ['send_file', 'create_image', 'delegate', 'spawn'];
 
 // Left out when there are none, as for nearly every call.
 const filesIn = (name: string, result: string) => {

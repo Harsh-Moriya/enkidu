@@ -1555,6 +1555,34 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
+    public async Task A_picture_is_asked_for_with_the_plus_button_and_shows_with_what_it_cost()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(
+            FreePort(),
+            "Here it is.",
+            said => said.Contains("cedar", StringComparison.Ordinal) ? ("create_image", """{"description":"A cedar forest","name":"cedar"}""") : null);
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add a file or a skill" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Create an image" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Vendor: Painter" }).ClickAsync();
+        await page.GetByLabel("Message").FillAsync("A cedar forest at dawn");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
+
+        var card = page.Locator(".file").Filter(new() { HasText = "cedar.png" });
+        await Assertions.Expect(card).ToContainTextAsync("$0.04");
+        await Assertions.Expect(card.GetByRole(AriaRole.Img, new() { Name = "cedar.png" })).ToBeVisibleAsync();
+        Assert.Contains(model.Requests, request => request.Body.Contains("\"model\":\"vendor/painter\"", StringComparison.Ordinal));
+        Assert.Empty(refused);
+    }
+
+    [Fact]
     public async Task A_computer_with_no_passkey_is_added_and_signs_in_with_a_passphrase()
     {
         SkipWithoutTheApp();

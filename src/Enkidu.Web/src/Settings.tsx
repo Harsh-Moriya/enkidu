@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   changeModelSettings,
+  imageModels,
   models,
   modelSettings,
   said,
@@ -30,6 +31,7 @@ export function Settings({ wide }: { wide: boolean }) {
   const [limits, setLimits] = useState<ServiceSettings | null>(null);
   const [service, setService] = useState<Status | null>(null);
   const [known, setKnown] = useState<Model[]>([]);
+  const [drawers, setDrawers] = useState<{ id: string; name: string }[]>([]);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
 
@@ -40,6 +42,7 @@ export function Settings({ wide }: { wide: boolean }) {
     void status().then(setService, failed);
     // Without the list the settings are still shown, with why nothing else can be chosen.
     void models().then(read => setKnown(read.items), failed);
+    void imageModels().then(read => setDrawers(read.items), failed);
   }, []);
 
   // Says how a change went, and gives what it answered with when it was made.
@@ -102,6 +105,18 @@ export function Settings({ wide }: { wide: boolean }) {
               <h2 className="group">Models</h2>
               {model('defaultModel', 'Default model', settings.defaultModel, 'Answers every chat that chose none.')}
               {model('cheapModel', 'Model for small jobs', settings.cheapModel, 'Titles, summaries and web searches.')}
+              {drawers.length > 0 && (
+                <Field label="Image model" id="imageModel" hint="Makes a picture when a message chooses none.">
+                  <Select
+                    id="imageModel"
+                    label="Image model"
+                    search="Search image models"
+                    value={settings.imageModel}
+                    options={drawers.map(one => ({ value: one.id, title: one.name }))}
+                    onChange={imageModel => void change({ imageModel })}
+                  />
+                </Field>
+              )}
               <Field label="Reasoning" id="reasoning" hint="A chat and an agent can say their own.">
                 <Select
                   id="reasoning"

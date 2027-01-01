@@ -15,7 +15,8 @@ internal sealed record MessageDetails(
     string? CallId = null,
     string? Tool = null,
     bool? Failed = null,
-    IReadOnlyList<StoredImage>? Images = null);
+    IReadOnlyList<StoredImage>? Images = null,
+    string? ImageModel = null);
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

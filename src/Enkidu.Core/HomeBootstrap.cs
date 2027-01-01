@@ -11,6 +11,7 @@ public static class HomeBootstrap
         # model:
         #   default: {EnkiduConfig.BuiltInDefaultModel}
         #   cheap: {EnkiduConfig.BuiltInCheapModel}
+        #   images: {EnkiduConfig.BuiltInImageModel}
         #   reasoning: off  # or default; applies to every model
         #
         # claude:
@@ -54,6 +55,7 @@ public static class HomeBootstrap
           shell: ask
           web_fetch: ask
           send_file: allow
+          create_image: allow
 
         """;
 

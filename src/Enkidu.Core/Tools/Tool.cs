@@ -70,7 +70,8 @@ public sealed record ToolContext(
     IReadOnlyList<string>? Knowledge = null,
     Guid? ConversationId = null,
     Action<Guid, string>? Suggested = null,
-    bool Review = false);
+    bool Review = false,
+    string? ImageModel = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

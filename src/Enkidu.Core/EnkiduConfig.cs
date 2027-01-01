@@ -36,6 +36,11 @@ public sealed partial record EnkiduConfig(
 
     public const string BuiltInCheapModel = "openrouter:deepseek/deepseek-v4.1-flash";
 
+    public const string BuiltInImageModel = "openrouter:google/gemini-2.5-flash-image";
+
+    /// <summary>Makes pictures when a message chooses no model for it. One of OpenRouter's.</summary>
+    public string ImageModel { get; init; } = BuiltInImageModel;
+
     /// <exception cref="InvalidDataException">The file is not valid YAML, names an unknown setting or holds a bad value.</exception>
     public static EnkiduConfig Load(EnkiduPaths paths)
     {
@@ -80,7 +85,10 @@ public sealed partial record EnkiduConfig(
             document?.Caps?.DailyUsd,
             chatFolder,
             timeZone,
-            WebOf(document?.Web, port, paths));
+            WebOf(document?.Web, port, paths))
+        {
+            ImageModel = ImageModelOf(document?.Model?.Images, paths),
+        };
     }
 
     // One writer at a time, since each reads the file, changes a part of it and writes it all.
@@ -109,10 +117,10 @@ public sealed partial record EnkiduConfig(
     /// </summary>
     /// <returns>The settings as the file has them afterwards.</returns>
     /// <exception cref="InvalidDataException">The settings cannot be used; the file is left as it was.</exception>
-    public static EnkiduConfig SaveModels(EnkiduPaths paths, string? defaultModel, string? cheapModel, string? reasoning) =>
+    public static EnkiduConfig SaveModels(EnkiduPaths paths, string? defaultModel, string? cheapModel, string? reasoning, string? imageModel = null) =>
         Save(paths, (text, newline) =>
         {
-            foreach (var (key, value) in new[] { ("default", defaultModel), ("cheap", cheapModel), ("reasoning", reasoning) })
+            foreach (var (key, value) in new[] { ("default", defaultModel), ("cheap", cheapModel), ("reasoning", reasoning), ("images", imageModel) })
             {
                 if (value is not null)
                 {
@@ -237,6 +245,15 @@ public sealed partial record EnkiduConfig(
     public bool SkipsReasoning(string modelId) =>
         Reasoning is null ? modelId == BuiltInDefaultModel || modelId == BuiltInCheapModel : Reasoning == "off";
 
+    // Only OpenRouter makes pictures.
+    private static string ImageModelOf(string? given, EnkiduPaths paths)
+    {
+        var model = ModelId("model.images", given ?? BuiltInImageModel, paths);
+        return model.StartsWith($"{Models.ProviderTable.OpenRouterName}:", StringComparison.Ordinal)
+            ? model
+            : throw new InvalidDataException($"model.images in {paths.ConfigFile} must be one of OpenRouter's, such as {BuiltInImageModel}, not \"{model}\".");
+    }
+
     private static List<string> ClaudeModelNames(List<string>? names, EnkiduPaths paths)
     {
         foreach (var name in names ?? [])
@@ -338,6 +355,8 @@ public sealed partial record EnkiduConfig(
         public string? Cheap { get; set; }
 
         public string? Reasoning { get; set; }
+
+        public string? Images { get; set; }
     }
 
     private sealed class ClaudeSection

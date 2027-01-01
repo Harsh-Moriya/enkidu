@@ -33,7 +33,7 @@ describe('sending with files', () => {
     await sendWith('c', 'look', [picture, note]);
 
     expect(upload).toHaveBeenCalledTimes(2);
-    expect(send).toHaveBeenCalledExactlyOnceWith('c', `look\n\n${kept('dot.png')}\n${kept('a.txt')}`, [image]);
+    expect(send).toHaveBeenCalledExactlyOnceWith('c', `look\n\n${kept('dot.png')}\n${kept('a.txt')}`, [image], undefined);
   });
 
   it('leaves the pictures as files alone when the model cannot be sent them', async () => {
@@ -41,7 +41,7 @@ describe('sending with files', () => {
 
     await sendWith('c', 'look', [picture]);
 
-    expect(send).toHaveBeenLastCalledWith('c', `look\n\n${kept('dot.png')}`);
+    expect(send).toHaveBeenLastCalledWith('c', `look\n\n${kept('dot.png')}`, undefined, undefined);
     expect(upload).toHaveBeenCalledOnce();
   });
 
@@ -60,13 +60,21 @@ describe('sending with files', () => {
     expect(vi.mocked(send).mock.calls[0]![2]).toHaveLength(8);
   });
 
+  it('sends the model chosen for a picture along, whether or not the message carries one', async () => {
+    await sendWith('c', 'draw', [], 'openrouter:vendor/painter');
+    vi.mocked(send).mockRejectedValueOnce(new Refusal('no pictures'));
+    await sendWith('c', 'look', [picture], 'openrouter:vendor/painter');
+
+    expect(vi.mocked(send).mock.calls.map(call => call[3])).toEqual(Array(3).fill('openrouter:vendor/painter'));
+  });
+
   it('still sends a picture that the chat has nowhere to keep, but not another file', async () => {
     vi.mocked(upload).mockRejectedValue(new Refusal('no folder'));
 
     await sendWith('c', 'look', [picture]);
     await expect(sendWith('c', 'look', [note])).rejects.toThrow('no folder');
 
-    expect(send).toHaveBeenCalledExactlyOnceWith('c', 'look', [image]);
+    expect(send).toHaveBeenCalledExactlyOnceWith('c', 'look', [image], undefined);
   });
 
   it('says why when a picture can be neither kept nor sent', async () => {

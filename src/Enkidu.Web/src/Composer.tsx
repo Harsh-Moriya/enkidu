@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { said, skillsOf } from './api';
+import { imageModels, said, skillsOf } from './api';
 import { largest } from './files';
 import { Icon, Lead } from './Icon';
+import { modelName } from './models';
 import { Sheet } from './Sheet';
 import { request, typing, type Skill } from './skills';
 
@@ -17,7 +18,7 @@ export function Composer({
   spaceId,
   hint = 'Message Enkidu',
 }: {
-  onSend: (text: string, files: File[]) => Promise<unknown>;
+  onSend: (text: string, files: File[], imageModel?: string) => Promise<unknown>;
   onStop?: () => void;
   holds?: boolean;
   /** What answers, which is chosen in the box. */
@@ -36,6 +37,16 @@ export function Composer({
   const held = holds && sending;
   const stops = onStop && empty;
   const [adding, setAdding] = useState(false);
+  // What can make a picture is asked for as the sheet opens, since a key may have been stored since.
+  const [drawers, setDrawers] = useState<{ items: { id: string; name: string }[]; default: string } | null>(null);
+  const [choosingDrawer, setChoosingDrawer] = useState(false);
+  // The model the next message makes a picture with.
+  const [drawer, setDrawer] = useState<string | null>(null);
+  useEffect(() => {
+    if (adding) {
+      imageModels().then(setDrawers, () => setDrawers(null));
+    }
+  }, [adding]);
   // With a keyboard of its own, Enter sends. On a phone it starts a line, and the button sends.
   const keyboard = matchMedia('(pointer: fine)').matches;
 
@@ -83,7 +94,8 @@ export function Composer({
     setSending(true);
     setProblem('');
     try {
-      await onSend(command ? request(text, await skillsOf(spaceId)) : text, files);
+      await onSend(command ? request(text, await skillsOf(spaceId)) : text, files, drawer ?? undefined);
+      setDrawer(null);
       // What was typed or attached while it was going is for the next message.
       setText(now => (now.startsWith(text) ? now.slice(text.length).trimStart() : now));
       setFiles(now => now.filter(file => !files.includes(file)));
@@ -164,7 +176,15 @@ export function Composer({
           <button type="button" className="round" aria-label="Add a file or a skill" disabled={held} onClick={() => setAdding(true)}>
             <Icon name="plus" />
           </button>
-          {model}
+          {drawer ? (
+            <button type="button" className="model on" aria-label={`Do not create an image with ${modelName(drawer)}`} onClick={() => setDrawer(null)}>
+              <Icon name="image" />
+              <span>{modelName(drawer)}</span>
+              <Icon name="cross" />
+            </button>
+          ) : (
+            model
+          )}
           <button
             type="button"
             className="round send"
@@ -194,6 +214,22 @@ export function Composer({
                 <span className="small">up to 20 MB</span>
               </span>
             </button>
+            {drawers && drawers.items.length > 0 && (
+              <button
+                type="button"
+                className="row"
+                onClick={() => {
+                  setAdding(false);
+                  setChoosingDrawer(true);
+                }}
+              >
+                <Lead icon="image" />
+                <span>
+                  <span className="t">Create an image</span>
+                  <span className="small">choose the image model</span>
+                </span>
+              </button>
+            )}
             {!text && (
               <button
                 type="button"
@@ -212,6 +248,31 @@ export function Composer({
                 </span>
               </button>
             )}
+          </div>
+        </Sheet>
+      )}
+      {choosingDrawer && drawers && (
+        <Sheet label="Choose the image model" onClose={() => setChoosingDrawer(false)}>
+          <div className="list">
+            {[...drawers.items]
+              .sort((a, b) => Number(b.id === drawers.default) - Number(a.id === drawers.default))
+              .map(one => (
+                <button
+                  key={one.id}
+                  type="button"
+                  className="row"
+                  onClick={() => {
+                    setChoosingDrawer(false);
+                    setDrawer(one.id);
+                  }}
+                >
+                  <Lead icon="image" />
+                  <span>
+                    <span className="t">{one.name}</span>
+                    {one.id === drawers.default && <span className="small">the usual one</span>}
+                  </span>
+                </button>
+              ))}
           </div>
         </Sheet>
       )}

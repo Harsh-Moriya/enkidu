@@ -58,8 +58,37 @@ public sealed class DatabaseTests : IDisposable
                 "web_sessions",
             ],
             tables);
-        Assert.Equal(23, connection.ExecuteScalar<int>("PRAGMA user_version"));
+        Assert.Equal(24, connection.ExecuteScalar<int>("PRAGMA user_version"));
         Assert.Equal("wal", connection.ExecuteScalar<string>("PRAGMA journal_mode"));
+    }
+
+    [Fact]
+    public void Rebuilding_the_usage_table_keeps_what_was_spent_and_takes_a_row_with_no_chat()
+    {
+        using var connection = _database.Open();
+        var assembly = typeof(Database).Assembly;
+        foreach (var script in assembly.GetManifestResourceNames().Where(name => name.StartsWith("Migrations/")).Order().Take(23))
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(script)!);
+            connection.Execute(reader.ReadToEnd());
+        }
+
+        connection.Execute("PRAGMA user_version = 23");
+        connection.Execute(
+            """
+            INSERT INTO usage (id, conversation_id, turn_id, agent_id, purpose, model, input_tokens, output_tokens, cached_tokens, cost_usd, list_cost_usd, run_id, created_at)
+            VALUES ('u', 'c', 't', 'a', 'search', 'openrouter:m', 1, 2, 3, 0.5, 0.25, 'r', '2027-01-01T00:00:00+00:00')
+            """);
+
+        _database.Migrate();
+        connection.Execute(
+            "INSERT INTO usage (id, purpose, model, input_tokens, output_tokens, created_at) VALUES ('v', 'speech', 'openrouter:w', 0, 0, '2027-01-01T00:00:00+00:00')");
+
+        Assert.Equal(
+            "u|c|t|a|search|openrouter:m|1|2|3|0.5|0.25|r|2027-01-01T00:00:00+00:00",
+            connection.ExecuteScalar<string>(
+                "SELECT concat_ws('|', id, conversation_id, turn_id, agent_id, purpose, model, input_tokens, output_tokens, cached_tokens, cost_usd, list_cost_usd, run_id, created_at) FROM usage WHERE id = 'u'"));
+        Assert.Equal(2, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM usage"));
     }
 
     [Fact]

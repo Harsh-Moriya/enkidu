@@ -89,6 +89,14 @@ public static class SendFileTool
             throw new ToolException($"caption must be at most {LongestCaption} characters.");
         }
 
+        return (file, Leaving(file, context, sandbox, paths), string.IsNullOrWhiteSpace(caption) ? null : caption);
+    }
+
+    /// <summary>Where a file that is to leave this computer really is, refusing what may never leave it.</summary>
+    /// <param name="file">Its full path, as it was asked for.</param>
+    /// <exception cref="ToolException">It may not be sent.</exception>
+    internal static string Leaving(string file, ToolContext context, Sandbox sandbox, EnkiduPaths paths)
+    {
         // Even looking at a network path tells its server who is looking.
         if (OperatingSystem.IsWindows() && file.StartsWith(@"\\", StringComparison.Ordinal))
         {
@@ -109,11 +117,11 @@ public static class SendFileTool
             sandbox.Keep(target == file ? file : $"{file}, which leads to {target}", target, context.WorkingDirectory, [], changing: false);
         }
 
-        return (file, target, string.IsNullOrWhiteSpace(caption) ? null : caption);
+        return target;
     }
 
     // Whether the file is where the chat works or among Enkidu's files, which needs no question of its own.
-    private static bool Kept(string target, ToolContext context, EnkiduPaths paths) =>
+    internal static bool Kept(string target, ToolContext context, EnkiduPaths paths) =>
         paths.IsInFiles(target)
         || (context.WorkingDirectory is { } folder && FileReach.WithReal([folder]).Any(real => FileReach.IsWithin(target, real)));
 }

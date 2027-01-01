@@ -290,6 +290,12 @@ Things to know:
 - A tool can return a picture too. When the model asks `read_file` for an image file, the picture goes to the model with the result, and is kept in the chat like one you sent: it is in the message's `images`, can be fetched from the same address, and is removed with the chat. OpenRouter is given it in a message of its own after the tool results, as many models refuse pictures inside a tool result.
 - Pictures are kept as files in `state/attachments/` of the home folder, one folder per chat, and are removed with the chat. Summaries, search and exports show `[image: image/png]`, not the picture. A chat that is resumed shows the same marker after the message that carried one.
 
+### Making pictures
+
+Enkidu can make a picture, or change one, with an image model of OpenRouter. Ask for it in any chat, or in the [web app](#web-app) press the plus, choose **Create an image** and a model, and say what the picture is to show. A picture you attach, or one made earlier, can be the start: "make it warmer". It is saved in a files folder, shows in the chat with what it cost, and counts toward [usage](#usage) and the [spending limits](#spending-limits-on-runs) of task runs. It needs an OpenRouter [key](#provider-keys), the same one the chat models use.
+
+The model for it is `google/gemini-2.5-flash-image` unless you choose another, under **Settings** in the web app or as `model.images` in `config.yaml`.
+
 ## Tools
 
 The model can call tools while it answers, and is asked again with what they return until it replies in words.
@@ -333,6 +339,7 @@ So there's a codename ("heron"), the responsible team (build team), and a status
 | `sign_in` | Signs in on the page open in a [browser for signing in](#signing-in) with a sign-in of your [vault](#password-vault), without the model seeing the password. It is offered only when there is such a browser and a stored sign-in, and never to sub-agents. An agent limited to some tools has it only if it lists `sign_in` |
 | `web_search` | Searches the web and returns up to 10 pages, 5 unless the model asks for more, each with its title, address and an excerpt. It is made through OpenRouter's web search, so it is offered only when `model.cheap` is an OpenRouter model |
 | `web_fetch` | Fetches a page and returns its text: HTML as Markdown, other text as it is. It reads at most 2 MB, gives up after 30 seconds, follows up to 5 redirects, and does not fetch images, PDFs or other files. It refuses addresses on your computer or its network, including a name that leads to one and a redirect to one. It does not use a proxy |
+| `create_image` | Makes a [picture](#making-pictures) from a description and up to 3 pictures of up to 10 MB each, in one of seven shapes. It is offered only while OpenRouter has a key. The description, and the pictures, are sent to OpenRouter and the model's host. A picture outside the chat's working folder and the files folders is asked about even though the tool is allowed |
 | `send_file` | Sends a file of up to 50 MB to your phone, with a few words if asked: to the [web app](#web-app), where it shows in the chat, and through [Telegram](#telegram) to the paired chat only. It is offered while either is set up, a device signed in to the app or a phone paired with the bot, and goes to each that is. It never sends your secrets or anything else in Enkidu's own folders, except the files folders and what [MCP servers](#mcp-servers) save in their folders under `mcp`, and every link is followed to check that. A file outside the chat's working folder and the files folders is asked about even when the tool is allowed, and refused where the [sandbox](#sandbox) confines the chat. A policy file made before `send_file` existed has no line for it, so it asks until you add `send_file: allow` |
 
 What a tool reads is sent to your model's provider. Changing files, running commands and fetching pages are asked about by default, as the policy below shows.
@@ -363,9 +370,10 @@ tools:
   shell: ask
   web_fetch: ask
   send_file: allow
+  create_image: allow
 ```
 
-`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `check_enkidu`, `read_knowledge`, `delegate` and `spawn`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
+`allow` runs the tool, `ask` waits for your answer, and `deny` never runs it. A tool that is not listed is asked about (a home made before `memory` existed has no line for it, so it is asked about too), except `load_skill`, `about_enkidu`, `check_enkidu`, `read_knowledge`, `delegate`, `spawn` and `create_image`, which are allowed unless the file says otherwise. If it cannot be read, a reply that calls a tool fails and says what is wrong.
 
 **Reading outside the chat's working folder is asked about even though `read_file` is allowed.** That covers other folders, network paths, and links in the working folder that lead out of it. The kept copies of long tool outputs are read without asking. A chat started in a broad folder, such as your user folder, can read everything below it without asking, so start chats in the folder you mean to share. Where the [sandbox](#sandbox) confines the chat, such a read is refused instead.
 
@@ -1405,10 +1413,11 @@ Model ids are written as `provider:model`. `openrouter` is followed by the model
 model:
   default: openrouter:deepseek/deepseek-v4.1-flash
   cheap: openrouter:deepseek/deepseek-v4.1-flash
+  images: openrouter:google/gemini-2.5-flash-image
   reasoning: off
 ```
 
-`default` answers your messages. `cheap` is for small jobs on the side: it makes the web searches and the chat titles.
+`default` answers your messages. `cheap` is for small jobs on the side: it makes the web searches and the chat titles. `images` [makes pictures](#making-pictures), and must be one of OpenRouter's.
 
 Some models reason before they answer, and the reasoning is billed as part of the reply. Without a `reasoning` line, the built-in model is asked to skip it, to keep costs low, and every other model does as it does by itself. `off` asks all models to skip it, and some refuse such a request. `default` leaves all of them alone, including the built-in one.
 
@@ -1525,7 +1534,7 @@ To send the requests through a proxy or another server that speaks the same API,
 
 The [web app](#web-app) shows these figures under **More → Usage**.
 
-Every call to a model is recorded: each step of a reply, the title of a chat, a summary of earlier turns and a web search. A row holds the chat, the turn when there is one, the agent that owns the chat, the model, the tokens sent and received, the tokens the provider served from its cache, and the cost the provider reported.
+Every call to a model is recorded: each step of a reply, the title of a chat, a summary of earlier turns, a web search and a picture. A row holds the chat, the turn when there is one, the agent that owns the chat, the model, the tokens sent and received, the tokens the provider served from its cache, and the cost the provider reported.
 
 ```
 $ enkidu usage --by purpose
@@ -1537,7 +1546,7 @@ title       2     252      14       0  <$0.0001
 total      12  24,681     447  15,232   $0.0158
 ```
 
-`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary` or `search`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day in Enkidu's [time zone](#time-zone).
+`--by` is `day` (the default), `agent`, `model`, `chat` or `purpose` (`reply`, `title`, `summary`, `search` or `image`). Without `--since` the last 30 days are counted, today included. `--since 7d` counts the last seven days, and `--since 2026-11-01` counts from that day. A day is a day in Enkidu's [time zone](#time-zone).
 
 Things to know:
 
@@ -1710,6 +1719,7 @@ A reply is shown without any HTML in it, and a picture in it is a link, so that 
 
 **Files** go both ways.
 
+- [Make a picture](#making-pictures) with the plus in the message box, or just ask for one.
 - Attach them with the plus in the message box, or on a computer drop them on the chat, up to 20 MB each. Each is saved in `received/` in the chat's working folder, as files sent over [Telegram](#telegram) are, and the message says where, so the agent can use it, such as to put a picture in a document. A PNG, JPEG, GIF or WebP picture goes with the message too, for the model to see if it can, up to 8 to a message, and one over 5 MB is made smaller for that; the saved file stays whole.
 - A file the agent sends with [`send_file`](#approvals) shows in the chat, where you can save it, or share it to another app where the browser can do that for its kind. Ask for it, such as "send me the report". The app keeps its own copy under `state/sent`, so it stays as it was sent, and is removed with the chat. A copy is made only while a device is signed in.
 - **Files** in the chat's menu lists what was made in the chat, a task run's included, and what you sent to it.
@@ -1926,8 +1936,8 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/spaces`, `POST /v1/agents` | `201` when the space or agent was created. See [Changing spaces and agents](#changing-spaces-and-agents) |
 | `PATCH /v1/spaces/{name}`, `PATCH /v1/agents/{name}` | `200` when it was changed or renamed |
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
-| `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
-| `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
+| `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `imageModel`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
+| `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel`, `imageModel` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
 | `GET /v1/settings` | `200` with `dailyCapUsd` (`null` for no limit), `chatFolder` (`null` when none is set), `standardChatFolder`, `port` and `claudePath` |
 | `PUT /v1/settings/daily-cap` | `200` with the settings, after the [daily limit](#spending-limits-on-runs) is set or, with `null`, taken away. Body: `{"usd": 5}`. It applies at once and is written to `config.yaml`. `400` for a limit of 0 or less |
 | `PUT /v1/settings/chat-folder` | `200` with the settings, after the folder of chats that name none is set or, with `null` or `""`, taken out. Body: `{"path": "/home/you/projects"}`. It applies to chats made from then on. `400` for a path that is not full or is no folder |
@@ -1937,6 +1947,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/memory/file?target=...&space=...&agent=...` | `200` with the file's `text` and the `limit` of characters it may hold. `space` and `agent` name it as in the list. `404` for a file that is not listed |
 | `PUT /v1/memory/file?target=...&space=...&agent=...` | `200` with the `text` and `limit` after saving. Body: `{"text": "...", "was": "..."}`, where `was` is the text that was read. `409` with `memory_changed` when the file no longer holds it, `400` for more than the limit. Saving is a [change](#changes-in-the-api) that can be undone |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
+| `GET /v1/image-models` | `200` with `items`, each `id` and `name` of a model that makes pictures, and `default`, the one used when a message chooses none. `items` is empty while OpenRouter has no key. `502` when the list cannot be had |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |
 | `GET /v1/usage` | `200` with what the calls to models cost, added up. Query: `by` (`day`, the default, `agent`, `model`, `chat` or `purpose`), `from` and `to` (days written `yyyy-MM-dd`, in Enkidu's time zone, both included; the last 30 days by default). See [Usage](#usage-in-the-api) |
 | `GET /v1/skills` | `200` with the skills, and the folders left out with the reason. Query: `spaceId` |
@@ -1957,7 +1968,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `PATCH /v1/conversations/{id}` | `200` with the chat after the change. The body is `{"title": "...", "archived": true, "model": "provider:model", "reasoning": "high"}`, with any of them |
 | `DELETE /v1/conversations/{id}` | `204`. `409` while a reply to the chat is being written |
 | `GET /v1/conversations/{id}/export` | The chat as Markdown, `text/markdown` |
-| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image and may have at most 200,000 characters. See [Images](#images-in-the-api) |
+| `POST /v1/conversations/{id}/messages` | `202` with the message and turn ids. The body is `{"content": "...", "images": [{"mediaType": "image/png", "data": "<base64>"}]}`; `images` is optional, and `content` may be empty when there is an image and may have at most 200,000 characters. `imageModel`, one of `GET /v1/image-models`, asks for a [picture](#making-pictures) to be made with that model for this message. See [Images](#images-in-the-api) |
 | `POST /v1/conversations/{id}/files?name=<name>` | `200` with `note`, the line that says in a message where the file is, after saving the request's body as a file of that name in `received/` of the chat's working folder, beside any of the same name. `413` over 20 MB or without a `Content-Length`, `400` for a chat with no working folder |
 | `GET /v1/sent/{id}` | The copy of a file that [`send_file`](#approvals) sent to the web app, as a download. Its result names it in a line `[file: <id>, <size> bytes, <name>]`. `404` when there is none |
 | `GET /v1/conversations/{id}/images/{imageId}` | `200` with the picture as it was sent. `404` with `image_not_found` for a picture not in that chat |

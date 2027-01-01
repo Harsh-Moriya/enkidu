@@ -57,6 +57,15 @@ internal sealed class StubOpenRouter : IDisposable
           "capabilities":{"image_input":{"supported":true},"effort":{"supported":true,"low":{"supported":true},"high":{"supported":true}}}}]}
         """;
 
+    private const string ImageModels = """{"data":[{"id":"vendor/painter","name":"Vendor: Painter"}]}""";
+
+    // One white pixel, and what making it cost.
+    private const string Picture =
+        """
+        {"data":[{"b64_json":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","media_type":"image/png"}],
+         "usage":{"prompt_tokens":10,"completion_tokens":1290,"cost":0.0387}}
+        """;
+
     private static byte[]? Called(
         string request,
         Func<string, (string Name, string Arguments)?>? calls,
@@ -97,6 +106,22 @@ internal sealed class StubOpenRouter : IDisposable
             while (true)
             {
                 var context = await _listener.GetContextAsync();
+                var path = context.Request.Url!.AbsolutePath;
+                if (path.EndsWith("/images/models", StringComparison.Ordinal) || path.EndsWith("/images", StringComparison.Ordinal))
+                {
+                    using var picture = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+                    var wanted = await picture.ReadToEndAsync();
+                    if (context.Request.HttpMethod == "POST")
+                    {
+                        Requests.Enqueue((context.Request.Headers["Authorization"], wanted));
+                    }
+
+                    context.Response.ContentType = "application/json";
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(context.Request.HttpMethod == "POST" ? Picture : ImageModels));
+                    context.Response.Close();
+                    continue;
+                }
+
                 if (context.Request.HttpMethod == "GET" && context.Request.Url!.AbsolutePath.EndsWith("/models", StringComparison.Ordinal))
                 {
                     context.Response.ContentType = "application/json";

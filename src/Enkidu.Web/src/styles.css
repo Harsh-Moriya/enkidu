@@ -795,10 +795,10 @@ a.banner {
   width: 100%;
   max-width: 808px;
   /* Over the end of the chat, which fades out beneath it. */
-  margin: -46px auto 0;
-  padding: 46px 12px 12px;
+  margin: -16px auto 0;
+  padding: 16px 12px 12px;
   position: relative;
-  background: linear-gradient(transparent, var(--bg) 46px);
+  background: linear-gradient(transparent, var(--bg) 16px);
   pointer-events: none;
 }
 
@@ -807,7 +807,7 @@ a.banner {
 }
 
 .scroll:has(> .thread) {
-  padding-bottom: 54px;
+  padding-bottom: 28px;
 }
 
 .offered {
@@ -878,7 +878,8 @@ a.banner {
   margin-left: auto;
 }
 
-.mic + .send {
+.mic + .send,
+.timer + .send {
   margin-left: 0;
 }
 

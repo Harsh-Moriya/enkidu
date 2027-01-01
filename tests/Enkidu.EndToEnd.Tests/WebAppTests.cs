@@ -148,7 +148,11 @@ public sealed class WebAppTests : IDisposable
         await replies.First.GetByRole(AriaRole.Button, new() { Name = "Copy" }).ClickAsync();
         await Assertions.Expect(replies.First.GetByRole(AriaRole.Button)).ToHaveTextAsync("Copied");
         Assert.Equal("df -h", await CopiedAsync());
+        // The menu redraws the chat, and the block of code is still the one it was, with what it says.
+        var block = replies.First.Locator(".snippet button");
+        await block.EvaluateAsync("button => button.dataset.seen = 'yes'");
         await HoldAsync(replies.First);
+        await Assertions.Expect(block).ToHaveAttributeAsync("data-seen", "yes");
         // No choice is marked as taken before one is.
         await Assertions.Expect(held).ToBeFocusedAsync();
         await Choice("Copy").ClickAsync();
@@ -1596,6 +1600,9 @@ public sealed class WebAppTests : IDisposable
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Speak" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Timer)).ToHaveTextAsync("0:01");
+        var off = await page.GetByRole(AriaRole.Timer).EvaluateAsync<double>(
+            "timer => { const t = timer.getBoundingClientRect(), f = timer.closest('.field').getBoundingClientRect(); return Math.abs((t.left + t.right - f.left - f.right) / 2); }");
+        Assert.True(off < 2, $"The timer is {off} px from the middle.");
         await page.GetByRole(AriaRole.Button, new() { Name = "Finish recording" }).ClickAsync();
 
         await Assertions.Expect(page.GetByLabel("Message")).ToHaveValueAsync("Remind me to water the plants.");

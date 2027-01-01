@@ -121,6 +121,22 @@ public sealed class ToolUpdateApiTests : IAsyncLifetime
         Assert.Equal("echo by hand\n", File.ReadAllText(Full("tools/say/run.sh")));
     }
 
+    [Fact]
+    public async Task An_update_installed_somewhere_else_carries_no_approval_with_it()
+    {
+        Trusted.Trust(null, "say", Hash("tools/say"));
+        Tool("files/chat/say", Installed.AddHours(1), "echo two");
+        var folder = Full("files/chat/say");
+        var shown = await ShownAsync(folder);
+
+        using var installed = await _host.Client.PostAsJsonAsync(
+            ApiV1.ToolInstall, new InstallToolRequest(folder, shown.Fingerprint!, "work", Replaces: shown.Update!.Replaces), Cancellation);
+
+        Assert.Equal(HttpStatusCode.OK, installed.StatusCode);
+        Assert.Null(Trusted.Find("work", "say"));
+        Assert.Equal("echo one\n", File.ReadAllText(Full("tools/say/run.sh")));
+    }
+
     private void Tool(string folder, DateTime written, string script, string extra = "", string notes = "")
     {
         Put($"{folder}/TOOL.md", $"---\nname: say\ndescription: Says.\ncommand: [bash, run.sh]\n{extra}---\n{notes}\n", written);

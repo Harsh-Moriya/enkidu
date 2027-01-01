@@ -15,6 +15,7 @@ export function Composer({
   holds,
   model,
   spaceId,
+  hint = 'Message Enkidu',
 }: {
   onSend: (text: string, files: File[]) => Promise<unknown>;
   onStop?: () => void;
@@ -23,6 +24,8 @@ export function Composer({
   model?: ReactNode;
   /** The chat's space, whose skills "/" offers. */
   spaceId: string | null;
+  /** What stands in the empty box. */
+  hint?: string;
 }) {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
@@ -151,7 +154,7 @@ export function Composer({
           ref={box}
           rows={1}
           aria-label="Message"
-          placeholder="Message Enkidu"
+          placeholder={hint}
           value={text}
           readOnly={held}
           onChange={event => setText(event.target.value)}

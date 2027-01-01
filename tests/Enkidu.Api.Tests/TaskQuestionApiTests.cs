@@ -280,21 +280,87 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.NoContent), (refused.StatusCode, allowed.StatusCode));
     }
 
-    [Fact]
-    public async Task A_chat_that_is_not_a_task_run_is_not_given_the_tool()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("ask")]
+    public async Task A_chat_is_asked_once_with_the_options_and_goes_on_with_what_was_chosen(string? policy)
     {
-        var model = Asks();
+        var model = Asks("""{"question":"How do you want to go?","options":[{"label":" Overnight\ntrain ","detail":"12 hours"},{"label":"Flight","detail":""}],"several":true}""");
         await _host.StartAsync(model);
+        SetPolicy(policy);
+        var chat = await _host.CreateConversationAsync();
+
+        await _host.PostAsync(chat, "plan the trip");
+        var waiting = await WaitingAsync();
+        using var answered = await Answer(waiting, ApprovalAnswers.Reply, "Overnight train, Flight");
+        await UntilAsync(() => model.Requests.Count >= 2);
+
+        Assert.Equal((PendingKinds.Question, "How do you want to go?", null, null), (waiting.Kind, waiting.Summary, waiting.ExpiresAt, waiting.Task));
+        Assert.True(waiting.Choices!.Several);
+        Assert.Equal([new("Overnight train", "12 hours"), new("Flight")], waiting.Choices.Options);
+        Assert.Contains("The user answered: Overnight train, Flight", ToldToModel(model));
+    }
+
+    [Fact]
+    public async Task A_policy_that_denies_it_keeps_a_chat_from_asking()
+    {
+        var model = Asks(JsonSerializer.Serialize(new { question = Question }));
+        await _host.StartAsync(model);
+        SetPolicy("deny");
         var chat = await _host.CreateConversationAsync();
 
         await _host.PostAsync(chat, "plan the deploy");
-        // Bounded, so that a chat that is wrongly given the tool and waits for an answer fails and does not hang.
-        await UntilAsync(() => model.Requests.Count >= 1);
-        Assert.DoesNotContain(model.Requests.First().Tools, tool => tool.Name == ApprovalTools.AskUser);
         await UntilAsync(() => model.Requests.Count >= 2);
 
-        Assert.Contains("There is no tool named ask_user.", ToldToModel(model));
+        Assert.Contains("does not allow ask_user", ToldToModel(model));
     }
+
+    [Theory]
+    [InlineData("""[{"label":"Only"}]""", "2 to 4")]
+    [InlineData("""[{"label":"a"},{"label":"b"},{"label":"c"},{"label":"d"},{"label":"e"}]""", "2 to 4")]
+    [InlineData("""[{"label":"Train"},{"label":"train "}]""", "same label")]
+    [InlineData("""[{"label":"Train"},{"label":"  "}]""", "1 to 60")]
+    [InlineData("""["Train","Flight"]""", "object with a label")]
+    [InlineData("\"Train\"", "2 to 4")]
+    public async Task Options_that_cannot_be_shown_are_explained_to_the_model_and_nobody_is_asked(string options, string reason)
+    {
+        var model = Asks($$"""{"question":"How?","options":{{options}}}""");
+        await _host.StartAsync(model);
+        var chat = await _host.CreateConversationAsync();
+
+        await _host.PostAsync(chat, "plan the trip");
+        await UntilAsync(() => model.Requests.Count >= 2);
+
+        Assert.Contains(reason, ToldToModel(model));
+    }
+
+    [Fact]
+    public async Task Work_handed_on_in_a_chat_is_not_given_the_tool()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "delegate", """{"agent":"writer","task":"Write it down."}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Written."),
+            ListedModel.Says("The writer wrote it."));
+        await _host.StartAsync(model);
+        var writer = Path.Combine(_host.Paths.AgentsDirectory, "writer", "AGENT.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(writer)!);
+        File.WriteAllText(writer, "---\nname: writer\ndescription: Takes notes.\n---\n");
+        var chat = await _host.CreateConversationAsync();
+
+        await _host.PostAsync(chat, "have it written down");
+        await UntilAsync(() => model.Requests.Count >= 3);
+
+        Assert.Equal([true, false, true], model.Requests.Select(request => request.Tools.Any(tool => tool.Name == ApprovalTools.AskUser)));
+    }
+
+    [Theory]
+    [InlineData("2", false, "Flight")]
+    [InlineData("3, 1", true, "Train, Drive")]
+    [InlineData("1,2", false, "1,2")]
+    [InlineData("4", false, "4")]
+    [InlineData("2 days by train", true, "2 days by train")]
+    public void The_numbers_of_the_options_are_the_options_and_anything_else_is_words(string typed, bool several, string answer) =>
+        Assert.Equal(answer, NumberedOptions.Answer(new QuestionChoices([new("Train"), new("Flight"), new("Drive")], several), typed));
 
     [Fact]
     public async Task A_sub_agent_of_a_task_run_is_not_given_the_tool()
@@ -331,6 +397,18 @@ public sealed class TaskQuestionApiTests : IAsyncLifetime
                 [ListedModel.Calls(index.ToString(), ApprovalTools.AskUser, JsonSerializer.Serialize(new { question = Question })), new ReplyEnd("tool_calls", null)]),
             ListedModel.Says("Understood."),
         ]);
+
+    private static ListedModel Asks(string arguments) => new(
+        [ListedModel.Calls("1", ApprovalTools.AskUser, arguments), new ReplyEnd("tool_calls", null)], ListedModel.Says("Understood."));
+
+    private void SetPolicy(string? rule)
+    {
+        if (rule is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_host.Paths.PolicyFile)!);
+            File.WriteAllText(_host.Paths.PolicyFile, $"tools:\n  ask_user: {rule}\n");
+        }
+    }
 
     private static string ToldToModel(ListedModel model) =>
         model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content;

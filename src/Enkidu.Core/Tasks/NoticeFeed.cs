@@ -128,7 +128,7 @@ public sealed class NoticeFeed : IAsyncDisposable
                     NoticeTypes.ApprovalRequested,
                     appended.CreatedAt,
                     appended.ConversationId,
-                    _waiting.Describe(asked.ApprovalId, appended.ConversationId, asked.Tool, asked.Summary, appended.CreatedAt, asked.CanGrant));
+                    _waiting.Describe(asked.ApprovalId, appended.ConversationId, asked.Tool, asked.Summary, appended.CreatedAt, asked.CanGrant, asked.Choices));
         }
 
         var settled = appended.Data.Deserialize(ContractsJsonContext.Default.ApprovalResolvedData)!;

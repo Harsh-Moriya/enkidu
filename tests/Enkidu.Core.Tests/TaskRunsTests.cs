@@ -999,8 +999,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var chat = _states.Runs(parent, 1).Single().ConversationId!.Value;
         var turn = TemporaryStore.Data<TurnData>(_store.EventsOf(chat, EventTypes.TurnStarted).Single()).TurnId;
         // As work handed on by the run could, while the run itself is still being answered.
-        var first = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", Cancellation);
-        var second = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "b", "Two?", Cancellation);
+        var first = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", choices: null, Cancellation);
+        var second = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "b", "Two?", choices: null, Cancellation);
         await WaitingAsync(2);
         var questions = _waiting.List().OrderBy(question => question.Summary).ToList();
         _runs.Run(_runs.Find("other"));
@@ -1033,7 +1033,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var turn = TemporaryStore.Data<TurnData>(_store.EventsOf(chat, EventTypes.TurnStarted).Single()).TurnId;
         using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         // As the question of a claude-code job can, whose program ends before its request for an answer is dropped.
-        var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", abandoned.Token);
+        var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", choices: null, abandoned.Token);
         await WaitingAsync();
         _model.Open();
         await EndedAsync(parent);
@@ -1072,7 +1072,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         await _model.EnteredAsync(2);
         using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         // As when the user carries on in the chat of the run.
-        var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", abandoned.Token);
+        var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", choices: null, abandoned.Token);
         await WaitingAsync();
 
         _runs.Run(_runs.Find("three"));

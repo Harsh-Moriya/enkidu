@@ -173,7 +173,11 @@ public sealed record PendingApproval(
     string? Task,
     string Kind = PendingKinds.Approval,
     bool CanGrant = true,
-    bool Watched = false);
+    bool Watched = false)
+{
+    /// <summary>The answers a question offers; null for one that is answered only in words, and for a call.</summary>
+    public QuestionChoices? Choices { get; init; }
+}
 
 /// <summary>The sorts of question that can be waiting for the user.</summary>
 public static class PendingKinds
@@ -181,7 +185,7 @@ public static class PendingKinds
     /// <summary>Whether a call may go ahead.</summary>
     public const string Approval = "approval";
 
-    /// <summary>Something the agent of a task run needs to know from the user, answered in words.</summary>
+    /// <summary>Something an agent needs to know from the user, answered in words.</summary>
     public const string Question = "question";
 
     /// <summary>The sort of question that asking about a tool is.</summary>

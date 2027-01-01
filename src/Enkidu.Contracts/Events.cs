@@ -113,7 +113,7 @@ public static class ApprovalAnswers
 /// <summary>Tools whose "approval" is something else than a yes or a no.</summary>
 public static class ApprovalTools
 {
-    /// <summary>The agent of a task run asks the user something, and waits for the answer.</summary>
+    /// <summary>An agent asks the user something, and waits for the answer.</summary>
     public const string AskUser = "ask_user";
 }
 
@@ -175,7 +175,24 @@ public sealed record SuggestionCreatedData(Guid TurnId, Guid SuggestionId, strin
 /// Enkidu's own folders, cannot be: an answer that says so is taken as a plain yes.
 /// </param>
 public sealed record ApprovalRequestedData(
-    Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary, string? Agent = null, Guid? HandedTo = null, bool CanGrant = true);
+    Guid ApprovalId, Guid TurnId, string CallId, string Tool, string Summary, string? Agent = null, Guid? HandedTo = null, bool CanGrant = true)
+{
+    /// <summary>The answers a question offers; null for one that is answered only in words, and for a call.</summary>
+    public QuestionChoices? Choices { get; init; }
+}
+
+/// <summary>The answers a question offers. They are sent back as words, and the user may always write words of their own.</summary>
+/// <param name="Options">What can be chosen, two to four.</param>
+/// <param name="Several">Whether more than one can be chosen.</param>
+public sealed record QuestionChoices(IReadOnlyList<QuestionOption> Options, bool Several = false)
+{
+    /// <summary>The answer in words that choosing these options is.</summary>
+    public static string Words(IEnumerable<QuestionOption> chosen) => string.Join(", ", chosen.Select(option => option.Label));
+}
+
+/// <param name="Label">The answer, in a few words.</param>
+/// <param name="Detail">What choosing it means; null when the label says it.</param>
+public sealed record QuestionOption(string Label, string? Detail = null);
 
 /// <param name="ApprovalId">The approval that is settled.</param>
 /// <param name="TurnId">The turn that waited.</param>

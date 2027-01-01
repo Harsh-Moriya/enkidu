@@ -1,20 +1,21 @@
 import { activity } from './activity';
+import { askUser } from './api';
 import type { Item } from './transcript';
 
 export type Call = Extract<Item, { kind: 'tool' }>;
 
-/** What a chat shows, with finished calls that follow one another folded into one. */
+/** What a chat shows, with finished calls that follow one another folded into one. A question to the user stands by itself. */
 export type Shown = Item | { key: string; kind: 'steps'; calls: Call[] };
 
 export function folded(items: Item[]): Shown[] {
   const shown: Shown[] = [];
   for (const item of items) {
     const last = shown.at(-1);
-    if (item.kind !== 'tool' || item.state === 'running') {
+    if (item.kind !== 'tool' || item.state === 'running' || item.name === askUser) {
       shown.push(item);
     } else if (last?.kind === 'steps') {
       last.calls.push(item);
-    } else if (last?.kind === 'tool' && last.state !== 'running') {
+    } else if (last?.kind === 'tool' && last.state !== 'running' && last.name !== askUser) {
       shown.splice(-1, 1, { key: `${last.key} on`, kind: 'steps', calls: [last, item] });
     } else {
       shown.push(item);

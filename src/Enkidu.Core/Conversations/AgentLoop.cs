@@ -100,8 +100,8 @@ public sealed class AgentLoop(
             offered.Remove(SuggestTool.Name);
         }
 
-        // Only a task run can put a question and wait: nobody is reading a chat that a person is not part of, and a sub-agent does one job.
-        if (scope.InRun && !scope.SubAgent)
+        // A person in the chat or a task run can be asked: work handed on in a chat answers to the agent that gave it, and a sub-agent does one job.
+        if (scope.Interactive || (scope.InRun && !scope.SubAgent))
         {
             offered.Add(AskUserTool.Name);
         }

@@ -4,7 +4,7 @@ using Enkidu.Contracts;
 
 namespace Enkidu.Cli;
 
-/// <summary><c>enkidu answer</c>: the words that answer a question a task run asked.</summary>
+/// <summary><c>enkidu answer</c>: the words that answer a question an agent asked.</summary>
 internal static class AnswerCommand
 {
     private const int FewestIdCharacters = 4;
@@ -12,14 +12,15 @@ internal static class AnswerCommand
     public static Command Create(Installation installation)
     {
         var id = new Argument<string>("id") { Description = "The question, as \"enkidu approvals\" lists it: its id, or at least 4 characters of the end of it." };
-        var words = new Argument<string[]>("answer") { Description = "What to tell the agent.", Arity = ArgumentArity.OneOrMore };
-        var answer = new Command("answer", "Answer a question that a task run asked and is waiting for.") { id, words };
+        var words = new Argument<string[]>("answer") { Description = "What to tell the agent, or the number of an option it offers.", Arity = ArgumentArity.OneOrMore };
+        var answer = new Command("answer", "Answer a question that an agent asked and is waiting for.") { id, words };
         answer.SetAction(async (result, _) =>
         {
             using var service = await BackgroundService.ConnectAsync(installation, Console.Error, CancellationToken.None);
             var question = Find(await service.ListPendingApprovalsAsync(CancellationToken.None), result.GetValue(id)!);
             var taken = await service.AnswerApprovalAsync(
-                question.ConversationId, question.ApprovalId, ApprovalAnswers.Reply, CancellationToken.None, string.Join(' ', result.GetValue(words)!));
+                question.ConversationId, question.ApprovalId, ApprovalAnswers.Reply, CancellationToken.None, 
+                NumberedOptions.Answer(question.Choices, string.Join(' ', result.GetValue(words)!)));
             Console.Out.WriteLine(taken ? "Answered." : "It was answered already, or the run is over.");
             return taken ? 0 : 1;
         });

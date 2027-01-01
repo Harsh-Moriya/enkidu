@@ -80,6 +80,13 @@ export interface ApprovalRequest {
   summary: string;
   agent?: string | null;
   canGrant: boolean;
+  /** The answers a question offers; none when it is answered only in words. */
+  choices?: Choices | null;
+}
+
+export interface Choices {
+  options: { label: string; detail: string | null }[];
+  several: boolean;
 }
 
 /** A question waiting for the user anywhere in the service. */

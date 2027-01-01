@@ -870,6 +870,58 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.DoesNotContain(chat.Messages, message => message is { Role: MessageRoles.User, Content: "Friday" });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_question_in_the_chat_is_answered_by_what_is_written_next_or_by_an_option(bool written)
+    {
+        var model = Choosing(several: false);
+        await StartAsync(model: model);
+        await PairAsync();
+
+        _telegram.Say(Me, "plan the trip");
+        var question = await ChoiceAsync();
+        if (written)
+        {
+            _telegram.Say(Me, "By boat");
+        }
+        else
+        {
+            _telegram.Tap(Me, question.Id, ButtonsOf(question)[1].Data);
+        }
+
+        await WaitForSentAsync(3);
+
+        Assert.Equal(
+            "How do you want to go?\n\n• <b>Train</b>: 12 hours\n• <b>Flight</b>\n\nChoose one, or write your answer in your own words.", question.Text);
+        Assert.Equal(["Train", "Flight", "Leave unanswered"], ButtonsOf(question).Select(button => button.Text));
+        Assert.Contains($"The user answered: {(written ? "By boat" : "Flight")}", model.Requests.Last().Messages[^1].Content);
+        Assert.Equal(["Answered"], await EditedToAsync(question.Id));
+    }
+
+    [Fact]
+    public async Task Several_options_are_marked_one_by_one_and_then_sent_together()
+    {
+        var model = Choosing(several: true);
+        await StartAsync(model: model);
+        await PairAsync();
+
+        _telegram.Say(Me, "plan the trip");
+        var question = await ChoiceAsync();
+        _telegram.Tap(Me, question.Id, ButtonsOf(question)[1].Data);
+        Assert.True(await _telegram.UntilAsync(() => Keyboards(question.Id).Count == 1));
+        _telegram.Tap(Me, question.Id, Keyboards(question.Id)[0][0].Data);
+        Assert.True(await _telegram.UntilAsync(() => Keyboards(question.Id).Count == 2));
+        var chosen = Keyboards(question.Id)[1];
+        _telegram.Tap(Me, question.Id, chosen.Single(button => button.Text == "Answer").Data);
+        await WaitForSentAsync(3);
+
+        Assert.Equal(["▫️ Train", "▫️ Flight", "Leave unanswered"], ButtonsOf(question).Select(button => button.Text));
+        Assert.Equal(["▫️ Train", "✅ Flight", "Answer", "Leave unanswered"], Keyboards(question.Id)[0].Select(button => button.Text));
+        Assert.Equal(["✅ Train", "✅ Flight", "Answer", "Leave unanswered"], chosen.Select(button => button.Text));
+        Assert.Contains("The user answered: Train, Flight", model.Requests.Last().Messages[^1].Content);
+    }
+
     [Fact]
     public async Task A_question_can_be_left_unanswered_with_its_button_and_one_nobody_answers_is_marked_as_over()
     {
@@ -1258,6 +1310,33 @@ public sealed class TelegramBotTests : IAsyncLifetime
         [ListedModel.Calls("2", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
         ListedModel.Says("Understood."));
 
+    private static ListedModel Choosing(bool several) => new(
+        [
+            ListedModel.Calls("1", ApprovalTools.AskUser, JsonSerializer.Serialize(new
+            {
+                question = "How do you want to go?",
+                options = new object[] { new { label = "Train", detail = "12 hours" }, new { label = "Flight" } },
+                several,
+            })),
+            new Enkidu.Core.Models.ReplyEnd("tool_calls", null),
+        ],
+        ListedModel.Says("Booked."));
+
+    // The question with options that the bot put in the chat being written to.
+    private async Task<StubTelegram.Outgoing> ChoiceAsync()
+    {
+        List<StubTelegram.Outgoing> Asked() => [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.StartsWith("How do you want to go?", StringComparison.Ordinal))];
+
+        Assert.True(await _telegram.UntilAsync(() => Asked().Count > 0));
+        await RememberedAsync(Asked()[0]);
+        return Asked()[0];
+    }
+
+    // What the buttons of a message were changed to, each time.
+    private List<List<(string Text, string Data)>> Keyboards(long messageId) =>
+        [.. _telegram.Of("editMessageReplyMarkup").Where(call => call.Body.GetProperty("message_id").GetInt64() == messageId)
+            .Select(call => ButtonsIn(call.Body.GetProperty("reply_markup")))];
+
     private void WriteTask(string name, string front)
     {
         Directory.CreateDirectory(_host.Paths.TasksDirectoryOf(null));
@@ -1296,7 +1375,10 @@ public sealed class TelegramBotTests : IAsyncLifetime
         [.. _telegram.Outbox.Where(message => message.ChatId == Me && message.Text.Contains("waits for your approval", StringComparison.Ordinal))];
 
     private static List<(string Text, string Data)> ButtonsOf(StubTelegram.Outgoing message) =>
-        [.. message.Markup!.Value.GetProperty("inline_keyboard").EnumerateArray().SelectMany(row => row.EnumerateArray())
+        ButtonsIn(message.Markup!.Value);
+
+    private static List<(string Text, string Data)> ButtonsIn(JsonElement markup) =>
+        [.. markup.GetProperty("inline_keyboard").EnumerateArray().SelectMany(row => row.EnumerateArray())
             .Select(button => (button.GetProperty("text").GetString()!, button.GetProperty("callback_data").GetString()!))];
 
     // What the buttons of a message were changed to, once the question was settled.

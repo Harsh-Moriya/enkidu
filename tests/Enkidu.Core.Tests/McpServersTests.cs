@@ -241,6 +241,17 @@ public sealed class McpServersTests : IAsyncLifetime
         Assert.Equal(McpState.NotStarted, _servers.StateOf(server).State);
     }
 
+    // A server that is killed for not ending may go on for a moment, while the test that started it removes its folder.
+    [Fact]
+    public async Task The_stand_in_server_does_not_stay_in_the_folder_it_is_started_in()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "mcp", "stub")).FullName;
+        var (process, _) = await StubMcp.StartHttpAsync(folder: folder);
+        _processes.Add(process);
+
+        Directory.Delete(folder);
+    }
+
     [Fact]
     public async Task The_server_is_told_who_is_calling()
     {

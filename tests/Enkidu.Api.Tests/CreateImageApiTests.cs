@@ -121,6 +121,20 @@ public sealed class CreateImageApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Enkidus_own_files_are_never_sent_as_pictures_to_start_from()
+    {
+        await StartAsync();
+        var chat = await _host.CreateConversationAsync();
+        _model.Calls = JsonSerializer.Serialize(new { description = "x", pictures = new[] { _host.Paths.SecretsFile } });
+
+        var events = await SendAsync(chat, new PostMessageRequest("Draw from it"));
+
+        var done = Data<ToolCompletedData>(events.Single(entry => entry.Type == EventTypes.ToolCompleted));
+        Assert.Contains("never sent", done.Content, StringComparison.Ordinal);
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
     public async Task Without_a_key_no_picture_is_offered_or_asked_for()
     {
         await StartAsync(key: null);

@@ -922,6 +922,29 @@ public sealed class TelegramBotTests : IAsyncLifetime
         Assert.Contains("The user answered: Train, Flight", model.Requests.Last().Messages[^1].Content);
     }
 
+    // A plain message goes to the current chat, so a question from another one must say which it is and how it is answered.
+    [Fact]
+    public async Task A_question_from_a_chat_that_is_no_longer_current_names_it_and_asks_for_a_reply()
+    {
+        var model = new ListedModel(
+            ListedModel.Says("Hi."),
+            [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"Which day do we deploy?"}"""), new Enkidu.Core.Models.ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Understood."));
+        await StartAsync(model: model);
+        await PairAsync();
+        _telegram.Say(Me, "plan the release");
+        await WaitForSentAsync(2);
+        var first = (await ConversationsAsync()).Items.Single().Id;
+        _telegram.Say(Me, "/new");
+        await WaitForSentAsync(3);
+
+        await _host.PostAsync(first, "pick a day");
+        await WaitForSentAsync(4);
+
+        var question = _telegram.Sent(Me)[3];
+        Assert.Contains("</b> asks you:\n\nWhich day do we deploy?\n\nReply to this message to answer.", question);
+    }
+
     [Fact]
     public async Task A_question_can_be_left_unanswered_with_its_button_and_one_nobody_answers_is_marked_as_over()
     {

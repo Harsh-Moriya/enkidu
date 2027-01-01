@@ -1007,7 +1007,10 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         {
             where = $"Task {task}";
         }
-        else if (_store.IsDriven(question.ConversationId))
+        // A question is answered by writing, which reaches only the current chat; a call is answered by its buttons from anywhere.
+        else if (question.Kind == PendingKinds.Question
+            ? _store.Get(TelegramStore.CurrentKey) == question.ConversationId.ToString()
+            : _store.IsDriven(question.ConversationId))
         {
             // The chat is the one being written to here, and its title is the user's own first message, which reads as the request sent again.
             where = null;

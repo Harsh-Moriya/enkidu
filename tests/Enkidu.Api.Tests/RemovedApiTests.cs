@@ -43,6 +43,41 @@ public sealed class RemovedApiTests : IAsyncLifetime
         Assert.Empty((await ListAsync()).Items);
     }
 
+    // A later file of the same name, deleted behind the catalog's back, leaves a row that still holds the name.
+    [Fact]
+    public async Task A_file_is_restored_where_a_later_one_was_deleted_outside_the_app()
+    {
+        Put("files/report.txt", "first");
+        var id = (await GetAsync<AgentFileList>(ApiV1.Files)).Items.Single().Id;
+        using var removed = await _host.Client.DeleteAsync(ApiV1.FileOf(id), Cancellation);
+        Put("files/report.txt", "second");
+        Assert.Single((await GetAsync<AgentFileList>(ApiV1.Files)).Items);
+        File.Delete(Full("files/report.txt"));
+
+        using var restored = await RestoreAsync(Assert.Single((await ListAsync()).Items).Path);
+
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+        Assert.Equal("first", File.ReadAllText(Full("files/report.txt")));
+        var back = Assert.Single((await GetAsync<AgentFileList>(ApiV1.Files)).Items);
+        Assert.Equal((id, FileStates.Present), (back.Id, back.State));
+        Assert.Empty((await ListAsync()).Items);
+    }
+
+    [Fact]
+    public async Task A_file_whose_folder_has_become_a_link_is_refused_with_the_reason()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        Put("files/sub/notes.txt", "kept");
+        var id = (await GetAsync<AgentFileList>(ApiV1.Files)).Items.Single().Id;
+        using var removed = await _host.Client.DeleteAsync(ApiV1.FileOf(id), Cancellation);
+        Directory.Delete(Full("files/sub"));
+        Directory.CreateSymbolicLink(Full("files/sub"), Full("tasks"));
+
+        using var refused = await RestoreAsync(Assert.Single((await ListAsync()).Items).Path);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+    }
+
     [Fact]
     public async Task A_task_is_restored_on_hold_and_refused_while_its_name_is_taken()
     {

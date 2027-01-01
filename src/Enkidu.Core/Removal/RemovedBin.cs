@@ -99,7 +99,15 @@ public sealed partial class RemovedBin(
             switch (entry.Kind)
             {
                 case RemovedKinds.File:
-                    files.Restore(entry.Path, origin);
+                    try
+                    {
+                        files.Restore(entry.Path, origin);
+                    }
+                    catch (FileCatalogException refused)
+                    {
+                        throw new TeamException(refused.Code, refused.Message);
+                    }
+
                     break;
                 case RemovedKinds.Task:
                     // Held before it is back, so that it does not run again as it was.

@@ -31,13 +31,16 @@ import { ProviderPage } from './ProviderPage';
 import { Providers } from './Providers';
 import { useMedia, useRoute, useVisible } from './route';
 import { Sign } from './Sign';
+import { SpaceChats } from './SpaceChats';
 import { SpaceForm } from './SpaceForm';
 import { SpacePage } from './SpacePage';
 import { Spaces } from './Spaces';
+import { SpaceTasks } from './SpaceTasks';
 import { SuggestionPage } from './SuggestionPage';
 import { Suggestions } from './Suggestions';
 import { TaskForm } from './TaskForm';
 import { TaskPage } from './TaskPage';
+import { TaskRuns } from './TaskRuns';
 import { Tasks } from './Tasks';
 import { keep } from './push';
 import { Telegram } from './Telegram';
@@ -81,10 +84,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   }, [route.view, refresh]);
 
   // A list and what is open beside it: the tasks, the spaces, the places under More, or else the chats.
-  const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskForm';
+  const ofTasks = route.view === 'tasks' || route.view === 'task' || route.view === 'taskRuns' || route.view === 'taskForm';
   // A space, its settings and what it can use stand under Spaces.
   const spaceOpen =
-    route.view === 'space' || route.view === 'spaceForm' ? route.id : route.view === 'skills' && !route.chatId ? route.spaceId : null;
+    route.view === 'space' || route.view === 'spaceChats' || route.view === 'spaceTasks' || route.view === 'spaceForm' ? route.id : route.view === 'skills' && !route.chatId ? route.spaceId : null;
   const ofSpaces = route.view === 'spaces' || route.view === 'spaceForm' || spaceOpen !== null;
   // Which row of More is open; none for the other tabs.
   const under =
@@ -162,12 +165,14 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     );
   } else if (route.view === 'chatFiles') {
     screen = <ChatFiles key={route.id} id={route.id} title={chats?.find(one => one.id === route.id)?.title ?? null} />;
-  } else if (route.view === 'task' || route.view === 'taskForm') {
+  } else if (route.view === 'task' || route.view === 'taskRuns' || route.view === 'taskForm') {
     const task = planned?.items.find(one => one.id === route.id);
     // The form of a task that is there waits until it has been read.
     screen =
       route.view === 'taskForm' && (task || route.id === null) ? (
         <TaskForm key={route.id ?? 'new'} task={task ?? null} spaces={spaces} onChanged={reloadTasks} />
+      ) : route.view === 'taskRuns' && task ? (
+        <TaskRuns key={task.id} task={task} />
       ) : (
         <TaskPage key={route.id} task={task} loaded={planned !== null} onChanged={reloadTasks} />
       );
@@ -188,6 +193,10 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   } else if (route.view === 'space') {
     const space = spaces.find(one => one.id === route.id);
     screen = <SpacePage key={route.id} space={space} chats={chats} planned={planned} suggested={suggested} agents={agents} />;
+  } else if (route.view === 'spaceChats') {
+    screen = <SpaceChats key={route.id} id={route.id} space={spaces.find(one => one.id === route.id)} chats={chats} />;
+  } else if (route.view === 'spaceTasks') {
+    screen = <SpaceTasks key={route.id} id={route.id} space={spaces.find(one => one.id === route.id)} planned={planned} />;
   } else if (route.view === 'spaceForm') {
     const space = spaces.find(one => one.id === route.id);
     // The settings of a space that is there wait until it has been read.

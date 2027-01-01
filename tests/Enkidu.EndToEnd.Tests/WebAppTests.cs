@@ -873,10 +873,13 @@ public sealed class WebAppTests : IDisposable
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(FreePort(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
-        // Made as the app makes them, without its screens: one long chat, and after it more than a page of others.
+        var space = Guid.CreateVersion7();
+        var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.SpacesDirectory, "trips")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "SPACE.md"), $"---\nid: {space}\nname: trips\ndescription: Travel.\n---\n", Cancellation);
+        // Made as the app makes them, without its screens: one long chat, and after it more than a page of others, in a space.
         await page.EvaluateAsync(
             """
-            async () => {
+            async spaceId => {
               const send = async (path, body) =>
                 (await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
               const long = (await send('/v1/conversations', {})).id;
@@ -887,11 +890,12 @@ public sealed class WebAppTests : IDisposable
                 }
               }
               for (let one = 1; one <= 52; one++) {
-                const chat = (await send('/v1/conversations', {})).id;
+                const chat = (await send('/v1/conversations', { spaceId })).id;
                 await send(`/v1/conversations/${chat}/messages`, { content: `chat ${one}` });
               }
             }
-            """);
+            """,
+            space.ToString());
         var chats = page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" });
         var listed = chats.GetByRole(AriaRole.Link);
         await page.GetByRole(AriaRole.Navigation, new() { Name = "Places" }).GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
@@ -956,6 +960,18 @@ public sealed class WebAppTests : IDisposable
         await page.GetByRole(AriaRole.Button, new() { Name = "Delete chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Delete for good" }).ClickAsync();
         await Assertions.Expect(listed).ToHaveCountAsync(52);
+
+        // A space shows its newest few, and all of them on a page of their own.
+        await page.EvaluateAsync($"() => {{ location.hash = '/space/{space}'; }}");
+        var here = page.GetByRole(AriaRole.Region, new() { Name = "Chats" }).GetByRole(AriaRole.Link);
+        await Assertions.Expect(here).ToHaveCountAsync(6);
+        await here.Last.ClickAsync();
+        var rows = page.Locator(".narrow a.row");
+        await Assertions.Expect(rows).ToHaveCountAsync(50);
+        await page.GetByText("Loading older chats…").ScrollIntoViewIfNeededAsync();
+        await Assertions.Expect(rows).ToHaveCountAsync(52);
+        await page.GetByLabel("Search these chats").FillAsync("51");
+        await Assertions.Expect(rows).ToHaveCountAsync(1);
         Assert.Empty(refused);
     }
 

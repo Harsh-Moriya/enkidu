@@ -1,4 +1,4 @@
-import type { Page } from './pages';
+import type { Page, PageOf } from './pages';
 import type { Models } from './models';
 import type { Skill } from './skills';
 import type { ServerEntry } from './connectionFields';
@@ -293,8 +293,12 @@ export const computer = () => get<{ name: string | null }>('/auth/device');
 export const post = <T = unknown>(path: string, body?: unknown) => ask<T>('POST', path, body);
 
 /** A page of the chats of the list, or of the archived ones; with words, of those that say them. */
-export function conversations(query = '', archived = false, before?: string): Promise<Page> {
+export function conversations(query = '', archived = false, before?: string, spaceId?: string): Promise<Page> {
   const asked = new URLSearchParams();
+  if (spaceId) {
+    asked.set('spaceId', spaceId);
+  }
+
   if (query) {
     asked.set('query', query);
   }
@@ -507,7 +511,17 @@ export interface AgentFile {
   task: string | null;
 }
 
-export const filesIn = async (state: string) => (await get<{ items: AgentFile[] }>(`/v1/files?state=${state}`)).items;
+/** A page of the files of a state. Where is empty for all, none for those in no space, tasks for those a task made, or a space's id. */
+export const filesIn = (state: string, where: string, before?: string) =>
+  get<PageOf<AgentFile>>(
+    `/v1/files?${paged({ state, ...(where === 'none' ? { noSpace: 'true' } : where === 'tasks' ? { byTask: 'true' } : { spaceId: where }) }, before)}`,
+  );
+
+/** The query for a page of a list. What is empty is left out. */
+function paged(asked: Record<string, string>, before?: string, limit = 50): string {
+  const all = { ...asked, limit: String(limit), before: before ?? '' };
+  return new URLSearchParams(Object.entries(all).filter(([, value]) => value)).toString();
+}
 
 /** What was made in a chat, and what the user sent to it, of the files that are still there. */
 export async function filesOfChat(id: string): Promise<{ made: AgentFile[]; sent: AgentFile[] }> {
@@ -681,7 +695,7 @@ export const actOnTask = (name: string, action: 'release' | 'hold' | 'run') => p
 
 export const releaseAll = () => post<{ message: string }>('/v1/tasks/release-all');
 
-export const taskRuns = async (name: string) => (await get<{ items: Run[] }>(`${task(name)}/runs`)).items;
+export const taskRuns = (name: string, before?: string, limit?: number) => get<PageOf<Run>>(`${task(name)}/runs?${paged({}, before, limit)}`);
 
 export const suggestions = async (status: 'waiting' | 'rejected' = 'waiting') =>
   (await get<{ items: Suggestion[] }>(`/v1/suggestions?status=${status}`)).items;
@@ -696,12 +710,8 @@ export const rejectSuggestion = (id: string, note: string) =>
 
 export const makeReview = (spaceId: string) => post(`/v1/learning-review${spaceId ? `?spaceId=${spaceId}` : ''}`);
 
-export const changes = async (kind: string, limit: number, spaceId: string | null) =>
-  (
-    await get<{ items: LoggedChange[] }>(
-      `/v1/changes?limit=${limit}${kind ? `&kind=${kind}` : ''}${spaceId ? `&spaceId=${spaceId}` : ''}`,
-    )
-  ).items;
+export const changes = (kind: string, spaceId: string | null, before?: string) =>
+  get<PageOf<LoggedChange>>(`/v1/changes?${paged({ kind, spaceId: spaceId ?? '' }, before)}`);
 
 export const changeText = (id: string) => get<{ change: LoggedChange; diff: string }>(`/v1/changes/${id}`);
 
@@ -812,8 +822,8 @@ export const changeDefinition = (kind: Kind, name: string, asked: Definition) =>
 
 export const removeDefinition = (kind: Kind, name: string) => ask<{ message: string }>('DELETE', definition(kind, name));
 
-export const chatsOf = async (spaceId: string) =>
-  (await get<{ items: Conversation[] }>(`/v1/conversations?spaceId=${spaceId}`)).items;
+/** The newest chats of a space. */
+export const chatsOf = (spaceId: string, limit: number) => get<Page>(`/v1/conversations?${paged({ spaceId }, undefined, limit)}`);
 
 async function read(response: Response): Promise<unknown> {
   if (response.ok) {

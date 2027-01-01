@@ -62,26 +62,7 @@ export function Tasks({
         </header>
       )}
       <div className="scroll">
-        {groups.map(([status, label]) => {
-          const listed = planned?.items.filter(task => task.status === status) ?? [];
-          return (
-            listed.length > 0 && (
-              <section key={status} className="col" aria-label={label}>
-                <h2 className="group">{label}</h2>
-                <div className="list">
-                  {listed.map(task => (
-                    <Row key={task.id} task={task} open={task.id === open} />
-                  ))}
-                </div>
-                {status === 'held' && (
-                  <button type="button" className="btn" onClick={() => setAsking(true)}>
-                    Release all held
-                  </button>
-                )}
-              </section>
-            )
-          );
-        })}
+        <Grouped tasks={planned?.items ?? []} open={open} onReleaseAll={() => setAsking(true)} />
         {done && (
           <p className="note said" role="status">
             {done}
@@ -112,6 +93,30 @@ export function Tasks({
       )}
     </>
   );
+}
+
+/** Tasks by where they stand. */
+export function Grouped({ tasks, open, onReleaseAll }: { tasks: Task[]; open: string | null; onReleaseAll?: () => void }) {
+  return groups.map(([status, label]) => {
+    const listed = tasks.filter(task => task.status === status);
+    return (
+      listed.length > 0 && (
+        <section key={status} className="col" aria-label={label}>
+          <h2 className="group">{label}</h2>
+          <div className="list">
+            {listed.map(task => (
+              <Row key={task.id} task={task} open={task.id === open} />
+            ))}
+          </div>
+          {status === 'held' && onReleaseAll && (
+            <button type="button" className="btn" onClick={onReleaseAll}>
+              Release all held
+            </button>
+          )}
+        </section>
+      )
+    );
+  });
 }
 
 /** Where a task stands, in the dot and the words of its row. */

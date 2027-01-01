@@ -28,7 +28,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
     private async Task StartAsync(string domain = "localhost", IChatModel? model = null, Func<string, string?>? environment = null)
     {
         Directory.CreateDirectory(_host.Paths.Home);
-        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {WebClient.FreePort()}\n");
+        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {TestPorts.Next()}\n");
         await _host.StartAsync(model, environment: environment);
     }
 

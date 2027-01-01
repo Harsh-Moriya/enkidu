@@ -37,7 +37,7 @@ public sealed class WebPushApiTests : IAsyncLifetime
         if (_browsers.Count == 0)
         {
             Directory.CreateDirectory(_host.Paths.Home);
-            File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {WebClient.FreePort()}\n");
+            File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: {domain}\n  port: {TestPorts.Next()}\n");
             await _host.StartAsync(model);
         }
 

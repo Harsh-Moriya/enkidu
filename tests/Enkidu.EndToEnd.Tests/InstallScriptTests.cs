@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using Enkidu.Core.Tests;
 
 namespace Enkidu.EndToEnd.Tests;
 
@@ -434,50 +434,6 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
                 catch (HttpListenerException)
                 {
                 }
-            }
-        }
-    }
-}
-
-/// <summary>
-/// Ports for tests that run at the same time. A port taken by binding to 0 and letting go can be handed to the next caller
-/// at once, or to the source side of a connection before a service gets to bind it, so these come from a range below the
-/// ones systems give out for that, and each is handed out only once.
-/// </summary>
-internal static class TestPorts
-{
-    private static readonly HashSet<int> Used = [];
-    private static int _next = Random.Shared.Next(20000, 28000);
-
-    public static int Next()
-    {
-        lock (Used)
-        {
-            while (true)
-            {
-                var port = _next++;
-                if (_next >= 30000)
-                {
-                    _next = 20000;
-                }
-
-                if (Used.Contains(port))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    using var probe = new TcpListener(IPAddress.Loopback, port);
-                    probe.Start();
-                }
-                catch (SocketException)
-                {
-                    continue;
-                }
-
-                Used.Add(port);
-                return port;
             }
         }
     }

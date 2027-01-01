@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -46,7 +45,7 @@ public sealed class WebAppTests : IDisposable
         await using var browser = await LaunchAsync(playwright);
         // What a model could write to run script here, or to have the browser fetch from elsewhere.
         using var model = new StubOpenRouter(
-            FreePort(),
+            TestPorts.Next(),
             "All **done**. <img src=x onerror=alert(1)> ![chart](http://example.invalid/chart.png)\n\n```bash\ndf -h\n```",
             said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""")
                 : said.Contains("ask me", StringComparison.Ordinal) ? ("ask_user", """{"question":"Which project?"}""")
@@ -318,7 +317,7 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(
-            FreePort(), "Restarted it.", said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""") : null);
+            TestPorts.Next(), "Restarted it.", said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""") : null);
         var (_, page, refused, webPort) = await PairAsync(browser, model);
         var origin = $"http://localhost:{webPort}";
         await page.Context.GrantPermissionsAsync(["notifications"], new() { Origin = origin });
@@ -401,7 +400,7 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(
-            FreePort(),
+            TestPorts.Next(),
             "Done.",
             said => said.Contains("send me", StringComparison.Ordinal) ? ("send_file", """{"path":"report.txt","caption":"This week's"}""")
                 : said.Contains("write it", StringComparison.Ordinal) ? ("write_file", """{"path":"summary.md","content":"# Summary"}""")
@@ -524,7 +523,7 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(
-            FreePort(),
+            TestPorts.Next(),
             "Done.",
             said => said.Contains("the notes", StringComparison.Ordinal) ? ("send_file", """{"path":"notes.md"}""")
                 : said.Contains("the totals", StringComparison.Ordinal) ? ("send_file", """{"path":"totals.csv"}""")
@@ -616,7 +615,7 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(
-            FreePort(),
+            TestPorts.Next(),
             "Done.",
             said => said.Contains("the pages", StringComparison.Ordinal) ? ("send_file", """{"path":"pages.pdf"}""")
                 : said.Contains("the broken one", StringComparison.Ordinal) ? ("send_file", """{"path":"broken.pdf"}""")
@@ -762,7 +761,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         var places = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" });
         var chats = page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" });
@@ -895,7 +894,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -1026,7 +1025,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -1118,7 +1117,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         var space = Guid.CreateVersion7();
         var folder = Directory.CreateDirectory(Path.Combine(_home.Paths.SpacesDirectory, "trips")).FullName;
@@ -1228,7 +1227,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         var replies = page.Locator(".it");
         var header = page.Locator(".bar.chat");
@@ -1319,7 +1318,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Tidied.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Tidied.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         var places = page.GetByRole(AriaRole.Navigation, new() { Name = "Places" });
         var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
@@ -1384,7 +1383,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Done.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Done.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         var heading = page.GetByRole(AriaRole.Heading, new() { Level = 1 });
         var facts = page.Locator(".facts");
@@ -1450,7 +1449,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.", said =>
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.", said =>
             said.Contains("miles", StringComparison.Ordinal)
                 ? ("suggest", """{"kind":"memory","action":"add","target":"user","subject":"You prefer metric units","reason":"You corrected a reply that used miles.","text":"Use metric units."}""")
             : said.Contains("shorter", StringComparison.Ordinal)
@@ -1550,7 +1549,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -1629,7 +1628,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -1692,7 +1691,7 @@ public sealed class WebAppTests : IDisposable
         var (program, script) = OperatingSystem.IsWindows() ? ("powershell", "run.ps1") : ("sh", "run.sh");
         var arguments = OperatingSystem.IsWindows() ? "-NoProfile\n-File\nrun.ps1" : "run.sh";
         using var model = new StubOpenRouter(
-            FreePort(),
+            TestPorts.Next(),
             "Done.",
             said => said.Contains("greet", StringComparison.Ordinal) ? ("greeter", """{"who":"you"}""")
                 : said.Contains("echo", StringComparison.Ordinal) ? ("use_server", """{"name":"stub"}""")
@@ -1826,7 +1825,7 @@ public sealed class WebAppTests : IDisposable
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(
-            FreePort(),
+            TestPorts.Next(),
             "Here it is.",
             said => said.Contains("cedar", StringComparison.Ordinal) ? ("create_image", """{"description":"A cedar forest","name":"cedar"}""") : null);
         var (_, page, refused, _) = await PairAsync(browser, model);
@@ -1853,7 +1852,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Remind me to water the plants.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Remind me to water the plants.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
@@ -1945,7 +1944,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Group(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
@@ -1990,7 +1989,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -2048,7 +2047,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -2095,7 +2094,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -2165,7 +2164,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var stand = StandInTelegram(FreePort());
+        using var stand = StandInTelegram(TestPorts.Next());
         var (_, page, refused, _) = await PairAsync(browser);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -2238,7 +2237,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -2282,7 +2281,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
@@ -2349,7 +2348,7 @@ public sealed class WebAppTests : IDisposable
         SkipWithoutTheApp();
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
-        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        using var model = new StubOpenRouter(TestPorts.Next(), "Noted.");
         var (_, page, refused, _) = await PairAsync(browser, model);
         var space = Directory.CreateDirectory(Path.Combine(_home.Paths.SpacesDirectory, "work")).FullName;
         await File.WriteAllTextAsync(Path.Combine(space, "SPACE.md"), "---\nname: work\ndescription: Work.\n---\n", Cancellation);
@@ -2458,7 +2457,7 @@ public sealed class WebAppTests : IDisposable
 
         // The service is started by the first command, and takes where its model is from it.
         _model = model;
-        var (servicePort, webPort) = (FreePort(), FreePort());
+        var (servicePort, webPort) = (TestPorts.Next(), TestPorts.Next());
         Directory.CreateDirectory(_home.Paths.Home);
         await File.WriteAllTextAsync(_home.Paths.ConfigFile, $"service:\n  port: {servicePort}\nsandbox:\n  mode: off\n", Cancellation);
         // Starts the service, saves the address and starts it again with the web app on.
@@ -2570,12 +2569,5 @@ public sealed class WebAppTests : IDisposable
         await process.WaitForExitAsync(deadline.Token);
         Assert.True(process.ExitCode == 0, $"enkidu {string.Join(' ', arguments)} failed: {await errors}");
         return (await output).ReplaceLineEndings("\n");
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

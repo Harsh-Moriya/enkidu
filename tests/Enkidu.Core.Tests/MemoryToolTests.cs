@@ -31,6 +31,20 @@ public sealed class MemoryToolTests : IDisposable
         Assert.Contains("Added to what is known about the user", result.Output);
     }
 
+    // Another chat's prompt reads the file at any moment, this one's included.
+    [Fact]
+    public async Task A_line_is_added_while_the_file_is_being_read()
+    {
+        Directory.CreateDirectory(_home.Paths.Home);
+        File.WriteAllText(_home.Paths.UserFile, "- Lives in Pune\n");
+        using var reading = new FileStream(_home.Paths.UserFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        var result = await RunAsync("""{"target":"user","action":"add","text":"Prefers metric units"}""");
+
+        Assert.False(result.Failed, result.Output);
+        Assert.Equal("- Lives in Pune\n- Prefers metric units\n", File.ReadAllText(_home.Paths.UserFile));
+    }
+
     [Fact]
     public async Task A_long_line_is_shown_whole_in_the_question()
     {

@@ -34,6 +34,20 @@ public sealed class SecretsTests : IDisposable
         Assert.Equal($"{existing}{separator}ENKIDU_API_TOKEN={token}\n", File.ReadAllText(_home.Paths.SecretsFile));
     }
 
+    // The service saves a secret while the command that started it is reading the file, over and over.
+    [Fact]
+    public void A_secret_is_saved_while_the_file_is_being_read()
+    {
+        WriteSecretsFile("OTHER_KEY=keep-me\n");
+        using var reading = new FileStream(_home.Paths.SecretsFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+        FileOnly.Set("NEW_KEY", "added");
+
+        Assert.Equal("added", FileOnly.Find("NEW_KEY"));
+        // The reader goes on with the file as it was, never a partial one.
+        Assert.Equal("OTHER_KEY=keep-me\n", new StreamReader(reading).ReadToEnd());
+    }
+
     [Fact]
     public void A_temporary_file_left_by_an_interrupted_write_does_not_block_the_next_one()
     {

@@ -256,7 +256,7 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
         File.WriteAllText(temporary, text, new UTF8Encoding(false));
         try
         {
-            File.Move(temporary, file, overwrite: true);
+            SharedFile.Replace(temporary, file);
         }
         catch
         {

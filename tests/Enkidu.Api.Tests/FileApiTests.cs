@@ -49,6 +49,28 @@ public sealed class FileApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task What_the_user_sent_to_a_chat_is_listed_apart_from_what_was_made_in_it()
+    {
+        await _host.StartAsync(new ListedModel(ListedModel.Says("Thanks."), ListedModel.Says("Thanks.")));
+        var space = Space("billing");
+        var (chat, other) = (await CreateAsync(space), await CreateAsync(space));
+        var notes = new List<string>();
+        foreach (var (to, name) in new[] { (chat, "bill (1).pdf"), (chat, "notes.txt"), (other, "theirs.txt") })
+        {
+            using var sent = await _host.Client.PostAsync(ApiV1.Upload(to, name), new ByteArrayContent("x"u8.ToArray()), Cancellation);
+            notes.Add((await sent.Content.ReadFromJsonAsync<ReceivedFile>(Cancellation))!.Note);
+        }
+
+        // One that names what is outside the files folders adds nothing.
+        await SayAsync(chat, $"See these.\n\n{notes[0]}\n{notes[1]}\n[Received file: ../../../config.yaml (1 KB)]");
+        await SayAsync(other, notes[2]);
+
+        Assert.Equal(["bill (1).pdf", "notes.txt"], (await GetAsync<AgentFileList>($"{ApiV1.Files}?sentTo={chat}")).Items.Select(file => file.Name).Order());
+        Assert.Empty((await GetAsync<AgentFileList>($"{ApiV1.Files}?conversationId={chat}")).Items);
+        Assert.Empty((await GetAsync<AgentFileList>($"{ApiV1.Files}?sentTo={Guid.CreateVersion7()}")).Items);
+    }
+
+    [Fact]
     public async Task A_file_put_in_by_hand_is_listed_and_one_deleted_by_hand_is_missing()
     {
         await _host.StartAsync();
@@ -271,13 +293,23 @@ public sealed class FileApiTests : IAsyncLifetime
     // A chat in the space, with no folder given, so it works in the space's files folder; ends when its turn does.
     private async Task<Guid> ChatAsync(Guid space, string message)
     {
+        var chat = await CreateAsync(space);
+        await SayAsync(chat, message);
+        return chat;
+    }
+
+    private async Task<Guid> CreateAsync(Guid space)
+    {
         using var created = await _host.Client.PostAsJsonAsync(ApiV1.Conversations, new CreateConversationRequest(space), Cancellation);
-        var chat = (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!;
-        using var stream = await _host.FollowAsync(chat.Id);
-        await _host.PostAsync(chat.Id, message);
+        return (await created.Content.ReadFromJsonAsync<Conversation>(Cancellation))!.Id;
+    }
+
+    private async Task SayAsync(Guid chat, string message)
+    {
+        using var stream = await _host.FollowAsync(chat);
+        await _host.PostAsync(chat, message);
         var events = await stream.UntilAsync(EventTypes.TurnCompleted);
         Assert.Equal(TurnStatuses.Completed, ApiTestHost.Data<TurnCompletedData>(events[^1]).Status);
-        return chat.Id;
     }
 
     // The file a command left is credited when the turn's folder is looked at, which is just after the turn's end is announced.

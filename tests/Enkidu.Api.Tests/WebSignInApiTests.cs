@@ -155,6 +155,27 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Restoring_a_removed_tool_takes_the_passkey_and_restoring_a_task_does_not()
+    {
+        await StartAsync();
+        var device = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        const string Tool = "removed/20261201-100000-tool-say";
+        const string Task = "removed/20261201-100000-task-brief.md";
+        Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "removed", "20261201-100000-tool-say"));
+        File.WriteAllText(Path.Combine(_host.Paths.Home, Tool, "TOOL.md"), "---\nname: say\ndescription: Says.\ncommand: [say]\n---\n");
+        File.WriteAllText(Path.Combine(_host.Paths.Home, Task), "---\nname: brief\n---\nDo.");
+        var restore = (string path) => device.StatusAsync(HttpMethod.Post, ApiV1.RemovedRestoreRoute, new RestoreRemovedRequest(path));
+
+        var tool = await restore(Tool);
+        var task = await restore(Task);
+        await device.ConfirmAsync();
+        var confirmed = await restore(Tool);
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK, HttpStatusCode.OK), (tool, task, confirmed));
+    }
+
+    [Fact]
     public async Task What_is_risky_takes_the_passkey_of_the_device_again()
     {
         await StartAsync();

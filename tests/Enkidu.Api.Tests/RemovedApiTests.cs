@@ -93,14 +93,22 @@ public sealed class RemovedApiTests : IAsyncLifetime
         Assert.Equal(2, changes.Count(change => change.UndoesId is not null));
     }
 
-    [Fact]
-    public async Task Restoring_one_of_what_an_undo_moved_aside_leaves_the_rest()
+    // One undo can move a file aside and, with it, move another aside or put an edit back.
+    [Theory]
+    [InlineData("ALSO.md", null)]
+    [InlineData("USER.md", "before")]
+    public async Task Restoring_one_of_what_an_undo_moved_aside_leaves_the_rest(string other, string? before)
     {
         var log = new ChangeLog(_host.Paths, new Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        if (before is not null)
+        {
+            Put(other, before);
+        }
+
         log.Make(
             () => new HomeChange(
-                ChangeKinds.Memory, null, "Made two files", "",
-                new ChangeDetail([], [new FileEdit("MADE.md", null, "made"), new FileEdit("ALSO.md", null, "also")])),
+                ChangeKinds.Memory, null, "Made", "",
+                new ChangeDetail([], [new FileEdit("MADE.md", null, "made"), new FileEdit(other, before, "after")])),
             default);
         var made = (await GetAsync<ChangeList>(ApiV1.Changes)).Items.Single().Id;
         using var undone = await _host.Client.PostAsync(ApiV1.ChangeUndoOf(made), null, Cancellation);
@@ -110,8 +118,7 @@ public sealed class RemovedApiTests : IAsyncLifetime
 
         Assert.Equal((HttpStatusCode.OK, RemovedKinds.Other, true), (restored.StatusCode, entry.Kind, entry.CanRestore));
         Assert.Equal("made", File.ReadAllText(Full("MADE.md")));
-        Assert.False(File.Exists(Full("ALSO.md")));
-        Assert.Equal("ALSO.md", Assert.Single((await ListAsync()).Items).Name);
+        Assert.Equal(before, File.Exists(Full(other)) ? File.ReadAllText(Full(other)) : null);
     }
 
     [Fact]
@@ -129,10 +136,28 @@ public sealed class RemovedApiTests : IAsyncLifetime
         Assert.Equal((RemovedKinds.Tool, "say", false), (entry.Kind, entry.Name, entry.Guessed));
         Assert.True(File.Exists(Full($"{entry.Path}/TOOL.md")));
 
+        // Trust that was left behind, as by a folder that was taken away by hand.
+        trusted.Trust(null, "say", "abc");
         using var restored = await RestoreAsync(entry.Path);
 
         Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
         Assert.True(File.Exists(Full("tools/say/TOOL.md")));
+        Assert.Null(trusted.Find(null, "say"));
+    }
+
+    [Fact]
+    public async Task A_tool_of_a_space_that_is_gone_is_not_restored_into_it()
+    {
+        Put("spaces/work/tools/say/TOOL.md", "---\nname: say\ndescription: Says.\ncommand: [say]\n---\n");
+        using var removed = await _host.Client.DeleteAsync($"{ApiV1.Tool("say")}?space=work", Cancellation);
+        var entry = Assert.Single((await ListAsync()).Items);
+        Directory.Delete(Full("spaces/work"), recursive: true);
+
+        using var refused = await RestoreAsync(entry.Path);
+
+        Assert.Equal((RemovedKinds.Tool, "work"), (entry.Kind, entry.Space));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.False(Directory.Exists(Full("spaces/work")));
     }
 
     [Fact]
@@ -195,6 +220,21 @@ public sealed class RemovedApiTests : IAsyncLifetime
         using var all = await _host.Client.DeleteAsync($"{ApiV1.Removed}?all=true", Cancellation);
         Assert.Empty((await ListAsync()).Items);
         Assert.True(File.Exists(Full("files/kept.txt")));
+    }
+
+    [Fact]
+    public async Task A_link_among_what_was_removed_is_neither_listed_nor_deleted_through()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        Put("files/kept.txt", "kept");
+        Directory.CreateDirectory(Full("removed"));
+        Directory.CreateSymbolicLink(Full("removed/20261201-100000-task-linked"), Full("files"));
+
+        var listed = (await ListAsync()).Items;
+        using var all = await _host.Client.DeleteAsync($"{ApiV1.Removed}?all=true", Cancellation);
+
+        Assert.Empty(listed);
+        Assert.Equal("kept", File.ReadAllText(Full("files/kept.txt")));
     }
 
     private string Full(string relative) => Path.Combine(_host.Paths.Home, relative.Replace('/', Path.DirectorySeparatorChar));

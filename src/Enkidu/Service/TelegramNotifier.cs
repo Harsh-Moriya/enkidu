@@ -298,7 +298,20 @@ internal sealed class TelegramNotifier : IAsyncDisposable
                 // Runs that ended before this are not news to the chat that was just paired.
                 _store.Set(TelegramStore.NotifyRunsKey, Stamp(_time.GetUtcNow()));
                 _logger.Information("A chat was paired with the bot that sends notifications");
-                await SendAsync("Paired. I only send, and never read what you write here.", stopping);
+                // Apart from the pairing, which is done whether or not this arrives.
+                try
+                {
+                    await SendAsync("Paired. I only send, and never read what you write here.", stopping);
+                }
+                catch (ToolException unsent)
+                {
+                    lock (_gate)
+                    {
+                        _problem = $"The chat is paired, but the message saying so was not sent. {unsent.Message}";
+                    }
+
+                    _logger.Warning("The pairing with the bot that sends notifications could not be confirmed: {Reason}", Describe(unsent));
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)

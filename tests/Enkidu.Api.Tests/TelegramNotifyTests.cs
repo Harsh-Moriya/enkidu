@@ -90,6 +90,23 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_whose_confirmation_is_refused_is_said_to_be_paired_all_the_same()
+    {
+        await StartAsync();
+        (await PutAsync(ApiV1.TelegramNotifyToken, StubTelegram.SecondToken)).EnsureSuccessStatusCode();
+        var code = (await PairingAsync()).Pairing!.Code;
+        _telegram.RefuseSecond = (403, "Forbidden: bot was blocked by the user");
+
+        _telegram.SayToSecond(Me, $"/pair {code}");
+        Assert.True(await _telegram.UntilAsync(() => StatusAsync().GetAwaiter().GetResult() is { Paired: true, Problem: not null }));
+        await Task.Delay(300, Cancellation);
+
+        var status = await StatusAsync();
+        Assert.StartsWith("The chat is paired, but", status.Problem);
+        Assert.Contains("bot was blocked", status.Problem);
+    }
+
+    [Fact]
     public async Task A_code_guessed_at_five_times_is_withdrawn_and_the_guesses_do_not_count_against_the_next()
     {
         await StartAsync();

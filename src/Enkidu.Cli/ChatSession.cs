@@ -1118,7 +1118,7 @@ internal sealed class ChatSession(
         var head = request.Tool == ApprovalTools.AskUser
             ? $"{(request.Agent is null ? "The agent" : FromSubAgent(request) ? "A sub-agent" : TerminalText.Clean(request.Agent))} asks you"
             : $"{request.Tool} asks for your approval{asker}";
-        var lines = request.Summary.Split('\n');
+        string[] lines = [.. request.Summary.Split('\n'), .. NumberedOptions.Lines(request.Choices)];
         if (screen.IsLive)
         {
             screen.Panel(head, [.. lines.Select(line => TerminalText.Reveal(line.Replace("\t", "    ")))]);
@@ -1147,7 +1147,12 @@ internal sealed class ChatSession(
         var span = request.Agent is null ? "chat" : FromSubAgent(request) ? "sub-agent" : "hand-off";
         var dot = screen.Dot;
         await screen.HintAsync(question
-            ? "type your answer, or /skip to leave it unanswered"
+            ? request.Choices switch
+            {
+                null => "type your answer, or /skip to leave it unanswered",
+                { Several: true } => "type numbers such as 1,2, or an answer of your own, or /skip to leave it unanswered",
+                _ => "type a number, or an answer of your own, or /skip to leave it unanswered",
+            }
             : screen.IsLive
                 ? request.CanGrant
                     ? $"y yes {dot} n no {dot} a yes, and do not ask about {request.Tool} again in this {span}"
@@ -1166,7 +1171,7 @@ internal sealed class ChatSession(
                     : "(There is no more input, so the call is declined.)");
             }
 
-            var (decision, words) = question ? Reply(typed) : (Decision(typed, request.CanGrant), null);
+            var (decision, words) = question ? Reply(typed, request.Choices) : (Decision(typed, request.CanGrant), null);
             if (decision is null)
             {
                 continue;
@@ -1194,11 +1199,11 @@ internal sealed class ChatSession(
     };
 
     // Whatever is typed answers a question, but a blank line, which is more likely a slip of the key, and what is too long to be sent.
-    private static (string? Decision, string? Words) Reply(string? typed) => typed?.Trim() switch
+    private static (string? Decision, string? Words) Reply(string? typed, QuestionChoices? choices) => typed?.Trim() switch
     {
         null or "/skip" => (ApprovalAnswers.No, null),
         { Length: 0 } or { Length: > ApprovalAnswers.LongestReply } => (null, null),
-        var words => (ApprovalAnswers.Reply, words),
+        var words => (ApprovalAnswers.Reply, NumberedOptions.Answer(choices, words)),
     };
 
     private async Task ShowAsync(StringBuilder shown, string text, CancellationToken cancellationToken)

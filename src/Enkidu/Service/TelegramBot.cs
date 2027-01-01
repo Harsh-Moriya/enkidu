@@ -27,6 +27,11 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
     private const string ApprovalPrefix = "a:";
 
+    // Before the options chosen, in a button that sends them as the answer and in one that only marks them.
+    private const char ChoicePrefix = 's';
+
+    private const char MarkPrefix = 't';
+
     // The button that stands where the answers were, once a question is settled; pressing it does nothing.
     private const string SettledData = "x";
 
@@ -486,6 +491,13 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             ? known
             : await CurrentAsync(client, stopping);
         _store.Set(TelegramStore.CurrentKey, conversationId.ToString());
+        // The chat asked something and goes no further without an answer, so what is written to it is one. What carries a file is a message.
+        if (!carries && (await client.ListPendingApprovalsAsync(stopping)).Items.FirstOrDefault(waiting => waiting.ConversationId == conversationId && waiting.Kind == PendingKinds.Question) is { } open
+            && await AnswerQuestionAsync(message.ChatId, open.ApprovalId, text, stopping))
+        {
+            return;
+        }
+
         var conversation = await client.GetConversationAsync(conversationId, stopping);
         var after = conversation.LastEventSeq;
         if (file is not null)
@@ -996,7 +1008,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         {
             where = $"Task {task}";
         }
-        else if (question.Kind == PendingKinds.Approval && _store.IsDriven(question.ConversationId))
+        else if (_store.IsDriven(question.ConversationId))
         {
             // The chat is the one being written to here, and its title is the user's own first message, which reads as the request sent again.
             where = null;
@@ -1018,7 +1030,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         long sent;
         try
         {
-            sent = await SendHtmlAsync(chat, text, stopping, [Answers(question)]);
+            sent = await SendHtmlAsync(chat, text, stopping, Answers(question));
         }
         // Questions go out before reports, so one Telegram will not take is passed over, or no report would get past it.
         // It goes on waiting, and is answered in a terminal.
@@ -1031,17 +1043,35 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         _store.Remember(chat, sent, question.ConversationId, "approval", question.ApprovalId);
     }
 
-    // A question in words, or a call that needs approval with what it will do set apart as code. A call in the chat being written to has no line saying where.
+    // A question in words, or a call that needs approval with what it will do set apart as code. One in the chat being written to does not say where.
     internal static string AskText(PendingApproval question, string? where, TimeZoneInfo zone)
     {
         var asking = question.Kind == PendingKinds.Question;
         var summary = Shorten(question.Summary, ShownLength);
         var text = asking
-            ? $"<b>{TelegramText.Escape(where ?? "A chat")}</b> asks you:\n\n{TelegramText.Format(summary)}\n\nReply to this message to answer."
+            ? $"{(where is null ? "" : $"<b>{TelegramText.Escape(where)}</b> asks you:\n\n")}{TelegramText.Format(summary)}{Details(question.Choices)}\n\n{HowToAnswer(question.Choices, here: where is null)}"
             : $"<b>{TelegramText.Escape(question.Tool)}</b> waits for your approval.\n{(where is null ? "" : $"{TelegramText.Escape(where)}\n")}\n{Described(summary)}";
         return question.ExpiresAt is { } expires
             ? $"{text}\n\n<i>{(asking ? "It goes unanswered" : "It is declined")} if nobody answers by {TimeZoneInfo.ConvertTime(expires, zone):yyyy-MM-dd HH:mm zzz}.</i>"
             : text;
+    }
+
+    // What the options mean, where the buttons, which have room for the labels only, do not say it.
+    private static string Details(QuestionChoices? choices) =>
+        choices is null || choices.Options.All(option => option.Detail is null)
+            ? ""
+            : "\n\n" + string.Join('\n', choices.Options.Select(option =>
+                $"• <b>{TelegramText.Escape(option.Label)}</b>{(option.Detail is null ? "" : $": {TelegramText.Escape(option.Detail)}")}"));
+
+    private static string HowToAnswer(QuestionChoices? choices, bool here)
+    {
+        var write = here ? "write your answer" : "reply to this message to answer";
+        return choices switch
+        {
+            null => $"{char.ToUpperInvariant(write[0])}{write[1..]}.",
+            { Several: true } => $"Choose any and press Answer, or {write} in your own words.",
+            _ => $"Choose one, or {write} in your own words.",
+        };
     }
 
     // The first line says what it is; the lines after it are what it would run or change.
@@ -1053,12 +1083,25 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             : $"{TelegramText.Escape(lines[0])}\n<pre>{TelegramText.Escape(lines[1].TrimEnd())}</pre>";
     }
 
-    // The buttons that answer a question; the one for the rest of the chat only where that applies. A question that is answered in words has one to leave it.
-    internal static List<TelegramButton> Answers(PendingApproval question)
+    // The buttons that answer a question; the one for the rest of the chat only where that applies. A question to the user has one for each
+    // option and one to leave it. Options are named by the bits of a number, which a button carries, so that what is chosen so far is in the message itself.
+    internal static List<IReadOnlyList<TelegramButton>> Answers(PendingApproval question, int chosen = 0)
     {
         if (question.Kind == PendingKinds.Question)
         {
-            return [new("Leave unanswered", $"{ApprovalPrefix}{question.ApprovalId}:n")];
+            var several = question.Choices?.Several == true;
+            List<IReadOnlyList<TelegramButton>> rows =
+            [
+                .. (question.Choices?.Options ?? []).Select((option, index) => (IReadOnlyList<TelegramButton>)
+                [
+                    several
+                        ? new($"{((chosen & (1 << index)) == 0 ? "▫️" : "✅")} {option.Label}", $"{ApprovalPrefix}{question.ApprovalId}:{MarkPrefix}{chosen ^ (1 << index)}")
+                        : new(option.Label, $"{ApprovalPrefix}{question.ApprovalId}:{ChoicePrefix}{1 << index}"),
+                ]),
+            ];
+            TelegramButton leave = new("Leave unanswered", $"{ApprovalPrefix}{question.ApprovalId}:n");
+            rows.Add(chosen == 0 ? [leave] : [new("Answer", $"{ApprovalPrefix}{question.ApprovalId}:{ChoicePrefix}{chosen}"), leave]);
+            return rows;
         }
 
         List<TelegramButton> row = [new("Yes", $"{ApprovalPrefix}{question.ApprovalId}:y")];
@@ -1068,7 +1111,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         row.Add(new("No", $"{ApprovalPrefix}{question.ApprovalId}:n"));
-        return row;
+        return [row];
     }
 
     // Takes the words as the answer to the question, if it is still waiting for one. Says whether they were taken for it.
@@ -1105,8 +1148,14 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
     private async Task AnswerApprovalAsync(TelegramCallback callback, CancellationToken stopping)
     {
-        // a:<question>:<y, a or n>
+        // a:<question>:<y, a or n>, or the options chosen after the letter that says what to do with them
         var parts = callback.Data.Split(':');
+        if (parts is [_, _, [MarkPrefix or ChoicePrefix, .. var bits]] && int.TryParse(bits, out var chosen) && Guid.TryParse(parts[1], out var asked))
+        {
+            await ChooseAsync(callback, asked, chosen, send: parts[2][0] == ChoicePrefix, stopping);
+            return;
+        }
+
         var answer = parts is [_, _, "y"] ? ApprovalAnswers.Yes : parts is [_, _, "a"] ? ApprovalAnswers.YesForChat : parts is [_, _, "n"] ? ApprovalAnswers.No : null;
         if (answer is null || !Guid.TryParse(parts[1], out var approvalId) || _store.ConversationOf(callback.ChatId, callback.MessageId) is not { } conversationId)
         {
@@ -1125,6 +1174,45 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
 
         await _api.AnswerCallbackAsync(callback.Id, stopping, taken ? "Sent." : "It was answered already, or is over.");
+    }
+
+    // Marks the options that are chosen so far, or sends them as the answer.
+    private async Task ChooseAsync(TelegramCallback callback, Guid approvalId, int chosen, bool send, CancellationToken stopping)
+    {
+        const string Over = "It was answered already, or is over.";
+        if ((await Client().ListPendingApprovalsAsync(stopping)).Items.FirstOrDefault(waiting => waiting.ApprovalId == approvalId) is not { Choices: { } choices } question)
+        {
+            await _api.AnswerCallbackAsync(callback.Id, stopping, Over);
+            return;
+        }
+
+        if (!send)
+        {
+            try
+            {
+                await _api.EditButtonsAsync(callback.ChatId, callback.MessageId, Answers(question, chosen), stopping);
+            }
+            catch (TelegramException exception) when (exception.Code == 400)
+            {
+                // Pressed twice before the first press showed, so the buttons are already so.
+            }
+
+            await _api.AnswerCallbackAsync(callback.Id, stopping);
+            return;
+        }
+
+        bool taken;
+        try
+        {
+            var words = QuestionChoices.Words(choices.Options.Where((_, index) => (chosen & (1 << index)) != 0));
+            taken = await Client().AnswerApprovalAsync(question.ConversationId, approvalId, ApprovalAnswers.Reply, stopping, words);
+        }
+        catch (ServiceException)
+        {
+            taken = false;
+        }
+
+        await _api.AnswerCallbackAsync(callback.Id, stopping, taken ? "Sent." : Over);
     }
 
     // Takes the answers off a question that was settled, and says how it was.

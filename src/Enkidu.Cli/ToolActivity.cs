@@ -38,6 +38,7 @@ internal sealed record ToolActivity(string Kind, string Active, string Done, str
             "spawn" => new("spawn", "Starting a sub-agent", "Used a sub-agent", "Used {0} sub-agents"),
             "manage" => new("manage", "Changing your setup", "Changed your setup", "Changed your setup {0} times"),
             "read_chats" => new("chats", "Reading earlier chats", "Read earlier chats", "Read earlier chats {0} times"),
+            "ask_user" => new("ask", "Asking you", "Asked you", "Asked you {0} questions"),
             "use_server" => Make("server", "Connecting to", "Connected to", "Connected to {0} servers", Text(args, "name") is { Length: > 0 } server ? server : "a server"),
             _ => Make("tool:" + tool, "Using", "Used", "Used " + Name(tool) + " {0} times", Name(tool)),
         };

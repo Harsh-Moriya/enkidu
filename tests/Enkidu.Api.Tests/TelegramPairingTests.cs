@@ -115,9 +115,9 @@ public sealed class TelegramPairingTests : IAsyncLifetime
         var id = Guid.NewGuid();
         var question = new PendingApproval(id, Guid.NewGuid(), "manage", "Edit", DateTimeOffset.UtcNow, null, null);
 
-        Assert.Equal([$"a:{id}:y", $"a:{id}:a", $"a:{id}:n"], TelegramBot.Answers(question).Select(button => button.Data));
-        Assert.Equal(["Yes", "Yes, for this chat", "No"], TelegramBot.Answers(question).Select(button => button.Text));
-        Assert.Equal([$"a:{id}:y", $"a:{id}:n"], TelegramBot.Answers(question with { CanGrant = false }).Select(button => button.Data));
+        Assert.Equal([$"a:{id}:y", $"a:{id}:a", $"a:{id}:n"], TelegramBot.Answers(question).Single().Select(button => button.Data));
+        Assert.Equal(["Yes", "Yes, for this chat", "No"], TelegramBot.Answers(question).Single().Select(button => button.Text));
+        Assert.Equal([$"a:{id}:y", $"a:{id}:n"], TelegramBot.Answers(question with { CanGrant = false }).Single().Select(button => button.Data));
     }
 
     [Fact]

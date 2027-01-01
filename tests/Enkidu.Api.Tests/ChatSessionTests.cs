@@ -517,6 +517,21 @@ public sealed class ChatSessionTests : IAsyncLifetime
         Assert.Equal(2, model.Requests.Last().Messages.Count(message => message.Content.Contains("heron")));
     }
 
+    [Fact]
+    public async Task A_question_in_a_chat_numbers_its_options_and_a_number_is_the_answer()
+    {
+        var model = new ListedModel(
+            [ListedModel.Calls("1", ApprovalTools.AskUser, """{"question":"How do you want to go?","options":[{"label":"Train","detail":"12 hours"},{"label":"Flight"}]}"""), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("Booked."));
+        await _host.StartAsync(model);
+
+        await ChatAsync(_host.Service.Address, "plan the trip\n2\n/quit\n");
+
+        Assert.Contains("  How do you want to go?\n  1. Train: 12 hours\n  2. Flight\n", _screen.Text);
+        Assert.Contains("type a number, or an answer of your own", _screen.Text);
+        Assert.Contains("The user answered: Flight", model.Requests.Last().Messages.Single(message => message.Role == MessageRoles.Tool).Content);
+    }
+
     [Theory]
     [InlineData("\n  \nFriday, after lunch  \n", "The user answered: Friday, after lunch")]
     [InlineData("/skip\n", "The user chose not to answer.")]

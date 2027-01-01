@@ -40,13 +40,16 @@ public sealed class ApprovalBroker(
 
     private const string Declined = "The user declined this call.";
 
-    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<Reply> Answer, bool CanGrant, bool IsQuestion, bool NeedsPasskey)> _waiting = new();
+    private readonly ConcurrentDictionary<Guid, (TaskCompletionSource<Reply> Answer, bool CanGrant, bool IsQuestion, bool NeedsPasskey, QuestionChoices? Choices)> _waiting = new();
 
     /// <summary>Whether the question is still waiting in this service for an answer.</summary>
     public bool IsWaiting(Guid approvalId) => _waiting.ContainsKey(approvalId);
 
     /// <summary>Whether allowing the tool for the rest of the chat applies to a question; true for one that is not waiting here.</summary>
     public bool CanGrant(Guid approvalId) => !_waiting.TryGetValue(approvalId, out var waiting) || waiting.CanGrant;
+
+    /// <summary>The answers a waiting question offers; null when it offers none.</summary>
+    public QuestionChoices? ChoicesOf(Guid approvalId) => _waiting.TryGetValue(approvalId, out var waiting) ? waiting.Choices : null;
 
     /// <summary>Whether a yes to the waiting question takes the passkey where it comes from the web app.</summary>
     public bool NeedsPasskey(Guid approvalId) => _waiting.TryGetValue(approvalId, out var waiting) && waiting.NeedsPasskey;
@@ -63,7 +66,8 @@ public sealed class ApprovalBroker(
             return $"The user's policy does not allow {call.Name} ({file}).";
         }
 
-        if ((rule == ToolRule.Allow && !intent.MustAsk)
+        // A question is its own asking, so a policy that says ask puts it once and not twice.
+        if ((rule == ToolRule.Allow && !intent.MustAsk) || call.Name == ApprovalTools.AskUser
             || (!intent.AskEvenIfGranted && conversations.HasGrant(conversationId, call.Name)))
         {
             return null;
@@ -76,9 +80,9 @@ public sealed class ApprovalBroker(
     /// <summary>Puts a question to the user in words, and waits for the answer for as long as the question's limit allows.</summary>
     /// <returns>What the model is told: the answer, or that there was none.</returns>
     public async Task<string> AskAsync(
-        Guid conversationId, Guid turnId, TurnScope scope, string callId, string question, CancellationToken cancellationToken)
+        Guid conversationId, Guid turnId, TurnScope scope, string callId, string question, QuestionChoices? choices, CancellationToken cancellationToken)
     {
-        var reply = await WaitAsync(conversationId, turnId, scope, callId, ApprovalTools.AskUser, question, canGrant: false, cancellationToken);
+        var reply = await WaitAsync(conversationId, turnId, scope, callId, ApprovalTools.AskUser, question, canGrant: false, cancellationToken, choices: choices);
         return reply.Expired ? NoAnswer : reply.Allowed ? $"The user answered: {reply.Text}" : NotAnswering;
     }
 
@@ -91,14 +95,15 @@ public sealed class ApprovalBroker(
         string summary,
         bool canGrant,
         CancellationToken cancellationToken,
-        bool needsPasskey = false)
+        bool needsPasskey = false,
+        QuestionChoices? choices = null)
     {
         var root = conversations.RootOf(conversationId, turnId);
         var wait = limit(root);
         var approvalId = Guid.CreateVersion7();
         var answer = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         // Listed before anyone can hear of it, so that even the quickest answer finds it.
-        _waiting[approvalId] = (answer, canGrant, tool == ApprovalTools.AskUser, needsPasskey);
+        _waiting[approvalId] = (answer, canGrant, tool == ApprovalTools.AskUser, needsPasskey, choices);
         try
         {
             // Work handed over says who is asking, as the question is read in another agent's chat.
@@ -107,6 +112,7 @@ public sealed class ApprovalBroker(
                 new ApprovalRequestedData(approvalId, turnId, callId, tool, summary, scope.Caller is null ? null : scope.Agent.QualifiedName)
                 {
                     CanGrant = canGrant,
+                    Choices = choices,
                 });
             using var aside = waiting?.Invoke(root);
             if (wait is null)

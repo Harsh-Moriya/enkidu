@@ -32,7 +32,7 @@ internal static class TaskListing
         (questions.Items.Count == 0
             ? ["No question is waiting."]
             : questions.Items.Select(question =>
-                $"{ChatListing.ShortId(question.ApprovalId)}  {(question.Kind == PendingKinds.Question ? "question" : question.Tool)}  {question.Summary.ReplaceLineEndings(" ").Trim()}"
+                $"{ChatListing.ShortId(question.ApprovalId)}  {(question.Kind == PendingKinds.Question ? "question" : question.Tool)}  {string.Join(" ", [question.Summary.ReplaceLineEndings(" ").Trim(), .. NumberedOptions.Lines(question.Choices)])}"
                 + (question.Task is null ? "" : $"  [task {question.Task}]")
                 + $"  asked {Shown(question.AskedAt, local)}"
                 + (question.ExpiresAt is { } expires ? $", declined at {Shown(expires, local)}" : "")

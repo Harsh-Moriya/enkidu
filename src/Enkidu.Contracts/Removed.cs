@@ -48,3 +48,6 @@ public sealed record RemovedList(IReadOnlyList<RemovedEntry> Items);
 public sealed record RemovedPreview(string? Text);
 
 public sealed record RestoreRemovedRequest(string Path);
+
+/// <param name="Paths">The paths of what is to be deleted, as the list gave them.</param>
+public sealed record DeleteRemovedRequest(IReadOnlyList<string> Paths);

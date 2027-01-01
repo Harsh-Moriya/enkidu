@@ -35,6 +35,9 @@ public sealed class UsageLog(Database database, TimeProvider time)
         SELECT r.id FROM task_runs r JOIN up ON r.conversation_id = up.id LIMIT 1
         """;
 
+    /// <summary>The key, when grouping by agent, of what was spent outside a chat, which is no agent's.</summary>
+    public const string OutsideChat = "outside";
+
     /// <summary>The part of a call's price that counts against a limit: what the provider charged, or else the list price.</summary>
     private const string Price = "COALESCE(u.cost_usd, u.list_cost_usd)";
 
@@ -100,7 +103,7 @@ public sealed class UsageLog(Database database, TimeProvider time)
         var (key, label, join) = by switch
         {
             UsageDimensions.Day => (LocalDay, "NULL", ""),
-            UsageDimensions.Agent => ("COALESCE(u.agent_id, '')", "NULL", ""),
+            UsageDimensions.Agent => ($"CASE WHEN u.conversation_id IS NULL THEN '{OutsideChat}' ELSE COALESCE(u.agent_id, '') END", "NULL", ""),
             UsageDimensions.Model => ("u.model", "NULL", ""),
             UsageDimensions.Chat => ("COALESCE(u.conversation_id, '')", "MAX(c.title)", "LEFT JOIN conversations c ON c.id = u.conversation_id"),
             UsageDimensions.Purpose => ("u.purpose", "NULL", ""),

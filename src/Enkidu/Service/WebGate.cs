@@ -147,6 +147,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.RemovedPreviewRoute),
         ("POST", ApiV1.RemovedRestoreRoute),
         ("DELETE", ApiV1.Removed),
+        ("POST", ApiV1.RemovedDeleteRoute),
         ("GET", ApiV1.Changes),
         ("GET", ApiV1.ChangeRoute),
         ("POST", ApiV1.ChangeUndoRoute),

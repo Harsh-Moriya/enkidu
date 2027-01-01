@@ -1869,7 +1869,7 @@ It sends:
 | Switch | What arrives |
 |---|---|
 | **When you ask for it**, on | What the agent sends with [`notify_user`](#approvals), when you asked to be told something |
-| **Task reports**, on | The report of each run that ends, with its files and a link to its chat. The chat bot leaves these out while this is on, so a report comes once. It cannot be replied to: open the link and carry on in the app |
+| **Task reports**, on | The report of each run that ends, with its files and a link to its chat. The chat bot leaves these out while this is on, so a report comes once. If Telegram turns this bot away, such as for a revoked token or because you blocked it, the chat bot sends the report instead and the page says why. It cannot be replied to: open the link and carry on in the app |
 | **Approvals and questions**, off | That a call waits for your approval or a question for your answer, where, and a link to the chat. What is to be run or asked is read and answered in the app. It comes for a task run, and for a chat that nothing is following |
 
 The links are there when the [web app](#web-app) has an address. **Send a test message** shows that it works, and **Turn off** removes the token and the pairing. The token is kept as `ENKIDU_TELEGRAM_NOTIFY_TOKEN` in `secrets.env`, is kept out of logs and of what commands and tools see as the other token is, and is not in a [backup](#backup-and-restore). The variable of that name in the service's environment wins over the file. The two bots are set up and turned off apart from each other.
@@ -2162,7 +2162,7 @@ A run in `GET /v1/tasks/{name}/runs` has `files`, the paths of what the run made
 {"items":[{"path":"removed/20270101-101500-task-nightly.md","kind":"task","name":"nightly","removedAt":"2027-01-01T10:15:00+00:00","sizeBytes":71,"space":null,"canRestore":true,"taken":false,"guessed":false}]}
 ```
 
-`GET /v1/removed/preview?path=<path>` returns `{"text":"..."}`, the start of what it holds, or `null` for what is not text. `POST /v1/removed/restore` with `{"path":"<path>"}` puts it back where it was and answers with `{"message":"..."}`: a task comes back on hold and a custom tool asks again at its next use. It is a 409 when something stands there now. `DELETE /v1/removed?path=<path>` deletes one for good, and `DELETE /v1/removed?all=true` deletes all of it, or with `kind` all of one kind. Only a path the list holds is taken; anything else is a 404.
+`GET /v1/removed/preview?path=<path>` returns `{"text":"..."}`, the start of what it holds, or `null` for what is not text. `POST /v1/removed/restore` with `{"path":"<path>"}` puts it back where it was and answers with `{"message":"..."}`: a task comes back on hold and a custom tool asks again at its next use. It is a 409 when something stands there now. `DELETE /v1/removed?path=<path>` deletes one for good, and `POST /v1/removed/delete` with `{"paths":["<path>"]}` deletes several: only those named, so what was moved aside since you read the list stays. Only a path the list holds is taken; anything else is a 404.
 
 ### Custom tools
 
@@ -2254,7 +2254,7 @@ A task that would not be read back is refused with a `400` and the reason, a nam
 
 ### Usage in the API
 
-`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in Enkidu's [time zone](#time-zone), in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. `label` is the agent's name or the chat's title when there is one. `costUsd` adds up the calls that have a price and `unpricedCalls` counts those that have none; `costUsd` is `null` when none has one. The groups are in order of day, or of tokens spent.
+`GET /v1/usage` adds up the recorded calls of the days from `from` to `to`, in Enkidu's [time zone](#time-zone), in groups by one thing. `key` names the group: a day, an agent id (the lead agent's chats are listed under its own id), a model, a chat id or a purpose. What was spent outside a chat, as speech before a chat exists is, has an empty `key` by agent and by chat. `label` is the agent's name or the chat's title when there is one. `costUsd` adds up the calls that have a price and `unpricedCalls` counts those that have none; `costUsd` is `null` when none has one. The groups are in order of day, or of tokens spent.
 
 ```json
 {"by":"purpose","from":"2026-11-07","to":"2026-12-06","groups":[{"key":"reply","label":null,"calls":8,"inputTokens":21612,"outputTokens":401,"cachedTokens":15232,"costUsd":0.0015542579,"unpricedCalls":0},{"key":"search","label":null,"calls":2,"inputTokens":2817,"outputTokens":32,"cachedTokens":0,"costUsd":0.014198522,"unpricedCalls":0},{"key":"title","label":null,"calls":2,"inputTokens":252,"outputTokens":14,"cachedTokens":0,"costUsd":5.7675E-05,"unpricedCalls":0}],"total":{"key":"total","label":null,"calls":12,"inputTokens":24681,"outputTokens":447,"cachedTokens":15232,"costUsd":0.0158104549,"unpricedCalls":0}}

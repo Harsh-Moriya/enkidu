@@ -43,6 +43,41 @@ public sealed class RemovedApiTests : IAsyncLifetime
         Assert.Empty((await ListAsync()).Items);
     }
 
+    // A later file of the same name, deleted behind the catalog's back, leaves a row that still holds the name.
+    [Fact]
+    public async Task A_file_is_restored_where_a_later_one_was_deleted_outside_the_app()
+    {
+        Put("files/report.txt", "first");
+        var id = (await GetAsync<AgentFileList>(ApiV1.Files)).Items.Single().Id;
+        using var removed = await _host.Client.DeleteAsync(ApiV1.FileOf(id), Cancellation);
+        Put("files/report.txt", "second");
+        Assert.Single((await GetAsync<AgentFileList>(ApiV1.Files)).Items);
+        File.Delete(Full("files/report.txt"));
+
+        using var restored = await RestoreAsync(Assert.Single((await ListAsync()).Items).Path);
+
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+        Assert.Equal("first", File.ReadAllText(Full("files/report.txt")));
+        var back = Assert.Single((await GetAsync<AgentFileList>(ApiV1.Files)).Items);
+        Assert.Equal((id, FileStates.Present), (back.Id, back.State));
+        Assert.Empty((await ListAsync()).Items);
+    }
+
+    [Fact]
+    public async Task A_file_whose_folder_has_become_a_link_is_refused_with_the_reason()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Making a link needs more rights on Windows.");
+        Put("files/sub/notes.txt", "kept");
+        var id = (await GetAsync<AgentFileList>(ApiV1.Files)).Items.Single().Id;
+        using var removed = await _host.Client.DeleteAsync(ApiV1.FileOf(id), Cancellation);
+        Directory.Delete(Full("files/sub"));
+        Directory.CreateSymbolicLink(Full("files/sub"), Full("tasks"));
+
+        using var refused = await RestoreAsync(Assert.Single((await ListAsync()).Items).Path);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+    }
+
     [Fact]
     public async Task A_task_is_restored_on_hold_and_refused_while_its_name_is_taken()
     {
@@ -215,10 +250,14 @@ public sealed class RemovedApiTests : IAsyncLifetime
         Assert.Empty((await GetAsync<AgentFileList>($"{ApiV1.Files}?state=removed")).Items);
         Assert.True(File.Exists(Full("files/kept.txt")));
 
-        using var agents = await _host.Client.DeleteAsync($"{ApiV1.Removed}?all=true&kind=agent", Cancellation);
-        Assert.Equal(RemovedKinds.Task, Assert.Single((await ListAsync()).Items).Kind);
-        using var all = await _host.Client.DeleteAsync($"{ApiV1.Removed}?all=true", Cancellation);
-        Assert.Empty((await ListAsync()).Items);
+        var shown = (await ListAsync()).Items.Select(entry => entry.Path).ToList();
+        // Moved aside after the list was read, so nobody was asked about it.
+        Put("removed/20261202-100000-task-later.md", "x");
+        using var unnamed = await _host.Client.PostAsJsonAsync(ApiV1.RemovedDeleteRoute, new { }, Cancellation);
+        using var all = await DeleteAllAsync([.. shown, "files/kept.txt", "../x"]);
+
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.OK, 2), (unnamed.StatusCode, all.StatusCode, shown.Count));
+        Assert.Equal("removed/20261202-100000-task-later.md", Assert.Single((await ListAsync()).Items).Path);
         Assert.True(File.Exists(Full("files/kept.txt")));
     }
 
@@ -231,7 +270,7 @@ public sealed class RemovedApiTests : IAsyncLifetime
         Directory.CreateSymbolicLink(Full("removed/20261201-100000-task-linked"), Full("files"));
 
         var listed = (await ListAsync()).Items;
-        using var all = await _host.Client.DeleteAsync($"{ApiV1.Removed}?all=true", Cancellation);
+        using var all = await DeleteAllAsync(["removed/20261201-100000-task-linked"]);
 
         Assert.Empty(listed);
         Assert.Equal("kept", File.ReadAllText(Full("files/kept.txt")));
@@ -249,6 +288,9 @@ public sealed class RemovedApiTests : IAsyncLifetime
     private Task<RemovedList> ListAsync() => GetAsync<RemovedList>(ApiV1.Removed);
 
     private async Task<T> GetAsync<T>(string route) => (await _host.Client.GetFromJsonAsync<T>(route, Cancellation))!;
+
+    private Task<HttpResponseMessage> DeleteAllAsync(IReadOnlyList<string> paths) =>
+        _host.Client.PostAsJsonAsync(ApiV1.RemovedDeleteRoute, new DeleteRemovedRequest(paths), Cancellation);
 
     private Task<HttpResponseMessage> RestoreAsync(string path) =>
         _host.Client.PostAsJsonAsync(ApiV1.RemovedRestoreRoute, new RestoreRemovedRequest(path), Cancellation);

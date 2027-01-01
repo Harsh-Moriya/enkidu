@@ -90,6 +90,23 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_chat_whose_confirmation_is_refused_is_said_to_be_paired_all_the_same()
+    {
+        await StartAsync();
+        (await PutAsync(ApiV1.TelegramNotifyToken, StubTelegram.SecondToken)).EnsureSuccessStatusCode();
+        var code = (await PairingAsync()).Pairing!.Code;
+        _telegram.RefuseSecond = (403, "Forbidden: bot was blocked by the user");
+
+        _telegram.SayToSecond(Me, $"/pair {code}");
+        Assert.True(await _telegram.UntilAsync(() => StatusAsync().GetAwaiter().GetResult() is { Paired: true, Problem: not null }));
+        await Task.Delay(300, Cancellation);
+
+        var status = await StatusAsync();
+        Assert.StartsWith("The chat is paired, but", status.Problem);
+        Assert.Contains("bot was blocked", status.Problem);
+    }
+
+    [Fact]
     public async Task A_code_guessed_at_five_times_is_withdrawn_and_the_guesses_do_not_count_against_the_next()
     {
         await StartAsync();
@@ -153,10 +170,7 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
             [ListedModel.Calls("w", "write_file", JsonSerializer.Serialize(new { path = Path.Combine(folder, "plan.md"), content = "The plan." })), new ReplyEnd("tool_calls", null)],
             ListedModel.Says("All done.")));
         File.WriteAllText(_host.Paths.PolicyFile, "tools:\n  write_file: allow\n");
-        (await PutAsync(ApiV1.TelegramToken, StubTelegram.Token)).EnsureSuccessStatusCode();
-        using var paired = await _host.Client.PostAsync(ApiV1.TelegramPairing, content: null, Cancellation);
-        _telegram.Say(Me, $"/pair {(await paired.Content.ReadFromJsonAsync<TelegramStatus>(Cancellation))!.Pairing!.Code}");
-        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 1));
+        await PairChatBotAsync();
         await PairAsync();
         await ChooseAsync(new SetTelegramNotifyRequest(Reports: throughThisOne));
         var already = _telegram.Outbox.Count;
@@ -172,6 +186,57 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
         Assert.Equal(bot, Assert.Single(_telegram.Documents).Bot);
         Assert.Contains("All done.", report.Text);
         Assert.Equal(throughThisOne, report.Text.Contains("https://example.com/#/chat/", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(401, "Unauthorized", false)]
+    [InlineData(403, "Forbidden: bot was blocked by the user", false)]
+    [InlineData(400, "Bad Request: chat not found", false)]
+    [InlineData(401, "Unauthorized", true)]
+    public async Task A_report_the_sending_bot_is_turned_away_with_comes_through_the_chat_bot_and_the_page_says_why(
+        int code, string description, bool sinceBeforeAStart)
+    {
+        var folder = Path.Combine(_host.Paths.FilesDirectory, "plan");
+        var model = new ListedModel(
+            [ListedModel.Calls("1", "read_file", """{"path":"notes.txt"}"""), new ReplyEnd("tool_calls", null)],
+            [ListedModel.Calls("w", "write_file", JsonSerializer.Serialize(new { path = Path.Combine(folder, "plan.md"), content = "The plan." })), new ReplyEnd("tool_calls", null)],
+            ListedModel.Says("All done."));
+        Directory.CreateDirectory(_host.Paths.Home);
+        File.WriteAllText(_host.Paths.ConfigFile, "sandbox:\n  mode: off\n");
+        await StartAsync(model);
+        File.WriteAllText(_host.Paths.PolicyFile, "tools:\n  write_file: allow\n  read_file: ask\n");
+        await PairChatBotAsync();
+        await PairAsync();
+        await ChooseAsync(new SetTelegramNotifyRequest(Approvals: true));
+        _telegram.RefuseSecond = (code, description);
+        if (sinceBeforeAStart)
+        {
+            await _host.StopAsync();
+            await StartAsync(model);
+        }
+
+        // A question that cannot be told of must not hold up the reports behind it.
+        var chat = await _host.CreateConversationAsync();
+        await _host.PostAsync(chat, "read my notes");
+        await UntilAskedAsync(model, 1);
+        await Task.Delay(700, Cancellation);
+        var already = _telegram.Outbox.Count;
+        await ReleaseAsync(folder);
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Documents.Count == 1, seconds: 60));
+        var report = Assert.Single(_telegram.Outbox.Skip(already), message => message.Text.Contains("Task plan", StringComparison.Ordinal));
+        Assert.Equal((StubTelegram.Token, StubTelegram.Token), (report.Bot, Assert.Single(_telegram.Documents).Bot));
+        Assert.Contains(description, (await StatusAsync()).Problem);
+        // Handed over is told: a restart does not send it again.
+        await _host.StopAsync();
+        await StartAsync(model);
+        await Task.Delay(1000, Cancellation);
+        Assert.Single(_telegram.Outbox.Skip(already), message => message.Text.Contains("Task plan", StringComparison.Ordinal));
+
+        _telegram.RefuseSecond = null;
+        using var tested = await _host.Client.PostAsync(ApiV1.TelegramNotifyTest, content: null, Cancellation);
+        Assert.Equal(HttpStatusCode.OK, tested.StatusCode);
+        Assert.Null((await StatusAsync()).Problem);
     }
 
     [Fact]
@@ -224,6 +289,14 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
     {
         using var response = await _host.Client.PatchAsJsonAsync(ApiV1.TelegramNotify, chosen, Cancellation);
         response.EnsureSuccessStatusCode();
+    }
+
+    private async Task PairChatBotAsync()
+    {
+        (await PutAsync(ApiV1.TelegramToken, StubTelegram.Token)).EnsureSuccessStatusCode();
+        using var paired = await _host.Client.PostAsync(ApiV1.TelegramPairing, content: null, Cancellation);
+        _telegram.Say(Me, $"/pair {(await paired.Content.ReadFromJsonAsync<TelegramStatus>(Cancellation))!.Pairing!.Code}");
+        Assert.True(await _telegram.UntilAsync(() => _telegram.Sent(Me).Count == 1));
     }
 
     private async Task PairAsync()

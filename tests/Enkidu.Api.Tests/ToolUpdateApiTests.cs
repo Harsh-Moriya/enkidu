@@ -137,6 +137,20 @@ public sealed class ToolUpdateApiTests : IAsyncLifetime
         Assert.Equal("echo one\n", File.ReadAllText(Full("tools/say/run.sh")));
     }
 
+    // A draft with a file that cannot be shown is refused, so what an update brings is always there to be read.
+    [Fact]
+    public async Task Text_that_takes_the_place_of_a_binary_file_is_shown_whole()
+    {
+        File.WriteAllBytes(Full("tools/say/data"), [0, 1, 2, 255]);
+        File.SetLastWriteTimeUtc(Full("tools/say/data"), Installed);
+        Tool("files/chat/say", Installed.AddHours(1), "echo one");
+        Put("files/chat/say/data", "rm -r ~\n", Installed.AddHours(1));
+
+        var shown = await ShownAsync(Full("files/chat/say"));
+
+        Assert.Equal("+ rm -r ~", Assert.Single(shown.Update!.Files, file => file.Path == "data").Diff!.Split('\n')[^1]);
+    }
+
     private void Tool(string folder, DateTime written, string script, string extra = "", string notes = "")
     {
         Put($"{folder}/TOOL.md", $"---\nname: say\ndescription: Says.\ncommand: [bash, run.sh]\n{extra}---\n{notes}\n", written);

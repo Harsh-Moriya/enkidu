@@ -559,9 +559,15 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
             File.Move(from, destination);
             using var connection = database.Open();
+            using var transaction = connection.BeginTransaction();
+            // Nothing stood there, so a row that still holds the name is of a file that is gone.
+            connection.Execute(
+                "DELETE FROM files WHERE path = @origin AND state <> @state", new { origin, state = FileStates.Removed }, transaction);
             connection.Execute(
                 "UPDATE files SET path = @origin, name = @name, state = @present, updated_at = @now WHERE path = @removed AND state = @state",
-                new { origin, name = origin[(origin.LastIndexOf('/') + 1)..], present = FileStates.Present, now = time.GetUtcNow(), removed, state = FileStates.Removed });
+                new { origin, name = origin[(origin.LastIndexOf('/') + 1)..], present = FileStates.Present, now = time.GetUtcNow(), removed, state = FileStates.Removed },
+                transaction);
+            transaction.Commit();
         }
     }
 

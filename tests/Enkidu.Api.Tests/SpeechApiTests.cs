@@ -81,6 +81,11 @@ public sealed class SpeechApiTests : IAsyncLifetime
         Assert.Equal(4, spoken.GetProperty("calls").GetInt32());
         var chats = (await GroupsAsync("chat")).Select(group => group.GetProperty("key").GetString()).Order();
         Assert.Equal(["", chat.ToString()], chats);
+        // The chat is the lead agent's; what was said before there was one is nobody's.
+        var agents = (await GroupsAsync("agent"))
+            .Select(group => (Outside: group.GetProperty("key").GetString() == "", Calls: group.GetProperty("calls").GetInt32()))
+            .Order();
+        Assert.Equal([(false, 2), (true, 2)], agents);
     }
 
     [Theory]

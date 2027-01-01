@@ -42,7 +42,8 @@ internal static class UsageEndpoints
                 by, UsageLog.Day(first), UsageLog.Day(last), by == UsageDimensions.Agent ? NamedAgents(groups, paths) : groups, total));
         });
 
-    // The lead agent's chats record no agent, so they are put under its id. An agent whose folder is gone keeps its id.
+    // The lead agent's chats record no agent, so they are put under its id. An agent whose folder is gone keeps its id, and
+    // what was spent outside a chat has no key.
     private static List<UsageGroup> NamedAgents(IReadOnlyList<UsageGroup> groups, EnkiduPaths paths)
     {
         var agents = AgentLibrary.ScanAll(paths).Agents;
@@ -51,6 +52,11 @@ internal static class UsageEndpoints
         [
             .. groups.Select(group =>
             {
+                if (group.Key == UsageLog.OutsideChat)
+                {
+                    return group with { Key = "" };
+                }
+
                 var agent = group.Key.Length == 0
                     ? lead
                     : agents.FirstOrDefault(known => known.Id.ToString() == group.Key);

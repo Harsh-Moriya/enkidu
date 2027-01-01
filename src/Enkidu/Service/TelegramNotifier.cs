@@ -173,7 +173,7 @@ internal sealed class TelegramNotifier : IAsyncDisposable
 
         try
         {
-            await TelegramBot.SayAsync(_api, chat, _secrets.Redact(message), markdown: true, _logger, cancellationToken);
+            await SayAsync(chat, message, markdown: true, cancellationToken);
         }
         catch (TelegramException exception)
         {
@@ -183,6 +183,33 @@ internal sealed class TelegramNotifier : IAsyncDisposable
             || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             throw new ToolException("Telegram could not be reached, so the message was not sent.");
+        }
+    }
+
+    // Telegram answered, and turned the bot or the message away, which trying again at once does not change.
+    private static bool TurnedAway(Exception exception) =>
+        exception is TelegramException refusal && (refusal.IsRejectedToken || refusal.Code is 400 or 403);
+
+    // Everything but a file goes through here, so that the settings page says when Telegram turns it away.
+    private async Task SayAsync(long chat, string text, bool markdown, CancellationToken stopping)
+    {
+        try
+        {
+            await TelegramBot.SayAsync(_api, chat, _secrets.Redact(text), markdown, _logger, stopping);
+        }
+        catch (TelegramException exception) when (TurnedAway(exception))
+        {
+            lock (_gate)
+            {
+                _problem = $"Telegram did not take a message: {Describe(exception)}";
+            }
+
+            throw;
+        }
+
+        lock (_gate)
+        {
+            _problem = null;
         }
     }
 
@@ -271,7 +298,20 @@ internal sealed class TelegramNotifier : IAsyncDisposable
                 // Runs that ended before this are not news to the chat that was just paired.
                 _store.Set(TelegramStore.NotifyRunsKey, Stamp(_time.GetUtcNow()));
                 _logger.Information("A chat was paired with the bot that sends notifications");
-                await SendAsync("Paired. I only send, and never read what you write here.", stopping);
+                // Apart from the pairing, which is done whether or not this arrives.
+                try
+                {
+                    await SendAsync("Paired. I only send, and never read what you write here.", stopping);
+                }
+                catch (ToolException unsent)
+                {
+                    lock (_gate)
+                    {
+                        _problem = $"The chat is paired, but the message saying so was not sent. {unsent.Message}";
+                    }
+
+                    _logger.Warning("The pairing with the bot that sends notifications could not be confirmed: {Reason}", Describe(unsent));
+                }
             }
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
@@ -306,12 +346,7 @@ internal sealed class TelegramNotifier : IAsyncDisposable
             {
                 if (Configured && _userName is null)
                 {
-                    var name = await TelegramBot.CheckAsync(_api, stopping);
-                    lock (_gate)
-                    {
-                        _userName = name;
-                        _problem = null;
-                    }
+                    await NameAsync(stopping);
                 }
 
                 await foreach (var notice in _notices.FollowAsync(stopping))
@@ -347,6 +382,30 @@ internal sealed class TelegramNotifier : IAsyncDisposable
             {
                 return;
             }
+        }
+    }
+
+    // Asks Telegram what the bot is called. A token it refuses does not stop the following: the reports that then cannot be
+    // sent have to be handed to the chat bot.
+    private async Task NameAsync(CancellationToken stopping)
+    {
+        try
+        {
+            var name = await TelegramBot.CheckAsync(_api, stopping);
+            lock (_gate)
+            {
+                _userName = name;
+                _problem = null;
+            }
+        }
+        catch (TelegramException exception) when (TurnedAway(exception))
+        {
+            lock (_gate)
+            {
+                _problem = $"The bot could not be reached: {Describe(exception)}";
+            }
+
+            _logger.Warning("Telegram refused the bot that sends notifications: {Reason}", Describe(exception));
         }
     }
 
@@ -402,8 +461,17 @@ internal sealed class TelegramNotifier : IAsyncDisposable
 
         var where = question.Task is { } task ? $"Task {task}" : Title(question.ConversationId);
         var what = question.Kind == PendingKinds.Question ? "You are asked a question." : "A call waits for your approval.";
-        await TelegramBot.SayAsync(
-            _api, chat, _secrets.Redact($"{what}\n{where}{Link(question.ConversationId)}"), markdown: false, _logger, stopping);
+        try
+        {
+            await SayAsync(chat, $"{what}\n{where}{Link(question.ConversationId)}", markdown: false, stopping);
+        }
+        // It goes on waiting in the app, and the reports behind it are not held up.
+        catch (TelegramException exception) when (TurnedAway(exception))
+        {
+            _logger.Warning("Telegram would not take word of what waits: {Reason}", Describe(exception));
+            return;
+        }
+
         _told.Add(question.ApprovalId);
     }
 
@@ -431,12 +499,19 @@ internal sealed class TelegramNotifier : IAsyncDisposable
         var text = TelegramBot.ReportText(report, reply) + (run.ConversationId is { } opened ? Link(opened) : "");
         try
         {
-            await TelegramBot.SayAsync(_api, chat, _secrets.Redact(text), markdown: true, _logger, stopping);
+            await SayAsync(chat, text, markdown: true, stopping);
             _tasks.ReportSent(run.Id);
         }
         catch (Exception exception) when (!stopping.IsCancellationRequested)
         {
             _tasks.ReportFailed(run.Id, Describe(exception));
+            // The chat bot left the report to this one, so it is told when Telegram turns this one away.
+            if (TurnedAway(exception)
+                && await _bot.ReportInsteadAsync(report, () => _store.Set(TelegramStore.NotifyRunsKey, Stamp(ended)), stopping))
+            {
+                return;
+            }
+
             // A message Telegram will not take is given up, or every later report would wait behind it.
             if (exception is not TelegramException { Code: 400 })
             {

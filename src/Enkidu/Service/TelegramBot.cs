@@ -1007,7 +1007,10 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         {
             where = $"Task {task}";
         }
-        else if (_store.IsDriven(question.ConversationId))
+        // A question is answered by writing, which reaches only the current chat; a call is answered by its buttons from anywhere.
+        else if (question.Kind == PendingKinds.Question
+            ? _store.Get(TelegramStore.CurrentKey) == question.ConversationId.ToString()
+            : _store.IsDriven(question.ConversationId))
         {
             // The chat is the one being written to here, and its title is the user's own first message, which reads as the request sent again.
             where = null;
@@ -1269,6 +1272,39 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             return;
         }
 
+        await SayReportAsync(chat, report, stopping);
+        _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+
+        // After the run is noted as told, so that a file that fails cannot have the report sent again.
+        if (run.Files is { Count: > 0 })
+        {
+            await AttachAsync(_api, chat, run, replies: true, stopping);
+        }
+    }
+
+    /// <summary>Sends a report, and its files, that the bot that only sends was turned away with.</summary>
+    /// <param name="said">Called once the words are sent, before the files.</param>
+    /// <returns>False when no chat is paired with this bot.</returns>
+    internal async Task<bool> ReportInsteadAsync(TaskRunReport report, Action said, CancellationToken stopping)
+    {
+        if (_secrets.Find(Secrets.TelegramTokenName) is null || !long.TryParse(_store.Get(TelegramStore.ChatKey), out var chat))
+        {
+            return false;
+        }
+
+        await SayReportAsync(chat, report, stopping);
+        said();
+        if (report.Run.Files is { Count: > 0 })
+        {
+            await AttachAsync(_api, chat, report.Run, replies: true, stopping);
+        }
+
+        return true;
+    }
+
+    private async Task SayReportAsync(long chat, TaskRunReport report, CancellationToken stopping)
+    {
+        var run = report.Run;
         var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
         try
         {
@@ -1286,14 +1322,6 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             }
 
             _logger.Warning("The report of run {RunId} was refused, so it is given up: {Reason}", run.Id, Describe(exception));
-        }
-
-        _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
-
-        // After the run is noted as told, so that a file that fails cannot have the report sent again.
-        if (run.Files is { Count: > 0 })
-        {
-            await AttachAsync(_api, chat, run, replies: true, stopping);
         }
     }
 

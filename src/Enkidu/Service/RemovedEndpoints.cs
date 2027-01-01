@@ -33,19 +33,18 @@ internal static class RemovedEndpoints
                 refused: ErrorCodes.UndoRefused);
         });
 
-        app.MapDelete(ApiV1.Removed, IResult (string? path, bool? all, string? kind) =>
-        {
-            if (path is null == (all is not true))
-            {
-                return ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "Give a path, or all=true.");
-            }
+        app.MapDelete(ApiV1.Removed, IResult (string path) => Deleted(() => bin.Delete(path), logger));
 
-            return TeamEndpoints.Result(() =>
-            {
-                var done = path is null ? bin.DeleteAll(kind) : bin.Delete(path);
-                logger.Information("The user deleted what was removed, for good");
-                return done;
-            });
-        });
+        // The paths are named, so that what was moved aside after the list was read is not deleted with the rest.
+        app.MapPost(ApiV1.RemovedDeleteRoute, IResult (DeleteRemovedRequest request) => request.Paths is null
+            ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "Give the paths to delete.")
+            : Deleted(() => bin.DeleteAll(request.Paths), logger));
     }
+
+    private static IResult Deleted(Func<string> delete, Logger logger) => TeamEndpoints.Result(() =>
+    {
+        var done = delete();
+        logger.Information("The user deleted what was removed, for good");
+        return done;
+    });
 }

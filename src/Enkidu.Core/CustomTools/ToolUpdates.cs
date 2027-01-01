@@ -74,7 +74,8 @@ public static class ToolUpdates
 
             var was = old is null ? "" : CustomToolFiles.Text(old);
             var becomes = now is null ? "" : CustomToolFiles.Text(now);
-            changes.Add(new ToolFileChange(file, was is null || becomes is null ? null : old is null ? Diff.Whole(becomes) : Diff.Hunks(was, becomes)));
+            // What the new version brings is shown even where the old one cannot be.
+            changes.Add(new ToolFileChange(file, becomes is null ? null : old is null || was is null ? Diff.Whole(becomes) : Diff.Hunks(was, becomes)));
         }
 
         var wider = Wider(CustomToolLibrary.Read(installed, reserved).Tool, CustomToolLibrary.Read(draft, reserved).Tool);

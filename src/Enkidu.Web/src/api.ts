@@ -787,8 +787,7 @@ export const restoreRemoved = (path: string) => post<{ message: string }>('/v1/r
 
 export const deleteRemoved = (path: string) => ask<{ message: string }>('DELETE', `/v1/removed?${new URLSearchParams({ path })}`);
 
-export const deleteAllRemoved = (kind: string) =>
-  ask<{ message: string }>('DELETE', `/v1/removed?${new URLSearchParams({ all: 'true', ...(kind && { kind }) })}`);
+export const deleteAllRemoved = (paths: string[]) => post<{ message: string }>('/v1/removed/delete', { paths });
 
 export const changeText = (id: string) => get<{ change: LoggedChange; diff: string }>(`/v1/changes/${id}`);
 

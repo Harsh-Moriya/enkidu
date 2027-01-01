@@ -70,6 +70,9 @@ internal sealed class StubTelegram : IAsyncDisposable
     /// <summary>What every message is refused with while this is set.</summary>
     public (int Code, string Description)? FailSends { get; set; }
 
+    /// <summary>What every call of the second bot that says or asks who it is gets refused with while this is set.</summary>
+    public (int Code, string Description)? RefuseSecond { get; set; }
+
     /// <summary>Whether the bot's list of commands is refused.</summary>
     public bool RefuseCommands { get; set; }
 
@@ -224,6 +227,11 @@ internal sealed class StubTelegram : IAsyncDisposable
         if (token != AcceptedToken && token != SecondToken)
         {
             return Failed(401, "Unauthorized");
+        }
+
+        if (token == SecondToken && method is "getMe" or "sendMessage" && RefuseSecond is { } turned)
+        {
+            return Failed(turned.Code, turned.Description);
         }
 
         switch (method)

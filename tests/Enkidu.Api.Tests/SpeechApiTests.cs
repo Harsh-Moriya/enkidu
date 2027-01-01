@@ -27,6 +27,7 @@ public sealed class SpeechApiTests : IAsyncLifetime
     private readonly TidyingModel _model = new();
     private WebApplication _openRouter = null!;
     private int _status = StatusCodes.Status200OK;
+    private int _pricesStatus = StatusCodes.Status200OK;
 
     public async ValueTask InitializeAsync()
     {
@@ -43,6 +44,10 @@ public sealed class SpeechApiTests : IAsyncLifetime
         });
         _openRouter.MapGet("/audio/transcriptions/models", () => Results.Text(
             """{"data":[{"id":"openai/whisper-large-v3-turbo","name":"Whisper Large V3 Turbo"}]}""", "application/json"));
+        _openRouter.MapGet("/models", (string output_modalities) => _pricesStatus != StatusCodes.Status200OK
+            ? Results.StatusCode(_pricesStatus)
+            : Results.Text(
+                """{"data":[{"id":"openai/whisper-large-v3-turbo","pricing":{"prompt":"0.00000333","completion":"0"}}]}""", "application/json"));
         await _openRouter.StartAsync(Cancellation);
     }
 
@@ -146,7 +151,12 @@ public sealed class SpeechApiTests : IAsyncLifetime
         var saved = EnkiduConfig.Load(_host.Paths);
         using var on = await _host.Client.PatchAsJsonAsync(ApiV1.ModelSettings, new SetModelSettingsRequest(TidiesSpeech: true), Cancellation);
 
-        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInSpeechModel, "Whisper Large V3 Turbo")], models!.Items);
+        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInSpeechModel, "Whisper Large V3 Turbo", "$0.012 an hour of sound")], models!.Items);
+
+        _pricesStatus = StatusCodes.Status500InternalServerError;
+        var unpriced = await _host.Client.GetFromJsonAsync<NamedModelList>(ApiV1.SpeechModels, Cancellation);
+
+        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInSpeechModel, "Whisper Large V3 Turbo")], unpriced!.Items);
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         Assert.False((await off.Content.ReadFromJsonAsync<ModelSettings>(Cancellation))!.TidiesSpeech);
         Assert.Equal(("openrouter:vendor/ear", false), (saved.SpeechModel, saved.TidiesSpeech));

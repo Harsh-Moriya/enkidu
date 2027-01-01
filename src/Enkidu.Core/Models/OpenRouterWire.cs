@@ -65,7 +65,20 @@ internal sealed record ImageData([property: JsonPropertyName("b64_json")] string
 
 internal sealed record ModelNames(IReadOnlyList<ModelName>? Data);
 
-internal sealed record ModelName(string? Id, string? Name);
+/// <param name="Endpoints">Where pictures are priced for the model, or for speech who serves it.</param>
+internal sealed record ModelName(string? Id, string? Name, JsonElement Endpoints = default);
+
+internal sealed record PricedModels(IReadOnlyList<PricedModel>? Data);
+
+internal sealed record PricedModel(string? Id, TokenPrices? Pricing);
+
+internal sealed record TokenPrices(string? Prompt, string? Completion);
+
+internal sealed record ImageEndpoints(IReadOnlyList<ImageEndpoint>? Endpoints);
+
+internal sealed record ImageEndpoint(IReadOnlyList<ImagePrice>? Pricing);
+
+internal sealed record ImagePrice(string? Billable, string? Unit, decimal? CostUsd);
 
 internal sealed record SpeechRequest(string Model, SpeechAudio InputAudio);
 
@@ -112,6 +125,8 @@ internal sealed record ChunkError(JsonElement Code, string? Message);
 [JsonSerializable(typeof(ImageRequest))]
 [JsonSerializable(typeof(ImageResponse))]
 [JsonSerializable(typeof(ModelNames))]
+[JsonSerializable(typeof(PricedModels))]
+[JsonSerializable(typeof(ImageEndpoints))]
 [JsonSerializable(typeof(SpeechRequest))]
 [JsonSerializable(typeof(SpeechResponse))]
 internal sealed partial class OpenRouterJson : JsonSerializerContext;

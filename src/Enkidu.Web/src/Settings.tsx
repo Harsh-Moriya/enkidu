@@ -13,12 +13,13 @@ import {
   status,
   type ModelChange,
   type ModelSettings,
+  type NamedModel,
   type ServiceSettings,
   type Status,
 } from './api';
 import { Field } from './Field';
 import type { Model } from './models';
-import { modelOptions, zoneOptions } from './options';
+import { modelOptions, priced, zoneOptions } from './options';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { Select } from './Select';
@@ -33,8 +34,8 @@ export function Settings({ wide }: { wide: boolean }) {
   const [limits, setLimits] = useState<ServiceSettings | null>(null);
   const [service, setService] = useState<Status | null>(null);
   const [known, setKnown] = useState<Model[]>([]);
-  const [drawers, setDrawers] = useState<{ id: string; name: string }[]>([]);
-  const [writers, setWriters] = useState<{ id: string; name: string }[]>([]);
+  const [drawers, setDrawers] = useState<NamedModel[]>([]);
+  const [writers, setWriters] = useState<NamedModel[]>([]);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
 
@@ -116,7 +117,7 @@ export function Settings({ wide }: { wide: boolean }) {
                     label="Image model"
                     search="Search image models"
                     value={settings.imageModel}
-                    options={drawers.map(one => ({ value: one.id, title: one.name }))}
+                    options={drawers.map(priced)}
                     onChange={imageModel => void change({ imageModel })}
                   />
                 </Field>
@@ -129,7 +130,7 @@ export function Settings({ wide }: { wide: boolean }) {
                       label="Speech to text"
                       search="Search speech models"
                       value={settings.speechModel}
-                      options={writers.map(one => ({ value: one.id, title: one.name }))}
+                      options={writers.map(priced)}
                       onChange={speechModel => void change({ speechModel })}
                     />
                   </Field>

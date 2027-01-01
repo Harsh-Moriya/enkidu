@@ -1836,6 +1836,7 @@ public sealed class WebAppTests : IDisposable
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Add a file or a skill" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Create an image" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Vendor: Painter" })).ToContainTextAsync("$0.04 an image");
         await page.GetByRole(AriaRole.Button, new() { Name = "Vendor: Painter" }).ClickAsync();
         await page.GetByLabel("Message").FillAsync("A cedar forest at dawn");
         await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();

@@ -1,3 +1,4 @@
+import type { NamedModel } from './api';
 import { modelName, price, type Model } from './models';
 
 /** One thing a selector offers. */
@@ -32,6 +33,9 @@ export function modelOptions(models: Model[], chosen?: string | null): Option[] 
     ? [{ value: chosen, title: modelName(chosen), small: chosen.slice(0, chosen.indexOf(':')), words: '' }, ...usable]
     : usable;
 }
+
+/** A model that does one job, such as making pictures, with what it costs. */
+export const priced = (model: NamedModel): Option => ({ value: model.id, title: model.name, small: model.price ?? 'price not given' });
 
 // Zones a browser may still list by an earlier name, which a search for the present one would miss.
 const renamed: Record<string, string> = {

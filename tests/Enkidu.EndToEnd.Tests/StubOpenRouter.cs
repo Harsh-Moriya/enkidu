@@ -68,6 +68,10 @@ internal sealed class StubOpenRouter : IDisposable
 
     private const string SpeechModels = """{"data":[{"id":"openai/whisper-large-v3-turbo","name":"OpenAI: Whisper Large V3 Turbo"}]}""";
 
+    private const string SpeechPrices = """{"data":[{"id":"openai/whisper-large-v3-turbo","pricing":{"prompt":"0.00000333","completion":"0"}}]}""";
+
+    private const string PicturePrice = """{"endpoints":[{"pricing":[{"billable":"output_image","unit":"image","cost_usd":0.04}]}]}""";
+
     /// <summary>What every recording is heard as.</summary>
     public const string Heard = "um remind me to water the plants";
 
@@ -130,6 +134,14 @@ internal sealed class StubOpenRouter : IDisposable
                     continue;
                 }
 
+                if (path.EndsWith("/endpoints", StringComparison.Ordinal))
+                {
+                    context.Response.ContentType = "application/json";
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(PicturePrice));
+                    context.Response.Close();
+                    continue;
+                }
+
                 if (path.EndsWith("/images/models", StringComparison.Ordinal) || path.EndsWith("/images", StringComparison.Ordinal))
                 {
                     using var picture = new StreamReader(context.Request.InputStream, Encoding.UTF8);
@@ -149,7 +161,8 @@ internal sealed class StubOpenRouter : IDisposable
                 {
                     context.Response.ContentType = "application/json";
                     var isAnthropic = context.Request.Headers["anthropic-version"] is not null;
-                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(isAnthropic ? AnthropicModels : models));
+                    var isSpeech = context.Request.Url!.Query.Contains("transcription", StringComparison.Ordinal);
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(isAnthropic ? AnthropicModels : isSpeech ? SpeechPrices : models));
                     context.Response.Close();
                     continue;
                 }

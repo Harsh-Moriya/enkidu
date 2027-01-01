@@ -294,7 +294,7 @@ Things to know:
 
 Enkidu can make a picture, or change one, with an image model of OpenRouter. Ask for it in any chat, or in the [web app](#web-app) press the plus, choose **Create an image** and a model, and say what the picture is to show. A picture you attach, or one made earlier, can be the start: "make it warmer". It is saved in a files folder, shows in the chat with what it cost, and counts toward [usage](#usage) and the [spending limits](#spending-limits-on-runs) of task runs. It needs an OpenRouter [key](#provider-keys), the same one the chat models use.
 
-The model for it is `google/gemini-2.5-flash-image` unless you choose another, under **Settings** in the web app or as `model.images` in `config.yaml`.
+The model for it is `google/gemini-2.5-flash-image` unless you choose another, under **Settings** in the web app or as `model.images` in `config.yaml`. The web app lists each image and speech model with what OpenRouter asks for it: by the picture, by the megapixel, by the hour of sound or by the million tokens. Where OpenRouter gives no price that can be read that way, it says so.
 
 ### Speaking instead of typing
 
@@ -1980,7 +1980,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `GET /v1/memory/file?target=...&space=...&agent=...` | `200` with the file's `text` and the `limit` of characters it may hold. `space` and `agent` name it as in the list. `404` for a file that is not listed |
 | `PUT /v1/memory/file?target=...&space=...&agent=...` | `200` with the `text` and `limit` after saving. Body: `{"text": "...", "was": "..."}`, where `was` is the text that was read. `409` with `memory_changed` when the file no longer holds it, `400` for more than the limit. Saving is a [change](#changes-in-the-api) that can be undone |
 | `GET /v1/models` | `200` with the models a chat can use and the default one. Query: `query` (words that must all be in the id or the name) and `limit` (1 to 1000). `502` when the list cannot be fetched and none is kept |
-| `GET /v1/image-models` | `200` with `items`, each `id` and `name` of a model that makes pictures, and `default`, the one used when a message chooses none. `items` is empty while OpenRouter has no key. `502` when the list cannot be had |
+| `GET /v1/image-models` | `200` with `items`, each `id`, `name` and `price` (in words, left out when not known) of a model that makes pictures, and `default`, the one used when a message chooses none. `items` is empty while OpenRouter has no key. `502` when the list cannot be had |
 | `GET /v1/speech-models` | `200` with `items` and `default` as above, of the models that write out speech. `502` when the list cannot be had |
 | `POST /v1/speech` | `200` with `text`, what was said in the recording sent as the body, empty when nothing was heard. Its `Content-Type` is `audio/webm`, `mp4`, `ogg`, `mpeg`, `wav`, `aac` or `flac`; query `conversationId`, the chat it is said in, if there is one. `400` for another type, an empty recording or when OpenRouter has no key, `404` for no such chat, `413` for more than 20 MB, `502` when it cannot be written out |
 | `POST /v1/conversations/{id}/compact` | `200` with `compacted` (false when there was nothing to summarize), `turns`, `tokensBefore` and `tokensAfter`. `409` while a reply is waiting or being written, `502` when the summary could not be made |

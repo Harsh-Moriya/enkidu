@@ -1869,7 +1869,7 @@ It sends:
 | Switch | What arrives |
 |---|---|
 | **When you ask for it**, on | What the agent sends with [`notify_user`](#approvals), when you asked to be told something |
-| **Task reports**, on | The report of each run that ends, with its files and a link to its chat. The chat bot leaves these out while this is on, so a report comes once. It cannot be replied to: open the link and carry on in the app |
+| **Task reports**, on | The report of each run that ends, with its files and a link to its chat. The chat bot leaves these out while this is on, so a report comes once. If Telegram turns this bot away, such as for a revoked token or because you blocked it, the chat bot sends the report instead and the page says why. It cannot be replied to: open the link and carry on in the app |
 | **Approvals and questions**, off | That a call waits for your approval or a question for your answer, where, and a link to the chat. What is to be run or asked is read and answered in the app. It comes for a task run, and for a chat that nothing is following |
 
 The links are there when the [web app](#web-app) has an address. **Send a test message** shows that it works, and **Turn off** removes the token and the pairing. The token is kept as `ENKIDU_TELEGRAM_NOTIFY_TOKEN` in `secrets.env`, is kept out of logs and of what commands and tools see as the other token is, and is not in a [backup](#backup-and-restore). The variable of that name in the service's environment wins over the file. The two bots are set up and turned off apart from each other.

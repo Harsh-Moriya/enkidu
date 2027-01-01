@@ -73,6 +73,9 @@ internal sealed class StubTelegram : IAsyncDisposable
     /// <summary>What every call of the second bot that says or asks who it is gets refused with while this is set.</summary>
     public (int Code, string Description)? RefuseSecond { get; set; }
 
+    /// <summary>Whether asking for updates without waiting, which takes the last ones off the queue, is refused.</summary>
+    public bool RefuseConfirming { get; set; }
+
     /// <summary>Whether the bot's list of commands is refused.</summary>
     public bool RefuseCommands { get; set; }
 
@@ -296,6 +299,11 @@ internal sealed class StubTelegram : IAsyncDisposable
     {
         var offset = body.GetProperty("offset").GetInt64();
         Offsets.Enqueue(offset);
+        if (RefuseConfirming && body.GetProperty("timeout").GetInt32() == 0)
+        {
+            return Failed(502, "Bad Gateway");
+        }
+
         TaskCompletionSource arrived;
         lock (_gate)
         {

@@ -106,6 +106,32 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
         Assert.Contains("bot was blocked", status.Problem);
     }
 
+    // While the code waits, and while what paired the chat is being taken off Telegram's queue.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_failure_that_passes_does_not_undo_a_pairing(bool whileConfirming)
+    {
+        await StartAsync();
+        (await PutAsync(ApiV1.TelegramNotifyToken, StubTelegram.SecondToken)).EnsureSuccessStatusCode();
+        if (whileConfirming)
+        {
+            _telegram.RefuseConfirming = true;
+        }
+        else
+        {
+            _telegram.FailUpdates(502, "Bad Gateway");
+        }
+
+        var code = (await PairingAsync()).Pairing!.Code;
+        Assert.True(await _telegram.UntilAsync(() => Reads() > 0));
+        _telegram.SayToSecond(Me, $"/pair {code}");
+
+        Assert.True(await _telegram.UntilAsync(() => _telegram.SentBySecond(Me).Count == 1));
+        var status = await StatusAsync();
+        Assert.Equal((true, null), (status.Paired, status.Problem));
+    }
+
     [Fact]
     public async Task A_code_guessed_at_five_times_is_withdrawn_and_the_guesses_do_not_count_against_the_next()
     {

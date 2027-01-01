@@ -37,9 +37,9 @@ public sealed class ServeTests : IDisposable
     [Fact]
     public async Task Serve_listens_only_where_configured_refuses_a_second_copy_and_stops_when_asked()
     {
-        var port = FreePort();
-        var injected = FreePort();
-        var alsoInjected = FreePort();
+        var port = TestPorts.Next();
+        var injected = TestPorts.Next();
+        var alsoInjected = TestPorts.Next();
         Configure($"service:\n  port: {port}");
 
         // Settings ASP.NET Core would normally obey must not open further addresses.
@@ -103,13 +103,6 @@ public sealed class ServeTests : IDisposable
         var process = Process.Start(startInfo)!;
         _processes.Add(process);
         return process;
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private async Task ConnectAsync(int port)

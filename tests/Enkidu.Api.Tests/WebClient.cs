@@ -1,8 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Text.Json;
 using Enkidu.Contracts;
+using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
 
@@ -38,15 +38,6 @@ internal sealed class WebClient : IDisposable
     public string? DeviceCookie { get; set; }
 
     public string? SetDeviceCookie { get; private set; }
-
-    public static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     public async Task<HttpResponseMessage> SendAsync(
         HttpMethod method, string path, object? body = null, Action<HttpRequestMessage>? change = null)

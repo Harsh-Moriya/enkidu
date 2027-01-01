@@ -190,7 +190,7 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
     {
         Directory.CreateDirectory(_host.Paths.Home);
         File.WriteAllText(
-            _host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: example.com\n  port: {WebClient.FreePort()}\n");
+            _host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: example.com\n  port: {TestPorts.Next()}\n");
         var folder = Path.Combine(_host.Paths.FilesDirectory, "plan");
         await StartAsync(new ListedModel(
             [ListedModel.Calls("w", "write_file", JsonSerializer.Serialize(new { path = Path.Combine(folder, "plan.md"), content = "The plan." })), new ReplyEnd("tool_calls", null)],

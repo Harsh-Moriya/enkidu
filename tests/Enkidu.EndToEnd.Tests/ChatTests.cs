@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -20,8 +19,8 @@ public sealed class ChatTests : IAsyncLifetime
     private const string Reply = "A reply from the stand-in, héllo ✓";
 
     private readonly TemporaryHome _home = new();
-    private readonly int _port = FreePort();
-    private readonly StubOpenRouter _openRouter = new(FreePort(), Reply);
+    private readonly int _port = TestPorts.Next();
+    private readonly StubOpenRouter _openRouter = new(TestPorts.Next(), Reply);
     private readonly CancellationTokenSource _deadline =
         CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
@@ -141,7 +140,7 @@ public sealed class ChatTests : IAsyncLifetime
     public async Task Chat_and_stop_still_reach_a_service_whose_port_and_token_were_changed()
     {
         await RunAsync("/exit\n", []);
-        var changed = FreePort();
+        var changed = TestPorts.Next();
         File.WriteAllText(_home.Paths.ConfigFile, $"service:\n  port: {changed}\n");
         File.WriteAllText(_home.Paths.SecretsFile, $"{Secrets.ApiTokenName}=changed-token\n");
 
@@ -622,12 +621,5 @@ public sealed class ChatTests : IAsyncLifetime
         using var database = new Database(_home.Paths.DatabaseFile);
         using var connection = database.Open();
         return connection.QueryFirst<string>("SELECT content FROM messages WHERE role = 'user' ORDER BY rowid");
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

@@ -20,6 +20,7 @@ import { More } from './More';
 import { NewChat, NewChatSheet } from './NewChat';
 import { Permissions } from './Permissions';
 import { PassphraseAsk } from './PassphraseAsk';
+import { Removed } from './Removed';
 import { Connection } from './Connection';
 import { Tool } from './Tool';
 import { ToolDraft } from './ToolDraft';
@@ -105,6 +106,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                 ? 'files'
                 : route.view === 'memory' || route.view === 'memoryFile'
                   ? 'memory'
+                  : route.view === 'removed'
+                  ? 'removed'
                   : route.view === 'models' || route.view === 'provider'
                   ? 'models'
                   : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
@@ -220,6 +223,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <ToolDraft key={route.folder} folder={route.folder} spaces={spaces} />;
   } else if (route.view === 'permissions') {
     screen = <Permissions key={route.place} place={route.place} spaces={spaces} agents={agents} wide={wide} />;
+  } else if (route.view === 'removed') {
+    screen = <Removed wide={wide} />;
   } else if (route.view === 'memory') {
     screen = <Memory wide={wide} />;
   } else if (route.view === 'memoryFile') {

@@ -713,6 +713,35 @@ export const makeReview = (spaceId: string) => post(`/v1/learning-review${spaceI
 export const changes = (kind: string, spaceId: string | null, before?: string) =>
   get<PageOf<LoggedChange>>(`/v1/changes?${paged({ kind, spaceId: spaceId ?? '' }, before)}`);
 
+export type RemovedKind = 'file' | 'task' | 'tool' | 'knowledge' | 'agent' | 'skill' | 'space' | 'other';
+
+export interface RemovedEntry {
+  /** Where it is now, relative to the home folder on the server. */
+  path: string;
+  kind: RemovedKind;
+  name: string;
+  removedAt: string;
+  sizeBytes: number;
+  space: string | null;
+  canRestore: boolean;
+  /** Something else stands where it was. */
+  taken: boolean;
+  /** Where it goes back to was read from its name, as nothing recorded it. */
+  guessed: boolean;
+}
+
+export const removedThings = async () => (await get<{ items: RemovedEntry[] }>('/v1/removed')).items;
+
+export const removedText = async (path: string) =>
+  (await get<{ text: string | null }>(`/v1/removed/preview?${new URLSearchParams({ path })}`)).text;
+
+export const restoreRemoved = (path: string) => post<{ message: string }>('/v1/removed/restore', { path });
+
+export const deleteRemoved = (path: string) => ask<{ message: string }>('DELETE', `/v1/removed?${new URLSearchParams({ path })}`);
+
+export const deleteAllRemoved = (kind: string) =>
+  ask<{ message: string }>('DELETE', `/v1/removed?${new URLSearchParams({ all: 'true', ...(kind && { kind }) })}`);
+
 export const changeText = (id: string) => get<{ change: LoggedChange; diff: string }>(`/v1/changes/${id}`);
 
 export const undoChange = (id: string) => post<{ message: string }>(`/v1/changes/${id}/undo`);

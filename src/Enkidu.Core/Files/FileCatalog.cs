@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Dapper;
 using Enkidu.Contracts;
+using Enkidu.Core.Removal;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Storage;
@@ -522,12 +523,45 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
 
                 File.Move(from, Path.Combine(folder, name));
                 to = $"{LayerPrefix(layer.Space)}{RemovedFolder}/{name}";
+                RemovedRecords.Add(connection, to, RemovedKinds.File, row.Path, time.GetUtcNow());
             }
 
             connection.Execute(
                 "UPDATE files SET path = @to, name = @name, state = @removed, updated_at = @now WHERE id = @id",
                 new { to, name = to[(to.LastIndexOf('/') + 1)..], removed = FileStates.Removed, now = time.GetUtcNow(), id });
             return Describe([Find(connection, id)!])[0];
+        }
+    }
+
+    /// <summary>Moves a removed file, or folder, back to where it was, and brings its row with it.</summary>
+    /// <param name="removed">Where it is, relative to the home folder.</param>
+    /// <param name="origin">Where it goes, in the same files folder, where nothing stands.</param>
+    /// <exception cref="FileCatalogException">It is not a place in a files folder, or a link leads out of it.</exception>
+    internal void Restore(string removed, string origin)
+    {
+        lock (_gate)
+        {
+            var layer = LayerOf(origin) ?? throw new FileCatalogException(ErrorCodes.InvalidRequest, $"{origin} is not in a files folder.");
+            var from = Path.Combine(paths.Home, removed.Replace('/', Path.DirectorySeparatorChar));
+            var destination = Path.Combine(paths.Home, origin.Replace('/', Path.DirectorySeparatorChar));
+            // A folder in the files folder may have become a link since, which would take the file out of it.
+            if (FileReach.Follow(destination, FileReach.WithReal([layer.Root])) is not (var reached, true) || reached != destination)
+            {
+                throw new FileCatalogException(ErrorCodes.InvalidRequest, $"{origin} passes through a link, so a file cannot be moved there.");
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            if (Directory.Exists(from))
+            {
+                Directory.Move(from, destination);
+                return;
+            }
+
+            File.Move(from, destination);
+            using var connection = database.Open();
+            connection.Execute(
+                "UPDATE files SET path = @origin, name = @name, state = @present, updated_at = @now WHERE path = @removed AND state = @state",
+                new { origin, name = origin[(origin.LastIndexOf('/') + 1)..], present = FileStates.Present, now = time.GetUtcNow(), removed, state = FileStates.Removed });
         }
     }
 

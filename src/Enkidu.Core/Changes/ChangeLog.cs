@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Dapper;
@@ -135,6 +136,21 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
             """,
             new { kind, spaceId, limit, before }).ToList();
         return Describe(rows);
+    }
+
+    /// <summary>What the changes that stand moved into a removed folder, in the order they were made.</summary>
+    public IReadOnlyList<(Guid Change, string From, string To, DateTimeOffset At)> Removals()
+    {
+        using var connection = database.Open();
+        return
+        [
+            .. connection
+                .Query<(Guid Id, string Detail, string CreatedAt)>(
+                    "SELECT id, detail, created_at FROM changes WHERE undone_at IS NULL AND detail LIKE '%removed/%' ORDER BY rowid")
+                .SelectMany(row => JsonSerializer.Deserialize(row.Detail, ChangeDetailJson.Default.ChangeDetail)!.Moves
+                    .Where(move => move.From is not null && move.To.Split('/').Contains("removed"))
+                    .Select(move => (row.Id, move.From!, move.To, DateTimeOffset.Parse(row.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)))),
+        ];
     }
 
     /// <summary>One change and what it did to the files; null when there is none.</summary>

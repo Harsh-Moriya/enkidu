@@ -184,6 +184,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
                 }
 
                 File.Move(target.File, destination);
+                store.NoteRemoved(Shown(destination), Shown(target.File));
                 return $"Removed the task {target.Shown}. Its file is now {Shown(destination)}.{stops}";
             });
     }

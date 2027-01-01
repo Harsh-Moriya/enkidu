@@ -37,4 +37,11 @@ public sealed class TrustedTools(Database database, TimeProvider time)
             """,
             new { Space = space ?? "", Name = name, Hash = hash, Now = time.GetUtcNow() });
     }
+
+    /// <summary>Forgets that the tool was trusted, so that its next use asks.</summary>
+    public void Forget(string? space, string name)
+    {
+        using var connection = database.Open();
+        connection.Execute("DELETE FROM trusted_tools WHERE space = @Space AND name = @Name", new { Space = space ?? "", Name = name });
+    }
 }

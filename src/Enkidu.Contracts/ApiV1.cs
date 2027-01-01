@@ -150,6 +150,13 @@ public static class ApiV1
     /// GET lists the changes made to memory, knowledge, skills, agents and spaces, newest first, as a <see cref="ChangeList"/>. <c>?kind=</c>
     /// (one of <see cref="ChangeKinds"/>), <c>?spaceId=</c> and <c>?limit=</c> (1 to 500, default 50) narrow it.
     /// </summary>
+    /// <summary>What was moved aside.</summary>
+    public const string Removed = "/v1/removed";
+
+    public const string RemovedPreviewRoute = Removed + "/preview";
+
+    public const string RemovedRestoreRoute = Removed + "/restore";
+
     public const string Changes = "/v1/changes";
 
     /// <summary>GET returns one change and what it did to the files as a <see cref="ChangeText"/>; a 404 when there is none.</summary>

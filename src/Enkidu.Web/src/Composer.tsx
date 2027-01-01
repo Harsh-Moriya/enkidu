@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { imageModels, said, skillsOf } from './api';
+import { imageModels, said, skillsOf, type NamedModels } from './api';
 import { canRecord, clock, useDictation } from './dictate';
 import { largest } from './files';
 import { Icon, Lead } from './Icon';
@@ -42,7 +42,7 @@ export function Composer({
   const stops = onStop && empty;
   const [adding, setAdding] = useState(false);
   // What can make a picture is asked for as the sheet opens, since a key may have been stored since.
-  const [drawers, setDrawers] = useState<{ items: { id: string; name: string }[]; default: string } | null>(null);
+  const [drawers, setDrawers] = useState<NamedModels | null>(null);
   const [choosingDrawer, setChoosingDrawer] = useState(false);
   // The model the next message makes a picture with.
   const [drawer, setDrawer] = useState<string | null>(null);
@@ -318,7 +318,9 @@ export function Composer({
                   <Lead icon="image" />
                   <span>
                     <span className="t">{one.name}</span>
-                    {one.id === drawers.default && <span className="small">the usual one</span>}
+                    <span className="small">
+                      {[one.id === drawers.default && 'the usual one', one.price ?? 'price not given'].filter(Boolean).join(' · ')}
+                    </span>
                   </span>
                 </button>
               ))}

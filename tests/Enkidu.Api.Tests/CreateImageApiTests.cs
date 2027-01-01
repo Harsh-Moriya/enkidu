@@ -24,6 +24,8 @@ public sealed class CreateImageApiTests : IAsyncLifetime
     private readonly ApiTestHost _host = new();
     private readonly ConcurrentQueue<JsonElement> _asked = new();
     private readonly DrawingModel _model = new();
+    private int _priced;
+    private bool _priceFails;
     private WebApplication _openRouter = null!;
 
     public async ValueTask InitializeAsync()
@@ -43,6 +45,14 @@ public sealed class CreateImageApiTests : IAsyncLifetime
         });
         _openRouter.MapGet("/images/models", () => Results.Text(
             """{"data":[{"id":"google/gemini-2.5-flash-image","name":"Nano Banana"}]}""", "application/json"));
+        _openRouter.MapGet("/images/models/google/gemini-2.5-flash-image/endpoints", () =>
+        {
+            Interlocked.Increment(ref _priced);
+            return _priceFails
+                ? Results.StatusCode(StatusCodes.Status500InternalServerError)
+                : Results.Text(
+                    """{"endpoints":[{"pricing":[{"billable":"output_image","unit":"token","cost_usd":0.00003}]}]}""", "application/json");
+        });
         await _openRouter.StartAsync(Cancellation);
     }
 
@@ -155,11 +165,18 @@ public sealed class CreateImageApiTests : IAsyncLifetime
     {
         await StartAsync();
 
+        // A price that cannot be had leaves its model listed, and is asked for again; one that was had is kept.
+        _priceFails = true;
+        var unpriced = await _host.Client.GetFromJsonAsync<NamedModelList>(ApiV1.ImageModels, Cancellation);
+        _priceFails = false;
         var models = await _host.Client.GetFromJsonAsync<NamedModelList>(ApiV1.ImageModels, Cancellation);
+        await _host.Client.GetFromJsonAsync<NamedModelList>(ApiV1.ImageModels, Cancellation);
         using var wrong = await _host.Client.PatchAsJsonAsync(ApiV1.ModelSettings, new SetModelSettingsRequest(ImageModel: "anthropic:claude"), Cancellation);
         using var changed = await _host.Client.PatchAsJsonAsync(ApiV1.ModelSettings, new SetModelSettingsRequest(ImageModel: "openrouter:vendor/other"), Cancellation);
 
-        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInImageModel, "Nano Banana")], models!.Items);
+        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInImageModel, "Nano Banana")], unpriced!.Items);
+        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInImageModel, "Nano Banana", "$30 per million tokens")], models!.Items);
+        Assert.Equal(2, _priced);
         Assert.Equal(EnkiduConfig.BuiltInImageModel, models.Default);
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         Assert.Equal("openrouter:vendor/other", (await changed.Content.ReadFromJsonAsync<ModelSettings>(Cancellation))!.ImageModel);

@@ -64,7 +64,8 @@ public sealed record SetModelSettingsRequest(string? DefaultModel = null, string
 
 /// <summary>A model that does one job, such as making pictures.</summary>
 /// <param name="Id">As <c>provider:model</c>.</param>
-public sealed record NamedModel(string Id, string Name);
+/// <param name="Price">What it costs, in words; null when that is not known.</param>
+public sealed record NamedModel(string Id, string Name, string? Price = null);
 
 /// <param name="Items">The models that make pictures; empty while none can be made, as when OpenRouter has no key.</param>
 /// <param name="Default">The one used when a message chooses none.</param>

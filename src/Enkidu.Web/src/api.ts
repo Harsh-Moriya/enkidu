@@ -804,8 +804,15 @@ export const send = (id: string, content: string, images?: { mediaType: string; 
 
 /** The models that do one job, such as making pictures, and the one set for it. */
 export interface NamedModels {
-  items: { id: string; name: string }[];
+  items: NamedModel[];
   default: string;
+}
+
+export interface NamedModel {
+  id: string;
+  name: string;
+  /** What it costs, in words; null when that is not known. */
+  price?: string | null;
 }
 
 /** The models that make pictures; none while none can be made. */

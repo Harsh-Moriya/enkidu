@@ -423,7 +423,8 @@ public sealed class LiveChatTests : IAsyncLifetime
         _live.Start();
         var screen = new ChatScreen(_live, new Graphics(10, 20));
         screen.Welcome("0.1.0", _host.Paths.Home);
-        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")));
+        // The picture follows the box, so both are waited for.
+        await UntilAsync(() => _terminal.Rows.Any(row => row.StartsWith("› Message Enkidu")) && _terminal.Pictures.Any());
 
         var picture = Assert.Single(_terminal.Pictures);
         var shown = _terminal.Everything;

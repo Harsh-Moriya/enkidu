@@ -104,7 +104,7 @@ internal static class ModelEndpoints
     /// <summary>The list of the models that do one of OpenRouter's jobs, which is empty while there is no key to ask it with.</summary>
     internal static async Task<IResult> ListedAsync(
         Func<bool> hasKey,
-        Func<CancellationToken, Task<IReadOnlyList<(string Id, string Name)>>> list,
+        Func<CancellationToken, Task<IReadOnlyList<MediaModel>>> list,
         Func<string> chosen,
         string job,
         CancellationToken cancellationToken)
@@ -117,7 +117,7 @@ internal static class ModelEndpoints
         try
         {
             var models = await list(cancellationToken);
-            return TypedResults.Ok(new NamedModelList([.. models.Select(model => new NamedModel(model.Id, model.Name))], chosen()));
+            return TypedResults.Ok(new NamedModelList([.. models.Select(model => new NamedModel(model.Id, model.Name, model.Price))], chosen()));
         }
         catch (Exception exception) when (exception is HttpRequestException or JsonException
             || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))

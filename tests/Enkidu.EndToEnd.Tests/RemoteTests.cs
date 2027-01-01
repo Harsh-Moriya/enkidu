@@ -16,8 +16,8 @@ public sealed class RemoteTests : IAsyncLifetime
 {
     private readonly TemporaryHome _local = new();
     private readonly TemporaryHome _other = new();
-    private readonly int _localPort = FreePort();
-    private readonly int _otherPort = FreePort();
+    private readonly int _localPort = TestPorts.Next();
+    private readonly int _otherPort = TestPorts.Next();
     private readonly string _log = Path.Combine(Path.GetTempPath(), $"enkidu-ssh-{Guid.NewGuid():N}.log");
     private readonly CancellationTokenSource _deadline =
         CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
@@ -386,12 +386,5 @@ public sealed class RemoteTests : IAsyncLifetime
         {
             return false;
         }
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

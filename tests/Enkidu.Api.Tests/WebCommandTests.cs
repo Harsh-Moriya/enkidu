@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using Enkidu.Cli;
 using Enkidu.Contracts;
+using Enkidu.Core.Tests;
 
 namespace Enkidu.Api.Tests;
 
@@ -24,7 +25,7 @@ public sealed class WebCommandTests : IAsyncLifetime
     [Fact]
     public async Task Turning_it_on_saves_the_address_and_after_the_restart_a_device_can_be_added_and_removed()
     {
-        var port = WebClient.FreePort();
+        var port = TestPorts.Next();
         var off = await RunAsync("status");
 
         var on = await RunAsync("on", "Localhost", "--port", $"{port}");

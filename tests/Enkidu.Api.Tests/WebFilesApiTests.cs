@@ -36,7 +36,7 @@ public sealed class WebFilesApiTests : IAsyncLifetime
     private async Task StartAsync(IChatModel model)
     {
         Directory.CreateDirectory(_host.Paths.Home);
-        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: localhost\n  port: {WebClient.FreePort()}\n");
+        File.WriteAllText(_host.Paths.ConfigFile, $"sandbox:\n  mode: off\nweb:\n  domain: localhost\n  port: {TestPorts.Next()}\n");
         await _host.StartAsync(
             model,
             environment: name => name == EnkiduService.TelegramAddressVariable ? _telegram?.Address.ToString() : null);

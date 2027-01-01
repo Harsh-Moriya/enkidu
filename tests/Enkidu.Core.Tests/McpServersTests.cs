@@ -207,12 +207,12 @@ public sealed class McpServersTests : IAsyncLifetime
     [Fact]
     public async Task What_a_server_says_when_it_fails_to_start_is_kept_with_the_failure_and_cleared_of_secrets()
     {
-        var server = Define(
-            "servers:\n  stub:\n    command: dotnet\n    args: [no-such-file.dll]\n    env:\n      KEY: ${STUB_KEY}\n");
+        var server = Define($"servers:\n  stub:\n    command: '{StubMcp.Program}'\n    args: [--fail]\n    env:\n      STUB_SAYS: ${{STUB_KEY}}\n");
 
         var failure = await Assert.ThrowsAsync<ToolException>(() => _servers.StartAsync(server, null, Cancellation));
 
         Assert.Contains("could not be started", failure.Message);
+        Assert.Contains("line 25\n", failure.Message);
         Assert.DoesNotContain("stub-value-123", failure.Message);
     }
 

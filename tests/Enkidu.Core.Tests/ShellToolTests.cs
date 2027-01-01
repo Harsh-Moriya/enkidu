@@ -162,15 +162,16 @@ public sealed class ShellToolTests : IDisposable
     {
         var shell = Shells.Find()!.File;
         var inner = OperatingSystem.IsWindows()
-            ? $"Start-Process '{shell}' -ArgumentList '-NoProfile','-Command','Start-Sleep 8' -WindowStyle Hidden -WorkingDirectory ([IO.Path]::GetTempPath())"
-            : $"cd / && {shell} -c 'sleep 8' > /dev/null 2>&1 &";
+            ? $"Start-Process '{shell}' -ArgumentList '-NoProfile','-Command','Start-Sleep 30' -WindowStyle Hidden -WorkingDirectory ([IO.Path]::GetTempPath())"
+            : $"cd / && {shell} -c 'sleep 30' > /dev/null 2>&1 &";
         var clock = Stopwatch.StartNew();
 
         var result = await RunAsync($"echo launched; {inner}");
 
         Assert.Contains("launched", result.Output);
         Assert.EndsWith("[Exit code 0]", result.Output);
-        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(6));
+        // Well short of what was left running, and long enough for two shells to start on a busy computer.
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
     }
 
     [Theory]

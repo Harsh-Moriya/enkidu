@@ -20,6 +20,8 @@ export function activity(name: string, args: string): { active: string; done: st
       return say('Editing', 'Edited', file());
     case 'send_file':
       return say('Sending', 'Sent', file());
+    case 'create_image':
+      return say('Creating an image', 'Created an image');
     case 'shell':
       return say('Running a command', 'Ran a command');
     case 'web_search':

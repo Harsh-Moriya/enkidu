@@ -5,7 +5,7 @@ import { useShare } from './share';
 import { Viewer } from './Viewer';
 
 /** A file that can be opened here if the app can show it, saved, or handed to another app. */
-export function FileCard({ url, name, size, caption }: { url: string; name: string; size: number; caption?: string }) {
+export function FileCard({ url, name, size, note, caption }: { url: string; name: string; size: number; note?: string; caption?: string }) {
   const [open, setOpen] = useState(false);
   const { shares, share, problem } = useShare(url, name);
   const view = viewOf(name);
@@ -14,7 +14,7 @@ export function FileCard({ url, name, size, caption }: { url: string; name: stri
       <Icon name={iconOf(name)} />
       <span>
         <span className="t">{name}</span>
-        <span className="small">{sizeOf(size)}</span>
+        <span className="small">{note ? `${sizeOf(size)} · ${note}` : sizeOf(size)}</span>
       </span>
     </>
   );

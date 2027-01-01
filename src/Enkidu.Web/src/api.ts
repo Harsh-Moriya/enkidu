@@ -634,12 +634,13 @@ export const setTimeZone = (timeZone: string | null) => ask<{ id: string; set: b
 export interface ModelSettings {
   defaultModel: string;
   cheapModel: string;
+  imageModel: string;
   /** 'off' or 'default' for every model; null when neither is set. */
   reasoning: string | null;
   builtInModel: string;
 }
 
-export type ModelChange = Partial<{ defaultModel: string; cheapModel: string; reasoning: string }>;
+export type ModelChange = Partial<{ defaultModel: string; cheapModel: string; imageModel: string; reasoning: string }>;
 
 export const modelSettings = () => get<ModelSettings>('/v1/settings/models');
 
@@ -767,8 +768,11 @@ export const undoChange = (id: string) => post<{ message: string }>(`/v1/changes
 export const create = (spaceId: string | null, agentId: string | null) =>
   post<{ id: string }>('/v1/conversations', { spaceId, agentId });
 
-export const send = (id: string, content: string, images?: { mediaType: string; data: string }[]) =>
-  post(`${chat(id)}/messages`, { content, images });
+export const send = (id: string, content: string, images?: { mediaType: string; data: string }[], imageModel?: string) =>
+  post(`${chat(id)}/messages`, { content, images, imageModel });
+
+/** The models that make pictures; none while none can be made. */
+export const imageModels = () => get<{ items: { id: string; name: string }[]; default: string }>('/v1/image-models');
 
 /** Keeps a file in the chat's folder, and gives the line a message carries to say where it is. */
 export async function upload(id: string, file: File): Promise<string> {

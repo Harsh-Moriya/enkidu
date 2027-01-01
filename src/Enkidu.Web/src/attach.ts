@@ -27,9 +27,9 @@ async function asImage(picture: File): Promise<{ mediaType: string; data: string
 
 /**
  * Sends a message with what was attached. Every file is kept in the chat's folder, where the agent's tools can use it, and
- * pictures go with the message as well, for the model to see.
+ * pictures go with the message as well, for the model to see. A model chosen to make a picture with goes along.
  */
-export async function sendWith(id: string, text: string, files: File[]): Promise<void> {
+export async function sendWith(id: string, text: string, files: File[], imageModel?: string): Promise<void> {
   const pictures = files.filter(file => pictureTypes.includes(file.type)).slice(0, mostPictures);
   const notes: string[] = [];
   let unkept = false;
@@ -49,7 +49,7 @@ export async function sendWith(id: string, text: string, files: File[]): Promise
   const message = compose(text, notes);
   if (pictures.length > 0) {
     try {
-      await send(id, message, await Promise.all(pictures.map(asImage)));
+      await send(id, message, await Promise.all(pictures.map(asImage)), imageModel);
       return;
     } catch (failure) {
       // A model that cannot be sent pictures still has them as files, if they were all kept.
@@ -59,5 +59,5 @@ export async function sendWith(id: string, text: string, files: File[]): Promise
     }
   }
 
-  await send(id, message);
+  await send(id, message, undefined, imageModel);
 }

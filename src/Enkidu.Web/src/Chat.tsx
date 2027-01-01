@@ -12,7 +12,7 @@ import { heldMessage, MessageMenu, type HeldMessage } from './MessageMenu';
 import { ModelChoice } from './ModelChoice';
 import { ModelSheet } from './ModelSheet';
 import { percent } from './models';
-import { about } from './names';
+import { about, cost } from './names';
 import { Older } from './Older';
 import { Question } from './Question';
 import { back, goInstead } from './route';
@@ -92,10 +92,10 @@ export function Chat({
     onChanged();
   }
 
-  async function post(text: string, files: File[]) {
+  async function post(text: string, files: File[], imageModel?: string) {
     atEnd.current = true;
     // The chat goes no further until its question is answered, so words written to it are the answer.
-    await (question && files.length === 0 ? answer(id, question.approvalId, 'reply', text) : sendWith(id, text, files));
+    await (question && files.length === 0 && !imageModel ? answer(id, question.approvalId, 'reply', text) : sendWith(id, text, files, imageModel));
     onChanged();
   }
 
@@ -262,9 +262,16 @@ const SentFiles = ({ call }: { call: Call }) =>
       url={`/v1/sent/${file.id}`}
       name={file.name}
       size={file.size}
+      note={call.name === 'create_image' ? priceIn(call.result) : undefined}
       caption={call.name === 'send_file' ? captionOf(call.args) : undefined}
     />
   ));
+
+// What a picture cost, which the tool's result says on a line of its own.
+function priceIn(result: string | undefined): string | undefined {
+  const usd = /^It cost \$([0-9.]+)\.$/m.exec(result ?? '')?.[1];
+  return usd ? cost(Number(usd)) : undefined;
+}
 
 // The call's arguments are the model's own text, so they may not be what the tool asked for.
 function captionOf(args: string): string | undefined {

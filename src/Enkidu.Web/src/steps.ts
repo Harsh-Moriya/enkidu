@@ -31,6 +31,7 @@ const counted: Record<string, (count: number) => string> = {
   write_file: count => `Wrote ${count} files`,
   edit_file: count => `Edited ${count} files`,
   send_file: count => `Sent ${count} files`,
+  create_image: count => `Created ${count} images`,
   web_fetch: count => `Read ${count} pages`,
   load_skill: count => `Loaded ${count} skills`,
   use_server: count => `Connected to ${count} servers`,

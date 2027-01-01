@@ -531,6 +531,12 @@ h2.group {
   color: var(--dim);
 }
 
+/* Where all of the small line says something, it is not cut short. */
+.row.whole .small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .row[aria-current='page'] {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
@@ -1101,6 +1107,23 @@ a.banner {
 .acts .btn {
   flex: 1;
   white-space: nowrap;
+}
+
+/* Text to be pasted elsewhere, with its button beside it. */
+.copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+.copy code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
 }
 
 /* ##### A task ##### */

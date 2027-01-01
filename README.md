@@ -725,7 +725,22 @@ files  local, running, 16 tools. Reads and lists files in the notes folder
 github  remote, not started. Issues and pull requests on GitHub
 ```
 
-OAuth sign-in is not supported, so a connector that needs it, such as Google's, cannot be used yet; a server that takes a key or token as a header can.
+## Google account
+
+Agents can work with your Gmail, Google Drive and Google Calendar through [Google's own MCP servers](https://developers.google.com/workspace/guides/configure-mcp-servers). You connect the account once, in the [web app](#web-app) under **More → Accounts → Google**, which walks you through it:
+
+1. Make a Google Cloud project of your own. Choose the **Personal** audience: it needs no review and only your account can use it.
+2. Turn on the Gmail, Drive and Calendar APIs and their MCP APIs (the screen has a link that turns on all six).
+3. Make an OAuth client of type **Web application**, switch on **Use this client for an AI-powered agent**, and give it the redirect address the screen shows.
+4. Paste the client ID and secret, choose Gmail, Drive and Calendar, and press **Sign in with Google**. This takes your passkey, and needs the web app to be [set up](#web-app).
+
+The three then appear as MCP servers named `gmail`, `google-drive` and `google-calendar`, without an entry in `mcp.yaml`, and the model loads one when a request or a task needs it, without asking first. To give one to an [agent](#agents) limited to some tools, list `gmail__*` and so on. An entry of your own with one of those names takes its place, and is never sent your Google token.
+
+**What asks and what does not.** Reading, drafting, labelling and other changes only you see go ahead without a question. Google asks before a mail is sent, a file or calendar is shared, guests are invited, or something is moved to the trash, and its question reaches you as one approval card, in a chat or from a task. Only your answer is passed on, never the model's, and there is no "always allow". Nothing is deleted for good. A tool Google adds that Enkidu does not know yet is asked about as any server's tool is, and your [policy](#approvals) can make any of them ask or refuse, such as `gmail__send_message: deny`. What is asked rests on Google's rules: a mail you send to your own address, for one, is not asked about.
+
+**What it can reach.** Gmail and Calendar act on your whole account. In Drive, files are all read, but only those the connection made or was given can be changed. Mail and files are other people's words: they are handed to the model as data, like anything a tool returns.
+
+The sign-in is kept in `accounts.json`, as [server sign-ins](#signing-in-to-a-server) are, and the client secret with it. **Disconnect** forgets it and tells Google to end it. If Google ends it first, the account is marked **sign in again**. A project whose audience is External and left in testing has its sign-ins ended every seven days, which is why Personal is the one to choose.
 
 ## A browser
 
@@ -1714,7 +1729,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
   - **Written by Enkidu, not installed** lists tool folders among its [files](#files). Open one, read every file, fill in its secrets and **Install** it. What is installed is what you were shown: if it has changed since, you are asked to read it again. Replacing a tool of the same name moves its folder, with everything in it, into `removed/` in the home folder, and files that only it had are not carried over.
   - A folder Enkidu wrote with the name of an installed tool, after it, is that tool's **update**: it is offered on the tool, not in that list. It shows the lines each file would lose and gain, whether it asks for a key or the network the tool does not have, and what Enkidu wrote about why in the notes of `TOOL.md`. **Update** takes your passkey, keeps your keys and moves the old version to **Removed**. It counts as approving the new version when you had approved the old one and it asks for no more; otherwise its first use asks. Outside the sandbox a tool runs with your rights, so read the lines before you update.
 - **Models and providers** lists the providers with where their [keys](#models) stand, and the models that can be used now. A provider's screen stores or removes its key, which is never shown.
-- **Accounts** lists the [servers you signed in to](#signing-in-to-a-server), and signs out of them.
+- **Accounts** connects your [Google account](#google-account), and lists the [servers you signed in to](#signing-in-to-a-server) and signs out of them.
 - **Vault** lists the [sign-ins](#password-vault) by site and username, and adds, replaces and removes them. No password is shown.
 - **Telegram** stores the bot's token, makes a [pairing](#telegram) code and turns Telegram off.
 - **Telegram notifications** sets up the [bot that only sends](#a-second-bot-that-only-sends): its token and pairing, what it sends, and a test message.
@@ -1755,7 +1770,7 @@ Notifications show the command or the question. With **Show what is asked** off 
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
-**Your passkey again.** On a computer with a passphrase, that is what is asked. Storing or removing a provider key or a vault sign-in, storing either Telegram bot's token, making a pairing code, turning either bot off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, signing in to one or out of it, saving, installing, removing or restoring a custom tool, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey or passphrase once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
+**Your passkey again.** On a computer with a passphrase, that is what is asked. Storing or removing a provider key or a vault sign-in, storing either Telegram bot's token, making a pairing code, turning either bot off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, signing in to one or out of it, connecting, changing or disconnecting the Google account, saving, installing, removing or restoring a custom tool, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey or passphrase once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
 
 A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
@@ -2001,6 +2016,10 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/mcp/{name}/sign-in` | `200` with the `url` of the service's page to [sign in](#signing-in-to-a-server) on. `404` for a program, or a server given an `Authorization` header. `400` when the web app is not set up, the server asks for no sign-in or it cannot be reached |
 | `DELETE /v1/mcp/{name}/sign-in` | `204` after the sign-in is forgotten and a running copy of the server is ended |
 | `GET /v1/accounts` | `200` with the servers signed in to: `name`, `space`, `address` (the host) and `state`, `connected` or `ended`. No token is ever returned |
+| `GET /v1/accounts/google` | `200` with the Google account: `state` (`none`, `connected` or `ended`), `who`, `clientId`, `returnAddress` and `services`, each with `id` (`gmail`, `drive`, `calendar`), `title`, `on`, `granted` and `used`. No secret is ever returned |
+| `POST /v1/accounts/google/sign-in` | Body `{"clientId":..., "clientSecret":..., "services":[...]}`, where the client is left out to use the stored one. `200` with the `url` of Google's page |
+| `PUT /v1/accounts/google/services` | Body `{"services":[...]}`: the parts agents may use. `400` for one the sign-in has no rights for |
+| `DELETE /v1/accounts/google` | `204` after the sign-in is forgotten and Google is told to end it |
 | `GET /v1/tools` | `200` with the [custom tools](#custom-tools) and whether each is trusted, and the folders left out with the reason. Query: `spaceId` |
 | `GET /v1/tools/{name}` | `200` with what the tool's folder holds: its `form` as `TOOL.md` says, the `problem` when it cannot be used, `trust`, the `secrets` it names with whether each is `set`, its `files` with their text, the folder's `fingerprint`, and `draft`, the folder of an update that is ready for it. `space` names the space of one that is a space's |
 | `PUT /v1/tools/{name}` | `200` with the same after `TOOL.md`, and a script when one is given, are written. Body: `{"form": {"description": "...", "command": ["python3", "run.py"], "parameters": {"type": "object"}, "secrets": [], "timeoutSeconds": 60, "network": false}, "scriptFile": "run.py", "scriptText": "...", "secrets": {}, "create": true}`. The notes under the front matter of `TOOL.md` are kept. `400` for a tool that could not be used, `409` with `create` when the name is taken |

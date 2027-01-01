@@ -27,6 +27,7 @@ export function Question({
   const [sent, setSent] = useState(false);
   const [problem, setProblem] = useState('');
   const inWords = request.tool === askUser;
+  const sends = /__(send_message|reply|forward)$/.test(request.tool);
   const choices = inWords ? request.choices : null;
   const [chosen, setChosen] = useState<string[]>([]);
   // Words of one's own are an option too, which opens a field; without options the field is all there is.
@@ -120,10 +121,10 @@ export function Question({
           <pre>{request.summary}</pre>
           <div className="acts">
             <button type="button" className="btn go" disabled={sent} onClick={() => void give('yes')}>
-              Yes
+              {sends ? 'Send it' : 'Yes'}
             </button>
             <button type="button" className="btn" disabled={sent} onClick={() => void give('no')}>
-              No
+              {sends ? 'Do not send' : 'No'}
             </button>
             {more}
           </div>

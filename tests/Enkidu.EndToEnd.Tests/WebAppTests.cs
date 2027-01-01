@@ -24,6 +24,7 @@ public sealed class WebAppTests : IDisposable
     private StubOpenRouter? _model;
 
     private string? _telegram;
+    private string? _google;
 
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
@@ -917,13 +918,85 @@ public sealed class WebAppTests : IDisposable
                 .GetByRole(AriaRole.Button, new() { Name = "Sign out", Exact = true })
                 .ClickAsync();
             await Button("Sign out").ClickAsync();
-            await Assertions.Expect(page.GetByText("Nothing is signed in to yet.")).ToBeVisibleAsync();
+            await Assertions.Expect(Row("notes")).ToHaveCountAsync(0);
             Assert.Empty(refused);
         }
         finally
         {
             server.Kill();
             server.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Google_is_connected_from_its_screen_a_mail_is_sent_after_one_yes_and_it_is_disconnected()
+    {
+        SkipWithoutTheApp();
+        var (google, url) = await StubMcp.StartHttpAsync(folder: AppContext.BaseDirectory, google: true);
+        try
+        {
+            _google = url[..^"/mcp".Length];
+            using var playwright = await Playwright.CreateAsync();
+            await using var browser = await LaunchAsync(playwright);
+            using var model = new StubOpenRouter(
+                TestPorts.Next(), "It is done.",
+                said => said.Contains("mail Priya", StringComparison.Ordinal) ? ("use_server", """{"name":"gmail"}""") : null,
+                after: said => said.Contains("search_threads", StringComparison.Ordinal)
+                    ? ("gmail__send_message", """{"to":"priya@example.com","subject":"Thursday at 3"}""")
+                    : null);
+            var (_, page, refused, _) = await PairAsync(browser, model);
+            ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+            ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+            ILocator Part(string name) => page.GetByRole(AriaRole.Switch, new() { Name = name });
+            async Task BackAsync()
+            {
+                await Assertions.Expect(page.GetByText("Signed in to Google.")).ToBeVisibleAsync();
+                await page.GetByRole(AriaRole.Link, new() { Name = "Back to Enkidu" }).ClickAsync();
+            }
+
+            await page.EvaluateAsync("() => { location.hash = '/accounts'; }");
+            await Assertions.Expect(Row("Google")).ToContainTextAsync("Gmail, Drive and Calendar");
+            await Row("Google").ClickAsync();
+            await Assertions.Expect(page.GetByText("/oauth/callback")).ToBeVisibleAsync();
+            await page.GetByLabel("Client ID").FillAsync("stub-client");
+            await page.GetByLabel("Client secret").FillAsync("stub-secret");
+            await Part("Drive").ClickAsync();
+            await Button("Sign in with Google").ClickAsync();
+            await BackAsync();
+            await Assertions.Expect(Row("Google")).ToContainTextAsync("someone@example.com · Gmail, Calendar");
+
+            // A part that was never granted is added by signing in again, with the client already stored.
+            await Row("Google").ClickAsync();
+            await Assertions.Expect(Part("Drive")).ToContainTextAsync("sign in again to add it");
+            await Part("Drive").ClickAsync();
+            await BackAsync();
+            await Row("Google").ClickAsync();
+            await Assertions.Expect(Part("Drive")).ToHaveAttributeAsync("aria-checked", "true");
+            await Part("Calendar").ClickAsync();
+            await Assertions.Expect(Part("Calendar")).ToHaveAttributeAsync("aria-checked", "false");
+
+            await page.EvaluateAsync("() => { location.hash = '/chats'; }");
+            await Button("New chat").ClickAsync();
+            await Button("Start chat").ClickAsync();
+            await page.GetByLabel("Message").FillAsync("mail Priya");
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(page.GetByText("Thursday at 3", new() { Exact = false }).Last).ToBeVisibleAsync();
+            await Button("Send it").ClickAsync();
+            await Assertions.Expect(page.Locator(".it").Filter(new() { HasText = "It is done." })).ToBeVisibleAsync();
+            Assert.Contains(model.Requests, request => request.Body.Contains("sent to priya@example.com", StringComparison.Ordinal));
+
+            await page.EvaluateAsync("() => { location.hash = '/skills'; }");
+            await Assertions.Expect(Row("gmail")).ToContainTextAsync("your Google account");
+            await page.EvaluateAsync("() => { location.hash = '/accounts/google'; }");
+            await Button("Disconnect").ClickAsync();
+            await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Disconnect", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("Client ID")).ToBeVisibleAsync();
+            Assert.Empty(refused);
+        }
+        finally
+        {
+            google.Kill();
+            google.Dispose();
         }
     }
 
@@ -2605,6 +2678,7 @@ public sealed class WebAppTests : IDisposable
 
         // Nor is Telegram reached.
         start.Environment["ENKIDU_TELEGRAM_ADDRESS"] = _telegram ?? "http://127.0.0.1:1/";
+        start.Environment["ENKIDU_GOOGLE_ADDRESS"] = _google ?? "http://127.0.0.1:1/";
         using var process = Process.Start(start)!;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);

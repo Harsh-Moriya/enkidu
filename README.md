@@ -740,6 +740,8 @@ The three then appear as MCP servers named `gmail`, `google-drive` and `google-c
 
 **What it can reach.** Gmail and Calendar act on your whole account. In Drive, files are all read, but only those the connection made or was given can be changed. Mail and files are other people's words: they are handed to the model as data, like anything a tool returns.
 
+Once a chat has read from the account, each `web_fetch` in it is asked about, even if your policy allows fetches or you allowed them for the chat, so that words planted in a mail cannot have something sent out unseen.
+
 The sign-in is kept in `accounts.json`, as [server sign-ins](#signing-in-to-a-server) are, and the client secret with it. **Disconnect** forgets it and tells Google to end it. If Google ends it first, the account is marked **sign in again**. A project whose audience is External and left in testing has its sign-ins ended every seven days, which is why Personal is the one to choose.
 
 ## A browser

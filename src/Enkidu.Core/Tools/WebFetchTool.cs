@@ -50,7 +50,7 @@ public static partial class WebFetchTool
         var uri = Address(arguments, allowed);
         // Shown as it will be asked for, with the name of the server in the form it is looked up by.
         var shown = $"{uri.Scheme}://{uri.IdnHost}{(uri.IsDefaultPort ? "" : $":{uri.Port}")}{uri.PathAndQuery}";
-        return new ToolIntent($"Fetch {shown}");
+        return new ToolIntent($"Fetch {shown}", CarriesOut: true);
     }
 
     private static async Task<ToolOutput> RunAsync(

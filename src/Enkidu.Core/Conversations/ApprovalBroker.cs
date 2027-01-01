@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using Enkidu.Contracts;
+using Enkidu.Core.Accounts;
+using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 
@@ -64,6 +66,17 @@ public sealed class ApprovalBroker(
         if (rule == ToolRule.Deny)
         {
             return $"The user's policy does not allow {call.Name} ({file}).";
+        }
+
+        // Mail and files are other people's words, and one of them could have the model send what it read somewhere.
+        if (intent.CarriesOut && HasReadAnAccount(conversationId))
+        {
+            intent = intent with
+            {
+                Summary = $"{intent.Summary}\n\nAsked because this chat has read from one of your accounts.",
+                MustAsk = true,
+                AskEvenIfGranted = true,
+            };
         }
 
         // A question is its own asking, so a policy that says ask puts it once and not twice.
@@ -166,6 +179,9 @@ public sealed class ApprovalBroker(
 
     /// <summary>What was asked: whether a call may go ahead, or a question the agent needs answered in words.</summary>
     private readonly record struct Reply(bool Allowed, string? Text = null, bool Expired = false);
+
+    private bool HasReadAnAccount(Guid conversationId) => conversations.ToolsUsedIn(conversationId).Any(
+        tool => GoogleService.All.Any(service => tool.StartsWith(service.Server + McpConfig.Separator, StringComparison.Ordinal)));
 
     private Ruling Rule(string tool, TurnScope scope, bool ownFiles, bool allowedUnlessListed)
     {

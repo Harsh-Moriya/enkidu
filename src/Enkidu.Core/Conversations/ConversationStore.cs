@@ -80,6 +80,24 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             new { conversationId }) ?? conversationId;
     }
 
+    /// <summary>The tools that have answered in a chat, by it and by whoever was handed its work.</summary>
+    public IReadOnlyList<string> ToolsUsedIn(Guid conversationId)
+    {
+        var chat = ChatOf(conversationId);
+        using var connection = database.Open();
+        return [.. connection.Query<string>(
+            """
+            WITH RECURSIVE down(id) AS (
+              SELECT @chat
+              UNION ALL
+              SELECT c.id FROM conversations c JOIN down ON c.parent_id = down.id
+            )
+            SELECT DISTINCT json_extract(m.data, '$.tool') FROM messages m JOIN down ON m.conversation_id = down.id
+            WHERE m.role = 'tool' AND json_extract(m.data, '$.tool') IS NOT NULL
+            """,
+            new { chat })];
+    }
+
     /// <param name="title">The conversation's title; null leaves it to be named like any other.</param>
     public Conversation Create(Guid? spaceId, string? workingDirectory = null, Guid? agentId = null, string? title = null)
     {

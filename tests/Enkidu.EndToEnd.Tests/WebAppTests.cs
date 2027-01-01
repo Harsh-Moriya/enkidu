@@ -1511,14 +1511,16 @@ public sealed class WebAppTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_home.Paths.ToolsDirectory, "notify", "send.sh")));
         Assert.Contains("NOTE_KEY=a-note-key", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
 
-        // What becomes of a tool of the name is said before it is replaced.
+        // A newer one of an installed tool's name is that tool's update, and is installed from the tool.
         await File.WriteAllTextAsync(Path.Combine(draft, "send.sh"), "echo sent again\n", Cancellation);
         await OpenList();
-        await page.GetByRole(AriaRole.Region, new() { Name = "Written by Enkidu, not installed" }).GetByRole(AriaRole.Link).ClickAsync();
-        await Button("Install").ClickAsync();
-        await Assertions.Expect(page.GetByText("into removed/ on the server")).ToBeVisibleAsync();
-        await Button("Replace that tool").ClickAsync();
-        await Assertions.Expect(said).ToContainTextAsync("Installed.");
+        await Assertions.Expect(page.GetByRole(AriaRole.Region, new() { Name = "Written by Enkidu, not installed" })).ToHaveCountAsync(0);
+        await Row("notify").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "See what changes" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Group).Filter(new() { Has = page.Locator("summary", new() { HasTextString = "send.sh" }) })).ToContainTextAsync("+ echo sent again");
+        await Button("Update").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("Updated. Its first use asks you.");
+        Assert.Equal("echo sent again\n", await File.ReadAllTextAsync(Path.Combine(_home.Paths.ToolsDirectory, "notify", "send.sh"), Cancellation));
 
         await page.GotoAsync(new Uri(new Uri(page.Url), "/#/chats").ToString());
         await Button("New chat").ClickAsync();

@@ -1,18 +1,20 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { disconnectGoogle, googleAccount, said, signInToGoogle, switchGoogle, type GoogleAccount, type GoogleService } from './api';
+import { disconnectGoogle, googleAccount, said, signInToGoogle, switchGoogle, type GoogleAccount } from './api';
 import { Confirm } from './Confirm';
+import { Connected } from './Connected';
 import { Field } from './Field';
-import { Icon, Lead, type IconName } from './Icon';
+import { Icon, type IconName } from './Icon';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { Switch } from './Switch';
-import { when } from './names';
 
-const does: Record<GoogleService['id'], { icon: IconName; hint: string }> = {
-  gmail: { icon: 'mail', hint: 'read, draft, label, send' },
-  drive: { icon: 'folder', hint: 'read all, change what it made' },
-  calendar: { icon: 'clock', hint: 'read and change events' },
+const hints: Record<string, string> = {
+  gmail: 'read, draft, label, send',
+  drive: 'read all, change what it made',
+  calendar: 'read and change events',
 };
+
+const icons: Record<string, IconName> = { gmail: 'mail', drive: 'folder', calendar: 'clock' };
 
 const apis = ['gmail', 'drive', 'calendar-json', 'gmailmcp', 'drivemcp', 'calendarmcp'].map(api => `${api}.googleapis.com`).join(',');
 
@@ -51,20 +53,6 @@ export function GoogleAccountScreen() {
   function connect(event: FormEvent) {
     event.preventDefault();
     void signIn(wanted, { clientId, clientSecret });
-  }
-
-  const on = account?.services.filter(service => service.on).map(service => service.id) ?? [];
-
-  function turn(service: GoogleService) {
-    // Rights that were never granted are only had by signing in again.
-    if (!service.granted) {
-      void signIn([...on, service.id]);
-      return;
-    }
-
-    void attempt(async () =>
-      setAccount(await confirmed(() => switchGoogle(service.on ? on.filter(id => id !== service.id) : [...on, service.id]))),
-    );
   }
 
   return (
@@ -137,7 +125,7 @@ export function GoogleAccountScreen() {
                     <Switch
                       key={service.id}
                       label={service.title}
-                      hint={does[service.id].hint}
+                      hint={hints[service.id]}
                       on={wanted.includes(service.id)}
                       onChange={turned => setWanted(now => (turned ? [...now, service.id] : now.filter(id => id !== service.id)))}
                     />
@@ -150,55 +138,18 @@ export function GoogleAccountScreen() {
             </>
           )}
           {account && account.state !== 'none' && (
-            <>
-              {account.state === 'ended' && (
-                <p className="note problem" role="status">
-                  The sign-in has ended. Sign in again so that agents can use the account.
-                </p>
-              )}
-              <div className="card">
-                <h2>Without asking</h2>
-                <p>Reads mail, files and events. Writes drafts, labels, files of its own and events with no guests.</p>
-                <h2>Asks you each time</h2>
-                <p>Sending, replying, forwarding, sharing, inviting people, cancelling events, and moving anything to the trash.</p>
-                <h2>Never</h2>
-                <p>Deleting for good.</p>
-              </div>
-              <div className="list">
-                {account.services.map(service => (
-                  <button
-                    key={service.id}
-                    type="button"
-                    role="switch"
-                    aria-checked={service.on}
-                    aria-label={service.title}
-                    className="row"
-                    disabled={busy}
-                    onClick={() => turn(service)}
-                  >
-                    <Lead icon={does[service.id].icon} />
-                    <span>
-                      <span className="t">{service.title}</span>
-                      <span className="small">
-                        {!service.granted ? 'sign in again to add it' : service.used ? `used ${when(service.used)}` : 'not used yet'}
-                      </span>
-                    </span>
-                    <span className="toggle" />
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className={account.state === 'ended' ? 'btn go' : 'btn'}
-                disabled={busy}
-                onClick={() => void signIn(on.length > 0 ? on : account.services.filter(service => service.granted).map(service => service.id))}
-              >
-                Sign in again
-              </button>
-              <button type="button" className="btn bad" disabled={busy} onClick={() => setLeaving(true)}>
-                Disconnect
-              </button>
-            </>
+            <Connected
+              state={account.state}
+              services={account.services}
+              icons={icons}
+              free="Reads mail, files and events. Writes drafts, labels, files of its own and events with no guests."
+              asks="Sending, replying, forwarding, sharing, inviting people, cancelling events, and moving anything to the trash."
+              never="Deleting for good."
+              busy={busy}
+              onSignIn={services => void signIn(services)}
+              onSwitch={services => void attempt(async () => setAccount(await confirmed(() => switchGoogle(services))))}
+              onDisconnect={() => setLeaving(true)}
+            />
           )}
           <p className="problem" role="alert">
             {problem}

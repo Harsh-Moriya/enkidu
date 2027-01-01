@@ -51,7 +51,7 @@ public static class McpTool
                     return new ToolIntent(
                         $"Call {protocol.Name} of the MCP server {server.Name}{(server.Space is null ? "" : $" (space: {server.Space})")} with:\n{CustomTool.Shown(arguments)}",
                         // Google asks for itself before a tool of these sends, shares or trashes.
-                        AllowedUnlessListed: server.Account is not null && GoogleService.OfServer(server.Name)?.Tools.Contains(protocol.Name) == true);
+                        AllowedUnlessListed: server.Account is not null && AccountService.OfServer(server.Name)?.Tools.Contains(protocol.Name) == true);
                 },
                 (arguments, context, cancellationToken) =>
                     servers.CallAsync(server, context.Sandbox?.Mode, protocol.Name, arguments, cancellationToken, context.ConversationId, context.Ask));

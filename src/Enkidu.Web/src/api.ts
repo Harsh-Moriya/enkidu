@@ -410,8 +410,8 @@ export interface Account {
 
 export const accounts = async () => (await get<{ items: Account[] }>('/v1/accounts')).items;
 
-export interface GoogleService {
-  id: 'gmail' | 'drive' | 'calendar';
+export interface AccountService {
+  id: string;
   title: string;
   on: boolean;
   granted: boolean;
@@ -424,7 +424,7 @@ export interface GoogleAccount {
   clientId: string | null;
   /** The address to give the client in Google's console. */
   returnAddress: string | null;
-  services: GoogleService[];
+  services: AccountService[];
 }
 
 export const googleAccount = () => get<GoogleAccount>('/v1/accounts/google');
@@ -436,6 +436,33 @@ export const signInToGoogle = (services: string[], client?: { clientId: string; 
 export const switchGoogle = (services: string[]) => ask<GoogleAccount>('PUT', '/v1/accounts/google/services', { services });
 
 export const disconnectGoogle = () => ask('DELETE', '/v1/accounts/google');
+
+/** A code that waits to be typed on Microsoft's page. */
+export interface MicrosoftCode {
+  code: string;
+  url: string;
+  until: string;
+}
+
+export interface MicrosoftAccount {
+  state: SignInState;
+  who: string | null;
+  clientId: string | null;
+  waiting: MicrosoftCode | null;
+  /** Why the last sign-in did not complete. */
+  failed: string | null;
+  services: AccountService[];
+}
+
+export const microsoftAccount = () => get<MicrosoftAccount>('/v1/accounts/microsoft');
+
+/** Begins signing in, and gives the code to type. The application's ID is left out to sign in with the one stored. */
+export const signInToMicrosoft = (services: string[], clientId?: string) =>
+  post<MicrosoftCode>('/v1/accounts/microsoft/sign-in', { clientId, services });
+
+export const switchMicrosoft = (services: string[]) => ask<MicrosoftAccount>('PUT', '/v1/accounts/microsoft/services', { services });
+
+export const disconnectMicrosoft = () => ask('DELETE', '/v1/accounts/microsoft');
 
 export interface ToolForm {
   description: string;

@@ -84,9 +84,9 @@ public sealed class GoogleApiTests : IAsyncLifetime
             await there.PostAsync(new Uri(_address, "/short"), content: null, Cancellation);
         }
 
-        var off = await browser.StatusAsync(HttpMethod.Put, ApiV1.GoogleServices, new GoogleSwitches(["calendar"]));
+        var off = await browser.StatusAsync(HttpMethod.Put, ApiV1.GoogleServices, new AccountSwitches(["calendar"]));
         var switched = await AccountAsync();
-        var ungranted = await browser.StatusAsync(HttpMethod.Put, ApiV1.GoogleServices, new GoogleSwitches(["drive"]));
+        var ungranted = await browser.StatusAsync(HttpMethod.Put, ApiV1.GoogleServices, new AccountSwitches(["drive"]));
         var secret = new Secrets(_host.Paths, _ => null).Redact("the secret is stub-secret.");
 
         await _host.StopAsync();

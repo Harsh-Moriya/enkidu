@@ -94,7 +94,7 @@ internal static class AccountEndpoints
             {
                 if (WebGate.IsWeb(context) && state is not null && await google.FinishAsync(state, code, error, context.RequestAborted))
                 {
-                    await GoogleEndpoints.EndServersAsync(servers);
+                    await ConnectedAccountEndpoints.EndServersAsync(servers, Google.Key);
                     logger.Information("A sign-in to Google was completed");
                     return Page(context, "Signed in to Google.", StatusCodes.Status200OK);
                 }

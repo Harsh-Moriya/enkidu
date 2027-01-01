@@ -44,6 +44,9 @@ public sealed class EnkiduService : IAsyncDisposable
     /// <summary>The environment variable that names an address to stand in for all of Google's, for tests.</summary>
     public const string GoogleAddressVariable = "ENKIDU_GOOGLE_ADDRESS";
 
+    /// <summary>The environment variable that names an address to stand in for all of Microsoft's, for tests.</summary>
+    public const string MicrosoftAddressVariable = "ENKIDU_MICROSOFT_ADDRESS";
+
     // One for the whole process; connections are renewed now and then so that address changes are noticed.
     private static readonly HttpClient ProviderHttp =
         new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -294,9 +297,11 @@ public sealed class EnkiduService : IAsyncDisposable
             var trusted = new TrustedTools(database, time);
             // A sign-in is held under a server's address, or under the name of an account.
             var accounts = new AccountStore(
-                paths, key => notices?.SignInEnded(Uri.TryCreate(key, UriKind.Absolute, out var server) ? server.Host : key == Google.Key ? "Google" : key));
-            var google = new Google(accounts, time, GoogleStandInOf(environment, logger));
-            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time, accounts, google);
+                paths, key => notices?.SignInEnded(
+                    key == Google.Key ? "Google" : key == MicrosoftAccount.Key ? "Microsoft" : new Uri(key).Host));
+            var google = new Google(accounts, time, StandInOf(environment, GoogleAddressVariable, "Google", logger));
+            var microsoft = new MicrosoftAccount(accounts, time, StandInOf(environment, MicrosoftAddressVariable, "Microsoft", logger));
+            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time, accounts, google, microsoft);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
@@ -445,6 +450,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 mcp,
                 accounts,
                 google,
+                microsoft,
                 secrets,
                 sandbox,
                 taskStates,
@@ -571,19 +577,19 @@ public sealed class EnkiduService : IAsyncDisposable
     }
 
     // The tokens go wherever this points, so the log says where that is.
-    private static string? GoogleStandInOf(Func<string, string?> environment, Logger logger)
+    private static string? StandInOf(Func<string, string?> environment, string variable, string service, Logger logger)
     {
-        if (environment(GoogleAddressVariable) is not { Length: > 0 } replaced)
+        if (environment(variable) is not { Length: > 0 } replaced)
         {
             return null;
         }
 
         if (!Uri.TryCreate(replaced, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
         {
-            throw new InvalidDataException($"{GoogleAddressVariable} must be an http or https address.");
+            throw new InvalidDataException($"{variable} must be an http or https address.");
         }
 
-        logger.Information("Google requests go to {Server}", address.GetLeftPart(UriPartial.Authority));
+        logger.Information("{Service} requests go to {Server}", service, address.GetLeftPart(UriPartial.Authority));
         return replaced.TrimEnd('/');
     }
 
@@ -722,6 +728,7 @@ public sealed class EnkiduService : IAsyncDisposable
         McpServers mcp,
         AccountStore accounts,
         Google google,
+        MicrosoftAccount microsoft,
         Secrets secrets,
         Sandbox sandbox,
         TaskStore tasks,
@@ -815,6 +822,10 @@ public sealed class EnkiduService : IAsyncDisposable
         var googleSignIns = new GoogleSignIns(google, time);
         app.MapAccounts(paths, accounts, signIns, googleSignIns, mcp, secrets, web, logger);
         app.MapGoogle(google, googleSignIns, mcp, web, logger);
+        var microsoftSignIns = new MicrosoftSignIns(
+            microsoft, time, () => ConnectedAccountEndpoints.EndServersAsync(mcp, MicrosoftAccount.Key), logger);
+        app.Lifetime.ApplicationStopping.Register(() => _ = microsoftSignIns.DisposeAsync());
+        app.MapMicrosoft(microsoft, microsoftSignIns, mcp, logger);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);

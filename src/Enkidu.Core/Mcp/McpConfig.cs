@@ -113,13 +113,16 @@ public static partial class McpConfig
         return new McpScan(servers, problems);
     }
 
-    // The servers of the parts of a connected account that are switched on. Their addresses are the account's to give.
-    private static IEnumerable<McpServerDefinition> OfAccounts(EnkiduPaths paths) =>
-        new AccountStore(paths).Find(Google.Key)?.Services is not { } on
-            ? []
-            : GoogleService.All.Where(service => on.Contains(service.Id)).Select(service => new McpServerDefinition(
+    // The servers of the parts of a connected account that are switched on. Where they are is the account's to say.
+    private static IEnumerable<McpServerDefinition> OfAccounts(EnkiduPaths paths)
+    {
+        var kept = new AccountStore(paths);
+        return new[] { Google.Key, MicrosoftAccount.Key }
+            .SelectMany(account => kept.Find(account)?.Services is { } on ? AccountService.Of(account).Where(service => on.Contains(service.Id)) : [])
+            .Select(service => new McpServerDefinition(
                 service.Server, service.Description, Command: null, [], new Dictionary<string, string>(), Url: null,
-                new Dictionary<string, string>(), TimeoutSeconds: DefaultSeconds, Account: Google.Key));
+                new Dictionary<string, string>(), TimeoutSeconds: DefaultSeconds, Account: service.Account));
+    }
 
     /// <summary>The names of the servers there are, anywhere, each as <c>name__*</c>, which is how an agent is given a server.</summary>
     public static IReadOnlyList<string> AgentNames(EnkiduPaths paths) =>

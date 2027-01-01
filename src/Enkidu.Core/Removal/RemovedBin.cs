@@ -121,13 +121,17 @@ public sealed partial class RemovedBin(
                     {
                         changes.Undo(recorded);
                     }
-                    else
+                    else if (ChangeKinds.All.Contains(entry.Kind))
                     {
                         changes.Make(
                             () => new HomeChange(
                                 entry.Kind, changes.SpaceIdOf(entry.Space), $"Restored the {entry.Kind} {entry.Name}", "",
                                 new ChangeDetail([new FolderMove(entry.Path, origin)], [])),
                             default);
+                    }
+                    else
+                    {
+                        Move(Full(entry.Path), target);
                     }
 
                     break;

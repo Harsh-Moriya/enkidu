@@ -139,18 +139,24 @@ public sealed partial class ChangeLog(EnkiduPaths paths, Database database, Time
     }
 
     /// <summary>What the changes that stand moved into a removed folder, in the order they were made.</summary>
-    public IReadOnlyList<(Guid Change, string From, string To, DateTimeOffset At)> Removals()
+    public IReadOnlyList<(Guid? Change, string From, string To, DateTimeOffset At)> Removals()
     {
         using var connection = database.Open();
-        return
-        [
-            .. connection
-                .Query<(Guid Id, string Detail, string CreatedAt)>(
-                    "SELECT id, detail, created_at FROM changes WHERE undone_at IS NULL AND detail LIKE '%removed/%' ORDER BY rowid")
-                .SelectMany(row => JsonSerializer.Deserialize(row.Detail, ChangeDetailJson.Default.ChangeDetail)!.Moves
-                    .Where(move => move.From is not null && move.To.Split('/').Contains("removed"))
-                    .Select(move => (row.Id, move.From!, move.To, DateTimeOffset.Parse(row.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)))),
-        ];
+        var rows = connection.Query<(Guid Id, string Detail, string CreatedAt)>(
+            "SELECT id, detail, created_at FROM changes WHERE undone_at IS NULL AND detail LIKE '%removed/%' ORDER BY rowid");
+        var removals = new List<(Guid?, string, string, DateTimeOffset)>();
+        foreach (var row in rows)
+        {
+            var detail = JsonSerializer.Deserialize(row.Detail, ChangeDetailJson.Default.ChangeDetail)!;
+            var at = DateTimeOffset.Parse(row.CreatedAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+            // Undoing a change that did more than this one move would take that with it.
+            Guid? alone = detail is { Moves.Count: 1, Files.Count: 0 } ? row.Id : null;
+            removals.AddRange(detail.Moves
+                .Where(move => move.From is not null && move.To.Split('/').Contains("removed"))
+                .Select(move => (alone, move.From!, move.To, at)));
+        }
+
+        return removals;
     }
 
     /// <summary>One change and what it did to the files; null when there is none.</summary>

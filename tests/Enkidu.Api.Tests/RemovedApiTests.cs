@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using Dapper;
 using Enkidu.Contracts;
+using Enkidu.Core.Changes;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Storage;
 
@@ -90,6 +91,27 @@ public sealed class RemovedApiTests : IAsyncLifetime
         var changes = (await GetAsync<ChangeList>(ApiV1.Changes)).Items;
         Assert.Equal(2, changes.Count(change => change.UndoneAt is not null));
         Assert.Equal(2, changes.Count(change => change.UndoesId is not null));
+    }
+
+    [Fact]
+    public async Task Restoring_one_of_what_an_undo_moved_aside_leaves_the_rest()
+    {
+        var log = new ChangeLog(_host.Paths, new Database(_host.Paths.DatabaseFile), TimeProvider.System);
+        log.Make(
+            () => new HomeChange(
+                ChangeKinds.Memory, null, "Made two files", "",
+                new ChangeDetail([], [new FileEdit("MADE.md", null, "made"), new FileEdit("ALSO.md", null, "also")])),
+            default);
+        var made = (await GetAsync<ChangeList>(ApiV1.Changes)).Items.Single().Id;
+        using var undone = await _host.Client.PostAsync(ApiV1.ChangeUndoOf(made), null, Cancellation);
+        var entry = (await ListAsync()).Items.Single(entry => entry.Name == "MADE.md");
+
+        using var restored = await RestoreAsync(entry.Path);
+
+        Assert.Equal((HttpStatusCode.OK, RemovedKinds.Other, true), (restored.StatusCode, entry.Kind, entry.CanRestore));
+        Assert.Equal("made", File.ReadAllText(Full("MADE.md")));
+        Assert.False(File.Exists(Full("ALSO.md")));
+        Assert.Equal("ALSO.md", Assert.Single((await ListAsync()).Items).Name);
     }
 
     [Fact]

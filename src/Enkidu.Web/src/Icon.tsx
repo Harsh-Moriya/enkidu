@@ -22,12 +22,40 @@ const paths = {
   copy: 'M9 9h10v11H9zM6 15H5V4h10v2',
   share: 'M12 15V4M8 7.5L12 3.5l4 4M6 11H5v9h14v-9h-1',
   text: 'M9 4h6M12 4v16M9 20h6',
+  image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5h.01',
+  book: 'M5 4h6a2 2 0 011 1 2 2 0 011-1h6v15h-6a2 2 0 00-1 1 2 2 0 00-1-1H5zM12 5v15',
+  folder: 'M4 6h6l2 2h8v11H4z',
+  heart: 'M12 20s-8-5-8-11a4.5 4.5 0 018-2.5A4.5 4.5 0 0120 9c0 6-8 11-8 11z',
+  users: 'M9 11a3.5 3.5 0 100-7 3.5 3.5 0 000 7zM3 20a6 6 0 0112 0M16 4.5a3.5 3.5 0 010 6.5M17 14.5a6 6 0 014 5.5',
+  wrench: 'M14.5 6.5a4 4 0 00-5 5L4 17l3 3 5.5-5.5a4 4 0 005-5L15 12l-3-3z',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0012 3z',
+  undo: 'M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-2',
+  plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4',
+  sliders: 'M4 7h10M18 7h2M16 5v4M4 17h2M10 17h10M8 15v4',
+  gear: 'M12 9a3 3 0 100 6 3 3 0 000-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1',
+  shield: 'M12 3l8 3v6c0 4.5-3.4 7.6-8 9-4.6-1.4-8-4.5-8-9V6z',
+  key: 'M14 14a5 5 0 10-4-4l-7 7v4h4v-3h3v-3z',
+  plane: 'M21 4L3 11l6 3 3 6zM9 14l12-10',
+  chart: 'M5 20V11M12 20V4M19 20v-6',
+  server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
+  phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2',
 };
 
-export function Icon({ name }: { name: keyof typeof paths }) {
+export type IconName = keyof typeof paths;
+
+export function Icon({ name }: { name: IconName }) {
   return (
     <svg className="icon-shape" viewBox="0 0 24 24" aria-hidden="true">
       <path d={paths[name]} />
     </svg>
+  );
+}
+
+/** The icon at the head of a row that stands for a place, an action or a kind of thing. */
+export function Lead({ icon }: { icon: IconName }) {
+  return (
+    <span className="lead">
+      <Icon name={icon} />
+    </span>
   );
 }

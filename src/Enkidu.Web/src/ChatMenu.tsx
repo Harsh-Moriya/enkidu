@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { change, compact, exportUrl, removeChat, said, type Change, type Compacted, type Conversation, type Detail } from './api';
+import { Lead, type IconName } from './Icon';
 import { percent, room } from './models';
 import { Sheet } from './Sheet';
 
@@ -66,8 +67,9 @@ export function ChatMenu({
     void apply({ title: title.trim() });
   }
 
-  const row = (label: string, press: () => void) => (
+  const row = (icon: IconName, label: string, press: () => void) => (
     <button type="button" className="row" disabled={busy} onClick={press}>
+      <Lead icon={icon} />
       <span className="t">{label}</span>
     </button>
   );
@@ -77,15 +79,17 @@ export function ChatMenu({
       {step === 'rows' && (
         <>
           <div className="list">
-            {row('Rename', () => setStep('rename'))}
-            {row('Model and reasoning', onModel)}
+            {row('pen', 'Rename', () => setStep('rename'))}
+            {row('sliders', 'Model and reasoning', onModel)}
             <a className="row" href={`#/skills?chat=${chat.id}${chat.spaceId ? `&space=${chat.spaceId}` : ''}`}>
+              <Lead icon="wrench" />
               <span>
                 <span className="t">Skills and tools</span>
                 <span className="small">what this chat can use</span>
               </span>
             </a>
             <button type="button" className="row" disabled={busy} onClick={() => void makeRoom()}>
+              <Lead icon="layers" />
               <span>
                 <span className="t">Make room in the context</span>
                 {full !== null && <span className="small">{`${full}% of ${room(context!.window)} used`}</span>}
@@ -93,11 +97,13 @@ export function ChatMenu({
             </button>
             {/* Shut a moment later: a link taken away while it is pressed saves nothing. */}
             <a className="row" href={exportUrl(chat.id)} download={`${chat.title ?? 'chat'}.md`} onClick={() => setTimeout(onClose)}>
+              <Lead icon="save" />
               <span className="t">Export</span>
             </a>
             {chat.archivedAt
-              ? row('Unarchive', () => void apply({ archived: false }))
+              ? row('box', 'Unarchive', () => void apply({ archived: false }))
               : row(
+                  'box',
                   'Archive',
                   () =>
                     void attempt(async () => {

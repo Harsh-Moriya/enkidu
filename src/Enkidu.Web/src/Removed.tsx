@@ -95,7 +95,7 @@ export function Removed({ wide }: { wide: boolean }) {
         </div>
       </div>
       {chosen && <One entry={chosen} onClose={() => setChosen(null)} onDone={after} />}
-      {all && <All count={shown.length} kind={filter} onClose={() => setAll(false)} onDone={after} />}
+      {all && <All paths={shown.map(entry => entry.path)} onClose={() => setAll(false)} onDone={after} />}
     </>
   );
 }
@@ -178,7 +178,8 @@ function One({ entry, onClose, onDone }: { entry: RemovedEntry; onClose: () => v
   );
 }
 
-function All({ count, kind, onClose, onDone }: { count: number; kind: RemovedKind | ''; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+function All({ paths, onClose, onDone }: { paths: string[]; onClose: () => void; onDone: (message: string) => Promise<void> }) {
+  const count = paths.length;
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
 
@@ -192,7 +193,7 @@ function All({ count, kind, onClose, onDone }: { count: number; kind: RemovedKin
           disabled={busy}
           onClick={() => {
             setBusy(true);
-            deleteAllRemoved(kind).then(
+            deleteAllRemoved(paths).then(
               result => onDone(result.message),
               failure => {
                 setProblem(said(failure));

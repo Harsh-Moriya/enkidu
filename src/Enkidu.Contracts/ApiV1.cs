@@ -184,6 +184,8 @@ public static class ApiV1
 
     public const string RemovedRestoreRoute = Removed + "/restore";
 
+    public const string RemovedDeleteRoute = Removed + "/delete";
+
     public const string Changes = "/v1/changes";
 
     /// <summary>GET returns one change and what it did to the files as a <see cref="ChangeText"/>; a 404 when there is none.</summary>

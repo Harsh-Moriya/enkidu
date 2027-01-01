@@ -128,7 +128,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"POST {ApiV1.Tasks}/{{name}}/hold", $"POST {ApiV1.Tasks}/{{name}}/run", $"POST {ApiV1.ReleaseAllTasks}", $"GET {ApiV1.Tasks}/{{name}}/runs",
             $"GET {ApiV1.Suggestions}", $"PATCH {ApiV1.SuggestionRoute}", $"POST {ApiV1.SuggestionApproveRoute}", $"POST {ApiV1.SuggestionRejectRoute}", $"POST {ApiV1.LearningReview}",
             $"GET {ApiV1.Changes}", $"GET {ApiV1.ChangeRoute}", $"POST {ApiV1.ChangeUndoRoute}",
-            $"GET {ApiV1.Removed}", $"GET {ApiV1.RemovedPreviewRoute}", $"POST {ApiV1.RemovedRestoreRoute}", $"DELETE {ApiV1.Removed}",
+            $"GET {ApiV1.Removed}", $"GET {ApiV1.RemovedPreviewRoute}", $"POST {ApiV1.RemovedRestoreRoute}", $"DELETE {ApiV1.Removed}", $"POST {ApiV1.RemovedDeleteRoute}",
             $"POST {ApiV1.Spaces}", $"GET {ApiV1.Spaces}/{{name}}", $"PATCH {ApiV1.Spaces}/{{name}}", $"DELETE {ApiV1.Spaces}/{{name}}",
             $"POST {ApiV1.Agents}", $"GET {ApiV1.Agents}/{{name}}", $"PATCH {ApiV1.Agents}/{{name}}", $"DELETE {ApiV1.Agents}/{{name}}",
             $"GET {ApiV1.Tools}", $"GET {ApiV1.Mcp}",

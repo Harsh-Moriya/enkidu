@@ -2162,7 +2162,7 @@ A run in `GET /v1/tasks/{name}/runs` has `files`, the paths of what the run made
 {"items":[{"path":"removed/20270101-101500-task-nightly.md","kind":"task","name":"nightly","removedAt":"2027-01-01T10:15:00+00:00","sizeBytes":71,"space":null,"canRestore":true,"taken":false,"guessed":false}]}
 ```
 
-`GET /v1/removed/preview?path=<path>` returns `{"text":"..."}`, the start of what it holds, or `null` for what is not text. `POST /v1/removed/restore` with `{"path":"<path>"}` puts it back where it was and answers with `{"message":"..."}`: a task comes back on hold and a custom tool asks again at its next use. It is a 409 when something stands there now. `DELETE /v1/removed?path=<path>` deletes one for good, and `DELETE /v1/removed?all=true` deletes all of it, or with `kind` all of one kind. Only a path the list holds is taken; anything else is a 404.
+`GET /v1/removed/preview?path=<path>` returns `{"text":"..."}`, the start of what it holds, or `null` for what is not text. `POST /v1/removed/restore` with `{"path":"<path>"}` puts it back where it was and answers with `{"message":"..."}`: a task comes back on hold and a custom tool asks again at its next use. It is a 409 when something stands there now. `DELETE /v1/removed?path=<path>` deletes one for good, and `POST /v1/removed/delete` with `{"paths":["<path>"]}` deletes several: only those named, so what was moved aside since you read the list stays. Only a path the list holds is taken; anything else is a 404.
 
 ### Custom tools
 

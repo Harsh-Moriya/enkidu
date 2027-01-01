@@ -66,6 +66,7 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(RemovedList))]
 [JsonSerializable(typeof(RemovedPreview))]
 [JsonSerializable(typeof(RestoreRemovedRequest))]
+[JsonSerializable(typeof(DeleteRemovedRequest))]
 [JsonSerializable(typeof(ChangeText))]
 [JsonSerializable(typeof(SuggestionList))]
 [JsonSerializable(typeof(SuggestionInfo))]

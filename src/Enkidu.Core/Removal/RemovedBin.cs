@@ -162,12 +162,13 @@ public sealed partial class RemovedBin(
         }
     }
 
-    /// <summary>Deletes everything listed, or everything of one kind.</summary>
-    public string DeleteAll(string? kind)
+    /// <summary>Deletes those of the paths that are still listed.</summary>
+    public string DeleteAll(IReadOnlyList<string> paths)
     {
+        var asked = paths.ToHashSet(StringComparer.Ordinal);
         lock (_gate)
         {
-            var found = Find().Where(item => kind is null || item.Entry.Kind == kind).ToList();
+            var found = Find().Where(item => asked.Contains(item.Entry.Path)).ToList();
             foreach (var item in found)
             {
                 Erase(item.Entry);

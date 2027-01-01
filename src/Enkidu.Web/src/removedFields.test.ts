@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RemovedEntry } from './api';
-import { goesBack, kindsAmong } from './removedFields';
+import { goesBack, kindsAmong, wordOf } from './removedFields';
 
 const entry = (over: Partial<RemovedEntry>): RemovedEntry => ({
   path: 'removed/x',
@@ -22,6 +22,8 @@ describe('what was removed', () => {
     expect(goesBack(entry({ kind: 'tool' }))).toBe('Your tools');
     expect(goesBack(entry({ kind: 'knowledge', space: 'work' }))).toBe('Knowledge in work');
     expect(goesBack(entry({ kind: 'space' }))).toBe('Spaces');
+    expect(goesBack(entry({ kind: 'tool', draft: true, space: 'work' }))).toBe('The folder it was written in in work');
+    expect([wordOf(entry({ kind: 'tool', draft: true })), wordOf(entry({ kind: 'tool' }))]).toEqual(['tool, not installed', 'tool']);
     expect(goesBack(entry({ kind: 'other', canRestore: false }))).toBeNull();
   });
 

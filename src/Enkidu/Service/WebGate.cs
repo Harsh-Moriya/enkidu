@@ -137,6 +137,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("GET", ApiV1.McpServerRoute),
         ("GET", ApiV1.ToolRoute),
         ("GET", ApiV1.ToolDrafts),
+        ("DELETE", ApiV1.ToolDrafts),
         ("GET", ApiV1.ToolDraftFiles),
         ("GET", ApiV1.Suggestions),
         ("PATCH", ApiV1.SuggestionRoute),

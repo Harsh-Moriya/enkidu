@@ -1,11 +1,13 @@
 import { useState } from 'react';
 
-/** Takes something away for good, after asking once more. */
-export function RemoveButton({ what, busy, onRemove }: { what: string; busy: boolean; onRemove: () => void }) {
+/** Takes something away after asking once more: for good, unless what is asked says otherwise. */
+export function RemoveButton({ what, warning, busy, onRemove }: { what: string; warning?: string; busy: boolean; onRemove: () => void }) {
   const [asking, setAsking] = useState(false);
   return asking ? (
     <div className="card">
-      <p>Remove {what}? This cannot be undone.</p>
+      <p>
+        Remove {what}? {warning ?? 'This cannot be undone.'}
+      </p>
       <div className="acts">
         <button type="button" className="btn bad" disabled={busy} onClick={onRemove}>
           Remove it

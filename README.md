@@ -646,7 +646,7 @@ enkidu tools    List the custom tools and whether each is trusted, with the fold
 lookup-invoice  Finds an invoice by its number and returns its status and amount. (new, asks before it runs)
 ```
 
-Tools can also be added, changed and removed in the [web app](#web-app). Ask Enkidu to fix or change a tool, and it writes the tool again under the same name, which the app offers as its update. A removed or replaced tool is kept, and can be restored from **Removed**, where it asks again at its next use. A tool Enkidu writes cannot be put in `tools/` by Enkidu itself. It saves the folder among its files, such as `files/chat/<name>/`, and the app lists it there: you read each file and install it. An installed tool still asks before its first call.
+Tools can also be added, changed and removed in the [web app](#web-app). Ask Enkidu to fix or change a tool, and it writes the tool again under the same name, which the app offers as its update. A removed or replaced tool is kept, and can be restored from **Removed**, where it asks again at its next use. Removing a tool also takes the folder Enkidu wrote it in, so that it does not come back as not installed, and a folder that was never installed has a **Remove** of its own. A tool Enkidu writes cannot be put in `tools/` by Enkidu itself. It saves the folder among its files, such as `files/chat/<name>/`, and the app lists it there: you read each file and install it. An installed tool still asks before its first call.
 
 A space can have tools of its own in `spaces/<name>/tools/`. They are given to the chats in that space only, and one with the name of a global tool takes its place there. A tool is given to every agent unless the agent's `tools` field lists tools, in which case it has to name the tool.
 

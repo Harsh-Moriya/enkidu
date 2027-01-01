@@ -31,6 +31,7 @@ public static class RemovedKinds
 /// <param name="CanRestore">Whether it can be put back at all.</param>
 /// <param name="Taken">Whether something else stands where it was, so that it cannot be put back now.</param>
 /// <param name="Guessed">Whether where it goes back to was read from its name, as nothing recorded it.</param>
+/// <param name="Draft">Whether it is a folder a tool was written in, and not an installed tool.</param>
 public sealed record RemovedEntry(
     string Path,
     string Kind,
@@ -40,7 +41,8 @@ public sealed record RemovedEntry(
     string? Space = null,
     bool CanRestore = true,
     bool Taken = false,
-    bool Guessed = false);
+    bool Guessed = false,
+    bool Draft = false);
 
 public sealed record RemovedList(IReadOnlyList<RemovedEntry> Items);
 

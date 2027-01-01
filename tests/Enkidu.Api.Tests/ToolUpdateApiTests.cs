@@ -151,6 +151,65 @@ public sealed class ToolUpdateApiTests : IAsyncLifetime
         Assert.Equal("+ rm -r ~", Assert.Single(shown.Update!.Files, file => file.Path == "data").Diff!.Split('\n')[^1]);
     }
 
+    [Fact]
+    public async Task Removing_a_tool_takes_the_folders_it_was_written_in_so_none_comes_back()
+    {
+        // One equal to the tool and one older than it: both hidden while the tool is there.
+        Tool("files/chat/say", Installed, "echo one");
+        Tool("spaces/work/files/say", Installed.AddHours(-1), "echo older");
+        Assert.Empty((await GetAsync<ToolDraftList>(ApiV1.ToolDrafts)).Items);
+
+        using var removed = await _host.Client.DeleteAsync(ApiV1.Tool("say"), Cancellation);
+
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Empty((await GetAsync<ToolDraftList>(ApiV1.ToolDrafts)).Items);
+        var entries = (await GetAsync<RemovedList>(ApiV1.Removed)).Items;
+        Assert.Equal(
+            [(RemovedKinds.Tool, "say", false), (RemovedKinds.Tool, "say", true), (RemovedKinds.Tool, "say", true)],
+            entries.Select(entry => (entry.Kind, entry.Name, entry.Draft)).OrderBy(one => one.Draft));
+
+        // Putting a written folder back says nothing of the installed tool, whose trust is not touched.
+        Trusted.Trust(null, "say", "anything");
+        var written = entries.Single(entry => entry.Draft && entry.Space is null);
+        using var restored = await _host.Client.PostAsJsonAsync(ApiV1.RemovedRestoreRoute, new RestoreRemovedRequest(written.Path), Cancellation);
+
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
+        Assert.True(File.Exists(Full("files/chat/say/TOOL.md")));
+        Assert.NotNull(Trusted.Find(null, "say"));
+        Assert.Equal("say", Assert.Single((await GetAsync<ToolDraftList>(ApiV1.ToolDrafts)).Items).Name);
+    }
+
+    [Fact]
+    public async Task A_folder_that_was_never_installed_is_removed_and_only_one_that_is_listed()
+    {
+        Directory.Delete(Full("tools/say"), recursive: true);
+        Tool("files/chat/say", Installed, "echo one");
+        var folder = Full("files/chat/say");
+
+        using var elsewhere = await _host.Client.DeleteAsync($"{ApiV1.ToolDrafts}?folder={Uri.EscapeDataString(Full("files/chat"))}", Cancellation);
+        using var removed = await _host.Client.DeleteAsync($"{ApiV1.ToolDrafts}?folder={Uri.EscapeDataString(folder)}", Cancellation);
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NoContent), (elsewhere.StatusCode, removed.StatusCode));
+        Assert.False(Directory.Exists(folder));
+        Assert.Empty((await GetAsync<ToolDraftList>(ApiV1.ToolDrafts)).Items);
+        var entry = Assert.Single((await GetAsync<RemovedList>(ApiV1.Removed)).Items);
+        Assert.Equal((RemovedKinds.Tool, true, true), (entry.Kind, entry.Draft, entry.CanRestore));
+    }
+
+    // A TOOL.md written straight into a folder Enkidu works in would make that whole folder the "tool".
+    [Fact]
+    public async Task A_folder_Enkidu_works_in_is_never_moved_aside()
+    {
+        Directory.Delete(Full("tools/say"), recursive: true);
+        Put("files/TOOL.md", "---\nname: files\ndescription: Oops.\ncommand: [bash, run.sh]\n---\n", Installed);
+        var listed = Assert.Single((await GetAsync<ToolDraftList>(ApiV1.ToolDrafts)).Items);
+
+        using var removed = await _host.Client.DeleteAsync($"{ApiV1.ToolDrafts}?folder={Uri.EscapeDataString(listed.Folder)}", Cancellation);
+
+        Assert.Equal(HttpStatusCode.BadRequest, removed.StatusCode);
+        Assert.True(File.Exists(Full("files/TOOL.md")));
+    }
+
     private void Tool(string folder, DateTime written, string script, string extra = "", string notes = "")
     {
         Put($"{folder}/TOOL.md", $"---\nname: say\ndescription: Says.\ncommand: [bash, run.sh]\n{extra}---\n{notes}\n", written);

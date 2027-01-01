@@ -119,8 +119,12 @@ public sealed partial class RemovedBin(
                     Move(Full(entry.Path), target);
                     break;
                 case RemovedKinds.Tool:
-                    // Asked for again at its first use, as one just written would be.
-                    trusted.Forget(entry.Space, Path.GetFileName(target));
+                    // Asked for again at its first use, as one just written would be. A folder it was written in is no tool yet.
+                    if (!entry.Draft)
+                    {
+                        trusted.Forget(entry.Space, Path.GetFileName(target));
+                    }
+
                     Move(Full(entry.Path), target);
                     break;
                 default:
@@ -254,7 +258,8 @@ public sealed partial class RemovedBin(
             found.Add(path, new Found(
                 new RemovedEntry(
                     path, kind, NameOf(kind, origin ?? path), at ?? File.GetLastWriteTimeUtc(full), SizeOf(full), space,
-                    origin is not null, origin is not null && Exists(Full(origin)), guessed && origin is not null),
+                    origin is not null, origin is not null && Exists(Full(origin)), guessed && origin is not null,
+                    kind == RemovedKinds.Tool && origin is not null && !IsToolFolder(origin)),
                 origin,
                 change));
         }
@@ -350,6 +355,9 @@ public sealed partial class RemovedBin(
         var front = File.Exists(file) ? FrontMatter.Split(SharedFile.ReadAllText(file))?.Front : null;
         return front is not null && NameLine().Match(front) is { Success: true } match ? match.Groups[1].Value : null;
     }
+
+    // Whether an installed tool stood there, and not a folder one was written in.
+    private static bool IsToolFolder(string origin) => origin.Split('/') is ["tools", _] or ["spaces", _, "tools", _];
 
     private static Guid? TaskIdOf(string file)
     {

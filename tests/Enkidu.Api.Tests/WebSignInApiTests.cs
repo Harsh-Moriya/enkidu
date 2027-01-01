@@ -139,7 +139,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.TelegramNotify}", $"PATCH {ApiV1.TelegramNotify}", $"POST {ApiV1.TelegramNotifyTest}",
             $"GET {ApiV1.ModelSettings}", $"PATCH {ApiV1.ModelSettings}",
             $"GET {ApiV1.Settings}", $"PUT {ApiV1.ChatFolder}", $"GET {ApiV1.Memory}", $"GET {ApiV1.MemoryFile}", $"PUT {ApiV1.MemoryFile}", $"GET {ApiV1.Permissions}",
-            $"GET {ApiV1.McpServerRoute}", $"GET {ApiV1.ToolRoute}", $"GET {ApiV1.ToolDrafts}", $"GET {ApiV1.ToolDraftFiles}",
+            $"GET {ApiV1.McpServerRoute}", $"GET {ApiV1.ToolRoute}", $"GET {ApiV1.ToolDrafts}", $"DELETE {ApiV1.ToolDrafts}", $"GET {ApiV1.ToolDraftFiles}",
         ];
         string[] behindThePasskey =
         [

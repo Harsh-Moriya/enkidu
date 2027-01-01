@@ -135,12 +135,34 @@ internal static class CustomToolEndpoints
                 trusted.Forget(space, name);
                 bin.NoteTool(kept, folder);
                 logger.Information("The user removed the custom tool {Tool} of space {Space}", name, space);
+
+                // The folders it was written in would now be listed as tools not installed, so they go with it.
+                foreach (var draft in Drafts().Where(draft => draft.Name == name && !draft.Update))
+                {
+                    try
+                    {
+                        Aside(draft);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        // It stays listed as not installed, where it can be removed by itself.
+                        logger.Warning(exception, "A folder of the removed tool {Tool} could not be moved", name);
+                    }
+                }
+
                 return TypedResults.NoContent();
             });
         });
 
         // An update is shown with the tool it updates, not here.
         app.MapGet(ApiV1.ToolDrafts, () => new ToolDraftList([.. Drafts().Where(draft => !draft.Update)]));
+
+        app.MapDelete(ApiV1.ToolDrafts, IResult (string? folder) =>
+            Draft(folder) is { } draft
+                ? Answer(() => Aside(draft)
+                    ? TypedResults.NoContent()
+                    : Invalid("This folder holds a place Enkidu works in, so it is not moved. Delete its TOOL.md instead."))
+                : NoSuchDraft());
 
         app.MapGet(ApiV1.ToolDraftFiles, IResult (string? folder) =>
             Draft(folder) is { } draft
@@ -218,6 +240,35 @@ internal static class CustomToolEndpoints
             });
         });
 
+        // Moves a folder a tool was written in to the removed. False for one that is, or holds, a place Enkidu works in.
+        bool Aside(ToolDraftInfo draft)
+        {
+            var under = draft.Folder + Path.DirectorySeparatorChar;
+            var comparison = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            if (Places().Prepend(paths.Home).Any(place => (Path.GetFullPath(place) + Path.DirectorySeparatorChar).StartsWith(under, comparison)))
+            {
+                return false;
+            }
+
+            var kept = CustomToolFiles.Free($"{Kept(draft.Space, draft.Name)}-written");
+            CustomToolFiles.Remove(draft.Folder, kept);
+            bin.NoteTool(kept, draft.Folder);
+            logger.Information("The user removed the folder {Folder} of the tool {Tool}", draft.Folder, draft.Name);
+            return true;
+        }
+
+        // Where a chat can have written a tool: the agents' files, the chat folder and the folders of spaces.
+        IReadOnlyList<string> Places()
+        {
+            var spaces = SpaceLibrary.Scan(paths).Spaces;
+            IEnumerable<string?> places =
+            [
+                paths.FilesDirectory, limits.ChatFolder,
+                .. spaces.Select(space => paths.FilesDirectoryOf(space.Name)), .. spaces.Select(space => space.WorkingFolder),
+            ];
+            return [.. places.OfType<string>()];
+        }
+
         // Where what is removed or replaced is kept.
         string Kept(string? space, string name) => Path.Combine(
             paths.Home, Removed, $"{time.GetLocalNow():yyyyMMdd-HHmmss}-tool-{(space is null ? "" : $"{space}-")}{name}");
@@ -271,17 +322,11 @@ internal static class CustomToolEndpoints
                 ? ToolUpdates.Compare(draft.Space, installed, before, draft.Folder, after, trusted.Find(draft.Space, draft.Name), builtIn)
                 : null;
 
-        // The agents' files, the chat folder and the folders of spaces: where a chat can have written a tool.
         IReadOnlyList<ToolDraftInfo> Drafts()
         {
             var spaces = SpaceLibrary.Scan(paths).Spaces;
-            IEnumerable<string?> roots =
-            [
-                paths.FilesDirectory, limits.ChatFolder,
-                .. spaces.Select(space => paths.FilesDirectoryOf(space.Name)), .. spaces.Select(space => space.WorkingFolder),
-            ];
             return ToolUpdates.Sort(paths, spaces, CustomToolFiles.Drafts(
-                roots.OfType<string>(),
+                Places(),
                 [
                     paths.StateDirectory, Path.Combine(paths.Home, Removed), paths.ToolsDirectory,
                     .. spaces.Select(space => paths.ToolsDirectoryOf(space.Name)),

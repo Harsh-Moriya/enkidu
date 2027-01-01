@@ -35,7 +35,10 @@ public static class SystemPrompt
         $"# The web app\n\nThe user's web app is on, at {url}. Much of what is kept in a file or done with a command can be done "
         + "there without either, such as what tools may do, everywhere or for one space or agent (More > Permissions), settings, "
         + "memory, agents, spaces, tasks, MCP servers and custom tools. So before you tell them to edit a file or run a command, "
-        + "read the guide's topic Web app, and if the app does it, say where in the app.";
+        + "read the guide's topic Web app, and if the app does it, say where in the app.\n\n"
+        + "To fix or change one of their custom tools, write the whole tool again among your files, in a folder of the same name, "
+        + "and say at the top of the notes in its TOOL.md what you changed and why: the app offers it as that tool's update, "
+        + "and they install it there. Do not make a second tool under another name.";
 
     private const int MostDocumentsNamed = 10;
 

@@ -353,7 +353,8 @@ export interface SkillsThere {
 
 export interface ToolsThere {
   /** trust is trusted, new or changed: a call asks first unless it is trusted. */
-  items: (Described & { trust: string; secrets: string[] })[];
+  /** update is the folder of an update Enkidu wrote for the tool. */
+  items: (Described & { trust: string; secrets: string[]; update: string | null })[];
   problems: { folder: string; reason: string }[];
 }
 
@@ -415,6 +416,22 @@ export interface ToolDetails {
   secrets: SecretState[];
   files: ToolFile[];
   fingerprint: string | null;
+  /** For a folder that updates a tool, what it would change. */
+  update: ToolUpdate | null;
+  /** For a tool, the folder of an update that is ready for it. */
+  draft: string | null;
+}
+
+export interface ToolUpdate {
+  space: string | null;
+  /** The fingerprint of the installed folder the differences were taken against. */
+  replaces: string;
+  /** diff is null for a file that cannot be shown as text. */
+  files: { path: string; diff: string | null }[];
+  wider: string[];
+  why: string | null;
+  /** Updating counts as approving the new version. */
+  approves: boolean;
 }
 
 export interface ToolDraftInfo {
@@ -446,6 +463,7 @@ export const installTool = (body: {
   space: string | null;
   secrets: Record<string, string>;
   replace: boolean;
+  replaces?: string;
 }) => post<ToolDetails>('/v1/tool-drafts/install', body);
 
 export const inventory = (spaceId: string | null) =>

@@ -133,12 +133,13 @@ public sealed class CustomToolEditApiTests : IAsyncLifetime
         var target = Path.Combine(_host.Paths.ToolsDirectory, "say");
         Assert.Equal(Body, File.ReadAllText(Path.Combine(target, Script)));
         Assert.Contains("BOT_KEY=a-second-bot-token", File.ReadAllText(_host.Paths.SecretsFile));
-        // It is listed again only when what Enkidu wrote differs from what is installed.
+        // What Enkidu writes differently afterwards is the tool's update, not a second tool to install.
         Assert.Empty(await DraftsAsync());
         File.AppendAllText(Path.Combine(folder, Script), "\n# rewritten");
-        Assert.Single(await DraftsAsync());
+        File.SetLastWriteTimeUtc(Path.Combine(folder, Script), DateTime.UtcNow.AddMinutes(1));
+        Assert.Empty(await DraftsAsync());
         var tool = Assert.Single((await _host.Client.GetFromJsonAsync<CustomToolList>(ApiV1.Tools, Cancellation))!.Items);
-        Assert.Equal(("say", ToolTrust.New), (tool.Name, tool.Trust));
+        Assert.Equal(("say", ToolTrust.New, folder), (tool.Name, tool.Trust, tool.Update));
         Assert.Equal(["say"], Directory.GetDirectories(_host.Paths.ToolsDirectory).Select(Path.GetFileName));
     }
 
@@ -153,6 +154,7 @@ public sealed class CustomToolEditApiTests : IAsyncLifetime
         var installedAfterStale = Directory.Exists(Path.Combine(_host.Paths.ToolsDirectory, "say"));
         using var first = await InstallAsync(new(folder, (await ShownAsync(folder)).Fingerprint!));
         File.WriteAllText(Path.Combine(folder, Script), Body);
+        File.SetLastWriteTimeUtc(Path.Combine(folder, Script), DateTime.UtcNow.AddMinutes(1));
         // Something only the installed tool has, such as what was added to it by hand.
         var installed = Path.Combine(_host.Paths.ToolsDirectory, "say");
         File.WriteAllText(Path.Combine(installed, "chat_id.txt"), "42");

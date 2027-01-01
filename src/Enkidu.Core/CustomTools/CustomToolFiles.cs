@@ -236,7 +236,7 @@ public static class CustomToolFiles
     }
 
     // Null for what is not text.
-    private static string? Text(string file)
+    internal static string? Text(string file)
     {
         try
         {

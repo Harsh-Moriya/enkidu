@@ -174,6 +174,15 @@ export function Tool({ name, space, spaces }: { name: string | null; space: stri
       <div className="scroll">
         <div className="narrow">
           {read?.problem && <p className="note problem">{read.problem}</p>}
+          {read?.draft && (
+            <div className="card">
+              <h2>Enkidu wrote an update</h2>
+              <p className="note">It is not installed yet.</p>
+              <a className="btn go" href={`#/tooldraft?${new URLSearchParams({ folder: read.draft })}`}>
+                See what changes
+              </a>
+            </div>
+          )}
           {fields && (
             <form className="asked" onSubmit={save}>
               {!name && (

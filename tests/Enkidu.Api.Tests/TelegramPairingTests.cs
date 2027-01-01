@@ -35,7 +35,8 @@ public sealed class TelegramPairingTests : IAsyncLifetime
             () => _telegram.Address,
             _time,
             new LoggerConfiguration().CreateLogger(),
-            TimeSpan.FromMilliseconds(50));
+            TimeSpan.FromMilliseconds(50),
+            () => false);
         await _bot.UseTokenAsync(StubTelegram.Token, "enkidu_test_bot");
     }
 

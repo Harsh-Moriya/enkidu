@@ -1,20 +1,112 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { pairTelegram, setToken, telegram, turnTelegramOff, type TelegramStatus } from './api';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  chooseNotify, pairNotify, pairTelegram, setNotifyToken, setToken, telegram, telegramNotify, testNotify, turnNotifyOff,
+  turnTelegramOff, type TelegramNotifyStatus, type TelegramStatus,
+} from './api';
 import { Field } from './Field';
 import { when } from './names';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { Sheet } from './Sheet';
+import { Switch } from './Switch';
 
 /** The Telegram bot: its token, the chat it is paired with and turning it off. */
 export function Telegram({ wide }: { wide: boolean }) {
-  const [status, setStatus] = useState<TelegramStatus | null>(null);
+  return (
+    <Bot<TelegramStatus>
+      wide={wide}
+      title="Telegram"
+      load={telegram}
+      store={setToken}
+      pair={pairTelegram}
+      turnOff={turnTelegramOff}
+      chat="Chat"
+      paired="paired"
+      off="Off. Make a bot with @BotFather in Telegram and store its token here."
+      offAsk="Turn Telegram off? The token is removed and the chat unpaired."
+      offLabel="Turn Telegram off"
+      offDone="Telegram is off."
+    />
+  );
+}
+
+/** The second bot, which only sends: what it sends, and the same token and pairing. */
+export function TelegramNotify({ wide }: { wide: boolean }) {
+  return (
+    <Bot<TelegramNotifyStatus>
+      wide={wide}
+      title="Telegram notifications"
+      load={telegramNotify}
+      store={setNotifyToken}
+      pair={pairNotify}
+      turnOff={turnNotifyOff}
+      chat="To"
+      paired="your private chat"
+      off="Off. Make a second bot with @BotFather in Telegram and store its token here."
+      offAsk="Turn these notifications off? The token is removed and the chat unpaired."
+      offLabel="Turn off"
+      offDone="Notifications on Telegram are off."
+    >
+      {(status, attempt, busy) =>
+        status.paired && (
+          <>
+            <div className="list">
+              <Switch
+                label="When you ask for it"
+                hint="such as “message me when it is done”"
+                on={status.whenAsked}
+                onChange={whenAsked => void attempt(() => chooseNotify({ whenAsked }), '')}
+              />
+              <Switch
+                label="Task reports"
+                hint="the chat bot then leaves them out"
+                on={status.reports}
+                onChange={reports => void attempt(() => chooseNotify({ reports }), '')}
+              />
+              <Switch
+                label="Approvals and questions"
+                hint="as a link to the app"
+                on={status.approvals}
+                onChange={approvals => void attempt(() => chooseNotify({ approvals }), '')}
+              />
+            </div>
+            <p className="note">It never reads what you write there. The Telegram chat, which does, is set up apart from this.</p>
+            <button type="button" className="btn" disabled={busy} onClick={() => void attempt(testNotify, 'Sent a test message.')}>
+              Send a test message
+            </button>
+          </>
+        )
+      }
+    </Bot>
+  );
+}
+
+type Attempt<S> = (request: () => Promise<S>, words: string) => Promise<void>;
+
+function Bot<S extends TelegramStatus>(props: {
+  wide: boolean;
+  title: string;
+  load: () => Promise<S>;
+  store: (token: string) => Promise<S>;
+  pair: () => Promise<S>;
+  turnOff: () => Promise<S>;
+  /** What the paired chat is called among the facts, and what is said of it once paired. */
+  chat: string;
+  paired: string;
+  off: string;
+  offAsk: string;
+  offLabel: string;
+  offDone: string;
+  children?: (status: S, attempt: Attempt<S>, busy: boolean) => ReactNode;
+}) {
+  const { load } = props;
+  const [status, setStatus] = useState<S | null>(null);
   const [token, setTyped] = useState('');
   const [turningOff, setTurningOff] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
-  useEffect(() => void telegram().then(setStatus, failure => setProblem(saidOfPasskey(failure))), []);
+  useEffect(() => void load().then(setStatus, failure => setProblem(saidOfPasskey(failure))), [load]);
   // While a code waits to be sent to the bot, the screen says when it has been.
   const waiting = !!status?.pairing;
   useEffect(() => {
@@ -22,11 +114,11 @@ export function Telegram({ wide }: { wide: boolean }) {
       return;
     }
 
-    const again = setInterval(() => void telegram().then(setStatus, () => {}), 3000);
+    const again = setInterval(() => void load().then(setStatus, () => {}), 3000);
     return () => clearInterval(again);
-  }, [waiting]);
+  }, [waiting, load]);
 
-  async function attempt(request: () => Promise<TelegramStatus>, words: string) {
+  const attempt: Attempt<S> = async (request, words) => {
     setBusy(true);
     setDone('');
     setProblem('');
@@ -40,16 +132,16 @@ export function Telegram({ wide }: { wide: boolean }) {
     }
 
     setBusy(false);
-  }
+  };
 
   function store(event: FormEvent) {
     event.preventDefault();
-    void attempt(() => setToken(token.trim()), 'Stored the token.');
+    void attempt(() => props.store(token.trim()), 'Stored the token.');
   }
 
   return (
     <>
-      <PageBar title="Telegram" sub={status?.bot ? `@${status.bot}` : undefined} backTo={wide ? undefined : '/more'} />
+      <PageBar title={props.title} sub={status?.bot ? `@${status.bot}` : undefined} backTo={props.wide ? undefined : '/more'} />
       <div className="scroll">
         <div className="narrow">
           {status?.configured && (
@@ -59,12 +151,12 @@ export function Telegram({ wide }: { wide: boolean }) {
                 <dd>{status.bot ? `@${status.bot}` : 'not reached yet'}</dd>
               </div>
               <div>
-                <dt>Chat</dt>
-                <dd>{status.paired ? 'paired' : 'not paired'}</dd>
+                <dt>{props.chat}</dt>
+                <dd>{status.paired ? props.paired : 'not paired'}</dd>
               </div>
             </dl>
           )}
-          {status && !status.configured && <p className="note">Off. Make a bot with @BotFather in Telegram and store its token here.</p>}
+          {status && !status.configured && <p className="note">{props.off}</p>}
           {status?.problem && <p className="problem">{status.problem}</p>}
           {status?.pairing && (
             <div className="card">
@@ -73,8 +165,9 @@ export function Telegram({ wide }: { wide: boolean }) {
               </p>
             </div>
           )}
+          {status && props.children?.(status, attempt, busy)}
           {status?.configured && (
-            <button type="button" className="btn" disabled={busy} onClick={() => void attempt(pairTelegram, '')}>
+            <button type="button" className="btn" disabled={busy} onClick={() => void attempt(props.pair, '')}>
               {status.paired ? 'Pair another chat' : 'Pair a chat'}
             </button>
           )}
@@ -95,7 +188,7 @@ export function Telegram({ wide }: { wide: boolean }) {
           )}
           {status?.source === 'file' && (
             <button type="button" className="btn bad" disabled={busy} onClick={() => setTurningOff(true)}>
-              Turn Telegram off
+              {props.offLabel}
             </button>
           )}
           <p className="note said" role="status">
@@ -105,10 +198,10 @@ export function Telegram({ wide }: { wide: boolean }) {
             {problem}
           </p>
           {turningOff && (
-            <Sheet label="Turn Telegram off" onClose={() => setTurningOff(false)}>
-              <p>Turn Telegram off? The token is removed and the chat unpaired.</p>
+            <Sheet label={props.offLabel} onClose={() => setTurningOff(false)}>
+              <p>{props.offAsk}</p>
               <div className="acts">
-                <button type="button" className="btn bad" onClick={() => void attempt(turnTelegramOff, 'Telegram is off.')}>
+                <button type="button" className="btn bad" onClick={() => void attempt(props.turnOff, props.offDone)}>
                   Turn it off
                 </button>
                 <button type="button" className="btn" onClick={() => setTurningOff(false)}>

@@ -604,6 +604,26 @@ export const pairTelegram = () => post<TelegramStatus>('/v1/telegram/pairing');
 
 export const turnTelegramOff = () => ask<TelegramStatus>('DELETE', '/v1/telegram');
 
+/** The bot that only sends, and what it sends. */
+export interface TelegramNotifyStatus extends TelegramStatus {
+  whenAsked: boolean;
+  reports: boolean;
+  approvals: boolean;
+}
+
+export const telegramNotify = () => get<TelegramNotifyStatus>('/v1/telegram/notifications');
+
+export const setNotifyToken = (token: string) => ask<TelegramNotifyStatus>('PUT', '/v1/telegram/notifications/token', { token });
+
+export const pairNotify = () => post<TelegramNotifyStatus>('/v1/telegram/notifications/pairing');
+
+export const chooseNotify = (chosen: { whenAsked?: boolean; reports?: boolean; approvals?: boolean }) =>
+  ask<TelegramNotifyStatus>('PATCH', '/v1/telegram/notifications', chosen);
+
+export const testNotify = () => post<TelegramNotifyStatus>('/v1/telegram/notifications/test');
+
+export const turnNotifyOff = () => ask<TelegramNotifyStatus>('DELETE', '/v1/telegram/notifications');
+
 export interface UsageGroup {
   key: string;
   /** An agent's name or a chat's title, where it is still known. */

@@ -15,6 +15,23 @@ public sealed class TelegramStore(Database database, TimeProvider time)
     /// <summary>The conversation a plain message goes to.</summary>
     public const string CurrentKey = "current";
 
+    // What the bot that only sends keeps, apart from all the above by how each name starts.
+
+    /// <summary>The chat the sending bot writes to, once one is paired.</summary>
+    public const string NotifyChatKey = "notify_chat";
+
+    /// <summary>Set to <c>off</c> when the agent is not to message the user when asked to.</summary>
+    public const string NotifyAskedKey = "notify_asked";
+
+    /// <summary>Set to <c>off</c> when task reports are left to the chat bot.</summary>
+    public const string NotifyReportsKey = "notify_reports";
+
+    /// <summary>Set to <c>on</c> when the user is told of what waits for them.</summary>
+    public const string NotifyApprovalsKey = "notify_approvals";
+
+    /// <summary>When the last run the sending bot reported ended.</summary>
+    public const string NotifyRunsKey = "notify_runs_after";
+
     public string? Get(string key)
     {
         using var connection = database.Open();
@@ -28,14 +45,21 @@ public sealed class TelegramStore(Database database, TimeProvider time)
             "INSERT INTO telegram_state (key, value) VALUES (@key, @value) ON CONFLICT (key) DO UPDATE SET value = @value", new { key, value });
     }
 
-    /// <summary>Forgets everything, as when the bot is switched off: the pairing, the current chat and the messages.</summary>
+    /// <summary>Forgets everything of the chat bot, as when it is switched off: the pairing, the current chat and the messages.</summary>
     public void Clear()
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        connection.Execute("DELETE FROM telegram_state", transaction: transaction);
+        connection.Execute("DELETE FROM telegram_state WHERE substr(key, 1, 7) <> 'notify_'", transaction: transaction);
         connection.Execute("DELETE FROM telegram_messages", transaction: transaction);
         transaction.Commit();
+    }
+
+    /// <summary>Forgets everything of the bot that only sends.</summary>
+    public void ClearNotifications()
+    {
+        using var connection = database.Open();
+        connection.Execute("DELETE FROM telegram_state WHERE substr(key, 1, 7) = 'notify_'");
     }
 
     /// <summary>When the last run that was reported ended, so that a run is reported once.</summary>

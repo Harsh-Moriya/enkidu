@@ -14,5 +14,16 @@ public sealed record TelegramStatus(
 /// <param name="ExpiresAt">When the code stops working.</param>
 public sealed record TelegramPairing(string Code, DateTimeOffset ExpiresAt);
 
+/// <summary>What the service knows of the bot that only sends.</summary>
+/// <param name="WhenAsked">Whether the agent may message the user when they ask to be told.</param>
+/// <param name="Reports">Whether task reports go out through this bot, and then not through the chat bot.</param>
+/// <param name="Approvals">Whether the user is told, with a link to the app, of an approval or question that waits.</param>
+public sealed record TelegramNotifyStatus(
+    bool Configured, string? Source, string? Bot, bool Paired, TelegramPairing? Pairing, string? Problem,
+    bool WhenAsked, bool Reports, bool Approvals);
+
+/// <summary>What the sending bot sends; what is not given stays as it is.</summary>
+public sealed record SetTelegramNotifyRequest(bool? WhenAsked = null, bool? Reports = null, bool? Approvals = null);
+
 /// <param name="Token">The bot's token from BotFather.</param>
 public sealed record SetTelegramTokenRequest(string? Token);

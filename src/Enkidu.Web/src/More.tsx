@@ -59,6 +59,7 @@ export function More({
           {row('permissions', 'shield', 'Permissions', 'what runs, what asks, what never does')}
           {row('vault', 'key', 'Vault', 'sign-ins for agents to use')}
           {row('telegram', 'plane', 'Telegram', 'the bot and its chat')}
+          {row('notify', 'bell', 'Telegram notifications', 'a second bot that only sends')}
           {row('usage', 'chart', 'Usage', 'what the models cost')}
           {row('server', 'server', 'Server', 'status and backup')}
           {row('phone', 'phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}

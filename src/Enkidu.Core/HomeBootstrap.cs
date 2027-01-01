@@ -56,6 +56,7 @@ public static class HomeBootstrap
           web_fetch: ask
           send_file: allow
           create_image: allow
+          notify_user: allow
 
         """;
 

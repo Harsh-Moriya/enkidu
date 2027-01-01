@@ -1904,7 +1904,7 @@ public sealed class WebAppTests : IDisposable
         var status = page.GetByRole(AriaRole.Status);
 
         await page.GetByRole(AriaRole.Link, new() { Name = "More" }).ClickAsync();
-        await Row("Telegram").ClickAsync();
+        await Row("the bot and its chat").ClickAsync();
         await page.GetByLabel("Bot token").FillAsync("123456:a-token-for-the-test-only-0000000");
         await Button("Store the token").ClickAsync();
         await Assertions.Expect(status).ToHaveTextAsync("Stored the token.");
@@ -1917,6 +1917,19 @@ public sealed class WebAppTests : IDisposable
         await Button("Turn it off").ClickAsync();
         await Assertions.Expect(status).ToHaveTextAsync("Telegram is off.");
         Assert.DoesNotContain("123456:", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
+
+        // The bot that only sends is set up on a page of its own.
+        await Button("Back").ClickAsync();
+        await Row("a second bot that only sends").ClickAsync();
+        await page.GetByLabel("Bot token").FillAsync("654321:a-token-for-the-test-only-0000000");
+        await Button("Store the token").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Stored the token.");
+        await Button("Pair a chat").ClickAsync();
+        await Assertions.Expect(page.Locator(".pane code")).ToHaveTextAsync(new Regex("^/pair [0-9]{6}$"));
+        await Button("Turn off").ClickAsync();
+        await Button("Turn it off").ClickAsync();
+        await Assertions.Expect(status).ToHaveTextAsync("Notifications on Telegram are off.");
+        Assert.DoesNotContain("654321:", await File.ReadAllTextAsync(_home.Paths.SecretsFile, Cancellation));
         Assert.Empty(refused);
     }
 

@@ -14,6 +14,9 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
 
     public const string TelegramTokenName = "ENKIDU_TELEGRAM_TOKEN";
 
+    /// <summary>The token of the second bot, which only sends.</summary>
+    public const string TelegramNotifyTokenName = "ENKIDU_TELEGRAM_NOTIFY_TOKEN";
+
     /// <summary>The pair of keys the web app's notifications are signed with, as <c>public.private</c>.</summary>
     public const string PushKeyName = "ENKIDU_PUSH_KEY";
 
@@ -97,7 +100,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
     /// <summary>The names under which secrets may be found in the environment of a program.</summary>
     public IReadOnlyList<string> Names() =>
     [
-        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(TelegramTokenName).Append(PushKeyName)
+        .. FileEntries().Select(entry => entry.Name).Append(ApiTokenName).Append(TelegramTokenName).Append(TelegramNotifyTokenName).Append(PushKeyName)
             .Concat(ProviderTable.KeyNames).Distinct(),
     ];
 
@@ -111,6 +114,7 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
         var values = FileEntries().Select(entry => entry.Value)
             .Append(Find(ApiTokenName))
             .Append(Find(TelegramTokenName))
+            .Append(Find(TelegramNotifyTokenName))
             .Append(Find(PushKeyName))
             .Concat(ProviderTable.KeyNames.Select(Find));
         foreach (var value in values)

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Dapper;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.CustomTools;
 using Enkidu.Core.Telegram;
 
 namespace Enkidu.Core.Tests;
@@ -63,6 +64,22 @@ public sealed class TelegramTests : IDisposable
     }
 
     [Fact]
+    public void Turning_either_bot_off_leaves_the_pairing_of_the_other()
+    {
+        var telegram = new TelegramStore(_store.Database, TimeProvider.System);
+        telegram.Set(TelegramStore.CurrentKey, "the current chat");
+        telegram.Set(TelegramStore.NotifyChatKey, "43");
+        telegram.Clear();
+
+        Assert.Equal((null, "43"), (telegram.Get(TelegramStore.CurrentKey), telegram.Get(TelegramStore.NotifyChatKey)));
+
+        telegram.Set(TelegramStore.CurrentKey, "the current chat");
+        telegram.ClearNotifications();
+
+        Assert.Equal(("the current chat", null), (telegram.Get(TelegramStore.CurrentKey), telegram.Get(TelegramStore.NotifyChatKey)));
+    }
+
+    [Fact]
     public void A_question_is_found_by_the_messages_that_ask_it_and_a_chat_is_driven_once_the_user_wrote_to_it()
     {
         var telegram = new TelegramStore(_store.Database, TimeProvider.System);
@@ -97,6 +114,24 @@ public sealed class TelegramTests : IDisposable
         Assert.Contains(Secrets.TelegramTokenName, names);
         Assert.Equal("a [secret removed] b", redacted);
         Assert.Equal("[secret removed]", fromFile.Redact("654321:from-the-file-0123456789"));
+    }
+
+    [Fact]
+    public void The_token_of_the_bot_that_only_sends_is_kept_from_the_shell_from_tools_and_out_of_output()
+    {
+        const string Token = "654321:of-the-sending-bot-0123456789";
+        // Read before the file holds anything, as whatever the file holds is covered in any case.
+        var fromEnvironment = new Secrets(_store.Paths, name => name == Secrets.TelegramNotifyTokenName ? Token : null);
+        var names = fromEnvironment.Names();
+        var redacted = fromEnvironment.Redact($"a {Token} b");
+        var fromFile = new Secrets(_store.Paths, _ => null);
+        fromFile.Set(Secrets.TelegramNotifyTokenName, "111111:from-the-file-0123456789");
+
+        Assert.Contains(Secrets.TelegramNotifyTokenName, names);
+        Assert.Equal("a [secret removed] b", redacted);
+        Assert.Equal("[secret removed]", fromFile.Redact("111111:from-the-file-0123456789"));
+        // A custom tool or an MCP server may be given only what this lets through.
+        Assert.False(CustomToolLibrary.IsSecretName(Secrets.TelegramNotifyTokenName));
     }
 
     // ##### Cutting a long answer into messages #####

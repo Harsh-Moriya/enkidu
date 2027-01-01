@@ -9,7 +9,6 @@ internal static class BackgroundService
 {
     private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan PollDelay = TimeSpan.FromMilliseconds(100);
-    private static readonly TimeSpan WaitAfterExit = TimeSpan.FromSeconds(2);
 
     public static async Task<ServiceClient> ConnectAsync(
         Installation installation, TextWriter notices, CancellationToken cancellationToken)
@@ -41,7 +40,6 @@ internal static class BackgroundService
         // Where the user turned on starting at login, systemd runs the service, and keeps it up.
         using var process = StartedThroughSystemd(installation) ? null : Start(installation.ServiceEnvironment);
         var waiting = Stopwatch.StartNew();
-        TimeSpan? exited = null;
         while (waiting.Elapsed < StartTimeout)
         {
             await Task.Delay(PollDelay, cancellationToken);
@@ -53,21 +51,22 @@ internal static class BackgroundService
                 return started;
             }
 
-            if (process is { HasExited: true })
+            // One that found the home folder taken, as when two commands start at once, left the start to the service
+            // that holds it, which may have much further to go.
+            if (process is { HasExited: true } && process.ExitCode != ServeExitCode.HomeInUse)
             {
-                // Another client may have started a service at the same moment, which made this one give up.
-                exited ??= waiting.Elapsed;
-                if (waiting.Elapsed - exited >= WaitAfterExit)
-                {
-                    var reason = await process.StandardError.ReadToEndAsync(cancellationToken);
-                    throw new ServiceException($"The service did not start. {reason.Trim()}");
-                }
+                throw new ServiceException($"The service did not start. {await SaidAsync(process, cancellationToken)}");
             }
         }
 
+        // Only a service that has ended has said all it will.
+        var reason = process is { HasExited: true } ? $" {await SaidAsync(process, cancellationToken)}" : "";
         throw new ServiceException(
-            $"The service did not answer within {StartTimeout.TotalSeconds:0} seconds. Its logs are in {installation.LogDirectory}.");
+            $"The service did not answer within {StartTimeout.TotalSeconds:0} seconds.{reason} Its logs are in {installation.LogDirectory}.");
     }
+
+    private static async Task<string> SaidAsync(Process service, CancellationToken cancellationToken) =>
+        (await service.StandardError.ReadToEndAsync(cancellationToken)).Trim();
 
     // Only a unit that `enkidu startup on` would write for this install counts: another unit may serve another home folder.
     private static bool StartedThroughSystemd(Installation installation)

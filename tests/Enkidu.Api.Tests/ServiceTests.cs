@@ -101,7 +101,7 @@ public sealed class ServiceTests : IDisposable
     {
         await using var first = await StartAsync();
 
-        var exception = await Assert.ThrowsAsync<IOException>(() => StartAsync());
+        var exception = await Assert.ThrowsAsync<HomeInUseException>(() => StartAsync());
 
         Assert.Contains(_home.Paths.Home, exception.Message);
         using var client = Client(first, $"Bearer {Token}");

@@ -55,7 +55,8 @@ public sealed class ServeTests : IDisposable
         var second = Serve();
         var refusal = await second.StandardError.ReadToEndAsync(_deadline.Token);
         await second.WaitForExitAsync(_deadline.Token);
-        Assert.Equal(1, second.ExitCode);
+        // The code that tells the command which started it to wait for the first.
+        Assert.Equal(ServeExitCode.HomeInUse, second.ExitCode);
         Assert.StartsWith("enkidu could not run: Another enkidu service", refusal);
 
         using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };

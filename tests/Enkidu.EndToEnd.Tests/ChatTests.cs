@@ -111,6 +111,33 @@ public sealed class ChatTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Chat_waits_for_another_service_that_is_still_starting()
+    {
+        // Stands for another command's service: it holds the home folder, and answers only later.
+        using var held = ServiceLock.TryAcquire(_home.Paths);
+        var chat = RunAsync("", []);
+        // Long enough for the service the chat starts to find the home taken, and then some.
+        await Task.Delay(TimeSpan.FromSeconds(5), _deadline.Token);
+        held!.Dispose();
+        await using var other = await EnkiduService.StartAsync(_home.Paths, _ => null, cancellationToken: _deadline.Token);
+
+        var (exitCode, _, errors) = await chat;
+
+        Assert.True(exitCode == 0, $"Exit code {exitCode}: {errors}");
+    }
+
+    [Fact]
+    public async Task Chat_gives_up_on_a_home_folder_that_stays_taken_and_says_who_has_it()
+    {
+        using var held = ServiceLock.TryAcquire(_home.Paths);
+
+        var chat = await RunAsync("", []);
+
+        Assert.Equal(1, chat.ExitCode);
+        Assert.Contains("did not answer within 10 seconds. enkidu could not run: Another enkidu service is already using", chat.Errors);
+    }
+
+    [Fact]
     public async Task Chat_and_stop_still_reach_a_service_whose_port_and_token_were_changed()
     {
         await RunAsync("/exit\n", []);

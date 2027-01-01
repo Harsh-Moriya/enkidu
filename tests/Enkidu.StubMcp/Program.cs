@@ -21,6 +21,11 @@ if (args.Contains("--fail"))
         Console.Error.WriteLine($"line {line}");
     }
 
+    if (Environment.GetEnvironmentVariable("STUB_SAYS") is { } said)
+    {
+        Console.Error.WriteLine(said);
+    }
+
     return 1;
 }
 

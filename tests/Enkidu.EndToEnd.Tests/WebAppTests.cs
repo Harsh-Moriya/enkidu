@@ -148,7 +148,11 @@ public sealed class WebAppTests : IDisposable
         await replies.First.GetByRole(AriaRole.Button, new() { Name = "Copy" }).ClickAsync();
         await Assertions.Expect(replies.First.GetByRole(AriaRole.Button)).ToHaveTextAsync("Copied");
         Assert.Equal("df -h", await CopiedAsync());
+        // The menu redraws the chat, and the block of code is still the one it was, with what it says.
+        var block = replies.First.Locator(".snippet button");
+        await block.EvaluateAsync("button => button.dataset.seen = 'yes'");
         await HoldAsync(replies.First);
+        await Assertions.Expect(block).ToHaveAttributeAsync("data-seen", "yes");
         // No choice is marked as taken before one is.
         await Assertions.Expect(held).ToBeFocusedAsync();
         await Choice("Copy").ClickAsync();

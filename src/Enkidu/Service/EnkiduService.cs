@@ -41,6 +41,9 @@ public sealed class EnkiduService : IAsyncDisposable
     /// <summary>Sends the Telegram bot's requests somewhere else, such as to a stand-in for Telegram.</summary>
     public const string TelegramAddressVariable = "ENKIDU_TELEGRAM_ADDRESS";
 
+    /// <summary>The environment variable that names an address to stand in for all of Google's, for tests.</summary>
+    public const string GoogleAddressVariable = "ENKIDU_GOOGLE_ADDRESS";
+
     // One for the whole process; connections are renewed now and then so that address changes are noticed.
     private static readonly HttpClient ProviderHttp =
         new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(10) }) { Timeout = Timeout.InfiniteTimeSpan };
@@ -144,7 +147,7 @@ public sealed class EnkiduService : IAsyncDisposable
             // Task runs are built after the turns they start, which in turn ask the broker.
             TaskRuns? taskRuns = null;
             var approvals = new ApprovalBroker(
-                conversations, (tool, scope, ownFiles) => Policy.RuleFor(paths, tool, scope, ownFiles), time, root => taskRuns?.WaitLimit(root),
+                conversations, (tool, scope, ownFiles, allowed) => Policy.RuleFor(paths, tool, scope, ownFiles, allowed), time, root => taskRuns?.WaitLimit(root),
                 root => taskRuns?.Waiting(root));
             var changes = new ChangeLog(paths, database, time);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
@@ -290,7 +293,8 @@ public sealed class EnkiduService : IAsyncDisposable
             Func<QueuedTurn, TurnScope> scopeFor = turn => TurnScope.Of(paths, turn);
             var trusted = new TrustedTools(database, time);
             var accounts = new AccountStore(paths);
-            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time, accounts);
+            var google = new Google(accounts, time, GoogleStandInOf(environment, logger));
+            var mcp = new McpServers(secrets, sandbox, run => LogRun(logger, run), conversations.ChatOf, time, accounts, google);
             var agent = new AgentLoop(
                 conversations,
                 model ?? providers!,
@@ -437,6 +441,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 files, sent,
                 usage,
                 mcp,
+                accounts,
+                google,
                 secrets,
                 sandbox,
                 taskStates,
@@ -560,6 +566,23 @@ public sealed class EnkiduService : IAsyncDisposable
         }
 
         return address;
+    }
+
+    // The tokens go wherever this points, so the log says where that is.
+    private static string? GoogleStandInOf(Func<string, string?> environment, Logger logger)
+    {
+        if (environment(GoogleAddressVariable) is not { Length: > 0 } replaced)
+        {
+            return null;
+        }
+
+        if (!Uri.TryCreate(replaced, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
+        {
+            throw new InvalidDataException($"{GoogleAddressVariable} must be an http or https address.");
+        }
+
+        logger.Information("Google requests go to {Server}", address.GetLeftPart(UriPartial.Authority));
+        return replaced.TrimEnd('/');
     }
 
     private static Uri TelegramAddressOf(Func<string, string?> environment)
@@ -695,6 +718,8 @@ public sealed class EnkiduService : IAsyncDisposable
         SentFiles sent,
         UsageLog usage,
         McpServers mcp,
+        AccountStore accounts,
+        Google google,
         Secrets secrets,
         Sandbox sandbox,
         TaskStore tasks,
@@ -782,11 +807,12 @@ public sealed class EnkiduService : IAsyncDisposable
         var bin = new RemovedBin(paths, database, time, changes, files, tasks, trusted);
         app.MapRemoved(bin, logger);
         app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, time, bin, logger);
-        var accounts = new AccountStore(paths);
         var signIns = new AccountSignIns(accounts, time);
         app.Lifetime.ApplicationStopping.Register(() => _ = signIns.DisposeAsync());
         app.MapMcp(paths, mcp, secrets, sandbox, run => LogRun(logger, run), accounts, logger);
-        app.MapAccounts(paths, accounts, signIns, mcp, secrets, web, logger);
+        var googleSignIns = new GoogleSignIns(google, time);
+        app.MapAccounts(paths, accounts, signIns, googleSignIns, mcp, secrets, web, logger);
+        app.MapGoogle(google, googleSignIns, mcp, web, logger);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);
         app.MapTeam(editor);

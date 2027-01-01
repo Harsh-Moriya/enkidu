@@ -56,6 +56,17 @@ public sealed class PolicyTests : IDisposable
         Assert.Equal(expected, Policy.RuleFor(_home.Paths, "read_chats").Rule);
     }
 
+    [Theory]
+    [InlineData("tools:\n  shell: ask\n", ToolRule.Allow)]
+    [InlineData("tools:\n  gmail__send_message: ask\n", ToolRule.Ask)]
+    [InlineData("tools:\n  gmail__send_message: deny\n", ToolRule.Deny)]
+    public void A_tool_allowed_unless_listed_follows_the_file_that_lists_it(string content, ToolRule expected)
+    {
+        File.WriteAllText(_home.Paths.PolicyFile, content);
+
+        Assert.Equal(expected, Policy.RuleFor(_home.Paths, "gmail__send_message", allowedUnlessListed: true).Rule);
+    }
+
     [Fact]
     public void A_policy_file_from_before_servers_still_lets_the_model_load_one()
     {

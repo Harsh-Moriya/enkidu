@@ -34,6 +34,7 @@ export type Route =
   | { view: 'models' }
   | { view: 'provider'; name: string }
   | { view: 'accounts' }
+  | { view: 'google' }
   | { view: 'vault' }
   | { view: 'vaultEntry'; name: string }
   | { view: 'vaultForm'; name: string | null }
@@ -119,6 +120,10 @@ export function parseRoute(hash: string): Route {
   if (view === 'usage') {
     const asked = new URLSearchParams(query);
     return { view, since: asked.get('since') ?? '30', by: asked.get('by') ?? 'model' };
+  }
+
+  if (view === 'accounts' && id === 'google') {
+    return { view: 'google' };
   }
 
   if (view === 'accounts' || view === 'models' || view === 'vault' || view === 'telegram' || view === 'notify' || view === 'server' || view === 'settings' || view === 'removed') {

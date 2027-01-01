@@ -5,7 +5,8 @@ using ModelContextProtocol.Server;
 
 // A small MCP server for tests. It speaks over standard input and output, or with --http over a loopback address it
 // prints as its first line. With --bearer <token> it refuses requests that do not carry that token. With --sign-in it has
-// a sign-in of its own, as a hosted server does: POST /revoke ends every sign-in it gave. With --browser-tools
+// a sign-in of its own, as a hosted server does: POST /revoke ends every sign-in it gave. With --google it stands in for
+// Google. With --browser-tools
 // it also has tools named as a browser's are, which keep what they are sent in the folder of --output-dir.
 
 // Windows cannot delete the folder a process is in, and on Windows a program that is killed for not ending may still be in
@@ -48,8 +49,22 @@ if (args.Contains("--http"))
     var web = WebApplication.CreateBuilder();
     web.Logging.ClearProviders();
     web.WebHost.UseUrls("http://127.0.0.1:0");
-    web.Services.AddMcpServer().WithHttpTransport(options => options.Stateless = true).WithTools<StubTools>();
+    var hosted = web.Services.AddMcpServer().WithHttpTransport(options => options.Stateless = true);
+    if (args.Contains("--google"))
+    {
+        hosted.WithTools<StubGoogleTools>();
+    }
+    else
+    {
+        hosted.WithTools<StubTools>();
+    }
+
     var app = web.Build();
+    if (args.Contains("--google"))
+    {
+        app.MapGoogle();
+    }
+
     if (args.Contains("--sign-in"))
     {
         app.MapSignIn();
@@ -65,7 +80,11 @@ if (args.Contains("--http"))
 
         await next();
     });
-    app.MapMcp("/mcp");
+    if (!args.Contains("--google"))
+    {
+        app.MapMcp("/mcp");
+    }
+
     await app.StartAsync();
     Console.WriteLine($"{app.Urls.First()}/mcp");
     await app.WaitForShutdownAsync();

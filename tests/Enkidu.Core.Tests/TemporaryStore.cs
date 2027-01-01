@@ -76,7 +76,7 @@ internal sealed class TemporaryStore : IDisposable
 
     public ApprovalBroker Approvals => _approvals ??= new ApprovalBroker(
         Conversations,
-        (tool, scope, ownFiles) => Judge?.Invoke(tool, scope, ownFiles) ?? new Ruling(Rule(tool), "policies/default.yaml"),
+        (tool, scope, ownFiles, allowed) => Judge?.Invoke(tool, scope, ownFiles) ?? new Ruling(allowed ? ToolRule.Allow : Rule(tool), "policies/default.yaml"),
         TimeProvider.System, root => ApprovalLimit(root), root => Waiting(root));
 
     /// <summary>A loop over this store whose system prompt names the working folder.</summary>

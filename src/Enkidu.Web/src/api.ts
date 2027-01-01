@@ -410,6 +410,33 @@ export interface Account {
 
 export const accounts = async () => (await get<{ items: Account[] }>('/v1/accounts')).items;
 
+export interface GoogleService {
+  id: 'gmail' | 'drive' | 'calendar';
+  title: string;
+  on: boolean;
+  granted: boolean;
+  used: string | null;
+}
+
+export interface GoogleAccount {
+  state: SignInState;
+  who: string | null;
+  clientId: string | null;
+  /** The address to give the client in Google's console. */
+  returnAddress: string | null;
+  services: GoogleService[];
+}
+
+export const googleAccount = () => get<GoogleAccount>('/v1/accounts/google');
+
+/** Begins signing in, and gives Google's page to do it on. The client is left out to sign in with the one stored. */
+export const signInToGoogle = (services: string[], client?: { clientId: string; clientSecret: string }) =>
+  post<{ url: string }>('/v1/accounts/google/sign-in', { ...client, services });
+
+export const switchGoogle = (services: string[]) => ask<GoogleAccount>('PUT', '/v1/accounts/google/services', { services });
+
+export const disconnectGoogle = () => ask('DELETE', '/v1/accounts/google');
+
 export interface ToolForm {
   description: string;
   command: string[];

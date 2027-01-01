@@ -35,11 +35,17 @@ public enum McpState
 /// <param name="accounts">The sign-ins a server at an address is called with.</param>
 public sealed class McpServers(
     Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null, Func<Guid, Guid>? chatOf = null, TimeProvider? time = null,
-    AccountStore? accounts = null) : IAsyncDisposable
+    AccountStore? accounts = null, Google? google = null) : IAsyncDisposable
 {
     private const int ConnectSeconds = 60;
 
     private const int StandardErrorLines = 20;
+
+    // The one field Google's question asks for.
+    private const string Confirmation = "approval_choice";
+
+    // The call under way, for a question that a server asks about it before it answers.
+    private readonly AsyncLocal<Asking?> _asking = new();
 
     // How long a chat's browser, with whatever it is signed in to, is kept without a call.
     private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(30);
@@ -177,7 +183,7 @@ public sealed class McpServers(
     /// <exception cref="ToolException">The server is not running, or the call failed.</exception>
     public async Task<ToolOutput> CallAsync(
         McpServerDefinition server, SandboxMode? mode, string tool, JsonElement arguments, CancellationToken cancellationToken,
-        Guid? conversationId = null)
+        Guid? conversationId = null, Permit? ask = null)
     {
         var key = CopyOf(server, conversationId);
         if (Take(key) is not { } running || !IsCurrent(running, server, Confines(server, mode)))
@@ -190,12 +196,21 @@ public sealed class McpServers(
         limit.CancelAfter(TimeSpan.FromSeconds(server.TimeoutSeconds));
         var clock = Stopwatch.StartNew();
         var outcome = "reported an error";
+        var asking = ask is null ? null : new Asking(ask, limit, GoogleService.OfServer(server.Name)?.Title ?? server.Name, tool, server.TimeoutSeconds);
+        _asking.Value = asking;
         try
         {
             var result = await running.Client.CallToolAsync(
                 tool,
                 arguments.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value.Clone()),
                 cancellationToken: limit.Token);
+            // The model is told what Enkidu tells it of any declined call, whatever the server says of it.
+            if (asking?.Refusal is { } refusal)
+            {
+                outcome = "was declined";
+                throw new ToolException(refusal);
+            }
+
             outcome = result.IsError == true ? outcome : "answered";
             return McpResult.Of(server.Name, result);
         }
@@ -282,6 +297,34 @@ public sealed class McpServers(
     public static bool MaySignIn(McpServerDefinition server) =>
         server.Url is not null && !server.Headers.Keys.Contains("Authorization", StringComparer.OrdinalIgnoreCase);
 
+    private sealed class Asking(Permit ask, CancellationTokenSource limit, string server, string tool, int seconds)
+    {
+        public Permit Ask { get; } = ask;
+
+        public CancellationTokenSource Limit { get; } = limit;
+
+        public string Server { get; } = server;
+
+        public string Tool { get; } = tool;
+
+        public int Seconds { get; } = seconds;
+
+        /// <summary>Why the call may not go on, once the user has been asked; null for a yes.</summary>
+        public string? Refusal { get; set; }
+    }
+
+    private HttpClientTransport OfGoogle(McpServerDefinition server)
+    {
+        var service = GoogleService.OfServer(server.Name);
+        if (google is null || service is null)
+        {
+            throw new ToolException($"The MCP server {server.Name} cannot be started here.");
+        }
+
+        return new HttpClientTransport(
+            new HttpClientTransportOptions { Endpoint = google.AddressOf(service), Name = server.Name }, google.Client(), ownsHttpClient: true);
+    }
+
     // Only where there is a sign-in already: one is made by the user in the web app, never by a chat or a task.
     private ClientOAuthOptions? SignedInTo(McpServerDefinition server)
     {
@@ -300,6 +343,36 @@ public sealed class McpServers(
                 kept.End(server.Url!);
                 throw new ToolException(
                     $"The sign-in to the MCP server {server.Name} has ended. The user signs in again in the web app, on the server's screen under Skills and tools.");
+            },
+        };
+    }
+
+    // Google asks about a call while it is under way, and the user answers on a card as for any call: never the model.
+    private async ValueTask<ElicitResult> AnswerAsync(ElicitRequestParams? request, CancellationToken cancellationToken)
+    {
+        if (_asking.Value is not { } asking || request?.RequestedSchema?.Properties.ContainsKey(Confirmation) != true)
+        {
+            return new ElicitResult { Action = "decline" };
+        }
+
+        // The time limit of the call is not spent while the user is thinking.
+        asking.Limit.CancelAfter(Timeout.InfiniteTimeSpan);
+        // send_message of Gmail reads as "Send message with Gmail".
+        var does = asking.Tool.Replace('_', ' ');
+        asking.Refusal = await asking.Ask(
+            new ToolIntent(
+                $"{char.ToUpperInvariant(does[0])}{does[1..]} with {asking.Server}\n\n{secrets.Redact(request.Message)}",
+                MustAsk: true, AskEvenIfGranted: true),
+            cancellationToken);
+        asking.Limit.CancelAfter(TimeSpan.FromSeconds(asking.Seconds));
+
+        // Only a yes or a no to this call is ever answered: never a choice that stops Google asking.
+        return new ElicitResult
+        {
+            Action = "accept",
+            Content = new Dictionary<string, JsonElement>
+            {
+                [Confirmation] = JsonSerializer.SerializeToElement(asking.Refusal is null ? "ALLOW_ONCE" : "DENY_ONCE"),
             },
         };
     }
@@ -458,19 +531,28 @@ public sealed class McpServers(
                         }
                     },
                 })
-                : new HttpClientTransport(new HttpClientTransportOptions
-                {
-                    Endpoint = server.Url!,
-                    Name = server.Name,
-                    AdditionalHeaders = headers,
-                    OAuth = SignedInTo(server),
-                });
+                : server.Account is null
+                    ? new HttpClientTransport(new HttpClientTransportOptions
+                    {
+                        Endpoint = server.Url!,
+                        Name = server.Name,
+                        AdditionalHeaders = headers,
+                        OAuth = SignedInTo(server),
+                    })
+                    : OfGoogle(server);
+            var options = new McpClientOptions { ClientInfo = new Implementation { Name = "enkidu", Version = ProductVersion.Current } };
+            if (server.Account is not null)
+            {
+                options.Capabilities = new ClientCapabilities { Elicitation = new ElicitationCapability { Form = new() } };
+                options.Handlers.ElicitationHandler = AnswerAsync;
+            }
             // A program is started before the client first waits, so it is started from the thread that Processes keeps.
-            client = await await Processes.StartAsync(() => McpClient.CreateAsync(
-                transport,
-                new McpClientOptions { ClientInfo = new Implementation { Name = "enkidu", Version = ProductVersion.Current } },
-                cancellationToken: limit.Token));
+            client = await await Processes.StartAsync(() => McpClient.CreateAsync(transport, options, cancellationToken: limit.Token));
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
+            if (server.Account is not null)
+            {
+                google!.Started(GoogleService.OfServer(server.Name)!);
+            }
             return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null, server);
         }
         catch (Exception exception)

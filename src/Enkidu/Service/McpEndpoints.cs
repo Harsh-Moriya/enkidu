@@ -40,7 +40,7 @@ internal static class McpEndpoints
                     server.Name,
                     server.Description,
                     server.Space,
-                    server.IsLocal ? McpKinds.Local : McpKinds.Remote,
+                    server.Account is not null ? McpKinds.Account : server.IsLocal ? McpKinds.Local : McpKinds.Remote,
                     state switch
                     {
                         McpState.Running => McpStates.Running,

@@ -279,6 +279,21 @@ public static class ApiV1
     /// <summary>GET lists what is signed in to, as an <see cref="AccountList"/>.</summary>
     public const string Accounts = "/v1/accounts";
 
+    /// <summary>
+    /// GET gives the Google account as a <see cref="GoogleAccountInfo"/>; DELETE signs out of it and takes the passkey in
+    /// the web app.
+    /// </summary>
+    public const string GoogleAccount = "/v1/accounts/google";
+
+    /// <summary>
+    /// POST begins signing in to Google, as a <see cref="GoogleSignInRequest"/> says, and gives the page to do it on as
+    /// <see cref="SignInStarted"/>. It takes the passkey in the web app.
+    /// </summary>
+    public const string GoogleSignIn = "/v1/accounts/google/sign-in";
+
+    /// <summary>PUT switches parts of the Google account on and off, as <see cref="GoogleSwitches"/> says. It takes the passkey.</summary>
+    public const string GoogleServices = "/v1/accounts/google/services";
+
     /// <summary>Where another service sends the browser back once the user has signed in there.</summary>
     public const string SignInReturn = "/oauth/callback";
 

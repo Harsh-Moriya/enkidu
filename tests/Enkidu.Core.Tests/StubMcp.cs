@@ -9,9 +9,13 @@ internal static class StubMcp
         Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Enkidu.StubMcp.exe" : "Enkidu.StubMcp");
 
     /// <summary>Starts it at a loopback address; the process is stopped by the caller.</summary>
-    public static async Task<(Process Process, string Url)> StartHttpAsync(string? bearer = null, string folder = "", bool signIn = false)
+    public static async Task<(Process Process, string Url)> StartHttpAsync(
+        string? bearer = null, string folder = "", bool signIn = false, bool google = false)
     {
-        string[] arguments = bearer is not null ? ["--http", "--bearer", bearer] : signIn ? ["--http", "--sign-in"] : ["--http"];
+        string[] arguments = bearer is not null ? ["--http", "--bearer", bearer]
+            : signIn ? ["--http", "--sign-in"]
+            : google ? ["--http", "--google"]
+            : ["--http"];
         var info = new ProcessStartInfo(Program, arguments)
         {
             RedirectStandardOutput = true,

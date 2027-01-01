@@ -197,13 +197,15 @@ export function Inventory({
               {!selection.on && group(
                 'MCP servers',
                 given(read[2].items).map(server => {
-                  const to = `#/connection/${server.name}${placeQuery(server.space)}`;
+                  // One that comes with an account is in no file: it is changed and taken away with the account.
+                  const ofAccount = server.kind === 'account';
+                  const to = ofAccount ? '#/accounts/google' : `#/connection/${server.name}${placeQuery(server.space)}`;
                   return row(
                     'plug',
                     `${server.name} ${server.space}`,
                     server.name,
                     <>
-                      {[server.kind, server.tools !== null && `${server.tools} tools`, server.space && `in ${server.space}`]
+                      {[ofAccount ? 'your Google account' : server.kind, server.tools !== null && `${server.tools} tools`, server.space && `in ${server.space}`]
                         .filter(Boolean)
                         .join(' · ')}
                       {server.error && <span className="problem"> {server.error}</span>}
@@ -212,14 +214,16 @@ export function Inventory({
                       tag: server.state,
                       bad: server.state === 'failed',
                       to,
-                      onHold: menu.hold({
-                        key: `server ${server.name} ${server.space}`,
-                        kind: 'server',
-                        name: server.name,
-                        to: to.slice(1),
-                        warning: 'This cannot be undone.',
-                        remove: () => confirmed(() => removeServer(server.name, server.space)),
-                      }),
+                      onHold: ofAccount
+                        ? undefined
+                        : menu.hold({
+                            key: `server ${server.name} ${server.space}`,
+                            kind: 'server',
+                            name: server.name,
+                            to: to.slice(1),
+                            warning: 'This cannot be undone.',
+                            remove: () => confirmed(() => removeServer(server.name, server.space)),
+                          }),
                     },
                   );
                 }),

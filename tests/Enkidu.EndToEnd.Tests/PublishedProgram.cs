@@ -11,10 +11,31 @@ internal static class PublishedProgram
 {
     private static readonly Lazy<Task<byte[]>> Bytes = new(ReadOrPublishAsync);
 
+    private static readonly Lazy<Task<string>> Copy = new(CopyAsync);
+
     /// <summary>The folder with Enkidu.slnx in it.</summary>
     public static string RepositoryRoot { get; } = FindRoot();
 
     public static Task<byte[]> ReadAsync() => Bytes.Value;
+
+    /// <summary>
+    /// One copy of it for all the tests that run it where it lies. It stays, and the next run writes over it: Windows can
+    /// keep a program's file for a moment after its process has ended, so a copy that was just run cannot be removed.
+    /// </summary>
+    public static Task<string> PathAsync() => Copy.Value;
+
+    private static async Task<string> CopyAsync()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "published")).FullName;
+        var path = Path.Combine(folder, OperatingSystem.IsWindows() ? "enkidu.exe" : "enkidu");
+        await File.WriteAllBytesAsync(path, await ReadAsync());
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        return path;
+    }
 
     private static async Task<byte[]> ReadOrPublishAsync()
     {

@@ -6,6 +6,13 @@ using ModelContextProtocol.Server;
 // A small MCP server for tests. It speaks over standard input and output, or with --http over a loopback address it
 // prints as its first line. With --bearer <token> it refuses requests that do not carry that token. With --browser-tools
 // it also has tools named as a browser's are, which keep what they are sent in the folder of --output-dir.
+
+// Windows cannot delete the folder a process is in, and on Windows a program that is killed for not ending may still be in
+// it for a moment after whoever killed it has gone on. So the folder it was started in is left at once, and remembered for
+// the names that are given without a folder.
+StubTools.StartedIn = Environment.CurrentDirectory;
+Environment.CurrentDirectory = AppContext.BaseDirectory;
+
 if (args.Contains("--fail"))
 {
     // A program that cannot start says why, at length, and ends.
@@ -59,7 +66,7 @@ else
     var server = host.Services.AddMcpServer().WithStdioServerTransport().WithTools<StubTools>();
     if (args.Contains("--browser-tools"))
     {
-        StubBrowserTools.Folder = args.SkipWhile(argument => argument != "--output-dir").Skip(1).First();
+        StubBrowserTools.Folder = Path.Combine(StubTools.StartedIn, args.SkipWhile(argument => argument != "--output-dir").Skip(1).First());
         server.WithTools<StubBrowserTools>();
     }
 
@@ -71,6 +78,8 @@ return 0;
 [McpServerToolType]
 internal sealed class StubTools
 {
+    public static string StartedIn { get; set; } = "";
+
     [McpServerTool(Name = "echo"), Description("Says the text back.")]
     public static string Echo([Description("What to say.")] string text) => $"echo: {text}";
 
@@ -137,7 +146,7 @@ internal sealed class StubTools
     {
         try
         {
-            File.WriteAllText(path, text);
+            File.WriteAllText(Path.Combine(StartedIn, path), text);
             return "written";
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

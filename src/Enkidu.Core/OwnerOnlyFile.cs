@@ -23,7 +23,7 @@ internal static class OwnerOnlyFile
 
         try
         {
-            File.Move(temporary, path, overwrite: true);
+            SharedFile.Replace(temporary, path);
         }
         // A copy of the secrets is not left lying beside the file because something held it open.
         catch

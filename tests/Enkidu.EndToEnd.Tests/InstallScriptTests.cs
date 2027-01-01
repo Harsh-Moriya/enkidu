@@ -84,7 +84,8 @@ public abstract partial class InstallScriptTests : IAsyncLifetime
                 Directory.Delete(_root, recursive: true);
                 return;
             }
-            catch (IOException) when (attempt < 10)
+            // Windows refuses a program that was just run as denied, not as in use.
+            catch (Exception exception) when (attempt < 10 && exception is IOException or UnauthorizedAccessException)
             {
                 await Task.Delay(300, CancellationToken.None);
             }

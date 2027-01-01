@@ -18,8 +18,9 @@ namespace Enkidu.EndToEnd.Tests;
 public sealed class WebAppTests : IDisposable
 {
     private readonly TemporaryHome _home = new();
-    private readonly string _program = Path.Combine(
-        Directory.CreateTempSubdirectory("enkidu-web-").FullName, OperatingSystem.IsWindows() ? "enkidu.exe" : "enkidu");
+
+    // Set once a test has a program to run, and so perhaps a service to stop.
+    private string? _program;
 
     private StubOpenRouter? _model;
 
@@ -29,13 +30,11 @@ public sealed class WebAppTests : IDisposable
 
     public void Dispose()
     {
-        if (File.Exists(_program))
+        if (_program is not null)
         {
             RunAsync("stop").GetAwaiter().GetResult();
-            File.Delete(_program);
         }
 
-        Directory.Delete(Path.GetDirectoryName(_program)!);
         _home.Dispose();
     }
 
@@ -2062,11 +2061,7 @@ public sealed class WebAppTests : IDisposable
     /// <summary>A service with the web app on, and a phone's browser that has just added itself.</summary>
     private async Task<(string On, IPage Page, List<string> Refused, int Port)> PairAsync(IBrowser browser, StubOpenRouter? model = null)
     {
-        await File.WriteAllBytesAsync(_program, await PublishedProgram.ReadAsync(), Cancellation);
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(_program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
+        _program = await PublishedProgram.PathAsync();
 
         // The service is started by the first command, and takes where its model is from it.
         _model = model;
@@ -2152,7 +2147,7 @@ public sealed class WebAppTests : IDisposable
 
     private async Task<string> RunAsync(params string[] arguments)
     {
-        var start = new ProcessStartInfo(_program, arguments) { RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo(_program!, arguments) { RedirectStandardOutput = true, RedirectStandardError = true };
         start.Environment["ENKIDU_HOME"] = _home.Paths.Home;
         start.Environment["ENKIDU_CONFIG_DIR"] = _home.Paths.ConfigDirectory;
         start.Environment.Remove(Secrets.ApiTokenName);

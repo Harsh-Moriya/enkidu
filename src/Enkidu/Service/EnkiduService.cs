@@ -105,7 +105,7 @@ public sealed class EnkiduService : IAsyncDisposable
 
         // The lock comes first: only its holder may create the token, migrate the database or write the log.
         var instanceLock = ServiceLock.TryAcquire(paths)
-            ?? throw new IOException($"Another enkidu service is already using {paths.Home}.");
+            ?? throw new HomeInUseException($"Another enkidu service is already using {paths.Home}.");
         var logger = CreateLogger(paths);
         var database = new Database(paths.DatabaseFile);
         WebApplication? app = null;

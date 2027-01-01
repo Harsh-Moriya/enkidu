@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using Enkidu.Contracts;
 using Enkidu.Core;
 
 namespace Enkidu.Service;
@@ -20,7 +21,7 @@ internal static class ServeCommand
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or SocketException)
         {
             Console.Error.WriteLine($"enkidu could not run: {exception.Message}");
-            return 1;
+            return exception is HomeInUseException ? ServeExitCode.HomeInUse : 1;
         }
     }
 }

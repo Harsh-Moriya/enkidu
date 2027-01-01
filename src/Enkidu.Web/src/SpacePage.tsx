@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { chatsOf, type Conversation, type Named, type Space, type Suggestion, type Tasks } from './api';
-import { Icon } from './Icon';
+import { Icon, Lead, type IconName } from './Icon';
 import { agentName, when } from './names';
 import { PageBar } from './PageBar';
 import { go, told } from './route';
@@ -50,8 +50,9 @@ export function SpacePage({
   const lead = agents.find(agent => (space?.lead ? agent.name === `${space.name}:${space.lead}` || agent.name === space.lead : agent.orchestrator));
   const own = agents.filter(agent => agent.space === space?.name && agent.id !== lead?.id);
 
-  const row = (href: string, name: string, detail: string, tag?: string) => (
+  const row = (href: string, name: string, detail: string, { tag, icon }: { tag?: string; icon?: IconName } = {}) => (
     <a key={href} className="row" href={href}>
+      {icon && <Lead icon={icon} />}
       <span>
         <span className="t">{name}</span>
         {detail && <span className="small">{detail}</span>}
@@ -100,23 +101,23 @@ export function SpacePage({
               <section className="col" aria-label="Review">
                 <h2 className="group">Review</h2>
                 <div className="list">
-                  {row(`#/suggestions?space=${space.id}`, 'Suggestions', waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
-                  {row(`#/changes?space=${space.id}`, 'Changes', 'what was changed here, and undo')}
+                  {row(`#/suggestions?space=${space.id}`, 'Suggestions', waiting === 0 ? 'nothing waiting' : `${waiting} waiting`, { icon: 'bulb' })}
+                  {row(`#/changes?space=${space.id}`, 'Changes', 'what was changed here, and undo', { icon: 'undo' })}
                 </div>
               </section>
               <section className="col" aria-label="What it knows and made">
                 <h2 className="group">What it knows and made</h2>
                 <div className="list">
-                  {row(`#/knowledge?space=${space.id}`, 'Knowledge', 'documents its chats can read')}
-                  {row(`#/files?where=${space.id}`, 'Files', 'what was made here')}
+                  {row(`#/knowledge?space=${space.id}`, 'Knowledge', 'documents its chats can read', { icon: 'book' })}
+                  {row(`#/files?where=${space.id}`, 'Files', 'what was made here', { icon: 'folder' })}
                 </div>
               </section>
               <section className="col" aria-label="Team">
                 <h2 className="group">Team</h2>
                 <div className="list">
-                  {lead && row(`#/agent/${lead.id}`, ownName(lead), 'answers its chats', 'lead')}
+                  {lead && row(`#/agent/${lead.id}`, ownName(lead), 'answers its chats', { tag: 'lead' })}
                   {own.map(agent => row(`#/agent/${agent.id}`, ownName(agent), agent.description))}
-                  {row(`#/skills?space=${space.id}`, 'Skills and tools', 'what a chat here can use')}
+                  {row(`#/skills?space=${space.id}`, 'Skills and tools', 'what a chat here can use', { icon: 'wrench' })}
                 </div>
                 <button type="button" className="btn" onClick={() => go(`/agents/new?space=${space.name}`)}>
                   New agent here

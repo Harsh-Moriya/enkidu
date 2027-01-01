@@ -1,5 +1,5 @@
 import type { Status } from './api';
-import { Icon } from './Icon';
+import { Icon, Lead, type IconName } from './Icon';
 
 /** The places that have no tab of their own. */
 export function More({
@@ -15,8 +15,9 @@ export function More({
   /** The address of the one a computer shows beside the list. */
   open: string;
 }) {
-  const row = (place: string, name: string, hint: string) => (
+  const row = (place: string, icon: IconName, name: string, hint: string) => (
     <a key={place} className="row" href={`#/${place}`} aria-current={wide && open === place ? 'page' : undefined}>
+      <Lead icon={icon} />
       <span>
         <span className="t">{name}</span>
         <span className="small">{hint}</span>
@@ -36,30 +37,30 @@ export function More({
       <div className="scroll">
         <h2 className="group">Review</h2>
         <div className="list">
-          {row('suggestions', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
-          {row('changes', 'Changes', 'what was changed, and undo')}
+          {row('suggestions', 'bulb', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
+          {row('changes', 'undo', 'Changes', 'what was changed, and undo')}
         </div>
         <h2 className="group">What it knows and made</h2>
         <div className="list">
-          {row('knowledge', 'Knowledge', 'documents agents can read')}
-          {row('files', 'Files', 'what agents made, and what you put there')}
-          {row('memory', 'Memory', 'what it remembers about you and its work')}
+          {row('knowledge', 'book', 'Knowledge', 'documents agents can read')}
+          {row('files', 'folder', 'Files', 'what agents made, and what you put there')}
+          {row('memory', 'heart', 'Memory', 'what it remembers about you and its work')}
         </div>
         <h2 className="group">Team</h2>
         <div className="list">
-          {row('agents', 'Agents', 'who does the work, and with what')}
-          {row('skills', 'Skills and tools', 'skills, your tools, MCP servers')}
+          {row('agents', 'users', 'Agents', 'who does the work, and with what')}
+          {row('skills', 'wrench', 'Skills and tools', 'skills, your tools, MCP servers')}
         </div>
         <h2 className="group">Setup</h2>
         <div className="list">
-          {row('settings', 'Settings', 'models, limits, time zone')}
-          {row('models', 'Models and providers', 'what answers, and the keys for it')}
-          {row('permissions', 'Permissions', 'what runs, what asks, what never does')}
-          {row('vault', 'Vault', 'sign-ins for agents to use')}
-          {row('telegram', 'Telegram', 'the bot and its chat')}
-          {row('usage', 'Usage', 'what the models cost')}
-          {row('server', 'Server', 'status and backup')}
-          {row('phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}
+          {row('settings', 'gear', 'Settings', 'models, limits, time zone')}
+          {row('models', 'sliders', 'Models and providers', 'what answers, and the keys for it')}
+          {row('permissions', 'shield', 'Permissions', 'what runs, what asks, what never does')}
+          {row('vault', 'key', 'Vault', 'sign-ins for agents to use')}
+          {row('telegram', 'plane', 'Telegram', 'the bot and its chat')}
+          {row('usage', 'chart', 'Usage', 'what the models cost')}
+          {row('server', 'server', 'Server', 'status and backup')}
+          {row('phone', 'phone', wide ? 'This computer' : 'This phone', 'notifications, appearance, devices, sign out')}
         </div>
       </div>
     </>

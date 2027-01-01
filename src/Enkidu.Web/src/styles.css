@@ -459,6 +459,24 @@ a[aria-current='page'] > .pill {
 
 /* ##### Lists ##### */
 
+/* The icon at the head of a row that stands for a place, an action or a kind of thing. */
+.lead {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 11px;
+  background: var(--raised);
+  color: var(--accent);
+}
+
+.row .lead .icon-shape {
+  width: 18px;
+  height: 18px;
+  color: inherit;
+}
+
 h2.group {
   font-size: 12px;
   font-weight: 700;
@@ -492,7 +510,7 @@ h2.group {
   border-bottom: 0;
 }
 
-.row > span:not(.dot, .tag) {
+.row > span:not(.dot, .tag, .lead) {
   flex: 1;
   min-width: 0;
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { sizeOf, viewOf } from './files';
+import { iconOf, sizeOf, viewOf } from './files';
 import { Icon } from './Icon';
 import { useShare } from './share';
 import { Viewer } from './Viewer';
@@ -11,7 +11,7 @@ export function FileCard({ url, name, size, caption }: { url: string; name: stri
   const view = viewOf(name);
   const about = (
     <>
-      <Icon name="file" />
+      <Icon name={iconOf(name)} />
       <span>
         <span className="t">{name}</span>
         <span className="small">{sizeOf(size)}</span>

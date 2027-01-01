@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { inventory, said, toolDrafts, type ServersThere, type SkillsThere, type ToolDraftInfo, type ToolsThere } from './api';
-import { Icon } from './Icon';
+import { Icon, Lead, type IconName } from './Icon';
 import { PageBar } from './PageBar';
 import { placeQuery } from './placeQuery';
 import { go, told } from './route';
@@ -34,9 +34,10 @@ export function Inventory({
 
   const given = <T extends { space: string | null }>(items: T[]) => (chatId && !spaceId ? items.filter(one => !one.space) : items);
   // One that has a screen of its own is a link to it; from a chat, the list is only read.
-  const row = (key: string, name: string, detail: ReactNode, tag?: string | null, bad?: boolean, to?: string) => {
+  const row = (icon: IconName, key: string, name: string, detail: ReactNode, tag?: string | null, bad?: boolean, to?: string) => {
     const inside = (
       <>
+        <Lead icon={icon} />
         <span>
           <span className="t">{name}</span>
           <span className="small">{detail}</span>
@@ -91,13 +92,14 @@ export function Inventory({
             <>
               {group(
                 'Skills',
-                given(read[0].items).map(skill => row(`${skill.name} ${skill.space}`, `/${skill.name}`, skill.description, skill.space)),
+                given(read[0].items).map(skill => row('bulb', `${skill.name} ${skill.space}`, `/${skill.name}`, skill.description, skill.space)),
                 'No skills.',
               )}
               {group(
                 'Your tools',
                 given(read[1].items).map(tool =>
                   row(
+                    'wrench',
                     `${tool.name} ${tool.space}`,
                     tool.name,
                     [tool.description, tool.space && `in ${tool.space}`, tool.secrets.length > 0 && `given ${tool.secrets.join(', ')}`]
@@ -115,6 +117,7 @@ export function Inventory({
                   'Written by Enkidu, not installed',
                   drafts.map(draft =>
                     row(
+                      'wrench',
                       draft.folder,
                       draft.name,
                       draft.problem ?? draft.description,
@@ -130,6 +133,7 @@ export function Inventory({
                 'MCP servers',
                 given(read[2].items).map(server =>
                   row(
+                    'plug',
                     `${server.name} ${server.space}`,
                     server.name,
                     <>

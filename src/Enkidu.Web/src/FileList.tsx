@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { filesIn, said, type AgentFile, type Named } from './api';
-import { sizeOf } from './files';
-import { Icon } from './Icon';
+import { iconOf, sizeOf } from './files';
+import { Icon, Lead } from './Icon';
 import { when } from './names';
 import { PageBar } from './PageBar';
 import { goInstead } from './route';
@@ -72,6 +72,7 @@ export function FileList({
             <div className="list">
               {shown.map(file => (
                 <a key={file.id} className="row" href={`#/file/${file.id}`}>
+                  <Lead icon={iconOf(file.name)} />
                   <span>
                     <span className="t">{file.name}</span>
                     <span className="small">

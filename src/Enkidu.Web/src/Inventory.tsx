@@ -199,13 +199,14 @@ export function Inventory({
                 given(read[2].items).map(server => {
                   // One that comes with an account is in no file: it is changed and taken away with the account.
                   const ofAccount = server.kind === 'account';
-                  const to = ofAccount ? '#/accounts/google' : `#/connection/${server.name}${placeQuery(server.space)}`;
+                  const account = server.name.startsWith('outlook') ? 'Microsoft' : 'Google';
+                  const to = ofAccount ? `#/accounts/${account.toLowerCase()}` : `#/connection/${server.name}${placeQuery(server.space)}`;
                   return row(
                     'plug',
                     `${server.name} ${server.space}`,
                     server.name,
                     <>
-                      {[ofAccount ? 'your Google account' : server.kind, server.tools !== null && `${server.tools} tools`, server.space && `in ${server.space}`]
+                      {[ofAccount ? `your ${account} account` : server.kind, server.tools !== null && `${server.tools} tools`, server.space && `in ${server.space}`]
                         .filter(Boolean)
                         .join(' · ')}
                       {server.error && <span className="problem"> {server.error}</span>}

@@ -26,6 +26,8 @@ public sealed class WebAppTests : IDisposable
     private string? _telegram;
     private string? _google;
 
+    private string? _microsoft;
+
     private static CancellationToken Cancellation => TestContext.Current.CancellationToken;
 
     public void Dispose()
@@ -997,6 +999,70 @@ public sealed class WebAppTests : IDisposable
         {
             google.Kill();
             google.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task Microsoft_is_connected_by_its_code_a_mail_is_sent_after_one_yes_and_it_is_disconnected()
+    {
+        SkipWithoutTheApp();
+        var (microsoft, url) = await StubMcp.StartHttpAsync(folder: AppContext.BaseDirectory, microsoft: true);
+        try
+        {
+            _microsoft = url[..^"/mcp".Length];
+            using var playwright = await Playwright.CreateAsync();
+            await using var browser = await LaunchAsync(playwright);
+            using var model = new StubOpenRouter(
+                TestPorts.Next(), "It is done.",
+                said => said.Contains("mail Priya", StringComparison.Ordinal) ? ("use_server", """{"name":"outlook"}""") : null,
+                after: said => said.Contains("search_messages", StringComparison.Ordinal)
+                    ? ("outlook__send_message", """{"to":["priya@example.com"],"subject":"Thursday at 3","body":"See you then."}""")
+                    : null);
+            var (_, page, refused, _) = await PairAsync(browser, model);
+            ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+            ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+            ILocator Part(string name) => page.GetByRole(AriaRole.Switch, new() { Name = name });
+
+            await page.EvaluateAsync("() => { location.hash = '/accounts'; }");
+            await Assertions.Expect(Row("Microsoft")).ToContainTextAsync("Outlook mail and calendar");
+            await Row("Microsoft").ClickAsync();
+            await page.GetByLabel("Application (client) ID").FillAsync("stub-client");
+            await Button("Sign in with Microsoft").ClickAsync();
+            await Assertions.Expect(page.GetByText("STUB-CODE")).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByText("Waiting for you")).ToBeVisibleAsync();
+
+            // The user types the code on Microsoft's own page, and the screen moves on by itself.
+            using (var there = new HttpClient())
+            {
+                (await there.PostAsync($"{_microsoft}/approve", content: null, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+            }
+
+            await Assertions.Expect(page.GetByText("someone@outlook.com")).ToBeVisibleAsync();
+            await Part("Outlook Calendar").ClickAsync();
+            await Assertions.Expect(Part("Outlook Calendar")).ToHaveAttributeAsync("aria-checked", "false");
+
+            await page.EvaluateAsync("() => { location.hash = '/chats'; }");
+            await Button("New chat").ClickAsync();
+            await Button("Start chat").ClickAsync();
+            await page.GetByLabel("Message").FillAsync("mail Priya");
+            await Button("Send").ClickAsync();
+            await Assertions.Expect(page.GetByText("To: priya@example.com", new() { Exact = false }).Last).ToBeVisibleAsync();
+            await Button("Send it").ClickAsync();
+            await Assertions.Expect(page.Locator(".it").Filter(new() { HasText = "It is done." })).ToBeVisibleAsync();
+            Assert.Contains(model.Requests, request => request.Body.Contains("Sent.", StringComparison.Ordinal));
+
+            await page.EvaluateAsync("() => { location.hash = '/skills'; }");
+            await Assertions.Expect(Row("outlook")).ToContainTextAsync("your Microsoft account");
+            await page.EvaluateAsync("() => { location.hash = '/accounts/microsoft'; }");
+            await Button("Disconnect").ClickAsync();
+            await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Disconnect", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("Application (client) ID")).ToBeVisibleAsync();
+            Assert.Empty(refused);
+        }
+        finally
+        {
+            microsoft.Kill();
+            microsoft.Dispose();
         }
     }
 
@@ -2679,6 +2745,7 @@ public sealed class WebAppTests : IDisposable
         // Nor is Telegram reached.
         start.Environment["ENKIDU_TELEGRAM_ADDRESS"] = _telegram ?? "http://127.0.0.1:1/";
         start.Environment["ENKIDU_GOOGLE_ADDRESS"] = _google ?? "http://127.0.0.1:1/";
+        start.Environment["ENKIDU_MICROSOFT_ADDRESS"] = _microsoft ?? "http://127.0.0.1:1/";
         using var process = Process.Start(start)!;
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);

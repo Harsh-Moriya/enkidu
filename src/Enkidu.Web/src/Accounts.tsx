@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { accounts, googleAccount, said, signOutOfServer, type Account, type GoogleAccount } from './api';
+import {
+  accounts,
+  googleAccount,
+  microsoftAccount,
+  said,
+  signOutOfServer,
+  type Account,
+  type AccountService,
+  type GoogleAccount,
+  type MicrosoftAccount,
+  type SignInState,
+} from './api';
 import { Confirm } from './Confirm';
 import { Icon, Lead } from './Icon';
 import { PageBar } from './PageBar';
@@ -10,15 +21,30 @@ import { useMenu } from './useMenu';
 
 const screenOf = (account: Account) => `/connection/${account.name}${placeQuery(account.space)}`;
 
-const ofGoogle = (google: GoogleAccount) =>
-  google.state === 'none'
-    ? 'Gmail, Drive and Calendar'
-    : [google.who, google.services.filter(service => service.on).map(service => service.title).join(', ')].filter(Boolean).join(' · ');
+const summary = (account: { state: SignInState; who: string | null; services: AccountService[] }, unconnected: string) =>
+  account.state === 'none'
+    ? unconnected
+    : [account.who, account.services.filter(service => service.on).map(service => service.title).join(', ')].filter(Boolean).join(' · ');
+
+function Own({ name, state, sub }: { name: string; state: SignInState; sub: string }) {
+  return (
+    <a className="row whole" href={`#/accounts/${name.toLowerCase()}`}>
+      <Lead icon="mail" />
+      <span>
+        <span className="t">{name}</span>
+        <span className="small">{sub}</span>
+      </span>
+      {state !== 'none' && <span className={state === 'ended' ? 'tag bad' : 'tag'}>{state === 'ended' ? 'sign in again' : 'connected'}</span>}
+      <Icon name="next" />
+    </a>
+  );
+}
 
 /** The other services that are signed in to. */
 export function Accounts({ wide }: { wide: boolean }) {
   const [list, setList] = useState<Account[] | null>(null);
   const [google, setGoogle] = useState<GoogleAccount | null>(null);
+  const [microsoft, setMicrosoft] = useState<MicrosoftAccount | null>(null);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
   // Counts what was signed out of here, after which the list is read again.
@@ -26,6 +52,7 @@ export function Accounts({ wide }: { wide: boolean }) {
   const [signingOut, setSigningOut] = useState<Account | null>(null);
   useEffect(() => void accounts().then(setList, failure => setProblem(said(failure))), [signedOut]);
   useEffect(() => void googleAccount().then(setGoogle, failure => setProblem(said(failure))), []);
+  useEffect(() => void microsoftAccount().then(setMicrosoft, failure => setProblem(said(failure))), []);
   const menu = useMenu<Account>('Account', account => [
     { label: 'Open', icon: 'next', press: () => go(screenOf(account)) },
     { label: 'Sign out', icon: 'cross', bad: true, press: () => setSigningOut(account) },
@@ -41,19 +68,10 @@ export function Accounts({ wide }: { wide: boolean }) {
               {done}
             </p>
           )}
-          {google && (
+          {google && microsoft && (
             <div className="list">
-              <a className="row whole" href="#/accounts/google">
-                <Lead icon="mail" />
-                <span>
-                  <span className="t">Google</span>
-                  <span className="small">{ofGoogle(google)}</span>
-                </span>
-                {google.state !== 'none' && (
-                  <span className={google.state === 'ended' ? 'tag bad' : 'tag'}>{google.state === 'ended' ? 'sign in again' : 'connected'}</span>
-                )}
-                <Icon name="next" />
-              </a>
+              <Own name="Google" state={google.state} sub={summary(google, 'Gmail, Drive and Calendar')} />
+              <Own name="Microsoft" state={microsoft.state} sub={summary(microsoft, 'Outlook mail and calendar')} />
             </div>
           )}
           {list && list.length > 0 && (

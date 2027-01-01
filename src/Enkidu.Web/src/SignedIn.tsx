@@ -49,6 +49,7 @@ import { Today } from './Today';
 import { Vault } from './Vault';
 import { Accounts } from './Accounts';
 import { GoogleAccountScreen } from './GoogleAccount';
+import { MicrosoftAccountScreen } from './MicrosoftAccount';
 import { VaultEntryPage } from './VaultEntryPage';
 import { VaultForm } from './VaultForm';
 import { useData } from './useData';
@@ -112,7 +113,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   ? 'removed'
                   : route.view === 'models' || route.view === 'provider'
                   ? 'models'
-                  : route.view === 'accounts' || route.view === 'google'
+                  : route.view === 'accounts' || route.view === 'google' || route.view === 'microsoft'
                     ? 'accounts'
                     : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                     ? 'vault'
@@ -286,6 +287,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <Accounts wide={wide} />;
   } else if (route.view === 'google') {
     screen = <GoogleAccountScreen />;
+  } else if (route.view === 'microsoft') {
+    screen = <MicrosoftAccountScreen />;
   } else if (route.view === 'vault') {
     screen = <Vault wide={wide} />;
   } else if (route.view === 'vaultEntry') {

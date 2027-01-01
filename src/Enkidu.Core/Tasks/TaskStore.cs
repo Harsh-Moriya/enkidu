@@ -152,8 +152,8 @@ public sealed class TaskStore(Database database, TimeProvider time)
         return tasks;
     }
 
-    /// <summary>The runs of a task, newest first.</summary>
-    public IReadOnlyList<TaskRunInfo> Runs(Guid taskId, int most)
+    /// <summary>The runs of a task, newest first; only those that come after <paramref name="before"/> in the list, when it is given.</summary>
+    public IReadOnlyList<TaskRunInfo> Runs(Guid taskId, int most, ListPlace? before = null)
     {
         using var connection = database.Open();
         return
@@ -163,9 +163,11 @@ public sealed class TaskStore(Database database, TimeProvider time)
                     """
                     SELECT r.id, r.task_id, r.conversation_id, r.due_at, r.status, r.reason, r.created_at, r.started_at, r.ended_at,
                            (SELECT SUM(COALESCE(u.cost_usd, u.list_cost_usd)) FROM usage u WHERE u.run_id = r.id) AS CostUsd
-                    FROM task_runs r WHERE r.task_id = @taskId ORDER BY r.created_at DESC, r.id DESC LIMIT @most
+                    FROM task_runs r
+                    WHERE r.task_id = @taskId AND (@at IS NULL OR r.created_at < @at OR (r.created_at = @at AND r.id < @after))
+                    ORDER BY r.created_at DESC, r.id DESC LIMIT @most
                     """,
-                    new { taskId, most })
+                    new { taskId, most, at = before?.At, after = before?.Id })
                 .Select(row => new TaskRunInfo(row.Id, row.Status, row.Reason, row.ConversationId, row.DueAt, row.CreatedAt, row.StartedAt, row.EndedAt, row.CostUsd)),
         ];
     }

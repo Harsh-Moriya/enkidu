@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
-import { changes, said, type LoggedChange } from './api';
+import { useState } from 'react';
+import { changes } from './api';
 import { Icon } from './Icon';
 import { when } from './names';
+import { Older } from './Older';
 import { PageBar } from './PageBar';
+import { usePages } from './usePages';
 
 const kinds: [string, string][] = [
   ['', 'All'],
@@ -13,28 +15,10 @@ const kinds: [string, string][] = [
   ['space', 'Space'],
 ];
 
-// As many as are read at first, and the most the service gives.
-const few = 50;
-const most = 500;
-
 /** What was changed in memory, knowledge, skills, agents and spaces, newest first; in one space, or everywhere. */
 export function Changes({ spaceId, within, wide }: { spaceId: string | null; within: string | undefined; wide: boolean }) {
   const [kind, setKind] = useState('');
-  const [limit, setLimit] = useState(few);
-  const [listed, setListed] = useState<LoggedChange[] | null>(null);
-  const [problem, setProblem] = useState('');
-
-  useEffect(() => {
-    let wanted = true;
-    setProblem('');
-    changes(kind, limit, spaceId).then(
-      list => wanted && setListed(list),
-      failure => wanted && setProblem(said(failure)),
-    );
-    return () => {
-      wanted = false;
-    };
-  }, [kind, limit, spaceId]);
+  const { items, next, more, problem } = usePages(`${kind} ${spaceId}`, before => changes(kind, spaceId, before));
 
   return (
     <>
@@ -51,19 +35,15 @@ export function Changes({ spaceId, within, wide }: { spaceId: string | null; wit
                 key={value}
                 type="button"
                 aria-pressed={kind === value}
-                onClick={() => {
-                  setListed(null);
-                  setLimit(few);
-                  setKind(value);
-                }}
+                onClick={() => setKind(value)}
               >
                 {label}
               </button>
             ))}
           </div>
-          {listed && listed.length > 0 && (
+          {items && items.length > 0 && (
             <div className="list">
-              {listed.map(one => (
+              {items.map(one => (
                 <a key={one.id} className="row" href={`#/change/${one.id}`}>
                   <span>
                     <span className="t">{one.summary}</span>
@@ -75,11 +55,11 @@ export function Changes({ spaceId, within, wide }: { spaceId: string | null; wit
               ))}
             </div>
           )}
-          {listed?.length === 0 && <p className="note">No changes{kind && ` of this kind`} yet.</p>}
-          {listed?.length === few && limit === few && (
-            <button type="button" className="btn" onClick={() => setLimit(most)}>
-              Show older
-            </button>
+          {items?.length === 0 && <p className="note">No changes{kind && ` of this kind`} yet.</p>}
+          {next && (
+            <Older after={next} read={more}>
+              Loading older changes…
+            </Older>
           )}
           <p className="problem" role="alert">
             {problem}

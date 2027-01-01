@@ -1707,6 +1707,13 @@ button.row {
   text-align: left;
 }
 
+/* The last row of a short list, which leads to all of it. */
+.row.all {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .row > span.toggle {
   flex: none;
   width: 44px;

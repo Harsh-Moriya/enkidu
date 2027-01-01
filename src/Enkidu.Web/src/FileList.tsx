@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { filesIn, said, type AgentFile, type Named } from './api';
+import { filesIn, type Named } from './api';
 import { iconOf, sizeOf } from './files';
 import { Icon, Lead } from './Icon';
 import { when } from './names';
+import { Older } from './Older';
 import { PageBar } from './PageBar';
 import { goInstead } from './route';
+import { usePages } from './usePages';
 
 const states: [string, string][] = [
   ['present', 'Present'],
@@ -25,13 +26,7 @@ export function FileList({
   spaces: Named[];
   wide: boolean;
 }) {
-  const [listed, setListed] = useState<AgentFile[] | null>(null);
-  const [problem, setProblem] = useState('');
-  useEffect(() => void filesIn(state).then(setListed, failure => setProblem(said(failure))), [state]);
-
-  const shown = listed?.filter(file =>
-    where === 'none' ? !file.spaceId : where === 'tasks' ? file.taskId : !where || file.spaceId === where,
-  );
+  const { items, next, total, more, problem } = usePages(`${state} ${where}`, before => filesIn(state, where, before));
   const space = spaces.find(one => one.id === where);
   const places: [string, string][] = [
     ['', 'All'],
@@ -61,16 +56,16 @@ export function FileList({
     <>
       <PageBar
         title="Files"
-        sub={shown ? `${shown.length} ${shown.length === 1 ? 'file' : 'files'}` : undefined}
+        sub={total === null ? undefined : `${total} ${total === 1 ? 'file' : 'files'}`}
         backTo={space ? `/space/${space.id}` : wide ? undefined : '/more'}
       />
       <div className="scroll">
         <div className="narrow">
           {chips('State', states, state, value => [value, where])}
           {chips('From', places, where, value => [state, value])}
-          {shown && shown.length > 0 && (
+          {items && items.length > 0 && (
             <div className="list">
-              {shown.map(file => (
+              {items.map(file => (
                 <a key={file.id} className="row" href={`#/file/${file.id}`}>
                   <Lead icon={iconOf(file.name)} />
                   <span>
@@ -86,7 +81,12 @@ export function FileList({
               ))}
             </div>
           )}
-          {shown?.length === 0 && <p className="note">No files here.</p>}
+          {next && (
+            <Older after={next} read={more}>
+              Loading older files…
+            </Older>
+          )}
+          {items?.length === 0 && <p className="note">No files here.</p>}
           <p className="problem" role="alert">
             {problem}
           </p>

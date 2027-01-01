@@ -71,6 +71,44 @@ public sealed class FileApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_list_is_read_in_pages_and_can_be_narrowed_to_those_of_no_space_and_of_tasks()
+    {
+        await _host.StartAsync();
+        Space("billing");
+        foreach (var name in new[] { "files/a.txt", "files/b.txt", "files/c.txt", "spaces/billing/files/d.txt" })
+        {
+            Put(name, "x");
+        }
+
+        // Two that share a time, which the place read up to has to tell apart.
+        await GetAsync<AgentFileList>(ApiV1.Files);
+        using (var connection = new Database(_host.Paths.DatabaseFile).Open())
+        {
+            connection.Execute("UPDATE files SET updated_at = (SELECT MIN(updated_at) FROM files) WHERE name <> 'd.txt'");
+        }
+
+        var first = await GetAsync<AgentFileList>($"{ApiV1.Files}?limit=2");
+        var second = await GetAsync<AgentFileList>($"{ApiV1.Files}?limit=2&before={first.Next}");
+
+        Assert.Equal((2, 4), (first.Items.Count, first.Total));
+        Assert.Equal((2, null, null), (second.Items.Count, second.Next, second.Total));
+        Assert.Equal(["a.txt", "b.txt", "c.txt", "d.txt"], first.Items.Concat(second.Items).Select(file => file.Name).Order());
+        Assert.Equal(["a.txt", "b.txt", "c.txt"], (await GetAsync<AgentFileList>($"{ApiV1.Files}?noSpace=true")).Items.Select(file => file.Name).Order());
+        Assert.Equal((0, 0), await TaskFilesAsync());
+        foreach (var query in new[] { "limit=0", "limit=201", "before=here" })
+        {
+            using var refused = await _host.Client.GetAsync($"{ApiV1.Files}?{query}", Cancellation);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+
+        async Task<(int, int?)> TaskFilesAsync()
+        {
+            var made = await GetAsync<AgentFileList>($"{ApiV1.Files}?byTask=true&limit=5");
+            return (made.Items.Count, made.Total);
+        }
+    }
+
+    [Fact]
     public async Task A_file_put_in_by_hand_is_listed_and_one_deleted_by_hand_is_missing()
     {
         await _host.StartAsync();

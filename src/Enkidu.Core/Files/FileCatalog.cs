@@ -15,8 +15,11 @@ namespace Enkidu.Core.Files;
 /// <summary>Which files to list; what is null does not narrow the list.</summary>
 /// <param name="State">One of <see cref="FileStates"/>; null lists the files that are present or missing.</param>
 /// <param name="SentTo">A chat, for the files that the user's messages in it came with.</param>
+/// <param name="NoSpace">Whether to list only those in no space.</param>
+/// <param name="ByTask">Whether to list only those a task made.</param>
 public sealed record FileFilter(
-    Guid? SpaceId = null, Guid? TaskId = null, Guid? RunId = null, Guid? ConversationId = null, string? State = null, Guid? SentTo = null);
+    Guid? SpaceId = null, Guid? TaskId = null, Guid? RunId = null, Guid? ConversationId = null, string? State = null, Guid? SentTo = null,
+    bool NoSpace = false, bool ByTask = false);
 
 /// <summary>A file to hand to a client: where it is, and how to serve it.</summary>
 public sealed record FileContent(string FullPath, string MediaType, string Name);
@@ -308,38 +311,66 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
     // ##### Reading #####
 
     /// <summary>The files that match, newest change first, after looking at the folders.</summary>
+    /// <param name="filter">Which files.</param>
+    /// <param name="most">The most to list; null lists them all.</param>
+    /// <param name="before">Those that come after this place in the list, which was looked at when it was begun; null starts at its top.</param>
     /// <exception cref="FileCatalogException">The state is not one of <see cref="FileStates.All"/>.</exception>
-    public IReadOnlyList<AgentFile> List(FileFilter filter)
+    public IReadOnlyList<AgentFile> List(FileFilter filter, int? most = null, ListPlace? before = null)
     {
         if (filter.State is not null && !FileStates.All.Contains(filter.State))
         {
             throw new FileCatalogException(ErrorCodes.InvalidRequest, $"state must be one of {string.Join(", ", FileStates.All)}.");
         }
 
-        Reconcile();
+        if (before is null)
+        {
+            Reconcile();
+        }
+
         using var connection = database.Open();
         var rows = connection.Query<Row>(
             $"""
             SELECT {Columns} FROM {From}
-            WHERE (@state IS NULL AND f.state <> @removed OR f.state = @state)
-              AND (@spaceId IS NULL OR f.space_id = @spaceId) AND (@taskId IS NULL OR f.task_id = @taskId)
-              AND (@runId IS NULL OR f.run_id = @runId) AND (@conversationId IS NULL OR f.conversation_id = @conversationId)
-              AND (@sentTo IS NULL OR f.path IN @sent)
-            ORDER BY f.updated_at DESC, f.id DESC
+            WHERE {Matches} AND (@at IS NULL OR f.updated_at < @at OR (f.updated_at = @at AND f.id < @after))
+            ORDER BY f.updated_at DESC, f.id DESC LIMIT @most
             """,
-            new
-            {
-                state = filter.State,
-                removed = FileStates.Removed,
-                spaceId = filter.SpaceId,
-                taskId = filter.TaskId,
-                runId = filter.RunId,
-                conversationId = filter.ConversationId,
-                sentTo = filter.SentTo,
-                sent = filter.SentTo is { } chat ? SentTo(connection, chat) : [],
-            }).ToList();
+            Parameters(connection, filter, most, before)).ToList();
         return Describe(rows);
     }
+
+    /// <summary>How many files match.</summary>
+    public int Count(FileFilter filter)
+    {
+        using var connection = database.Open();
+        return connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM files f WHERE {Matches}", Parameters(connection, filter));
+    }
+
+    private const string Matches =
+        """
+        (@state IS NULL AND f.state <> @removed OR f.state = @state)
+          AND (@spaceId IS NULL OR f.space_id = @spaceId) AND (@taskId IS NULL OR f.task_id = @taskId)
+          AND (@runId IS NULL OR f.run_id = @runId) AND (@conversationId IS NULL OR f.conversation_id = @conversationId)
+          AND (@sentTo IS NULL OR f.path IN @sent)
+          AND (NOT @noSpace OR f.space_id IS NULL) AND (NOT @byTask OR f.task_id IS NOT NULL)
+        """;
+
+    private object Parameters(SqliteConnection connection, FileFilter filter, int? most = null, ListPlace? before = null) => new
+    {
+        state = filter.State,
+        removed = FileStates.Removed,
+        spaceId = filter.SpaceId,
+        taskId = filter.TaskId,
+        runId = filter.RunId,
+        conversationId = filter.ConversationId,
+        sentTo = filter.SentTo,
+        sent = filter.SentTo is { } chat ? SentTo(connection, chat) : [],
+        noSpace = filter.NoSpace,
+        byTask = filter.ByTask,
+        at = before?.At,
+        after = before?.Id,
+        // A negative limit is none.
+        most = most ?? -1,
+    };
 
     // The messages are what says which files the user sent: a file that arrives is nobody's work, so its row names no chat.
     private string[] SentTo(SqliteConnection connection, Guid conversationId)

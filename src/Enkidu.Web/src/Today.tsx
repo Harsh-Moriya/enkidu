@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import type { Conversation, Pending, Suggestion, Tasks } from './api';
 import { Icon } from './Icon';
 import { cost, due, momentOf, when } from './names';
 import { Offers } from './Offers';
 import { Question } from './Question';
 import { Sign } from './Sign';
+import { few } from './SeeAll';
 import { shown } from './skills';
 import type { Finished } from './useData';
 
@@ -25,11 +27,12 @@ export function Today({
   wide: boolean;
   onAnswered: () => void;
 }) {
+  const [everyRun, setEveryRun] = useState(false);
   const running = chats?.filter(chat => chat.running) ?? [];
   const next = (planned?.items ?? [])
     .filter(task => task.status === 'released' && task.nextDue)
     .sort((one, other) => Date.parse(one.nextDue!) - Date.parse(other.nextDue!))
-    .slice(0, 5);
+    .slice(0, few);
   const title = (chat: Conversation) => chat.title ?? shown(chat.preview ?? 'New chat');
 
   return (
@@ -122,7 +125,7 @@ export function Today({
               <p className="note">No task has run yet today.</p>
             ) : (
               <div className="list">
-                {[...finished].reverse().map(({ task, run }) => {
+                {[...finished].reverse().slice(0, everyRun ? undefined : few).map(({ task, run }) => {
                   const said = [
                     run.endedAt && when(run.endedAt),
                     run.status === 'completed' ? null : run.status,
@@ -150,6 +153,11 @@ export function Today({
                     </div>
                   );
                 })}
+                {finished.length > few && !everyRun && (
+                  <button type="button" className="row all" onClick={() => setEveryRun(true)}>
+                    <span>{`Show all ${finished.length}`}</span>
+                  </button>
+                )}
               </div>
             )}
           </section>

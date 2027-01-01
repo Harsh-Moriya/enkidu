@@ -6,6 +6,7 @@ export type Route =
   | { view: 'list' }
   | { view: 'tasks' }
   | { view: 'task'; id: string }
+  | { view: 'taskRuns'; id: string }
   | { view: 'taskForm'; id: string | null }
   | { view: 'chat'; id: string }
   | { view: 'chatFiles'; id: string }
@@ -18,6 +19,8 @@ export type Route =
   | { view: 'change'; id: string }
   | { view: 'spaces' }
   | { view: 'space'; id: string }
+  | { view: 'spaceChats'; id: string }
+  | { view: 'spaceTasks'; id: string }
   | { view: 'spaceForm'; id: string | null }
   | { view: 'skills'; spaceId: string | null; chatId: string | null }
   | { view: 'connection'; name: string | null; space: string | null }
@@ -55,7 +58,7 @@ export function parseRoute(hash: string): Route {
   }
 
   if (view === 'task' && id) {
-    return more === 'edit' ? { view: 'taskForm', id } : { view, id };
+    return { view: more === 'edit' ? 'taskForm' : more === 'runs' ? 'taskRuns' : view, id };
   }
 
   if ((view === 'suggestion' || view === 'change') && id) {
@@ -67,7 +70,7 @@ export function parseRoute(hash: string): Route {
   }
 
   if (view === 'space' && id) {
-    return more === 'edit' ? { view: 'spaceForm', id } : { view, id };
+    return { view: more === 'edit' ? 'spaceForm' : more === 'chats' ? 'spaceChats' : more === 'tasks' ? 'spaceTasks' : view, id };
   }
 
   if (view === 'agents' && id === 'new') {

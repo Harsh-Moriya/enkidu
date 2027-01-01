@@ -6,6 +6,7 @@ using Enkidu.Core.Agents;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
+using Enkidu.Core.Storage;
 using Enkidu.Core.Telegram;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -131,7 +132,7 @@ internal static class ConversationEndpoints
                 // One more than asked for says whether there are more.
                 var found = library.List(filter, query, most + 1, subagents ?? false, spaceId, place);
                 return TypedResults.Ok(found.Count > most
-                    ? new ConversationList([.. found.Take(most)], ListPlace.After(found[most - 1]).ToString())
+                    ? new ConversationList([.. found.Take(most)], new ListPlace(found[most - 1].UpdatedAt, found[most - 1].Id).ToString())
                     : new ConversationList(found));
             }
             catch (ArgumentException)

@@ -13,7 +13,7 @@ internal static class ChangeEndpoints
 
     public static void MapChanges(this WebApplication app, ChangeLog changes)
     {
-        app.MapGet(ApiV1.Changes, IResult (string? kind, Guid? spaceId, int? limit) =>
+        app.MapGet(ApiV1.Changes, IResult (string? kind, Guid? spaceId, int? limit, Guid? before) =>
         {
             if (kind is not null && !ChangeKinds.All.Contains(kind))
             {
@@ -26,7 +26,10 @@ internal static class ChangeEndpoints
                 return ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, $"limit must be from 1 to {LargestLimit}.");
             }
 
-            return TypedResults.Ok(new ChangeList(changes.List(kind, spaceId, limit ?? DefaultLimit)));
+            var most = limit ?? DefaultLimit;
+            // One more than asked for says whether there are more.
+            var found = changes.List(kind, spaceId, most + 1, before);
+            return TypedResults.Ok(found.Count > most ? new ChangeList([.. found.Take(most)], found[most - 1].Id.ToString()) : new ChangeList(found));
         });
 
         app.MapGet(ApiV1.ChangeRoute, IResult (Guid id) =>

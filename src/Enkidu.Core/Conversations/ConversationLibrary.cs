@@ -79,7 +79,7 @@ public sealed class ConversationLibrary(
             filter += " AND (c.updated_at < @at OR (c.updated_at = @at AND c.rowid < (SELECT rowid FROM conversations WHERE id = @after)))";
         }
 
-        var (at, after) = (before?.UpdatedAt, before?.Id);
+        var (at, after) = (before?.At, before?.Id);
 
         using var connection = database.Open();
         if (query is null)

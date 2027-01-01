@@ -69,8 +69,11 @@ public sealed class ChangeApiTests : IAsyncLifetime
         Assert.Equal(["second"], (await service.ListChangesAsync(Cancellation, spaceId: space)).Items.Select(change => change.Summary.Split(' ')[3]));
         Assert.Equal("hunt", (await service.ListChangesAsync(Cancellation, spaceId: space)).Items.Single().Space);
         Assert.Empty((await service.ListChangesAsync(Cancellation, kind: ChangeKinds.Agent)).Items);
-        Assert.Single((await service.ListChangesAsync(Cancellation, limit: 1)).Items);
-        foreach (var query in new[] { "?kind=planet", "?limit=0", "?limit=501", "?limit=many" })
+        var newest = await service.ListChangesAsync(Cancellation, limit: 1);
+        var older = (await _host.Client.GetFromJsonAsync<ChangeList>($"{ApiV1.Changes}?limit=1&before={newest.Next}", Cancellation))!;
+        Assert.Equal(["second", "first"], newest.Items.Concat(older.Items).Select(change => change.Summary.Split(' ')[3]));
+        Assert.Null(older.Next);
+        foreach (var query in new[] { "?kind=planet", "?limit=0", "?limit=501", "?limit=many", "?before=here" })
         {
             using var response = await _host.Client.GetAsync(ApiV1.Changes + query, Cancellation);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

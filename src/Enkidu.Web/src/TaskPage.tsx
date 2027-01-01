@@ -1,16 +1,19 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { actOnTask, changeTask, removeTask, taskRuns, type Run, type Task } from './api';
+import type { PageOf } from './pages';
 import { Icon } from './Icon';
-import { cost, due, when } from './names';
+import { due } from './names';
 import { confirmed, saidOfPasskey } from './passkey';
 import { back, go, goInstead } from './route';
+import { RunRow } from './RunRow';
 import { scheduleWords } from './schedule';
+import { few, SeeAll } from './SeeAll';
 import { Sheet } from './Sheet';
 import { standing } from './Tasks';
 
 /** One task: what it is, what is done with it and how its runs went. */
 export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; loaded: boolean; onChanged: () => Promise<void> }) {
-  const [runs, setRuns] = useState<Run[] | null>(null);
+  const [runs, setRuns] = useState<PageOf<Run> | null>(null);
   const [asking, setAsking] = useState<'rename' | 'remove' | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -26,7 +29,7 @@ export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; 
     }
 
     let wanted = true;
-    taskRuns(called).then(
+    taskRuns(called, undefined, few).then(
       list => wanted && setRuns(list),
       () => {},
     );
@@ -111,13 +114,14 @@ export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; 
                 <h2>What it is asked</h2>
                 <p className="written">{task.prompt}</p>
               </div>
-              {runs && runs.length > 0 && (
+              {runs && runs.items.length > 0 && (
                 <section className="col" aria-label="Runs">
                   <h2 className="group">Runs</h2>
                   <div className="list">
-                    {runs.map(run => (
+                    {runs.items.map(run => (
                       <RunRow key={run.id} run={run} />
                     ))}
+                    {runs.next && <SeeAll to={`#/task/${task.id}/runs`}>See all runs</SeeAll>}
                   </div>
                 </section>
               )}
@@ -199,32 +203,5 @@ function Facts({ task }: { task: Task }) {
           ),
       )}
     </dl>
-  );
-}
-
-function RunRow({ run }: { run: Run }) {
-  const files = run.files?.length ?? 0;
-  const words = [
-    run.reason ? `${run.status}: ${run.reason}` : run.status,
-    cost(run.costUsd),
-    files > 0 ? `${files} ${files === 1 ? 'file' : 'files'}` : '',
-  ];
-  const inside = (
-    <>
-      <span className={run.status === 'completed' ? 'dot ok' : run.status === 'running' || run.status === 'queued' ? 'dot live' : 'dot warn'} />
-      <span>
-        <span className="t">{when(run.createdAt)}</span>
-        <span className="small">{words.filter(Boolean).join(' · ')}</span>
-      </span>
-    </>
-  );
-  // What opens is the run's chat, where it still has one.
-  return run.conversationId ? (
-    <a className="row" href={`#/chat/${run.conversationId}`}>
-      {inside}
-      <Icon name="next" />
-    </a>
-  ) : (
-    <div className="row">{inside}</div>
   );
 }

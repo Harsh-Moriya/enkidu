@@ -3,7 +3,9 @@ import { chatsOf, type Conversation, type Named, type Space, type Suggestion, ty
 import { Icon, Lead, type IconName } from './Icon';
 import { agentName, when } from './names';
 import { PageBar } from './PageBar';
+import type { Page } from './pages';
 import { go, told } from './route';
+import { few, SeeAll } from './SeeAll';
 import { shown } from './skills';
 import { standing } from './Tasks';
 
@@ -25,7 +27,7 @@ export function SpacePage({
   suggested: Suggestion[] | null;
   agents: Named[];
 }) {
-  const [here, setHere] = useState<Conversation[] | null>(null);
+  const [here, setHere] = useState<Page | null>(null);
   // Said when the space was just made: what its chats may now do.
   const [said] = useState(told);
   const id = space?.id;
@@ -36,7 +38,7 @@ export function SpacePage({
     }
 
     let wanted = true;
-    chatsOf(id).then(
+    chatsOf(id, few).then(
       list => wanted && setHere(list),
       () => {},
     );
@@ -84,9 +86,10 @@ export function SpacePage({
               )}
               <section className="col" aria-label="Chats">
                 <h2 className="group">Chats</h2>
-                {here && here.length > 0 ? (
+                {here && here.items.length > 0 ? (
                   <div className="list">
-                    {here.map(chat => row(`#/chat/${chat.id}`, chat.title ?? shown(chat.preview ?? 'New chat'), when(chat.updatedAt)))}
+                    {here.items.map(chat => row(`#/chat/${chat.id}`, chat.title ?? shown(chat.preview ?? 'New chat'), when(chat.updatedAt)))}
+                    {here.next && <SeeAll to={`#/space/${space.id}/chats`}>See all chats</SeeAll>}
                   </div>
                 ) : (
                   <p className="note">{here ? 'No chat here yet.' : ' '}</p>
@@ -95,7 +98,10 @@ export function SpacePage({
               {tasks.length > 0 && (
                 <section className="col" aria-label="Tasks">
                   <h2 className="group">Tasks</h2>
-                  <div className="list">{tasks.map(task => row(`#/task/${task.id}`, task.name, standing(task).words))}</div>
+                  <div className="list">
+                    {tasks.slice(0, few).map(task => row(`#/task/${task.id}`, task.name, standing(task).words))}
+                    {tasks.length > few && <SeeAll to={`#/space/${space.id}/tasks`}>{`See all ${tasks.length} tasks`}</SeeAll>}
+                  </div>
                 </section>
               )}
               <section className="col" aria-label="Review">

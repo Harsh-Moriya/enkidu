@@ -223,6 +223,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         await StartAsync(environment: name => name switch
         {
             Secrets.TelegramTokenName => "123456:a-token-for-the-test-only-0000000",
+            Secrets.TelegramNotifyTokenName => "654321:a-token-for-the-test-only-0000000",
             EnkiduService.TelegramAddressVariable => "http://127.0.0.1:1/",
             _ => null,
         });
@@ -244,6 +245,14 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         var toTerminal = (await _host.Client.GetFromJsonAsync<TelegramStatus>(ApiV1.Telegram, Cancellation))!.Pairing?.Code;
 
         Assert.Equal((code, null, code), (toConfirmed, toAnother, toTerminal));
+
+        // The bot that only sends would be moved to whoever sent it its code, so that one is kept the same way.
+        using var notifyMade = await device.SendAsync(HttpMethod.Post, ApiV1.TelegramNotifyPairing);
+        var notifyCode = (await notifyMade.Content.ReadFromJsonAsync<TelegramNotifyStatus>(Cancellation))!.Pairing!.Code;
+        using var seen = await other.SendAsync(HttpMethod.Get, ApiV1.TelegramNotify);
+        Assert.Null((await seen.Content.ReadFromJsonAsync<TelegramNotifyStatus>(Cancellation))!.Pairing);
+        using var toTheOne = await device.SendAsync(HttpMethod.Get, ApiV1.TelegramNotify);
+        Assert.Equal(notifyCode, (await toTheOne.Content.ReadFromJsonAsync<TelegramNotifyStatus>(Cancellation))!.Pairing?.Code);
     }
 
     [Fact]

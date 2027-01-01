@@ -64,6 +64,22 @@ public sealed class TelegramTests : IDisposable
     }
 
     [Fact]
+    public void Turning_either_bot_off_leaves_the_pairing_of_the_other()
+    {
+        var telegram = new TelegramStore(_store.Database, TimeProvider.System);
+        telegram.Set(TelegramStore.CurrentKey, "the current chat");
+        telegram.Set(TelegramStore.NotifyChatKey, "43");
+        telegram.Clear();
+
+        Assert.Equal((null, "43"), (telegram.Get(TelegramStore.CurrentKey), telegram.Get(TelegramStore.NotifyChatKey)));
+
+        telegram.Set(TelegramStore.CurrentKey, "the current chat");
+        telegram.ClearNotifications();
+
+        Assert.Equal(("the current chat", null), (telegram.Get(TelegramStore.CurrentKey), telegram.Get(TelegramStore.NotifyChatKey)));
+    }
+
+    [Fact]
     public void A_question_is_found_by_the_messages_that_ask_it_and_a_chat_is_driven_once_the_user_wrote_to_it()
     {
         var telegram = new TelegramStore(_store.Database, TimeProvider.System);

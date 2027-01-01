@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEventHandler } from 'react';
 import { chatsOf, type Conversation, type Named, type Space, type Suggestion, type Tasks } from './api';
 import { Icon, Lead, type IconName } from './Icon';
 import { agentName, when } from './names';
@@ -8,6 +8,8 @@ import { go, told } from './route';
 import { few, SeeAll } from './SeeAll';
 import { shown } from './skills';
 import { standing } from './Tasks';
+import { useChatMenu } from './useChatMenu';
+import { useTaskMenu } from './useTaskMenu';
 
 /** How its own space names an agent: without the space. */
 const ownName = (agent: Named) => agentName(agent).slice(agentName(agent).indexOf(':') + 1);
@@ -19,6 +21,10 @@ export function SpacePage({
   planned,
   suggested,
   agents,
+  onEdit,
+  onUnarchived,
+  onChanged,
+  onTasksChanged,
 }: {
   space: Space | undefined;
   /** Every chat, which says when to read this space's again. */
@@ -26,11 +32,25 @@ export function SpacePage({
   planned: Tasks | null;
   suggested: Suggestion[] | null;
   agents: Named[];
+  onEdit: (id: string, chat: Conversation | null) => void;
+  onUnarchived: () => void;
+  onChanged: () => void;
+  onTasksChanged: () => Promise<void>;
 }) {
   const [here, setHere] = useState<Page | null>(null);
   // Said when the space was just made: what its chats may now do.
   const [said] = useState(told);
   const id = space?.id;
+  const chatMenu = useChatMenu({
+    open: null,
+    onEdit: (edited, chat) => {
+      onEdit(edited, chat);
+      setHere(now => now && { ...now, items: now.items.flatMap(one => (one.id !== edited ? [one] : chat ? [chat] : [])) });
+    },
+    onUnarchived,
+    onChanged,
+  });
+  const taskMenu = useTaskMenu(onTasksChanged);
 
   useEffect(() => {
     if (!id) {
@@ -52,8 +72,13 @@ export function SpacePage({
   const lead = agents.find(agent => (space?.lead ? agent.name === `${space.name}:${space.lead}` || agent.name === space.lead : agent.orchestrator));
   const own = agents.filter(agent => agent.space === space?.name && agent.id !== lead?.id);
 
-  const row = (href: string, name: string, detail: string, { tag, icon }: { tag?: string; icon?: IconName } = {}) => (
-    <a key={href} className="row" href={href}>
+  const row = (
+    href: string,
+    name: string,
+    detail: string,
+    { tag, icon, onHold }: { tag?: string; icon?: IconName; onHold?: MouseEventHandler<HTMLElement> } = {},
+  ) => (
+    <a key={href} className={onHold ? 'row holdable' : 'row'} href={href} onContextMenu={onHold}>
       {icon && <Lead icon={icon} />}
       <span>
         <span className="t">{name}</span>
@@ -84,11 +109,14 @@ export function SpacePage({
                   {said}
                 </p>
               )}
+              {chatMenu.problem}
               <section className="col" aria-label="Chats">
                 <h2 className="group">Chats</h2>
                 {here && here.items.length > 0 ? (
                   <div className="list">
-                    {here.items.map(chat => row(`#/chat/${chat.id}`, chat.title ?? shown(chat.preview ?? 'New chat'), when(chat.updatedAt)))}
+                    {here.items.map(chat =>
+                      row(`#/chat/${chat.id}`, chat.title ?? shown(chat.preview ?? 'New chat'), when(chat.updatedAt), { onHold: chatMenu.hold(chat) }),
+                    )}
                     {here.next && <SeeAll to={`#/space/${space.id}/chats`}>See all chats</SeeAll>}
                   </div>
                 ) : (
@@ -99,11 +127,13 @@ export function SpacePage({
                 <section className="col" aria-label="Tasks">
                   <h2 className="group">Tasks</h2>
                   <div className="list">
-                    {tasks.slice(0, few).map(task => row(`#/task/${task.id}`, task.name, standing(task).words))}
+                    {tasks.slice(0, few).map(task => row(`#/task/${task.id}`, task.name, standing(task).words, { onHold: taskMenu.hold(task) }))}
                     {tasks.length > few && <SeeAll to={`#/space/${space.id}/tasks`}>{`See all ${tasks.length} tasks`}</SeeAll>}
                   </div>
                 </section>
               )}
+              {chatMenu.menu}
+              {taskMenu.menu}
               <section className="col" aria-label="Review">
                 <h2 className="group">Review</h2>
                 <div className="list">

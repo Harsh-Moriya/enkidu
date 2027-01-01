@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import { knowledge, said, setUpLibrarian, type Knowledge as Listed, type Named, type Tasks } from './api';
+import { Confirm } from './Confirm';
+import { knowledge, said, setUpLibrarian, writeDocument, type Doc, type Knowledge as Listed, type Named, type Tasks } from './api';
 import { Icon } from './Icon';
 import { dayOf } from './names';
 import { PageBar } from './PageBar';
 import { go, goInstead, told } from './route';
 import { standing } from './Tasks';
+import { useMenu } from './useMenu';
 
 /** The documents agents can read, of one space or those in none. */
 export function Knowledge({
@@ -21,10 +23,18 @@ export function Knowledge({
   onMade: () => Promise<void>;
 }) {
   const [listed, setListed] = useState<Listed | null>(null);
-  const [done] = useState(told);
+  const [done, setDone] = useState(told);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
-  useEffect(() => void knowledge(spaceId).then(setListed, failure => setProblem(said(failure))), [spaceId]);
+  // Counts what was removed from here, after which the list is read again.
+  const [removed, setRemoved] = useState(0);
+  const [removing, setRemoving] = useState<Doc | null>(null);
+  useEffect(() => void knowledge(spaceId).then(setListed, failure => setProblem(said(failure))), [spaceId, removed]);
+  const addressOf = (one: Doc) => `/doc?path=${encodeURIComponent(one.path)}${spaceId ? `&space=${spaceId}` : ''}`;
+  const menu = useMenu<Doc>('Document', one => [
+    { label: 'Open', icon: 'next', press: () => go(addressOf(one)) },
+    { label: 'Remove', icon: 'bin', bad: true, press: () => setRemoving(one) },
+  ]);
 
   const inSpace = spaceId ? `?space=${spaceId}` : '';
   const space = spaces.find(one => one.id === spaceId)?.name ?? '';
@@ -81,7 +91,7 @@ export function Knowledge({
           {documents && documents.length > 0 && (
             <div className="list">
               {documents.map(one => (
-                <a key={one.path} className="row" href={`#/doc?path=${encodeURIComponent(one.path)}${spaceId ? `&space=${spaceId}` : ''}`}>
+                <a key={one.path} className="row holdable" href={`#${addressOf(one)}`} onContextMenu={menu.hold(one)}>
                   <span>
                     <span className="t">{one.path}.md</span>
                     <span className="small">{[one.description, dayOf(one.updated)].filter(Boolean).join(' · ')}</span>
@@ -119,6 +129,19 @@ export function Knowledge({
           <p className="problem" role="alert">
             {problem}
           </p>
+          {menu.menu}
+          {removing && (
+            <Confirm
+              label="Remove document"
+              question={`Remove ${removing.path}.md? It moves into removed/ on the server, where it is kept and no longer read.`}
+              yes="Remove it"
+              action={async () => {
+                setDone((await writeDocument('DELETE', removing.path, spaceId)).message);
+                setRemoved(count => count + 1);
+              }}
+              onClose={() => setRemoving(null)}
+            />
+          )}
         </div>
       </div>
     </>

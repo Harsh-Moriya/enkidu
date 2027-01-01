@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { deleteAllRemoved, deleteRemoved, removedText, removedThings, restoreRemoved, said, type RemovedEntry, type RemovedKind } from './api';
+import { Confirm } from './Confirm';
 import { sizeOf } from './files';
 import { Lead } from './Icon';
 import { when } from './names';
@@ -7,6 +8,7 @@ import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { goesBack, kindsAmong, removedKinds, wordOf } from './removedFields';
 import { Sheet } from './Sheet';
+import { useMenu } from './useMenu';
 
 /** Everything that was moved aside, each to restore or delete for good. */
 export function Removed({ wide }: { wide: boolean }) {
@@ -25,6 +27,21 @@ export function Removed({ wide }: { wide: boolean }) {
   const filter = kinds.includes(kind as RemovedKind) ? (kind as RemovedKind) : '';
   const shown = items?.filter(entry => !filter || entry.kind === filter) ?? [];
   const size = items?.reduce((sum, entry) => sum + entry.sizeBytes, 0) ?? 0;
+  const [deleting, setDeleting] = useState<RemovedEntry | null>(null);
+  const menu = useMenu<RemovedEntry>('Removed', entry => [
+    ...(entry.canRestore && !entry.taken ? [{ label: 'Restore', icon: 'undo' as const, press: () => void restore(entry) }] : []),
+    { label: 'Delete for good', icon: 'bin', bad: true, press: () => setDeleting(entry) },
+  ]);
+
+  async function restore(entry: RemovedEntry) {
+    setDone('');
+    setProblem('');
+    try {
+      await after((await confirmed(() => restoreRemoved(entry.path))).message);
+    } catch (failure) {
+      setProblem(saidOfPasskey(failure));
+    }
+  }
 
   async function after(message: string) {
     setChosen(null);
@@ -72,11 +89,12 @@ export function Removed({ wide }: { wide: boolean }) {
                 <button
                   key={entry.path}
                   type="button"
-                  className="row"
+                  className="row holdable"
                   onClick={() => {
                     setDone('');
                     setChosen(entry);
                   }}
+                  onContextMenu={menu.hold(entry)}
                 >
                   <Lead icon={removedKinds[entry.kind].icon} />
                   <span>
@@ -94,6 +112,16 @@ export function Removed({ wide }: { wide: boolean }) {
           )}
         </div>
       </div>
+      {menu.menu}
+      {deleting && (
+        <Confirm
+          label={deleting.name}
+          question={`Delete ${deleting.name} for good? It cannot be undone.`}
+          yes="Delete for good"
+          action={async () => after((await deleteRemoved(deleting.path)).message)}
+          onClose={() => setDeleting(null)}
+        />
+      )}
       {chosen && <One entry={chosen} onClose={() => setChosen(null)} onDone={after} />}
       {all && <All paths={shown.map(entry => entry.path)} onClose={() => setAll(false)} onDone={after} />}
     </>

@@ -2,32 +2,42 @@ import { useState, type FormEvent } from 'react';
 import { changeDefinition, removeDefinition, said, type Kind } from './api';
 import { Sheet } from './Sheet';
 
-/** Renaming a space or an agent, and taking it away. */
+/** Renaming a space or an agent, and taking it away: its buttons, or only what was asked for from a list. */
 export function DefinitionActions({
   kind,
   name,
+  first,
   onRenamed,
   onRemoved,
+  onClose,
 }: {
   kind: Kind;
   /** As it is addressed: space:name for an agent of a space. */
   name: string;
+  /** What was asked for where the buttons were not shown, as from a list. */
+  first?: 'rename' | 'remove';
   onRenamed: (message: string) => Promise<void>;
   onRemoved: () => Promise<void>;
+  onClose?: () => void;
 }) {
   const own = name.slice(name.indexOf(':') + 1);
-  const [asking, setAsking] = useState<'rename' | 'remove' | null>(null);
+  const [asking, setAsking] = useState<'rename' | 'remove' | null>(first ?? null);
   const [asked, setAsked] = useState(own);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const what = kind === 'spaces' ? 'space' : 'agent';
+
+  function shut() {
+    setAsking(null);
+    onClose?.();
+  }
 
   async function attempt(action: () => Promise<void>) {
     setBusy(true);
     setProblem('');
     try {
       await action();
-      setAsking(null);
+      shut();
     } catch (failure) {
       setProblem(said(failure));
     }
@@ -51,31 +61,33 @@ export function DefinitionActions({
 
   return (
     <>
-      <div className="choices">
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            setAsked(own);
-            setProblem('');
-            setAsking('rename');
-          }}
-        >
-          Rename
-        </button>
-        <button
-          type="button"
-          className="btn bad"
-          onClick={() => {
-            setProblem('');
-            setAsking('remove');
-          }}
-        >
-          Remove
-        </button>
-      </div>
+      {!first && (
+        <div className="choices">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setAsked(own);
+              setProblem('');
+              setAsking('rename');
+            }}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            className="btn bad"
+            onClick={() => {
+              setProblem('');
+              setAsking('remove');
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      )}
       {asking && (
-        <Sheet label={`${asking === 'rename' ? 'Rename' : 'Remove'} ${what}`} onClose={() => setAsking(null)}>
+        <Sheet label={`${asking === 'rename' ? 'Rename' : 'Remove'} ${what}`} onClose={shut}>
           {asking === 'rename' ? (
             <form className="asked" onSubmit={rename}>
               <label className="lbl">
@@ -96,7 +108,7 @@ export function DefinitionActions({
                 <button type="button" className="btn bad" disabled={busy} onClick={() => void remove()}>
                   Remove it
                 </button>
-                <button type="button" className="btn" onClick={() => setAsking(null)}>
+                <button type="button" className="btn" onClick={shut}>
                   Keep
                 </button>
               </div>

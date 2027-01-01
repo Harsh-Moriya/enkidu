@@ -119,7 +119,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   const list = under !== null ? (
     <More status={status} waiting={suggested?.length ?? null} wide={wide} open={under} />
   ) : ofSpaces ? (
-    <Spaces spaces={spaces} open={spaceOpen} wide={wide} />
+    <Spaces spaces={spaces} open={spaceOpen} wide={wide} onChanged={reloadNames} />
   ) : ofTasks ? (
     <Tasks planned={planned} open={'id' in route ? route.id : null} wide={wide} onChanged={reloadTasks} />
   ) : (
@@ -184,7 +184,16 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
   } else if (route.view === 'suggestions' || (route.view === 'more' && wide)) {
     const spaceId = route.view === 'suggestions' ? route.spaceId : null;
     screen = (
-      <Suggestions key={spaceId} waiting={suggested} planned={planned} spaces={spaces} spaceId={spaceId} wide={wide} onMade={reloadTasks} />
+      <Suggestions
+        key={spaceId}
+        waiting={suggested}
+        planned={planned}
+        spaces={spaces}
+        spaceId={spaceId}
+        wide={wide}
+        onMade={reloadTasks}
+        onRejected={reloadSuggestions}
+      />
     );
   } else if (route.view === 'suggestion') {
     screen = <SuggestionPage key={route.id} id={route.id} waiting={suggested} onChanged={reloadSuggestions} />;
@@ -195,11 +204,36 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <ChangePage key={route.id} id={route.id} agents={agents} />;
   } else if (route.view === 'space') {
     const space = spaces.find(one => one.id === route.id);
-    screen = <SpacePage key={route.id} space={space} chats={chats} planned={planned} suggested={suggested} agents={agents} />;
+    screen = (
+      <SpacePage
+        key={route.id}
+        space={space}
+        chats={chats}
+        planned={planned}
+        suggested={suggested}
+        agents={agents}
+        onEdit={editChat}
+        onUnarchived={forgetChats}
+        onChanged={refresh}
+        onTasksChanged={reloadTasks}
+      />
+    );
   } else if (route.view === 'spaceChats') {
-    screen = <SpaceChats key={route.id} id={route.id} space={spaces.find(one => one.id === route.id)} chats={chats} />;
+    screen = (
+      <SpaceChats
+        key={route.id}
+        id={route.id}
+        space={spaces.find(one => one.id === route.id)}
+        chats={chats}
+        onEdit={editChat}
+        onUnarchived={forgetChats}
+        onChanged={refresh}
+      />
+    );
   } else if (route.view === 'spaceTasks') {
-    screen = <SpaceTasks key={route.id} id={route.id} space={spaces.find(one => one.id === route.id)} planned={planned} />;
+    screen = (
+      <SpaceTasks key={route.id} id={route.id} space={spaces.find(one => one.id === route.id)} planned={planned} onChanged={reloadTasks} />
+    );
   } else if (route.view === 'spaceForm') {
     const space = spaces.find(one => one.id === route.id);
     // The settings of a space that is there wait until it has been read.
@@ -272,7 +306,7 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
       />
     );
   } else if (route.view === 'agents') {
-    screen = <Agents wide={wide} />;
+    screen = <Agents wide={wide} onChanged={reloadNames} />;
   } else if (route.view === 'agentForm') {
     const agent = agents.find(one => one.id === route.id);
     screen =

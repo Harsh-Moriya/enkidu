@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
-import { makeReview, said, suggestions, type Named, type Suggestion, type Tasks } from './api';
+import { makeReview, rejectSuggestion, said, suggestions, type Named, type Suggestion, type Tasks } from './api';
 import { Field } from './Field';
 import { Icon } from './Icon';
 import { PageBar } from './PageBar';
+import { RejectSheet } from './RejectSheet';
+import { go } from './route';
 import { Select } from './Select';
 import { standing } from './Tasks';
+import { useMenu } from './useMenu';
 
 /** What Enkidu thinks is worth changing, what was turned down, and the task that looks for more; of one space, or of all. */
 export function Suggestions({
@@ -14,6 +17,7 @@ export function Suggestions({
   spaceId: only,
   wide,
   onMade,
+  onRejected,
 }: {
   waiting: Suggestion[] | null;
   planned: Tasks | null;
@@ -21,6 +25,7 @@ export function Suggestions({
   spaceId: string | null;
   wide: boolean;
   onMade: () => Promise<void>;
+  onRejected: () => Promise<void>;
 }) {
   const [shown, setShown] = useState<'waiting' | 'rejected'>('waiting');
   const [rejected, setRejected] = useState<Suggestion[] | null>(null);
@@ -28,6 +33,12 @@ export function Suggestions({
   const [spaceId, setSpaceId] = useState(only ?? '');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
+  const [rejecting, setRejecting] = useState<Suggestion | null>(null);
+  // One that is turned down already only opens.
+  const menu = useMenu<Suggestion>('Suggestion', one => [
+    { label: 'Open', icon: 'next', press: () => go(`/suggestion/${one.id}`) },
+    ...(one.status === 'rejected' ? [] : [{ label: 'Reject', icon: 'cross' as const, bad: true, press: () => setRejecting(one) }]),
+  ]);
   const within = spaces.find(one => one.id === only)?.name;
   const all = shown === 'waiting' ? waiting : rejected;
   const listed = only ? all?.filter(one => one.space === within) : all;
@@ -41,6 +52,17 @@ export function Suggestions({
       suggestions('rejected').then(setRejected, failure => setProblem(said(failure)));
     }
   }, [shown]);
+
+  async function reject(id: string, note: string) {
+    setRejecting(null);
+    setProblem('');
+    try {
+      await rejectSuggestion(id, note);
+      await onRejected();
+    } catch (failure) {
+      setProblem(said(failure));
+    }
+  }
 
   async function make() {
     setBusy(true);
@@ -75,7 +97,7 @@ export function Suggestions({
           {listed && listed.length > 0 && (
             <div className="list">
               {listed.map(one => (
-                <a key={one.id} className="row" href={`#/suggestion/${one.id}`}>
+                <a key={one.id} className="row holdable" href={`#/suggestion/${one.id}`} onContextMenu={menu.hold(one)}>
                   <span>
                     <span className="t">{one.subject}</span>
                     <span className="small">
@@ -126,6 +148,8 @@ export function Suggestions({
           <p className="problem" role="alert">
             {problem}
           </p>
+          {menu.menu}
+          {rejecting && <RejectSheet onReject={note => void reject(rejecting.id, note)} onClose={() => setRejecting(null)} />}
         </div>
       </div>
     </>

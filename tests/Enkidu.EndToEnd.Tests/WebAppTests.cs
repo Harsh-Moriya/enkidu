@@ -869,6 +869,138 @@ public sealed class WebAppTests : IDisposable
         Assert.Empty(refused);
     }
 
+    // Chats have their own test of this, and suggestions theirs.
+    [Fact]
+    public async Task Every_list_offers_what_can_be_done_to_a_held_row()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Noted.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        ILocator Button(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Row(string name) => page.Locator(".row").Filter(new() { HasText = name });
+        ILocator Part(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
+        var said = page.GetByRole(AriaRole.Status);
+        var head = page.Locator(".pane header .title");
+        Task GoAsync(string to) => page.EvaluateAsync("to => { location.hash = to; }", to);
+        async Task ChooseAsync(string row, string menu, string choice)
+        {
+            await Row(row).ClickAsync(new() { Button = MouseButton.Right });
+            await page.GetByRole(AriaRole.Dialog, new() { Name = menu, Exact = true })
+                .GetByRole(AriaRole.Button, new() { Name = choice, Exact = true })
+                .ClickAsync();
+        }
+
+        string Write(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+            return path;
+        }
+
+        await RunAsync("tasks", "add", "nightly", "--title", "Nightly", "--prompt", "tidy up", "--cron", "0 2 * * *");
+        var report = Write(Path.Combine(_home.Paths.FilesDirectory, "chat", "report.txt"), "the report");
+        var notes = Write(Path.Combine(_home.Paths.KnowledgeDirectoryOf(null), "notes.md"), "---\ndescription: Notes.\n---\nKept.\n");
+        var scout = Write(Path.Combine(_home.Paths.AgentsDirectory, "scout", "AGENT.md"), "---\nname: scout\ndescription: Scouts.\n---\n");
+        Write(
+            Path.Combine(_home.Paths.SpacesDirectory, "trips", "SPACE.md"), $"---\nid: {Guid.CreateVersion7()}\nname: trips\ndescription: Trips.\n---\n");
+        Write(_home.Paths.McpFile, "servers:\n  far:\n    url: https://example.com/mcp\n");
+        var hello = Write(Path.Combine(_home.Paths.ToolsDirectory, "hello", "TOOL.md"), "---\nname: hello\ndescription: Greets.\ncommand: [sh, run.sh]\n---\n");
+        var other = Write(
+            Path.Combine(_home.Paths.FilesDirectory, "chat", "other", "TOOL.md"), "---\nname: other\ndescription: Another.\ncommand: [sh, run.sh]\n---\n");
+        await page.ReloadAsync();
+
+        await GoAsync("/tasks");
+        await ChooseAsync("nightly", "Task", "Release");
+        await Assertions.Expect(Part("Released")).ToContainTextAsync("nightly");
+        await ChooseAsync("nightly", "Task", "Hold");
+        await Assertions.Expect(Part("Held")).ToContainTextAsync("nightly");
+        await ChooseAsync("nightly", "Task", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(Row("nightly")).ToHaveCountAsync(0);
+        await GoAsync("/removed");
+        await ChooseAsync("nightly", "Removed", "Restore");
+        await Assertions.Expect(Row("nightly")).ToHaveCountAsync(0);
+        await GoAsync("/tasks");
+        await Assertions.Expect(Part("Held")).ToContainTextAsync("nightly");
+
+        await GoAsync("/files");
+        await ChooseAsync("report.txt", "File", "Describe");
+        await page.GetByLabel("What it holds").FillAsync("The yearly report.");
+        await Button("Save").ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+        await ChooseAsync("report.txt", "File", "Move");
+        await page.GetByLabel("New path").FillAsync("chat/yearly.txt");
+        await Button("Move it").ClickAsync();
+        await Assertions.Expect(Row("yearly.txt")).ToHaveCountAsync(1);
+        await ChooseAsync("yearly.txt", "File", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(Row("yearly.txt")).ToHaveCountAsync(0);
+        Assert.False(File.Exists(report));
+        await GoAsync("/removed");
+        await ChooseAsync("yearly.txt", "Removed", "Delete for good");
+        await Button("Delete for good").ClickAsync();
+        await Assertions.Expect(page.GetByText("Nothing has been removed.")).ToBeVisibleAsync();
+
+        await GoAsync("/knowledge");
+        await ChooseAsync("notes.md", "Document", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(Row("notes.md")).ToHaveCountAsync(0);
+        Assert.False(File.Exists(notes));
+        await GoAsync("/changes");
+        await ChooseAsync("notes", "Change", "Undo");
+        await Button("Undo").ClickAsync();
+        await Assertions.Expect(Row("undone")).ToHaveCountAsync(1);
+        Assert.True(File.Exists(notes));
+
+        await GoAsync("/agents");
+        await ChooseAsync("scout", "Agent", "Rename");
+        await page.GetByLabel("New name").FillAsync("ranger");
+        await Button("Save the name").ClickAsync();
+        await ChooseAsync("ranger", "Agent", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(Row("ranger")).ToHaveCountAsync(0);
+        Assert.False(File.Exists(scout));
+
+        await GoAsync("/spaces");
+        await ChooseAsync("trips", "Space", "Rename");
+        await page.GetByLabel("New name").FillAsync("journeys");
+        await Button("Save the name").ClickAsync();
+        await ChooseAsync("journeys", "Space", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(Row("journeys")).ToHaveCountAsync(0);
+
+        await GoAsync("/skills");
+        await ChooseAsync("far", "Tool or server", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("far was removed.");
+        await ChooseAsync("hello", "Tool or server", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("hello was removed.");
+        Assert.False(File.Exists(hello));
+        await ChooseAsync("other", "Tool or server", "Read it");
+        await Assertions.Expect(head).ToContainTextAsync("other");
+        await Button("Back").ClickAsync();
+        await ChooseAsync("other", "Tool or server", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(said).ToContainTextAsync("other was removed.");
+        Assert.False(File.Exists(other));
+
+        await GoAsync("/vaultform");
+        await page.GetByLabel("Name", new() { Exact = true }).FillAsync("github");
+        await page.GetByLabel("Site").FillAsync("https://github.com");
+        await page.GetByLabel("Username").FillAsync("octo");
+        await page.GetByLabel("Password").FillAsync("a-password-for-the-test");
+        await Button("Store").ClickAsync();
+        await Assertions.Expect(page.Locator(".facts")).ToContainTextAsync("https://github.com");
+        await GoAsync("/vault");
+        await ChooseAsync("github", "Sign-in", "Remove");
+        await Button("Remove it").ClickAsync();
+        await Assertions.Expect(page.GetByText("No sign-ins are stored.")).ToBeVisibleAsync();
+        Assert.Empty(refused);
+    }
+
     [Fact]
     public async Task Older_chats_and_messages_are_read_as_their_end_comes_into_view()
     {
@@ -1279,14 +1411,12 @@ public sealed class WebAppTests : IDisposable
         await Button("Back").ClickAsync();
         await Assertions.Expect(Row("undone")).ToHaveCountAsync(1);
 
+        // The other is turned down from the list, where it was held.
         await page.EvaluateAsync("() => { location.hash = '/suggestions'; }");
-        await Row("You like short replies").ClickAsync();
-        await Button("Reject").ClickAsync();
+        await Row("You like short replies").ClickAsync(new() { Button = MouseButton.Right });
+        await page.GetByRole(AriaRole.Dialog, new() { Name = "Suggestion", Exact = true }).GetByRole(AriaRole.Button, new() { Name = "Reject" }).ClickAsync();
         await page.GetByLabel("Why (optional)").FillAsync("Not so");
         await Button("Reject it").ClickAsync();
-        await Assertions.Expect(said).ToContainTextAsync("will not be suggested again");
-
-        await Button("Back").ClickAsync();
         await Assertions.Expect(page.GetByText("Nothing is waiting.")).ToBeVisibleAsync();
         await Button("Rejected").ClickAsync();
         await Row("You like short replies").ClickAsync();

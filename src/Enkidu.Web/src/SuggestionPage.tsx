@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { approveSuggestion, editSuggestion, Refusal, rejectSuggestion, said, suggestions, type Suggestion } from './api';
 import { Diff } from './Diff';
 import { PageBar } from './PageBar';
+import { RejectSheet } from './RejectSheet';
 import { Sheet } from './Sheet';
 
 /** One suggestion: why it was made, what it would change, and the answer to it. */
@@ -20,7 +21,6 @@ export function SuggestionPage({
   const [asking, setAsking] = useState<'edit' | 'reject' | null>(null);
   const [text, setText] = useState('');
   const [description, setDescription] = useState('');
-  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<{ message: string; applied: boolean } | null>(null);
   const [problem, setProblem] = useState('');
@@ -74,9 +74,9 @@ export function SuggestionPage({
     });
   }
 
-  const reject = () =>
+  const reject = (note: string) =>
     attempt(async () => {
-      const { message } = await rejectSuggestion(id, note.trim());
+      const { message } = await rejectSuggestion(id, note);
       setDone({ message, applied: false });
       await onChanged();
     });
@@ -188,18 +188,7 @@ export function SuggestionPage({
           </form>
         </Sheet>
       )}
-      {open && asking === 'reject' && (
-        <Sheet label="Reject suggestion" onClose={() => setAsking(null)}>
-          <label className="lbl">
-            Why (optional)
-            <input className="input" value={note} onChange={event => setNote(event.target.value)} />
-          </label>
-          <p className="note">The same one is not suggested again.</p>
-          <button type="button" className="btn bad" disabled={busy} onClick={() => void reject()}>
-            Reject it
-          </button>
-        </Sheet>
-      )}
+      {open && asking === 'reject' && <RejectSheet busy={busy} onReject={note => void reject(note)} onClose={() => setAsking(null)} />}
     </>
   );
 }

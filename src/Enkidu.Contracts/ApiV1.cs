@@ -66,6 +66,21 @@ public static class ApiV1
     /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
     public const string Models = "/v1/models";
 
+    /// <summary>
+    /// The bot that only sends. GET gives a <see cref="TelegramNotifyStatus"/>, PATCH takes a <see cref="SetTelegramNotifyRequest"/> and
+    /// DELETE turns it off.
+    /// </summary>
+    public const string TelegramNotify = "/v1/telegram/notifications";
+
+    /// <summary>PUT takes a <see cref="SetTelegramTokenRequest"/>.</summary>
+    public const string TelegramNotifyToken = TelegramNotify + "/token";
+
+    /// <summary>POST makes a code that pairs the chat it is sent from.</summary>
+    public const string TelegramNotifyPairing = TelegramNotify + "/pairing";
+
+    /// <summary>POST sends a message to the paired chat.</summary>
+    public const string TelegramNotifyTest = TelegramNotify + "/test";
+
     /// <summary>GET gives a <see cref="NamedModelList"/> of the models that make pictures.</summary>
     public const string ImageModels = "/v1/image-models";
 

@@ -16,6 +16,7 @@ public sealed class PolicyTests : IDisposable
     [InlineData("read_file", ToolRule.Allow)]
     [InlineData("web_search", ToolRule.Allow)]
     [InlineData("create_image", ToolRule.Allow)]
+    [InlineData("notify_user", ToolRule.Allow)]
     [InlineData("load_skill", ToolRule.Allow)]
     [InlineData("read_knowledge", ToolRule.Allow)]
     [InlineData("delegate", ToolRule.Allow)]
@@ -64,6 +65,8 @@ public sealed class PolicyTests : IDisposable
         // Nor does such a file list the guide or the check, which change nothing.
         Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "about_enkidu").Rule);
         Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "check_enkidu").Rule);
+        // And a message to the user's own phone was agreed to be allowed.
+        Assert.Equal(ToolRule.Allow, Policy.RuleFor(_home.Paths, "notify_user").Rule);
     }
 
     [Theory]

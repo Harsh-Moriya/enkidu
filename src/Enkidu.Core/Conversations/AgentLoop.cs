@@ -17,6 +17,7 @@ namespace Enkidu.Core.Conversations;
 /// <param name="scopes">Gives the agent and space a turn is answered in, whose tools, reasoning and instructions apply to it; null gives the lead agent with every tool, in no space.</param>
 /// <param name="phonePaired">Says whether a phone is paired, without which a turn is not offered <c>send_file</c>; null never offers it.</param>
 /// <param name="canDraw">Says whether pictures can be made now, without which a turn is not offered <c>create_image</c>; null never offers it.</param>
+/// <param name="canNotify">Says whether the user can be messaged now, without which a turn is not offered <c>notify_user</c>; null never offers it.</param>
 /// <param name="canHandOver">Says whether a turn has anyone to hand work to, without which it is not offered the tool; null never offers it.</param>
 /// <param name="customTools">Makes the user's own tools for a turn, as they are now; null offers none.</param>
 /// <param name="sandbox">Says how a turn's programs are confined; null runs them as they are.</param>
@@ -39,7 +40,8 @@ public sealed class AgentLoop(
     Func<Guid, bool>? inRun = null,
     Func<Guid, bool>? inReview = null,
     Func<bool>? phonePaired = null,
-    Func<bool>? canDraw = null)
+    Func<bool>? canDraw = null,
+    Func<bool>? canNotify = null)
 {
     /// <summary>How often a model is asked within one turn before it is taken to be going nowhere.</summary>
     internal const int MostSteps = 25;
@@ -126,6 +128,11 @@ public sealed class AgentLoop(
         if (phonePaired?.Invoke() != true)
         {
             offered.Remove(SendFileTool.Name);
+        }
+
+        if (canNotify?.Invoke() != true)
+        {
+            offered.Remove(NotifyUserTool.Name);
         }
 
         // Without a key the tool could only fail. A message that chose a picture's model asks for the tool, whatever the agent is given.

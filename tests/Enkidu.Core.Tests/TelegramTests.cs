@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Dapper;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.CustomTools;
 using Enkidu.Core.Telegram;
 
 namespace Enkidu.Core.Tests;
@@ -97,6 +98,20 @@ public sealed class TelegramTests : IDisposable
         Assert.Contains(Secrets.TelegramTokenName, names);
         Assert.Equal("a [secret removed] b", redacted);
         Assert.Equal("[secret removed]", fromFile.Redact("654321:from-the-file-0123456789"));
+    }
+
+    [Fact]
+    public void The_token_of_the_bot_that_only_sends_is_kept_from_the_shell_from_tools_and_out_of_output()
+    {
+        const string Token = "654321:of-the-sending-bot-0123456789";
+        var secrets = new Secrets(_store.Paths, _ => null);
+        secrets.Set(Secrets.TelegramNotifyTokenName, Token);
+
+        Assert.Contains(Secrets.TelegramNotifyTokenName, secrets.Names());
+        Assert.Equal("a [secret removed] b", secrets.Redact($"a {Token} b"));
+        Assert.Equal("[secret removed]", new Secrets(_store.Paths, name => name == Secrets.TelegramNotifyTokenName ? Token : null).Redact(Token));
+        // A custom tool or an MCP server may be given only what this lets through.
+        Assert.False(CustomToolLibrary.IsSecretName(Secrets.TelegramNotifyTokenName));
     }
 
     // ##### Cutting a long answer into messages #####

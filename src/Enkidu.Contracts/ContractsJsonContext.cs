@@ -51,6 +51,8 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(ProviderList))]
 [JsonSerializable(typeof(TelegramStatus))]
 [JsonSerializable(typeof(SetTelegramTokenRequest))]
+[JsonSerializable(typeof(TelegramNotifyStatus))]
+[JsonSerializable(typeof(SetTelegramNotifyRequest))]
 [JsonSerializable(typeof(ProviderInfo))]
 [JsonSerializable(typeof(SetKeyRequest))]
 [JsonSerializable(typeof(VaultList))]

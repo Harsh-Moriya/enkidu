@@ -13,9 +13,12 @@ internal sealed class StubTelegram : IAsyncDisposable
 {
     public const string Token = "123456:TEST-token-of-the-stub-bot_0123456789";
 
+    /// <summary>The token of a second bot, which has updates of its own.</summary>
+    public const string SecondToken = "654321:TEST-token-of-the-second-bot_0123456789";
+
     private readonly WebApplication _app;
     private readonly Lock _gate = new();
-    private readonly List<(long Id, string Json)> _updates = [];
+    private readonly List<(long Id, bool Second, string Json)> _updates = [];
     private readonly Dictionary<string, byte[]> _files = [];
     private TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _lastUpdate;
@@ -80,6 +83,17 @@ internal sealed class StubTelegram : IAsyncDisposable
     /// <returns>The number of the message.</returns>
     public long Say(long chatId, string text, long? replyTo = null, string chatType = "private") =>
         Incoming(message => Message(message, chatId, chatType, new { text }, replyTo));
+
+    /// <summary>A person writes to the second bot.</summary>
+    public void SayToSecond(long chatId, string text, string chatType = "private")
+    {
+        var message = Interlocked.Increment(ref _lastIncoming);
+        Update(id => new { update_id = id, message = Message(message, chatId, chatType, new { text }, replyTo: null) }, second: true);
+    }
+
+    /// <summary>What the second bot sent to the chat, in order.</summary>
+    public IReadOnlyList<string> SentBySecond(long chatId) =>
+        [.. Outbox.Where(message => message.ChatId == chatId && message.Bot == SecondToken).Select(message => message.Text)];
 
     /// <summary>A person sends something the bot cannot read, a sticker.</summary>
     public long SendSticker(long chatId) =>
@@ -181,12 +195,12 @@ internal sealed class StubTelegram : IAsyncDisposable
         return fields;
     }
 
-    private long Update(Func<long, object> make)
+    private long Update(Func<long, object> make, bool second = false)
     {
         lock (_gate)
         {
             var id = ++_lastUpdate;
-            _updates.Add((id, JsonSerializer.Serialize(make(id))));
+            _updates.Add((id, second, JsonSerializer.Serialize(make(id))));
             var arrived = _arrived;
             _arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             arrived.SetResult();
@@ -207,7 +221,7 @@ internal sealed class StubTelegram : IAsyncDisposable
         using var body = await JsonDocument.ParseAsync(request.Body);
         var call = new Call(method, token, body.RootElement.Clone());
         Calls.Enqueue(call);
-        if (token != AcceptedToken)
+        if (token != AcceptedToken && token != SecondToken)
         {
             return Failed(401, "Unauthorized");
         }
@@ -215,9 +229,9 @@ internal sealed class StubTelegram : IAsyncDisposable
         switch (method)
         {
             case "getMe":
-                return Ok(new { id = 1, username = "enkidu_test_bot", is_bot = true });
+                return Ok(new { id = 1, username = token == SecondToken ? "enkidu_notify_bot" : "enkidu_test_bot", is_bot = true });
             case "getUpdates":
-                return await UpdatesAsync(call.Body);
+                return await UpdatesAsync(call.Body, token == SecondToken);
             case "sendMessage":
                 if (RefuseFormatting && call.Body.TryGetProperty("parse_mode", out _))
                 {
@@ -239,7 +253,8 @@ internal sealed class StubTelegram : IAsyncDisposable
                     call.Body.GetProperty("chat_id").GetInt64(),
                     sent,
                     call.Body.GetProperty("text").GetString()!,
-                    call.Body.TryGetProperty("reply_markup", out var markup) ? markup : null));
+                    call.Body.TryGetProperty("reply_markup", out var markup) ? markup : null,
+                    token));
                 return Ok(new { message_id = sent });
             case "getFile":
                 var id = call.Body.GetProperty("file_id").GetString();
@@ -265,11 +280,11 @@ internal sealed class StubTelegram : IAsyncDisposable
         }
 
         var sent = Interlocked.Increment(ref _lastMessage);
-        Documents.Enqueue(new Document(chatId, sent, file.FileName, content.ToArray(), (string?)form["caption"]));
+        Documents.Enqueue(new Document(chatId, sent, file.FileName, content.ToArray(), (string?)form["caption"], token));
         return Ok(new { message_id = sent });
     }
 
-    private async Task<IResult> UpdatesAsync(JsonElement body)
+    private async Task<IResult> UpdatesAsync(JsonElement body, bool second)
     {
         var offset = body.GetProperty("offset").GetInt64();
         Offsets.Enqueue(offset);
@@ -282,7 +297,9 @@ internal sealed class StubTelegram : IAsyncDisposable
                 return Failed(failure.Code, failure.Description);
             }
 
-            var due = _updates.Where(update => update.Id >= offset).Select(update => JsonDocument.Parse(update.Json).RootElement).ToList();
+            // As Telegram does, what is asked past is forgotten.
+            _updates.RemoveAll(update => update.Second == second && update.Id < offset);
+            var due = _updates.Where(update => update.Second == second && update.Id >= offset).Select(update => JsonDocument.Parse(update.Json).RootElement).ToList();
             if (due.Count > 0)
             {
                 return Ok(due);
@@ -302,10 +319,10 @@ internal sealed class StubTelegram : IAsyncDisposable
         Results.Json(new { ok = false, error_code = code, description }, statusCode: code);
 
     /// <summary>A message the bot sent, with the keyboard that came with it.</summary>
-    public sealed record Outgoing(long ChatId, long Id, string Text, JsonElement? Markup);
+    public sealed record Outgoing(long ChatId, long Id, string Text, JsonElement? Markup, string Bot);
 
     /// <summary>A file the bot sent.</summary>
-    public sealed record Document(long ChatId, long Id, string Name, byte[] Content, string? Caption);
+    public sealed record Document(long ChatId, long Id, string Name, byte[] Content, string? Caption, string Bot);
 
     /// <summary>A call of the bot to the Bot API.</summary>
     public sealed record Call(string Method, string Token, JsonElement Body);

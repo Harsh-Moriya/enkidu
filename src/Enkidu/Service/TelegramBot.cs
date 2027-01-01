@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -19,8 +18,6 @@ namespace Enkidu.Service;
 /// </summary>
 internal sealed partial class TelegramBot : IAsyncDisposable
 {
-    private const int PairingAttempts = 5;
-
     private const int RecentChats = 8;
 
     private const string SwitchPrefix = "c:";
@@ -45,8 +42,6 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
     private const string FilePrefix = "f:";
 
-    private static readonly TimeSpan PairingLife = TimeSpan.FromMinutes(10);
-
     private static readonly TimeSpan LongestRetry = TimeSpan.FromMinutes(1);
 
     private readonly TelegramApi _api;
@@ -57,11 +52,13 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly Logger _logger;
     private readonly TimeSpan _retry;
+    // Whether the bot that only sends reports the task runs, so that this one does not.
+    private readonly Func<bool> _reportsElsewhere;
     private readonly Lock _gate = new();
     // The files send_file got to the phone, as they were then, so that a run's report does not send them a second time.
     private readonly ConcurrentDictionary<(string Path, long Length, DateTime Written), bool> _sentFiles = new();
     private readonly List<Task> _followers = [];
-    private (string Code, DateTimeOffset Expires, int Failures)? _pairing;
+    private readonly PairingCode _pairing;
     private CancellationTokenSource? _running;
     private Task? _polling;
     private Task? _noticing;
@@ -74,8 +71,10 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     /// <param name="retry">How long to wait before trying Telegram again after a failure, doubling up to a minute.</param>
     public TelegramBot(
         TelegramApi api, TelegramStore store, TaskStore runs, Secrets secrets, Func<Uri> service, TimeProvider time, Logger logger,
-        TimeSpan retry)
+        TimeSpan retry, Func<bool> reportsElsewhere)
     {
+        _reportsElsewhere = reportsElsewhere;
+        _pairing = new PairingCode(time);
         _api = api;
         _store = store;
         _runs = runs;
@@ -106,7 +105,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         var configured = _secrets.Find(Secrets.TelegramTokenName) is not null;
         lock (_gate)
         {
-            var pairing = _pairing is { } open && open.Expires > _time.GetUtcNow() ? new TelegramPairing(open.Code, open.Expires) : null;
+            var pairing = _pairing.Open;
             return new TelegramStatus(
                 configured,
                 !configured ? null : _secrets.IsFromEnvironment(Secrets.TelegramTokenName) ? KeySources.Environment : KeySources.File,
@@ -122,7 +121,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     {
         lock (_gate)
         {
-            _pairing = (RandomNumberGenerator.GetInt32(1_000_000).ToString("D6"), _time.GetUtcNow() + PairingLife, 0);
+            _pairing.Make();
         }
 
         return Status();
@@ -137,7 +136,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             _store.Clear();
             lock (_gate)
             {
-                _pairing = null;
+                _pairing.Withdraw();
             }
         }
 
@@ -159,7 +158,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         _store.Clear();
         lock (_gate)
         {
-            _pairing = null;
+            _pairing.Withdraw();
             _userName = null;
             _problem = null;
         }
@@ -417,20 +416,10 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     {
         lock (_gate)
         {
-            if (_pairing is not { } open || open.Expires <= _time.GetUtcNow())
+            if (!_pairing.Take(given))
             {
-                _pairing = null;
                 return false;
             }
-
-            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(open.Code)))
-            {
-                // Six digits are few, so a code that is guessed at is withdrawn.
-                _pairing = open.Failures + 1 >= PairingAttempts ? null : open with { Failures = open.Failures + 1 };
-                return false;
-            }
-
-            _pairing = null;
         }
 
         _store.Set(TelegramStore.ChatKey, chatId.ToString());
@@ -586,7 +575,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             var folder = Directory.CreateTempSubdirectory("enkidu-file-");
             try
             {
-                await SendCopyAsync(client, chatId, file, Path.Combine(folder.FullName, "file"), stopping);
+                await SendCopyAsync(client, _api, chatId, file, Path.Combine(folder.FullName, "file"), stopping);
             }
             catch (ServiceException)
             {
@@ -600,10 +589,11 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // Fetched from the service, which refuses a file that a link now leads astray, and then sent.
-    private async Task<long> SendCopyAsync(ServiceClient client, long chat, AgentFile file, string copy, CancellationToken stopping)
+    private async Task<long> SendCopyAsync(
+        ServiceClient client, TelegramApi api, long chat, AgentFile file, string copy, CancellationToken stopping)
     {
         await client.DownloadFileAsync(file.Id, copy, stopping);
-        return await UploadAsync(chat, copy, file.Name, caption: null, stopping);
+        return await UploadAsync(api, chat, copy, file.Name, caption: null, stopping);
     }
 
     // ##### Sending files #####
@@ -620,7 +610,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         try
         {
             var sent = Stamp(fullPath);
-            await UploadAsync(chat, fullPath, Path.GetFileName(fullPath), caption, cancellationToken);
+            await UploadAsync(_api, chat, fullPath, Path.GetFileName(fullPath), caption, cancellationToken);
             _sentFiles.TryAdd(sent, true);
         }
         catch (TelegramException exception)
@@ -639,14 +629,15 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     }
 
     // Waits once when Telegram says to, as several files in a row can be too many for it.
-    private async Task<long> UploadAsync(long chat, string path, string name, string? caption, CancellationToken stopping)
+    private async Task<long> UploadAsync(
+        TelegramApi api, long chat, string path, string name, string? caption, CancellationToken stopping)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 await using var content = File.OpenRead(path);
-                return await _api.SendDocumentAsync(chat, name, content, caption, stopping);
+                return await api.SendDocumentAsync(chat, name, content, caption, stopping);
             }
             catch (TelegramException exception) when (attempt == 1 && exception.RetryAfter is { } after && after <= LongestRetry.TotalSeconds)
             {
@@ -662,8 +653,10 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         return (file.FullName, file.Exists ? file.Length : 0, file.LastWriteTimeUtc);
     }
 
-    // The run's files, as documents after its report.
-    private async Task AttachAsync(long chat, TaskRunInfo run, CancellationToken stopping)
+    /// <summary>The run's files, as documents after its report, to the chat of either bot.</summary>
+    /// <param name="api">The bot that sends them.</param>
+    /// <param name="replies">Whether a reply to one of them carries on the run's chat, which only the chat bot takes.</param>
+    internal async Task AttachAsync(TelegramApi api, long chat, TaskRunInfo run, bool replies, CancellationToken stopping)
     {
         var client = Client();
         var attached = new List<AgentFile>();
@@ -708,8 +701,8 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             {
                 try
                 {
-                    var sent = await SendCopyAsync(client, chat, file, copy, stopping);
-                    if (run.ConversationId is { } conversation)
+                    var sent = await SendCopyAsync(client, api, chat, file, copy, stopping);
+                    if (replies && run.ConversationId is { } conversation)
                     {
                         _store.Remember(chat, sent, conversation, "report");
                     }
@@ -744,7 +737,13 @@ internal sealed partial class TelegramBot : IAsyncDisposable
 
         if (notes.Count > 0)
         {
-            await SendAsync(chat, string.Join('\n', notes), stopping, run.ConversationId, "report");
+            foreach (var sent in await SayAsync(api, chat, string.Join('\n', notes), markdown: false, _logger, stopping))
+            {
+                if (replies && run.ConversationId is { } conversation)
+                {
+                    _store.Remember(chat, sent, conversation, "report");
+                }
+            }
         }
     }
 
@@ -1030,7 +1029,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         long sent;
         try
         {
-            sent = await SendHtmlAsync(chat, text, stopping, Answers(question));
+            sent = await SendHtmlAsync(_api, chat, text, _logger, stopping, Answers(question));
         }
         // Questions go out before reports, so one Telegram will not take is passed over, or no report would get past it.
         // It goes on waiting, and is answered in a terminal.
@@ -1263,6 +1262,13 @@ internal sealed partial class TelegramBot : IAsyncDisposable
             return;
         }
 
+        // Noted as told, so that it is not reported late when the other bot stops reporting.
+        if (_reportsElsewhere())
+        {
+            _store.Set(TelegramStore.RunsKey, ended.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            return;
+        }
+
         var reply = run.ConversationId is { } conversationId ? await LastReplyAsync(conversationId, stopping) : null;
         try
         {
@@ -1287,7 +1293,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         // After the run is noted as told, so that a file that fails cannot have the report sent again.
         if (run.Files is { Count: > 0 })
         {
-            await AttachAsync(chat, run, stopping);
+            await AttachAsync(_api, chat, run, replies: true, stopping);
         }
     }
 
@@ -1414,7 +1420,7 @@ internal sealed partial class TelegramBot : IAsyncDisposable
     {
         foreach (var piece in markdown ? TelegramText.Html(text) : TelegramText.Split(text))
         {
-            var sent = markdown ? await SendHtmlAsync(chatId, piece, stopping) : await _api.SendMessageAsync(chatId, piece, stopping);
+            var sent = markdown ? await SendHtmlAsync(_api, chatId, piece, _logger, stopping) : await _api.SendMessageAsync(chatId, piece, stopping);
             if (conversationId is { } conversation)
             {
                 _store.Remember(chatId, sent, conversation, kind);
@@ -1422,18 +1428,32 @@ internal sealed partial class TelegramBot : IAsyncDisposable
         }
     }
 
+    /// <summary>Says something through either bot, split to fit, and gives the numbers of the messages.</summary>
+    internal static async Task<IReadOnlyList<long>> SayAsync(
+        TelegramApi api, long chat, string text, bool markdown, Logger logger, CancellationToken stopping)
+    {
+        var sent = new List<long>();
+        foreach (var piece in markdown ? TelegramText.Html(text) : TelegramText.Split(text))
+        {
+            sent.Add(markdown ? await SendHtmlAsync(api, chat, piece, logger, stopping) : await api.SendMessageAsync(chat, piece, stopping));
+        }
+
+        return sent;
+    }
+
     // Telegram is told the text is HTML. When it will not read it, the words go without the formatting, which is better than none.
-    private async Task<long> SendHtmlAsync(
-        long chatId, string html, CancellationToken stopping, IReadOnlyList<IReadOnlyList<TelegramButton>>? buttons = null)
+    private static async Task<long> SendHtmlAsync(
+        TelegramApi api, long chatId, string html, Logger logger, CancellationToken stopping,
+        IReadOnlyList<IReadOnlyList<TelegramButton>>? buttons = null)
     {
         try
         {
-            return await _api.SendMessageAsync(chatId, html, stopping, buttons, html: true);
+            return await api.SendMessageAsync(chatId, html, stopping, buttons, html: true);
         }
         catch (TelegramException exception) when (exception.IsBadFormatting)
         {
-            _logger.Information("Telegram would not read the formatting of a message, so it was sent as plain text");
-            return await _api.SendMessageAsync(chatId, TelegramText.Plain(html), stopping, buttons);
+            logger.Information("Telegram would not read the formatting of a message, so it was sent as plain text");
+            return await api.SendMessageAsync(chatId, TelegramText.Plain(html), stopping, buttons);
         }
     }
 

@@ -255,6 +255,7 @@ public static class CustomToolLibrary
         && name != Secrets.ApiTokenName
         && name != Secrets.PushKeyName
         && name != Secrets.TelegramTokenName
+        && name != Secrets.TelegramNotifyTokenName
         && !ProviderTable.IsKeyName(name);
 
     private static string? Scalar(YamlMappingNode map, string key) =>

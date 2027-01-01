@@ -50,14 +50,16 @@ public sealed class EnkiduService : IAsyncDisposable
     private readonly Logger _logger;
     private readonly IDisposable _instanceLock;
     private readonly TelegramBot _telegram;
+    private readonly TelegramNotifier _notifier;
     private readonly PushSender? _push;
     private readonly NoticeFeed _notices;
 
     private EnkiduService(
         EnkiduPaths paths, WebApplication app, Database database, Logger logger, IDisposable instanceLock, TelegramBot telegram,
-        PushSender? push, NoticeFeed notices)
+        TelegramNotifier notifier, PushSender? push, NoticeFeed notices)
     {
         _telegram = telegram;
+        _notifier = notifier;
         _push = push;
         _notices = notices;
         _paths = paths;
@@ -111,6 +113,7 @@ public sealed class EnkiduService : IAsyncDisposable
         var database = new Database(paths.DatabaseFile);
         WebApplication? app = null;
         TelegramBot? telegram = null;
+        TelegramNotifier? notifier = null;
         NoticeFeed? notices = null;
         PushSender? push = null;
         try
@@ -157,6 +160,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 ReadKnowledgeTool.Create(paths),
                 // The bot is made below, from parts that are made from these tools.
                 SendFileTool.Create(sandbox, paths, phone.SendAsync),
+                NotifyUserTool.Create((message, cancellationToken) => notifier!.SendAsync(message, cancellationToken)),
             ];
             // Filled once every tool is made; an agent can be given only tools there are.
             List<string> toolNames = [];
@@ -322,7 +326,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversationId => taskRuns?.InRun(conversationId) == true,
                 conversationId => taskRuns?.InReview(conversationId) == true,
                 () => phone.Reachable,
-                hasOpenRouterKey);
+                hasOpenRouterKey,
+                () => notifier?.CanNotify == true);
             turns = new TurnRunner(
                 conversations,
                 agent,
@@ -376,12 +381,28 @@ public sealed class EnkiduService : IAsyncDisposable
             notices = new NoticeFeed(
                 conversations, events, waiting, taskRuns, time, error => logger.Warning(error, "A notice could not be made"));
             var telegramAddress = TelegramAddressOf(environment);
+            var telegramStore = new TelegramStore(database, time);
             telegram = new TelegramBot(
                 new TelegramApi(ProviderHttp, telegramAddress, () => secrets.Find(Secrets.TelegramTokenName)),
-                new TelegramStore(database, time),
+                telegramStore,
                 taskStates,
                 secrets,
                 () => listening!,
+                time,
+                logger,
+                TimeSpan.FromSeconds(2),
+                () => notifier?.SendsReports == true);
+            notifier = new TelegramNotifier(
+                new TelegramApi(ProviderHttp, telegramAddress, () => secrets.Find(Secrets.TelegramNotifyTokenName)),
+                telegramStore,
+                telegram,
+                secrets,
+                notices,
+                library,
+                waiting,
+                taskRuns,
+                taskStates,
+                config.Web?.Url,
                 time,
                 logger,
                 TimeSpan.FromSeconds(2));
@@ -425,6 +446,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 database,
                 time,
                 telegram,
+                notifier,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token),
                 web,
                 media,
@@ -448,7 +470,8 @@ public sealed class EnkiduService : IAsyncDisposable
 
             taskSchedule.Start();
             telegram.Start();
-            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram, push, notices);
+            notifier.Start();
+            var service = new EnkiduService(paths, app, database, logger, instanceLock, telegram, notifier, push, notices);
             new ServiceRecord(service.Address, Environment.ProcessId).Save(paths);
             logger.Information(
                 "Service {Version} listening on {Address}, process {ProcessId}",
@@ -460,6 +483,11 @@ public sealed class EnkiduService : IAsyncDisposable
         catch (Exception exception)
         {
             logger.Fatal(exception, "The service failed to start");
+            if (notifier is not null)
+            {
+                await notifier.DisposeAsync();
+            }
+
             if (telegram is not null)
             {
                 await telegram.DisposeAsync();
@@ -485,7 +513,8 @@ public sealed class EnkiduService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // The bot is a client of the API, so it stops before the API does.
+        // The bots are clients of the API, so they stop before it does; the sending one sends files through the other.
+        await _notifier.DisposeAsync();
         await _telegram.DisposeAsync();
         if (_push is not null)
         {
@@ -675,6 +704,7 @@ public sealed class EnkiduService : IAsyncDisposable
         Database database,
         ZonedTime time,
         TelegramBot telegram,
+        TelegramNotifier notifier,
         Func<string, TelegramApi> telegramProbe,
         WebParts web,
         OpenRouterMedia media,
@@ -746,7 +776,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapSuggestions(suggestions, paths, taskEditor);
         app.MapFiles(files, sent);
         app.MapBackup(paths, database, time);
-        app.MapTelegram(telegram, secrets, telegramProbe, logger);
+        app.MapTelegram(telegram, notifier, secrets, telegramProbe, logger);
         var bin = new RemovedBin(paths, database, time, changes, files, tasks, trusted);
         app.MapRemoved(bin, logger);
         app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, time, bin, logger);

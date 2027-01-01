@@ -136,6 +136,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"PATCH {ApiV1.KnowledgeDocumentRoute}", $"DELETE {ApiV1.KnowledgeDocumentRoute}", $"POST {ApiV1.KnowledgeLibrarian}",
             $"GET {ApiV1.FileRoute}", $"PATCH {ApiV1.FileRoute}", $"DELETE {ApiV1.FileRoute}",
             $"GET {ApiV1.Providers}", $"GET {ApiV1.Vault}", $"GET {ApiV1.Telegram}", $"GET {ApiV1.Usage}", $"PUT {ApiV1.TimeZone}",
+            $"GET {ApiV1.TelegramNotify}", $"PATCH {ApiV1.TelegramNotify}", $"POST {ApiV1.TelegramNotifyTest}",
             $"GET {ApiV1.ModelSettings}", $"PATCH {ApiV1.ModelSettings}",
             $"GET {ApiV1.Settings}", $"PUT {ApiV1.ChatFolder}", $"GET {ApiV1.Memory}", $"GET {ApiV1.MemoryFile}", $"PUT {ApiV1.MemoryFile}", $"GET {ApiV1.Permissions}",
             $"GET {ApiV1.McpServerRoute}", $"GET {ApiV1.ToolRoute}", $"GET {ApiV1.ToolDrafts}", $"GET {ApiV1.ToolDraftFiles}",
@@ -144,6 +145,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         [
             $"PUT {ApiV1.ProviderKeyRoute}", $"DELETE {ApiV1.ProviderKeyRoute}", $"PUT {ApiV1.VaultEntryRoute}", $"DELETE {ApiV1.VaultEntryRoute}",
             $"PUT {ApiV1.TelegramToken}", $"POST {ApiV1.TelegramPairing}", $"DELETE {ApiV1.Telegram}", $"GET {ApiV1.Backup}",
+            $"PUT {ApiV1.TelegramNotifyToken}", $"POST {ApiV1.TelegramNotifyPairing}", $"DELETE {ApiV1.TelegramNotify}",
             $"PUT {ApiV1.DailyCap}", $"PUT {ApiV1.Permissions}",
             $"PUT {ApiV1.McpServerRoute}", $"DELETE {ApiV1.McpServerRoute}", $"POST {ApiV1.McpTryRoute}",
             $"PUT {ApiV1.ToolRoute}", $"DELETE {ApiV1.ToolRoute}", $"POST {ApiV1.ToolInstall}",

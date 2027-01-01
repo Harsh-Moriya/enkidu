@@ -1,5 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Snippet } from './Snippet';
 
 /** A reply as the model wrote it. Its HTML is not taken, and nothing in it is fetched: a picture is shown as a link. */
 export function Markdown({ text }: { text: string }) {
@@ -17,6 +18,7 @@ export function Markdown({ text }: { text: string }) {
             Picture: {alt || 'no description'}
           </a>
         ),
+        pre: ({ children }) => <Snippet>{children}</Snippet>,
         // A wide table scrolls by itself instead of widening the screen.
         table: ({ children }) => (
           <div className="wide">

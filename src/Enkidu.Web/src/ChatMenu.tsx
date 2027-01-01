@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { change, compact, exportUrl, removeChat, said, type Change, type Compacted, type Conversation, type Detail } from './api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { change, compact, exportUrl, filesOfChat, removeChat, said, type Change, type Compacted, type Conversation, type Detail } from './api';
 import { Lead, type IconName } from './Icon';
 import { percent, room } from './models';
 import { Sheet } from './Sheet';
@@ -32,6 +32,15 @@ export function ChatMenu({
   const [problem, setProblem] = useState('');
   const [made, setMade] = useState('');
   const full = percent(context);
+  const [files, setFiles] = useState<number | null>(null);
+  useEffect(() => {
+    if (!first) {
+      filesOfChat(chat.id).then(
+        ({ made, sent }) => setFiles(made.length + sent.length),
+        () => {},
+      );
+    }
+  }, [chat.id, first]);
 
   async function attempt(action: () => Promise<void>) {
     setBusy(true);
@@ -79,6 +88,13 @@ export function ChatMenu({
       {step === 'rows' && (
         <>
           <div className="list">
+            <a className="row" href={`#/chat/${chat.id}/files`}>
+              <Lead icon="folder" />
+              <span>
+                <span className="t">Files</span>
+                <span className="small">{files === null ? 'made here, or sent by you' : files === 0 ? 'none in this chat' : `${files} in this chat`}</span>
+              </span>
+            </a>
             {row('pen', 'Rename', () => setStep('rename'))}
             {row('sliders', 'Model and reasoning', onModel)}
             <a className="row" href={`#/skills?chat=${chat.id}${chat.spaceId ? `&space=${chat.spaceId}` : ''}`}>

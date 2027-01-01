@@ -131,8 +131,9 @@ public static class ApiV1
     /// <summary>
     /// GET lists the files agents made and the ones put in the files folders, newest first, as an <see cref="AgentFileList"/>. It first
     /// brings the list in step with the folders, so a file made by a command or put there by hand is in it and one deleted by hand is
-    /// <c>missing</c>. <c>?spaceId=</c>, <c>?taskId=</c>, <c>?runId=</c>, <c>?conversationId=</c> and <c>?state=</c> narrow it; without a
-    /// state, the files that are present or missing are listed.
+    /// <c>missing</c>. <c>?spaceId=</c>, <c>?taskId=</c>, <c>?runId=</c>, <c>?conversationId=</c>, <c>?sentTo=</c> (the files the
+    /// user's messages in a chat came with) and <c>?state=</c> narrow it; without a state, the files that are present or missing are
+    /// listed.
     /// </summary>
     public const string Files = "/v1/files";
 

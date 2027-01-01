@@ -19,8 +19,14 @@ public static partial class ReceivedFiles
     [GeneratedRegex(@"^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\.|$)", RegexOptions.IgnoreCase)]
     private static partial Regex Device();
 
+    [GeneratedRegex(@"^\[Received file: (.+) \(\d+ KB\)\]\r?$", RegexOptions.Multiline)]
+    private static partial Regex Noted();
+
     /// <summary>The line that tells the agent, in the message, where a file it was sent is.</summary>
     public static string Note(string path, long bytes) => $"[Received file: {path} ({(bytes + 1023) / 1024} KB)]";
+
+    /// <summary>The paths, from the working folder, of the files a message came with.</summary>
+    public static IEnumerable<string> PathsIn(string message) => Noted().Matches(message).Select(note => note.Groups[1].Value);
 
     /// <summary>The name a file is kept under, made from the one its sender gave it.</summary>
     public static string SafeName(string? name)

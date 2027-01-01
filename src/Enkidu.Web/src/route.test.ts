@@ -8,6 +8,7 @@ describe('the address', () => {
     ['#/task/abc', { view: 'task', id: 'abc' }],
     ['#/task/abc/edit', { view: 'taskForm', id: 'abc' }],
     ['#/chat/abc', { view: 'chat', id: 'abc' }],
+    ['#/chat/abc/files', { view: 'chatFiles', id: 'abc' }],
     ['#/task', { view: 'today' }],
     ['#/memory', { view: 'memory' }],
     ['#/permissions', { view: 'permissions', place: '' }],

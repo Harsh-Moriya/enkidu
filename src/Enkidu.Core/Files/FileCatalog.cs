@@ -14,7 +14,9 @@ namespace Enkidu.Core.Files;
 
 /// <summary>Which files to list; what is null does not narrow the list.</summary>
 /// <param name="State">One of <see cref="FileStates"/>; null lists the files that are present or missing.</param>
-public sealed record FileFilter(Guid? SpaceId = null, Guid? TaskId = null, Guid? RunId = null, Guid? ConversationId = null, string? State = null);
+/// <param name="SentTo">A chat, for the files that the user's messages in it came with.</param>
+public sealed record FileFilter(
+    Guid? SpaceId = null, Guid? TaskId = null, Guid? RunId = null, Guid? ConversationId = null, string? State = null, Guid? SentTo = null);
 
 /// <summary>A file to hand to a client: where it is, and how to serve it.</summary>
 public sealed record FileContent(string FullPath, string MediaType, string Name);
@@ -322,6 +324,7 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
             WHERE (@state IS NULL AND f.state <> @removed OR f.state = @state)
               AND (@spaceId IS NULL OR f.space_id = @spaceId) AND (@taskId IS NULL OR f.task_id = @taskId)
               AND (@runId IS NULL OR f.run_id = @runId) AND (@conversationId IS NULL OR f.conversation_id = @conversationId)
+              AND (@sentTo IS NULL OR f.path IN @sent)
             ORDER BY f.updated_at DESC, f.id DESC
             """,
             new
@@ -332,8 +335,25 @@ public sealed class FileCatalog(EnkiduPaths paths, Database database, TimeProvid
                 taskId = filter.TaskId,
                 runId = filter.RunId,
                 conversationId = filter.ConversationId,
+                sentTo = filter.SentTo,
+                sent = filter.SentTo is { } chat ? SentTo(connection, chat) : [],
             }).ToList();
         return Describe(rows);
+    }
+
+    // The messages are what says which files the user sent: a file that arrives is nobody's work, so its row names no chat.
+    private string[] SentTo(SqliteConnection connection, Guid conversationId)
+    {
+        var folder = connection.ExecuteScalar<string?>("SELECT working_dir FROM conversations WHERE id = @conversationId", new { conversationId });
+        return folder is null
+            ? []
+            : [.. connection
+                .Query<string>(
+                    "SELECT content FROM messages WHERE conversation_id = @conversationId AND role = 'user' AND content LIKE '%[Received file: %'",
+                    new { conversationId })
+                .SelectMany(ReceivedFiles.PathsIn)
+                .Select(path => RelativeToHome(Path.GetFullPath(Path.Combine(folder, path))))
+                .OfType<string>()];
     }
 
     /// <summary>The paths of the files a run made, which its chat or a chat handed work from it wrote.</summary>

@@ -9,8 +9,8 @@ internal static class FileEndpoints
 {
     public static void MapFiles(this WebApplication app, FileCatalog catalog, SentFiles sent)
     {
-        app.MapGet(ApiV1.Files, IResult (Guid? spaceId, Guid? taskId, Guid? runId, Guid? conversationId, string? state) =>
-            Answer(() => TypedResults.Ok(new AgentFileList(catalog.List(new FileFilter(spaceId, taskId, runId, conversationId, state))))));
+        app.MapGet(ApiV1.Files, IResult (Guid? spaceId, Guid? taskId, Guid? runId, Guid? conversationId, string? state, Guid? sentTo) =>
+            Answer(() => TypedResults.Ok(new AgentFileList(catalog.List(new FileFilter(spaceId, taskId, runId, conversationId, state, sentTo))))));
 
         app.MapGet(ApiV1.FileRoute, IResult (Guid id) =>
             catalog.Get(id) is { } file ? TypedResults.Ok(file) : ApiProblems.Result(StatusCodes.Status404NotFound, ErrorCodes.NotFound, $"There is no file with the id {id}."));

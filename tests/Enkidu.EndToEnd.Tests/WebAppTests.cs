@@ -47,7 +47,7 @@ public sealed class WebAppTests : IDisposable
         // What a model could write to run script here, or to have the browser fetch from elsewhere.
         using var model = new StubOpenRouter(
             FreePort(),
-            "All **done**. <img src=x onerror=alert(1)> ![chart](http://example.invalid/chart.png)",
+            "All **done**. <img src=x onerror=alert(1)> ![chart](http://example.invalid/chart.png)\n\n```bash\ndf -h\n```",
             said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""")
                 : said.Contains("ask me", StringComparison.Ordinal) ? ("ask_user", """{"question":"Which project?"}""")
                 : null);
@@ -65,7 +65,7 @@ public sealed class WebAppTests : IDisposable
 
         // As long as a chat's first words can be, which then name it beside the question.
         const string Asked = "Please restart it, and remind me of a few things tomorrow at 6 45 pm, with the list kept as I wrote it";
-        const string Ran = "Ran a command · tap for details";
+        const string Ran = "Ran a command";
         await Open("Chats");
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
@@ -120,7 +120,11 @@ public sealed class WebAppTests : IDisposable
         Task HoldAsync(ILocator on) => on.ClickAsync(new() { Button = MouseButton.Right, Position = new() { X = 12, Y = 12 } });
         ILocator Choice(string name) => held.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
         Task<string> CopiedAsync() => page.EvaluateAsync<string>("() => navigator.clipboard.readText()");
-        await Assertions.Expect(replies.First.GetByRole(AriaRole.Button)).ToHaveCountAsync(0);
+        // A block of code is copied by itself.
+        await Assertions.Expect(replies.First.Locator(".snippet")).ToContainTextAsync("bash");
+        await replies.First.GetByRole(AriaRole.Button, new() { Name = "Copy" }).ClickAsync();
+        await Assertions.Expect(replies.First.GetByRole(AriaRole.Button)).ToHaveTextAsync("Copied");
+        Assert.Equal("df -h", await CopiedAsync());
         await HoldAsync(replies.First);
         // No choice is marked as taken before one is.
         await Assertions.Expect(held).ToBeFocusedAsync();
@@ -406,7 +410,7 @@ public sealed class WebAppTests : IDisposable
         Assert.Equal("report.txt", download.SuggestedFilename);
         Assert.Equal("the report", await File.ReadAllTextAsync(await download.PathAsync(), Cancellation));
 
-        // A picture goes with its message, and what the agent writes is listed below.
+        // A picture goes with its message, and what the agent writes is listed with the chat's files.
         await chosen.SetInputFilesAsync(Upload("dot.png", "image/png", Convert.FromBase64String(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")));
         await page.GetByLabel("Message").FillAsync("write it down");
@@ -424,10 +428,21 @@ public sealed class WebAppTests : IDisposable
         // The picture is a file the agent can use as well, and is not named beside itself.
         Assert.True(File.Exists(Path.Combine(folder, "received", "dot.png")));
         await Assertions.Expect(page.Locator(".me").Last).Not.ToContainTextAsync("dot.png");
-        var made = page.GetByRole(AriaRole.Region, new() { Name = "Files made in this chat" });
         await page.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
-        await Assertions.Expect(made).ToContainTextAsync("summary.md");
-        await Assertions.Expect(made).Not.ToContainTextAsync("meeting notes.txt");
+        await Assertions.Expect(page.Locator(".it")).ToHaveCountAsync(2);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Chat menu" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Link).First).ToContainTextAsync("4 in this chat");
+        await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Link).First.ClickAsync();
+        var made = page.GetByRole(AriaRole.Region, new() { Name = "Made here" }).GetByRole(AriaRole.Link);
+        var sent = page.GetByRole(AriaRole.Region, new() { Name = "Sent by you" }).GetByRole(AriaRole.Link);
+        await Assertions.Expect(made).ToContainTextAsync(["summary.md", "report.txt"]);
+        await Assertions.Expect(sent).ToContainTextAsync(["dot.png", "meeting notes.txt"]);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sent by you" }).ClickAsync();
+        await Assertions.Expect(made).ToHaveCountAsync(0);
+        await sent.Last.ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToContainTextAsync("meeting notes.txt");
+        await page.GoBackAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Back" }).ClickAsync();
 
         // What is stored shows the same as what was watched.
         await page.ReloadAsync();
@@ -450,7 +465,7 @@ public sealed class WebAppTests : IDisposable
             await route.ContinueAsync();
         });
         await page.ReloadAsync(new() { WaitUntil = WaitUntilState.DOMContentLoaded });
-        await Assertions.Expect(made).ToContainTextAsync("summary.md");
+        await Assertions.Expect(page.Locator(".it")).ToHaveCountAsync(3);
         drawnFirst.SetResult();
         await page.WaitForFunctionAsync(
             "() => document.images.length > 1 && [...document.images].every(image => image.complete && image.naturalHeight > 0)");

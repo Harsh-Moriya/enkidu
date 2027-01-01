@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Enkidu.Core.Accounts;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Tools;
 
@@ -21,6 +22,10 @@ namespace Enkidu.Core.Mcp;
 /// Where its program starts, unconfined, which is where a file it saves by name lands: the first of its folders, else the
 /// one --output-dir names in full, else its own under mcp. Null for a server at an address.
 /// </param>
+/// <param name="Account">
+/// The account whose sign-in the server is called with, for one that comes with it and is in no file; null for one of
+/// <c>mcp.yaml</c>.
+/// </param>
 public sealed record McpServerDefinition(
     string Name,
     string Description,
@@ -34,7 +39,8 @@ public sealed record McpServerDefinition(
     bool Network = false,
     IReadOnlyList<string>? Folders = null,
     bool SignIn = false,
-    string? StartIn = null)
+    string? StartIn = null,
+    string? Account = null)
 {
     public bool IsLocal => Command is not null;
 
@@ -82,6 +88,12 @@ public static partial class McpConfig
             ReadFile(paths, space, servers, problems);
         }
 
+        // One of the user's own with the same name takes its place.
+        foreach (var server in OfAccounts(paths))
+        {
+            servers.TryAdd(server.Name, server);
+        }
+
         return new McpScan([.. servers.Values], problems);
     }
 
@@ -97,8 +109,17 @@ public static partial class McpConfig
             servers.AddRange(found.Values);
         }
 
+        servers.AddRange(OfAccounts(paths).Where(own => !servers.Any(server => server.Space is null && server.Name == own.Name)));
         return new McpScan(servers, problems);
     }
+
+    // The servers of the parts of a connected account that are switched on. Their addresses are the account's to give.
+    private static IEnumerable<McpServerDefinition> OfAccounts(EnkiduPaths paths) =>
+        new AccountStore(paths).Find(Google.Key)?.Services is not { } on
+            ? []
+            : GoogleService.All.Where(service => on.Contains(service.Id)).Select(service => new McpServerDefinition(
+                service.Server, service.Description, Command: null, [], new Dictionary<string, string>(), Url: null,
+                new Dictionary<string, string>(), TimeoutSeconds: DefaultSeconds, Account: Google.Key));
 
     /// <summary>The names of the servers there are, anywhere, each as <c>name__*</c>, which is how an agent is given a server.</summary>
     public static IReadOnlyList<string> AgentNames(EnkiduPaths paths) =>

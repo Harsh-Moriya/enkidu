@@ -19,6 +19,7 @@ internal static class AccountEndpoints
         EnkiduPaths paths,
         AccountStore accounts,
         AccountSignIns signIns,
+        GoogleSignIns google,
         McpServers servers,
         Secrets secrets,
         WebParts web,
@@ -91,6 +92,13 @@ internal static class AccountEndpoints
         {
             try
             {
+                if (WebGate.IsWeb(context) && state is not null && await google.FinishAsync(state, code, error, context.RequestAborted))
+                {
+                    await GoogleEndpoints.EndServersAsync(servers);
+                    logger.Information("A sign-in to Google was completed");
+                    return Page(context, "Signed in to Google.", StatusCodes.Status200OK);
+                }
+
                 if (!WebGate.IsWeb(context) || state is null || await signIns.FinishAsync(state, code, iss, error) is not { } address)
                 {
                     return Page(context, "This sign-in is over or was never begun. Start it again in Enkidu.", StatusCodes.Status400BadRequest);

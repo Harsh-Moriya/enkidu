@@ -67,7 +67,8 @@ public static class UseServerTool
         var mode = context.Sandbox?.Mode;
         var where = server.Space is null ? "" : $" (space: {server.Space})";
         var running = servers.IsRunning(server, mode, context.ConversationId);
-        if (running || servers.IsAllowed(server, mode))
+        // Connecting an account was the yes to its servers.
+        if (running || servers.IsAllowed(server, mode) || server.Account is not null)
         {
             asked.Remove(server.Name);
             return new ToolIntent(
@@ -95,7 +96,8 @@ public static class UseServerTool
         McpServerDefinition server, McpServers servers, HashSet<string> asked, ToolContext context, CancellationToken cancellationToken)
     {
         var mode = context.Sandbox?.Mode;
-        if (!asked.Contains(server.Name) && !servers.IsRunning(server, mode, context.ConversationId) && !servers.IsAllowed(server, mode))
+        if (!asked.Contains(server.Name) && server.Account is null && !servers.IsRunning(server, mode, context.ConversationId)
+            && !servers.IsAllowed(server, mode))
         {
             throw new ToolException(
                 $"The MCP server {server.Name} stopped while the user was being asked. Call {Name} with {server.Name} again to start it.");

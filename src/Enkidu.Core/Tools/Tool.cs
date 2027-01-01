@@ -29,8 +29,10 @@ public sealed record Tool(
 /// Whether the call changes a file inside the working folder of its turn, and that folder is one of Enkidu's files folders.
 /// </param>
 /// <param name="NeedsPasskey">Whether a yes given in the web app also takes the device's passkey.</param>
+/// <param name="AllowedUnlessListed">Whether the call goes ahead where no policy file lists the tool.</param>
 public sealed record ToolIntent(
-    string Summary, bool MustAsk = false, bool AskEvenIfGranted = false, bool InOwnFiles = false, bool NeedsPasskey = false);
+    string Summary, bool MustAsk = false, bool AskEvenIfGranted = false, bool InOwnFiles = false, bool NeedsPasskey = false,
+    bool AllowedUnlessListed = false);
 
 /// <summary>Says whether a call may go ahead: null when it may, otherwise why not, written for the model.</summary>
 public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancellationToken);
@@ -55,6 +57,7 @@ public delegate Task<string?> Permit(ToolIntent intent, CancellationToken cancel
 /// <param name="ConversationId">The chat the turn belongs to; what a file written is credited to. Null outside a chat.</param>
 /// <param name="Suggested">Tells the chat that a suggestion was made, with its id and subject; null where nobody reads it.</param>
 /// <param name="Review">Whether the turn is a run of the weekly learning review, which reads chats and suggests from them.</param>
+/// <param name="Ask">Puts a question about the running call to the user, for a tool that has one only once it is under way.</param>
 public sealed record ToolContext(
     string? WorkingDirectory,
     bool AcceptsImages = false,
@@ -71,7 +74,8 @@ public sealed record ToolContext(
     Guid? ConversationId = null,
     Action<Guid, string>? Suggested = null,
     bool Review = false,
-    string? ImageModel = null);
+    string? ImageModel = null,
+    Permit? Ask = null);
 
 /// <summary>What a tool tells the model: words, and images it can look at.</summary>
 /// <param name="Text">The words.</param>

@@ -39,12 +39,16 @@ public static class Policy
     /// Whether the call is a task run changing a file in the files folder it works in. Nobody is there to ask, so the
     /// global file's <c>ask</c> gives way; what a space's or an agent's file says, and any <c>deny</c>, stands.
     /// </param>
+    /// <param name="allowedUnlessListed">Whether the tool is allowed where no file lists it.</param>
     /// <exception cref="InvalidDataException">A file is not valid YAML, names an unknown setting or holds a bad rule.</exception>
-    public static Ruling RuleFor(EnkiduPaths paths, string tool, TurnScope? scope = null, bool ownFiles = false)
+    public static Ruling RuleFor(
+        EnkiduPaths paths, string tool, TurnScope? scope = null, bool ownFiles = false, bool allowedUnlessListed = false)
     {
         scope ??= TurnScope.Lead;
         var everywhere = Read(paths.PolicyFile);
-        var global = Said(paths, paths.PolicyFile, everywhere.TryGetValue(tool, out var listed) ? listed : UnlistedRule(tool));
+        var global = Said(
+            paths, paths.PolicyFile,
+            everywhere.TryGetValue(tool, out var listed) ? listed : allowedUnlessListed ? ToolRule.Allow : UnlistedRule(tool));
         string?[] files =
         [
             scope.Space is { } space ? paths.SpacePolicyFile(space.Name) : null,
@@ -70,7 +74,7 @@ public static class Policy
         }
 
         // Otherwise handing work over would be a way around the caller's rules.
-        var theirs = RuleFor(paths, tool, caller, ownFiles);
+        var theirs = RuleFor(paths, tool, caller, ownFiles, allowedUnlessListed);
         return theirs.Rule > own.Rule ? theirs : own;
     }
 

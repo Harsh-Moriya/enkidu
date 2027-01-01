@@ -27,7 +27,7 @@ public enum ApprovalOutcome
 /// <param name="limit">How long a question may wait, given the chat a person started that it belongs to; null waits as long as it takes.</param>
 /// <param name="waiting">Told of each question that starts waiting, given the same chat; what it gives is disposed when the question is settled.</param>
 public sealed class ApprovalBroker(
-    ConversationStore conversations, Func<string, TurnScope, bool, Ruling> policy, TimeProvider time, Func<Guid, TimeSpan?> limit,
+    ConversationStore conversations, Func<string, TurnScope, bool, bool, Ruling> policy, TimeProvider time, Func<Guid, TimeSpan?> limit,
     Func<Guid, IDisposable?>? waiting = null)
 {
     /// <summary>What the model is told when a call was not answered in time.</summary>
@@ -60,7 +60,7 @@ public sealed class ApprovalBroker(
     public async Task<string?> PermitAsync(
         Guid conversationId, Guid turnId, TurnScope scope, ToolCall call, ToolIntent intent, CancellationToken cancellationToken)
     {
-        var (rule, file) = Rule(call.Name, scope, ownFiles: scope.InRun && intent.InOwnFiles);
+        var (rule, file) = Rule(call.Name, scope, ownFiles: scope.InRun && intent.InOwnFiles, intent.AllowedUnlessListed);
         if (rule == ToolRule.Deny)
         {
             return $"The user's policy does not allow {call.Name} ({file}).";
@@ -167,11 +167,11 @@ public sealed class ApprovalBroker(
     /// <summary>What was asked: whether a call may go ahead, or a question the agent needs answered in words.</summary>
     private readonly record struct Reply(bool Allowed, string? Text = null, bool Expired = false);
 
-    private Ruling Rule(string tool, TurnScope scope, bool ownFiles)
+    private Ruling Rule(string tool, TurnScope scope, bool ownFiles, bool allowedUnlessListed)
     {
         try
         {
-            return policy(tool, scope, ownFiles);
+            return policy(tool, scope, ownFiles, allowedUnlessListed);
         }
         catch (InvalidDataException problem)
         {

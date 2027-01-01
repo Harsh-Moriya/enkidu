@@ -17,6 +17,9 @@ internal sealed class ListedModel(params ModelOutput[][] replies) : IChatModel
     public static ModelOutput Calls(string id, string tool, string arguments) =>
         new ReplyToolCall(new ToolCall(id, tool, arguments));
 
+    /// <summary>Gives the replies from the first again.</summary>
+    public void Rewind() => Interlocked.Exchange(ref _asked, 0);
+
     public async IAsyncEnumerable<ModelOutput> ReplyAsync(
         ModelRequest request, [EnumeratorCancellation] CancellationToken cancellationToken)
     {

@@ -4,31 +4,45 @@ using ModelContextProtocol.Authentication;
 namespace Enkidu.Core.Accounts;
 
 /// <summary>A sign-in to another service: what it gave, and whether that no longer works.</summary>
-public sealed record Account(TokenContainer Tokens, bool Ended = false);
+/// <param name="Who">The address the user signed in with, where the service says it.</param>
+/// <param name="Services">The parts of the account the user switched on; null where an account has no parts.</param>
+/// <param name="Used">When each part was last started for a chat or a task.</param>
+public sealed record Account(
+    TokenContainer Tokens, bool Ended = false, string? Who = null, IReadOnlyList<string>? Services = null,
+    IReadOnlyDictionary<string, DateTimeOffset>? Used = null);
 
 /// <summary>
 /// The sign-ins to other services, in <c>accounts.json</c> beside <c>secrets.env</c>, which only its owner may read.
-/// Each is held under the one address its tokens are sent to.
+/// Each is held under a name, which for a server signed in to is the one address its tokens are sent to.
 /// </summary>
 public sealed class AccountStore(EnkiduPaths paths)
 {
     private static readonly Lock WriteLock = new();
 
-    public Account? Find(Uri address) => All().GetValueOrDefault(address.AbsoluteUri);
+    public Account? Find(Uri address) => Find(address.AbsoluteUri);
+
+    public Account? Find(string key) => All().GetValueOrDefault(key);
 
     /// <summary>Keeps the tokens, which also takes back that the sign-in had ended.</summary>
-    public void Save(Uri address, TokenContainer tokens) => Edit(accounts => accounts[address.AbsoluteUri] = new Account(tokens));
+    public void Save(Uri address, TokenContainer tokens) => Put(address.AbsoluteUri, new Account(tokens));
 
-    /// <summary>Notes that the sign-in no longer works, so that the user can be told to sign in again.</summary>
-    public void End(Uri address) => Edit(accounts =>
+    public void Put(string key, Account account) => Edit(accounts => accounts[key] = account);
+
+    /// <summary>Changes the account, if there is one.</summary>
+    public void Change(string key, Func<Account, Account> change) => Edit(accounts =>
     {
-        if (accounts.TryGetValue(address.AbsoluteUri, out var account))
+        if (accounts.TryGetValue(key, out var account))
         {
-            accounts[address.AbsoluteUri] = account with { Ended = true };
+            accounts[key] = change(account);
         }
     });
 
-    public void Remove(Uri address) => Edit(accounts => accounts.Remove(address.AbsoluteUri));
+    /// <summary>Notes that the sign-in no longer works, so that the user can be told to sign in again.</summary>
+    public void End(Uri address) => Change(address.AbsoluteUri, account => account with { Ended = true });
+
+    public void Remove(Uri address) => Remove(address.AbsoluteUri);
+
+    public void Remove(string key) => Edit(accounts => accounts.Remove(key));
 
     /// <summary>The values that are secrets, for keeping them out of logs and out of what a model reads.</summary>
     public IEnumerable<string> Values() =>

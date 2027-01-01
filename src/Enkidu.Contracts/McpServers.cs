@@ -20,6 +20,9 @@ public static class McpKinds
 
     /// <summary>A server at an address.</summary>
     public const string Remote = "remote";
+
+    /// <summary>One that comes with an account signed in to, and is in no file.</summary>
+    public const string Account = "account";
 }
 
 /// <summary>An MCP server the user connected.</summary>

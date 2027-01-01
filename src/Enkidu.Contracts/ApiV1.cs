@@ -270,6 +270,18 @@ public static class ApiV1
     /// <summary>POST connects to the server once, lists its tools and disconnects. It takes the passkey, as it starts the program.</summary>
     public const string McpTryRoute = "/v1/mcp/{name}/try";
 
+    /// <summary>
+    /// POST begins signing in to a server at an address, and gives the page to do it on as <see cref="SignInStarted"/>;
+    /// DELETE signs out. Both take <c>space</c> as its route does, and the passkey in the web app.
+    /// </summary>
+    public const string McpSignInRoute = "/v1/mcp/{name}/sign-in";
+
+    /// <summary>GET lists what is signed in to, as an <see cref="AccountList"/>.</summary>
+    public const string Accounts = "/v1/accounts";
+
+    /// <summary>Where another service sends the browser back once the user has signed in there.</summary>
+    public const string SignInReturn = "/oauth/callback";
+
     public static string McpServer(string name) => $"{Mcp}/{Uri.EscapeDataString(name)}";
 
     public static string McpTry(string name) => $"{McpServer(name)}/try";

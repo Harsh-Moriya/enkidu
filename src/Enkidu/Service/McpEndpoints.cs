@@ -1,5 +1,6 @@
 using Enkidu.Contracts;
 using Enkidu.Core;
+using Enkidu.Core.Accounts;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
 using Enkidu.Core.Spaces;
@@ -19,6 +20,7 @@ internal static class McpEndpoints
         Secrets secrets,
         Sandbox sandbox,
         Action<ProgramRun> report,
+        AccountStore accounts,
         Logger logger)
     {
         app.MapGet(ApiV1.Mcp, IResult (Guid? spaceId) =>
@@ -56,7 +58,19 @@ internal static class McpEndpoints
 
         bool IsPlace(string? space) => space is null || SpaceNamed(space) is not null;
 
-        McpServerDetails Details(McpServerEntry entry) => new(entry, SecretValues.States(secrets, McpConfig.SecretNames(entry)));
+        McpServerDetails Details(McpServerEntry entry, string name, string? space)
+        {
+            var server = McpConfig.Scan(paths, space).Servers.FirstOrDefault(one => one.Name == name && one.Space == space);
+            var signIn = server is not null && McpServers.MaySignIn(server)
+                ? accounts.Find(server.Url!) switch
+                {
+                    null => SignInStates.None,
+                    { Ended: true } => SignInStates.Ended,
+                    _ => SignInStates.Connected,
+                }
+                : null;
+            return new(entry, SecretValues.States(secrets, McpConfig.SecretNames(entry)), signIn);
+        }
 
         app.MapGet(ApiV1.McpServerRoute, IResult (string name, string? space) =>
         {
@@ -67,7 +81,7 @@ internal static class McpEndpoints
 
             try
             {
-                return McpConfig.Entry(paths, space, name) is { } entry ? TypedResults.Ok(Details(entry)) : NoSuchServer();
+                return McpConfig.Entry(paths, space, name) is { } entry ? TypedResults.Ok(Details(entry, name, space)) : NoSuchServer();
             }
             catch (InvalidDataException exception)
             {
@@ -104,7 +118,7 @@ internal static class McpEndpoints
 
                 SecretValues.Store(secrets, request.Secrets);
                 logger.Information("The user saved the MCP server {Server} of space {Space}", name, space);
-                return TypedResults.Ok(Details(McpConfig.Entry(paths, space, name)!));
+                return TypedResults.Ok(Details(McpConfig.Entry(paths, space, name)!, name, space));
             }
             catch (InvalidDataException exception)
             {
@@ -150,7 +164,7 @@ internal static class McpEndpoints
 
             logger.Information("The user tries the MCP server {Server} of space {Space}", name, space);
             // A copy of its own, ended at once: nothing a chat uses is started, and a chat still asks before it starts one.
-            await using var once = new McpServers(secrets, sandbox, report);
+            await using var once = new McpServers(secrets, sandbox, report, accounts: accounts);
             try
             {
                 var mode = SandboxRule.ModeFor(sandbox.Settings, space is null ? null : SpaceNamed(space)?.Sandbox);

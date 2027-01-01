@@ -54,7 +54,8 @@ public sealed record McpServerEntry(
 /// <summary>A secret something names, and whether <c>secrets.env</c> holds it. Its value is never sent.</summary>
 public sealed record SecretState(string Name, bool Set);
 
-public sealed record McpServerDetails(McpServerEntry Entry, IReadOnlyList<SecretState> Secrets);
+/// <param name="SignIn">One of <see cref="SignInStates"/> for a server that can be signed in to, else null.</param>
+public sealed record McpServerDetails(McpServerEntry Entry, IReadOnlyList<SecretState> Secrets, string? SignIn = null);
 
 /// <param name="Secrets">Values to store in <c>secrets.env</c>, for names the entry uses. One left out stays as it is.</param>
 /// <param name="Create">Refuses to replace a server that has the name already.</param>

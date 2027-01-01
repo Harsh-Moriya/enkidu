@@ -47,6 +47,7 @@ import { keep } from './push';
 import { Telegram, TelegramNotify } from './Telegram';
 import { Today } from './Today';
 import { Vault } from './Vault';
+import { Accounts } from './Accounts';
 import { VaultEntryPage } from './VaultEntryPage';
 import { VaultForm } from './VaultForm';
 import { useData } from './useData';
@@ -110,7 +111,9 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
                   ? 'removed'
                   : route.view === 'models' || route.view === 'provider'
                   ? 'models'
-                  : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
+                  : route.view === 'accounts'
+                    ? 'accounts'
+                    : route.view === 'vault' || route.view === 'vaultEntry' || route.view === 'vaultForm'
                     ? 'vault'
                     : route.view === 'telegram' || route.view === 'notify' || route.view === 'usage' || route.view === 'server' || route.view === 'settings' || route.view === 'phone' || route.view === 'permissions'
                       ? route.view
@@ -278,6 +281,8 @@ export function SignedIn({ status, onSignedOut }: { status: Status; onSignedOut:
     screen = <Providers wide={wide} />;
   } else if (route.view === 'provider') {
     screen = <ProviderPage key={route.name} name={route.name} />;
+  } else if (route.view === 'accounts') {
+    screen = <Accounts wide={wide} />;
   } else if (route.view === 'vault') {
     screen = <Vault wide={wide} />;
   } else if (route.view === 'vaultEntry') {

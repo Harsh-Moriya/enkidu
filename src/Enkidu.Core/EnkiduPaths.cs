@@ -134,6 +134,9 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
 
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
+    /// <summary>The sign-ins to other services, apart from the home folder as the secrets are.</summary>
+    public string AccountsFile => Path.Combine(ConfigDirectory, "accounts.json");
+
     /// <summary>The sign-ins the user stored, apart from the home folder as the secrets are.</summary>
     public string VaultFile => Path.Combine(ConfigDirectory, "vault.yaml");
 

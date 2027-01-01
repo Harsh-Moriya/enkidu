@@ -371,9 +371,13 @@ export interface SecretState {
   set: boolean;
 }
 
+export type SignInState = 'none' | 'connected' | 'ended';
+
 export interface ServerDetails {
   entry: ServerEntry;
   secrets: SecretState[];
+  /** Null for a server that cannot be signed in to: a program, or one given a key. */
+  signIn: SignInState | null;
 }
 
 const server = (name: string, space: string | null, more = '') => `/v1/mcp/${encodeURIComponent(name)}${more}${placeQuery(space)}`;
@@ -390,6 +394,21 @@ export const removeServer = (name: string, space: string | null) => ask('DELETE'
 
 export const tryServer = (name: string, space: string | null) =>
   post<{ tools: string[]; error: string | null }>(server(name, space, '/try'));
+
+/** Begins signing in, and gives the other service's page to do it on. */
+export const signInToServer = (name: string, space: string | null) => post<{ url: string }>(server(name, space, '/sign-in'));
+
+export const signOutOfServer = (name: string, space: string | null) => ask('DELETE', server(name, space, '/sign-in'));
+
+export interface Account {
+  name: string;
+  space: string | null;
+  /** The host the server is at. */
+  address: string;
+  state: SignInState;
+}
+
+export const accounts = async () => (await get<{ items: Account[] }>('/v1/accounts')).items;
 
 export interface ToolForm {
   description: string;

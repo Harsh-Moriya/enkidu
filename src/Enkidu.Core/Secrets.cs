@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
+using Enkidu.Core.Accounts;
 using Enkidu.Core.Models;
 
 namespace Enkidu.Core;
@@ -116,7 +117,8 @@ public sealed class Secrets(EnkiduPaths paths, Func<string, string?> environment
             .Append(Find(TelegramTokenName))
             .Append(Find(TelegramNotifyTokenName))
             .Append(Find(PushKeyName))
-            .Concat(ProviderTable.KeyNames.Select(Find));
+            .Concat(ProviderTable.KeyNames.Select(Find))
+            .Concat(new AccountStore(paths).Values());
         foreach (var value in values)
         {
             // A very short value is no secret, and replacing it would garble ordinary text.

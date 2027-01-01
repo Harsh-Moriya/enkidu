@@ -33,6 +33,7 @@ export type Route =
   | { view: 'file'; id: string }
   | { view: 'models' }
   | { view: 'provider'; name: string }
+  | { view: 'accounts' }
   | { view: 'vault' }
   | { view: 'vaultEntry'; name: string }
   | { view: 'vaultForm'; name: string | null }
@@ -120,7 +121,7 @@ export function parseRoute(hash: string): Route {
     return { view, since: asked.get('since') ?? '30', by: asked.get('by') ?? 'model' };
   }
 
-  if (view === 'models' || view === 'vault' || view === 'telegram' || view === 'notify' || view === 'server' || view === 'settings' || view === 'removed') {
+  if (view === 'accounts' || view === 'models' || view === 'vault' || view === 'telegram' || view === 'notify' || view === 'server' || view === 'settings' || view === 'removed') {
     return { view };
   }
 

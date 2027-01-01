@@ -9,6 +9,7 @@ import {
   setChatFolder,
   setDailyCap,
   setTimeZone,
+  speechModels,
   status,
   type ModelChange,
   type ModelSettings,
@@ -21,6 +22,7 @@ import { modelOptions, zoneOptions } from './options';
 import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { Select } from './Select';
+import { Switch } from './Switch';
 import { TypedSetting } from './TypedSetting';
 
 const zones = Intl.supportedValuesOf('timeZone');
@@ -32,6 +34,7 @@ export function Settings({ wide }: { wide: boolean }) {
   const [service, setService] = useState<Status | null>(null);
   const [known, setKnown] = useState<Model[]>([]);
   const [drawers, setDrawers] = useState<{ id: string; name: string }[]>([]);
+  const [writers, setWriters] = useState<{ id: string; name: string }[]>([]);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
 
@@ -43,6 +46,7 @@ export function Settings({ wide }: { wide: boolean }) {
     // Without the list the settings are still shown, with why nothing else can be chosen.
     void models().then(read => setKnown(read.items), failed);
     void imageModels().then(read => setDrawers(read.items), failed);
+    void speechModels().then(read => setWriters(read.items), failed);
   }, []);
 
   // Says how a change went, and gives what it answered with when it was made.
@@ -116,6 +120,28 @@ export function Settings({ wide }: { wide: boolean }) {
                     onChange={imageModel => void change({ imageModel })}
                   />
                 </Field>
+              )}
+              {writers.length > 0 && (
+                <>
+                  <Field label="Speech to text" id="speechModel" hint="Writes out what you say into the microphone.">
+                    <Select
+                      id="speechModel"
+                      label="Speech to text"
+                      search="Search speech models"
+                      value={settings.speechModel}
+                      options={writers.map(one => ({ value: one.id, title: one.name }))}
+                      onChange={speechModel => void change({ speechModel })}
+                    />
+                  </Field>
+                  <div className="list">
+                    <Switch
+                      label="Clean up what I say"
+                      hint="with the model for small jobs"
+                      on={settings.tidiesSpeech}
+                      onChange={tidiesSpeech => void change({ tidiesSpeech })}
+                    />
+                  </div>
+                </>
               )}
               <Field label="Reasoning" id="reasoning" hint="A chat and an agent can say their own.">
                 <Select

@@ -183,6 +183,7 @@ export function Chat({
       )}
       <Composer
         spaceId={summary?.spaceId ?? null}
+        chat={id}
         onSend={post}
         hint={question && 'Write your own answer'}
         onStop={current ? () => void stop(id, current).catch(() => {}) : undefined}

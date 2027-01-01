@@ -1583,6 +1583,29 @@ public sealed class WebAppTests : IDisposable
     }
 
     [Fact]
+    public async Task What_is_said_into_the_microphone_lands_in_the_box_tidied_and_is_not_sent()
+    {
+        SkipWithoutTheApp();
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        using var model = new StubOpenRouter(FreePort(), "Remind me to water the plants.");
+        var (_, page, refused, _) = await PairAsync(browser, model);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Chats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Speak" }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Timer)).ToHaveTextAsync("0:01");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Finish recording" }).ClickAsync();
+
+        await Assertions.Expect(page.GetByLabel("Message")).ToHaveValueAsync("Remind me to water the plants.");
+        await Assertions.Expect(page.Locator(".me")).ToHaveCountAsync(0);
+        Assert.Contains(model.Requests, request => request.Body.Contains("\"format\":\"webm\"", StringComparison.Ordinal));
+        Assert.Contains(model.Requests, request => request.Body.Contains(StubOpenRouter.Heard, StringComparison.Ordinal));
+        Assert.Empty(refused);
+    }
+
+    [Fact]
     public async Task A_computer_with_no_passkey_is_added_and_signs_in_with_a_passphrase()
     {
         SkipWithoutTheApp();
@@ -2219,7 +2242,9 @@ public sealed class WebAppTests : IDisposable
         {
             try
             {
-                return await playwright.Chromium.LaunchAsync(new() { Channel = channel });
+                // The microphone is a made-up one that needs no asking, for what is said to the app.
+                return await playwright.Chromium.LaunchAsync(
+                    new() { Channel = channel, Args = ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
             }
             catch (PlaywrightException exception)
             {

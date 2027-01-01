@@ -10,11 +10,12 @@ internal static class StubMcp
 
     /// <summary>Starts it at a loopback address; the process is stopped by the caller.</summary>
     public static async Task<(Process Process, string Url)> StartHttpAsync(
-        string? bearer = null, string folder = "", bool signIn = false, bool google = false)
+        string? bearer = null, string folder = "", bool signIn = false, bool google = false, bool microsoft = false)
     {
         string[] arguments = bearer is not null ? ["--http", "--bearer", bearer]
             : signIn ? ["--http", "--sign-in"]
             : google ? ["--http", "--google"]
+            : microsoft ? ["--http", "--microsoft"]
             : ["--http"];
         var info = new ProcessStartInfo(Program, arguments)
         {

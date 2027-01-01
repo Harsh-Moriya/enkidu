@@ -181,7 +181,7 @@ public sealed class ApprovalBroker(
     private readonly record struct Reply(bool Allowed, string? Text = null, bool Expired = false);
 
     private bool HasReadAnAccount(Guid conversationId) => conversations.ToolsUsedIn(conversationId).Any(
-        tool => GoogleService.All.Any(service => tool.StartsWith(service.Server + McpConfig.Separator, StringComparison.Ordinal)));
+        tool => AccountService.All.Any(service => tool.StartsWith(service.Server + McpConfig.Separator, StringComparison.Ordinal)));
 
     private Ruling Rule(string tool, TurnScope scope, bool ownFiles, bool allowedUnlessListed)
     {

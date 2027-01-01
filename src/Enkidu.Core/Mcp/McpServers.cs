@@ -33,13 +33,17 @@ public enum McpState
 /// <param name="chatOf">Gives the chat that handed on a conversation's work, whose browser it uses; null takes each conversation as a chat of its own.</param>
 /// <param name="time">The clock that a browser's being unused is measured by.</param>
 /// <param name="accounts">The sign-ins a server at an address is called with.</param>
+/// <param name="google">The Google account, whose parts are Google's servers.</param>
+/// <param name="microsoft">The Microsoft account, whose parts are served from this process.</param>
 public sealed class McpServers(
     Secrets secrets, Sandbox sandbox, Action<ProgramRun>? report = null, Func<Guid, Guid>? chatOf = null, TimeProvider? time = null,
-    AccountStore? accounts = null, Google? google = null) : IAsyncDisposable
+    AccountStore? accounts = null, Google? google = null, MicrosoftAccount? microsoft = null) : IAsyncDisposable
 {
     private const int ConnectSeconds = 60;
 
     private const int StandardErrorLines = 20;
+
+    private const string Declinable = "This asks the user first, which cannot be done here.";
 
     // The one field Google's question asks for.
     private const string Confirmation = "approval_choice";
@@ -196,10 +200,27 @@ public sealed class McpServers(
         limit.CancelAfter(TimeSpan.FromSeconds(server.TimeoutSeconds));
         var clock = Stopwatch.StartNew();
         var outcome = "reported an error";
-        var asking = ask is null ? null : new Asking(ask, limit, GoogleService.OfServer(server.Name)?.Title ?? server.Name, tool, server.TimeoutSeconds);
+        var asking = ask is null ? null : new Asking(ask, limit, AccountService.OfServer(server.Name)?.Title ?? server.Name, tool, server.TimeoutSeconds);
         _asking.Value = asking;
         try
         {
+            // Google asks about a call while it is under way; for a part that is served here, the user is asked before it.
+            if (running.Served is { } served && await served.QuestionAsync(tool, arguments, limit.Token) is { } question)
+            {
+                // The time limit of the call is not spent while the user is thinking.
+                limit.CancelAfter(Timeout.InfiniteTimeSpan);
+                var declined = ask is null
+                    ? Declinable
+                    : await ask(new ToolIntent(secrets.Redact(question), MustAsk: true, AskEvenIfGranted: true), cancellationToken);
+                if (declined is not null)
+                {
+                    outcome = "was declined";
+                    throw new ToolException(declined);
+                }
+
+                limit.CancelAfter(TimeSpan.FromSeconds(server.TimeoutSeconds));
+            }
+
             var result = await running.Client.CallToolAsync(
                 tool,
                 arguments.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value.Clone()),
@@ -315,7 +336,7 @@ public sealed class McpServers(
 
     private HttpClientTransport OfGoogle(McpServerDefinition server)
     {
-        var service = GoogleService.OfServer(server.Name);
+        var service = AccountService.OfServer(server.Name);
         if (google is null || service is null)
         {
             throw new ToolException($"The MCP server {server.Name} cannot be started here.");
@@ -324,6 +345,11 @@ public sealed class McpServers(
         return new HttpClientTransport(
             new HttpClientTransportOptions { Endpoint = google.AddressOf(service), Name = server.Name }, google.Client(), ownsHttpClient: true);
     }
+
+    private MicrosoftServer Serve(McpServerDefinition server) =>
+        microsoft is null || AccountService.OfServer(server.Name) is null
+            ? throw new ToolException($"The MCP server {server.Name} cannot be started here.")
+            : MicrosoftServer.Start(microsoft, server.Name, () => _time.LocalTimeZone);
 
     // Only where there is a sign-in already: one is made by the user in the web app, never by a chat or a task.
     private ClientOAuthOptions? SignedInTo(McpServerDefinition server)
@@ -491,6 +517,7 @@ public sealed class McpServers(
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(TimeSpan.FromSeconds(ConnectSeconds));
         McpClient? client = null;
+        MicrosoftServer? served = null;
         try
         {
             var print = Print(server, out var environment, out var headers);
@@ -531,7 +558,9 @@ public sealed class McpServers(
                         }
                     },
                 })
-                : server.Account is null
+                : server.Account == MicrosoftAccount.Key
+                    ? (served = Serve(server)).Transport
+                    : server.Account is null
                     ? new HttpClientTransport(new HttpClientTransportOptions
                     {
                         Endpoint = server.Url!,
@@ -551,9 +580,10 @@ public sealed class McpServers(
             var tools = await client.ListToolsAsync(cancellationToken: limit.Token);
             if (server.Account is not null)
             {
-                google!.Started(GoogleService.OfServer(server.Name)!);
+                var account = server.Account == Google.Key ? (OAuthAccount)google! : microsoft!;
+                account.Started(AccountService.OfServer(server.Name)!);
             }
-            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null, server);
+            return new Running(client, print, [.. tools.Select(tool => tool.ProtocolTool)], confined is not null, server) { Served = served };
         }
         catch (Exception exception)
         {
@@ -561,6 +591,11 @@ public sealed class McpServers(
             if (client is not null)
             {
                 await EndAsync(client);
+            }
+
+            if (served is not null)
+            {
+                await served.DisposeAsync();
             }
 
             if (exception is OperationCanceledException && cancellationToken.IsCancellationRequested)
@@ -656,6 +691,11 @@ public sealed class McpServers(
     private async Task EndAsync(Running running)
     {
         await EndAsync(running.Client);
+        if (running.Served is { } served)
+        {
+            await served.DisposeAsync();
+        }
+
         // Once the program is gone, so that nothing it was still writing is missed.
         BlankOutput(running.Server);
     }
@@ -737,6 +777,9 @@ public sealed class McpServers(
         McpClient client, string print, IReadOnlyList<ModelContextProtocol.Protocol.Tool> tools, bool confined, McpServerDefinition server)
     {
         public McpClient Client => client;
+
+        /// <summary>The server itself, where it runs in this process.</summary>
+        public MicrosoftServer? Served { get; init; }
 
         public string Print => print;
 

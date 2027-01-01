@@ -291,8 +291,23 @@ public static class ApiV1
     /// </summary>
     public const string GoogleSignIn = "/v1/accounts/google/sign-in";
 
-    /// <summary>PUT switches parts of the Google account on and off, as <see cref="GoogleSwitches"/> says. It takes the passkey.</summary>
+    /// <summary>PUT switches parts of the Google account on and off, as <see cref="AccountSwitches"/> says. It takes the passkey.</summary>
     public const string GoogleServices = "/v1/accounts/google/services";
+
+    /// <summary>
+    /// GET gives the Microsoft account as <see cref="MicrosoftAccountInfo"/>. DELETE forgets the sign-in, or the code that
+    /// waits, and takes the passkey in the web app.
+    /// </summary>
+    public const string MicrosoftAccount = "/v1/accounts/microsoft";
+
+    /// <summary>
+    /// POST begins signing in to Microsoft, as a <see cref="MicrosoftSignInRequest"/> says, and gives the code to type on
+    /// Microsoft's page as <see cref="MicrosoftCode"/>. The service waits for it. It takes the passkey in the web app.
+    /// </summary>
+    public const string MicrosoftSignIn = "/v1/accounts/microsoft/sign-in";
+
+    /// <summary>PUT switches parts of the Microsoft account on and off, as <see cref="AccountSwitches"/> says. It takes the passkey.</summary>
+    public const string MicrosoftServices = "/v1/accounts/microsoft/services";
 
     /// <summary>Where another service sends the browser back once the user has signed in there.</summary>
     public const string SignInReturn = "/oauth/callback";

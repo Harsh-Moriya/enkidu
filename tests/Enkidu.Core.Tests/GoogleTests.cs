@@ -114,7 +114,7 @@ public sealed class GoogleTests : IDisposable
         var challenge = Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         using var browser = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         using var answered = await browser.GetAsync(
-            google.SignInPage(client, back, GoogleService.All.Where(one => services.Length == 0 ? one.Id == "gmail" : services.Contains(one.Id)), "state", challenge), Cancellation);
+            google.SignInPage(client, back, AccountService.Of(Google.Key).Where(one => services.Length == 0 ? one.Id == "gmail" : services.Contains(one.Id)), "state", challenge), Cancellation);
         var code = HttpUtility.ParseQueryString(answered.Headers.Location!.Query)["code"]!;
         await google.SignInAsync(client, "stub-secret", code, verifier, back, services.Length == 0 ? ["gmail"] : services, Cancellation);
     }

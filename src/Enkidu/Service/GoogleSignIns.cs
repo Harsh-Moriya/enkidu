@@ -16,7 +16,7 @@ internal sealed class GoogleSignIns(Google google, TimeProvider time)
     private readonly ConcurrentDictionary<string, Flow> _waiting = new(StringComparer.Ordinal);
 
     /// <summary>Begins, and gives the page the user signs in on. A second beginning takes the place of the first.</summary>
-    public Uri Start(string clientId, string clientSecret, IReadOnlyList<GoogleService> services, Uri back)
+    public Uri Start(string clientId, string clientSecret, IReadOnlyList<AccountService> services, Uri back)
     {
         _waiting.Clear();
         var state = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));

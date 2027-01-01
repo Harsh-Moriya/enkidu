@@ -22,23 +22,41 @@ public sealed record AccountList(IReadOnlyList<AccountInfo> Items);
 /// <param name="Url">The other service's page, to be opened in a browser.</param>
 public sealed record SignInStarted(string Url);
 
-/// <param name="Id">The part's name in <see cref="GoogleSignInRequest"/> and <see cref="GoogleSwitches"/>.</param>
+/// <param name="Id">The part's name in a sign-in request and in <see cref="AccountSwitches"/>.</param>
 /// <param name="Title">What the user reads.</param>
 /// <param name="On">Whether agents may use it.</param>
 /// <param name="Granted">Whether the sign-in holds its rights, without which it cannot be switched on.</param>
 /// <param name="Used">When it was last started for a chat or a task.</param>
-public sealed record GoogleServiceInfo(string Id, string Title, bool On, bool Granted, DateTimeOffset? Used);
+public sealed record AccountServiceInfo(string Id, string Title, bool On, bool Granted, DateTimeOffset? Used);
 
 /// <param name="State">One of <see cref="SignInStates"/>.</param>
 /// <param name="Who">The address signed in with.</param>
 /// <param name="ClientId">The client the sign-in was made with, which is no secret.</param>
 /// <param name="ReturnAddress">The address to give the client in Google's console; null while the web app is not set up.</param>
 public sealed record GoogleAccountInfo(
-    string State, string? Who, string? ClientId, string? ReturnAddress, IReadOnlyList<GoogleServiceInfo> Services);
+    string State, string? Who, string? ClientId, string? ReturnAddress, IReadOnlyList<AccountServiceInfo> Services);
 
 /// <param name="ClientId">The client the user made; left out to sign in again with the one stored.</param>
 /// <param name="ClientSecret">Its secret, which is stored and never given back.</param>
-/// <param name="Services">The parts to sign in to, by <see cref="GoogleServiceInfo.Id"/>.</param>
+/// <param name="Services">The parts to sign in to, by <see cref="AccountServiceInfo.Id"/>.</param>
 public sealed record GoogleSignInRequest(string? ClientId, string? ClientSecret, IReadOnlyList<string> Services);
 
-public sealed record GoogleSwitches(IReadOnlyList<string> Services);
+/// <param name="Code">The code to type on Microsoft's page.</param>
+/// <param name="Url">That page.</param>
+/// <param name="Until">When the code runs out.</param>
+public sealed record MicrosoftCode(string Code, string Url, DateTimeOffset Until);
+
+/// <param name="State">One of <see cref="SignInStates"/>.</param>
+/// <param name="Who">The address signed in with.</param>
+/// <param name="ClientId">The application the sign-in was made with, which is no secret.</param>
+/// <param name="Waiting">The code of a sign-in that waits for the user; null when none does.</param>
+/// <param name="Failed">Why the last sign-in did not complete.</param>
+public sealed record MicrosoftAccountInfo(
+    string State, string? Who, string? ClientId, MicrosoftCode? Waiting, string? Failed, IReadOnlyList<AccountServiceInfo> Services);
+
+/// <param name="ClientId">The ID of the application the user registered; left out to sign in again with the one stored.</param>
+/// <param name="Services">The parts to sign in to, by <see cref="AccountServiceInfo.Id"/>.</param>
+public sealed record MicrosoftSignInRequest(string? ClientId, IReadOnlyList<string> Services);
+
+/// <param name="Services">The parts of an account that agents may use, by <see cref="AccountServiceInfo.Id"/>.</param>
+public sealed record AccountSwitches(IReadOnlyList<string> Services);

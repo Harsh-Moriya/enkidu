@@ -105,8 +105,8 @@ export function Inventory({
                     [tool.description, tool.space && `in ${tool.space}`, tool.secrets.length > 0 && `given ${tool.secrets.join(', ')}`]
                       .filter(Boolean)
                       .join(' · '),
-                    tool.trust,
-                    tool.trust === 'changed',
+                    tool.update ? 'update ready' : tool.trust,
+                    !tool.update && tool.trust === 'changed',
                     `#/tool/${tool.name}${placeQuery(tool.space)}`,
                   ),
                 ),
@@ -121,7 +121,7 @@ export function Inventory({
                       draft.folder,
                       draft.name,
                       draft.problem ?? draft.description,
-                      read[1].items.some(tool => tool.name === draft.name) ? 'differs from yours' : null,
+                      null,
                       false,
                       `#/tooldraft?${new URLSearchParams({ folder: draft.folder })}`,
                     ),

@@ -140,7 +140,7 @@ public sealed class CreateImageApiTests : IAsyncLifetime
         await StartAsync(key: null);
         var chat = await _host.CreateConversationAsync();
 
-        var models = await _host.Client.GetFromJsonAsync<ImageModelList>(ApiV1.ImageModels, Cancellation);
+        var models = await _host.Client.GetFromJsonAsync<NamedModelList>(ApiV1.ImageModels, Cancellation);
         using var refused = await _host.Client.PostAsJsonAsync(
             ApiV1.Messages(chat), new PostMessageRequest("Draw", ImageModel: EnkiduConfig.BuiltInImageModel), Cancellation);
         await SendAsync(chat, new PostMessageRequest("Hello"));
@@ -155,11 +155,11 @@ public sealed class CreateImageApiTests : IAsyncLifetime
     {
         await StartAsync();
 
-        var models = await _host.Client.GetFromJsonAsync<ImageModelList>(ApiV1.ImageModels, Cancellation);
+        var models = await _host.Client.GetFromJsonAsync<NamedModelList>(ApiV1.ImageModels, Cancellation);
         using var wrong = await _host.Client.PatchAsJsonAsync(ApiV1.ModelSettings, new SetModelSettingsRequest(ImageModel: "anthropic:claude"), Cancellation);
         using var changed = await _host.Client.PatchAsJsonAsync(ApiV1.ModelSettings, new SetModelSettingsRequest(ImageModel: "openrouter:vendor/other"), Cancellation);
 
-        Assert.Equal([new ImageModelInfo(EnkiduConfig.BuiltInImageModel, "Nano Banana")], models!.Items);
+        Assert.Equal([new NamedModel(EnkiduConfig.BuiltInImageModel, "Nano Banana")], models!.Items);
         Assert.Equal(EnkiduConfig.BuiltInImageModel, models.Default);
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
         Assert.Equal("openrouter:vendor/other", (await changed.Content.ReadFromJsonAsync<ModelSettings>(Cancellation))!.ImageModel);

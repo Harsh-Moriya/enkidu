@@ -60,6 +60,8 @@ internal static class UsageListing
     // A chat is told apart by the end of its id, as in the list of chats, and its title is gone when it was deleted.
     private static string Name(string by, UsageGroup group) => by switch
     {
+        // What was said before there was a chat belongs to none, and to no agent.
+        UsageDimensions.Chat or UsageDimensions.Agent when group.Key.Length == 0 => "(outside a chat)",
         UsageDimensions.Chat => $"{group.Label ?? "(untitled or deleted chat)"} ({Tail(group.Key)})",
         UsageDimensions.Agent => group.Label ?? $"(removed agent {Tail(group.Key)})",
         _ => group.Key,

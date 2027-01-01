@@ -27,6 +27,11 @@ export function groupName(group: UsageGroup, by: string): string {
     return modelName(group.key);
   }
 
+  // What was said before there was a chat belongs to none, and to no agent.
+  if (!group.key) {
+    return 'outside a chat';
+  }
+
   return group.label ?? (by === 'purpose' ? group.key : by === 'agent' ? 'a removed agent' : 'a deleted chat');
 }
 

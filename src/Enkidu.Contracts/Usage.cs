@@ -8,8 +8,9 @@ public static class UsagePurposes
     public const string Summary = "summary";
     public const string Search = "search";
     public const string Image = "image";
+    public const string Speech = "speech";
 
-    public static IReadOnlyList<string> All { get; } = [Reply, Title, Summary, Search, Image];
+    public static IReadOnlyList<string> All { get; } = [Reply, Title, Summary, Search, Image, Speech];
 }
 
 /// <summary>What spending can be grouped by.</summary>

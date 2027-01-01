@@ -185,11 +185,11 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(AskUserTool.Create(approvals));
             var liveModels = new LiveModels(paths, config);
             var liveLimits = new LiveLimits(paths, config);
-            // Pictures are OpenRouter's, so the tool is made whether or not there is a key yet and offered once there is one.
-            var drawing = new OpenRouterImages(
+            // Pictures and speech are OpenRouter's, so both are set up whether or not there is a key yet and used once there is one.
+            var media = new OpenRouterMedia(
                 ProviderHttp, addresses[ProviderTable.OpenRouterName], () => secrets.Find(ProviderTable.OpenRouterKeyName), paths.SecretsFile);
-            Func<bool> canDraw = () => secrets.Find(ProviderTable.OpenRouterKeyName) is not null;
-            tools.Add(CreateImageTool.Create(sandbox, paths, drawing.MakeAsync, () => liveModels.Image, sent, files));
+            Func<bool> hasOpenRouterKey = () => secrets.Find(ProviderTable.OpenRouterKeyName) is not null;
+            tools.Add(CreateImageTool.Create(sandbox, paths, media.MakeAsync, () => liveModels.Image, sent, files));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             const string searching = ProviderTable.OpenRouterName + ":";
             if (liveModels.Cheap.StartsWith(searching, StringComparison.Ordinal))
@@ -270,6 +270,14 @@ public sealed class EnkiduService : IAsyncDisposable
                 sideModel,
                 (conversationId, error) => logger.Warning(error, "Could not summarize conversation {ConversationId}", conversationId),
                 usage);
+            var dictation = new Dictation(
+                media,
+                namer ?? model ?? providers!,
+                sideModel,
+                liveModels,
+                usage,
+                // Only the failure is logged, never what was said.
+                error => logger.Warning("Could not tidy what was said: {Failure}", error.GetType().Name));
             var registry = new ToolRegistry(tools, secrets, paths.ToolOutputDirectory);
             toolNames.AddRange(registry.Definitions.Select(definition => definition.Name));
             // Made for each turn, but an agent can be given it by name, and no custom tool can take the name.
@@ -314,7 +322,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 conversationId => taskRuns?.InRun(conversationId) == true,
                 conversationId => taskRuns?.InReview(conversationId) == true,
                 () => phone.Reachable,
-                canDraw);
+                hasOpenRouterKey);
             turns = new TurnRunner(
                 conversations,
                 agent,
@@ -419,8 +427,9 @@ public sealed class EnkiduService : IAsyncDisposable
                 telegram,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token),
                 web,
-                drawing,
-                canDraw);
+                media,
+                hasOpenRouterKey,
+                dictation);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.First());
             // Queued turns run only once the service is sure to stay up.
@@ -668,8 +677,9 @@ public sealed class EnkiduService : IAsyncDisposable
         TelegramBot telegram,
         Func<string, TelegramApi> telegramProbe,
         WebParts web,
-        OpenRouterImages drawing,
-        Func<bool> canDraw)
+        OpenRouterMedia media,
+        Func<bool> hasOpenRouterKey,
+        Dictation dictation)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -726,7 +736,8 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapToolSchemas();
         app.MapModels(catalog, liveModels);
         app.MapModelSettings(catalog, liveModels, logger);
-        app.MapImageModels(drawing, liveModels, canDraw);
+        app.MapImageModels(media, liveModels, hasOpenRouterKey);
+        app.MapSpeech(media, dictation, library, liveModels, hasOpenRouterKey, logger);
         app.MapProviders(secrets, logger);
         app.MapVault(new Vault(paths), logger);
         app.MapSkills(paths);
@@ -751,7 +762,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapPermissions(paths, toolNames, mcp, logger);
         app.MapSignIn(web, time, logger);
         app.MapWeb(paths, web, secrets, logger);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, () => liveLimits.ChatFolder, canDraw, web);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, () => liveLimits.ChatFolder, hasOpenRouterKey, web);
         return app;
     }
 }

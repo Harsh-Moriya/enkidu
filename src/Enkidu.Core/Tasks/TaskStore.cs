@@ -1,6 +1,7 @@
 using Dapper;
 using Enkidu.Contracts;
 using Enkidu.Core.Conversations;
+using Enkidu.Core.Removal;
 using Enkidu.Core.Storage;
 
 namespace Enkidu.Core.Tasks;
@@ -22,6 +23,14 @@ public sealed class TaskStore(Database database, TimeProvider time)
             ON CONFLICT (task_id) DO UPDATE SET status = excluded.status, changed_at = excluded.changed_at
             """,
             new { taskId, status, now = time.GetUtcNow() });
+    }
+
+    /// <summary>Records where a task file that was moved aside was, so that it can be put back.</summary>
+    /// <param name="path">Where it is now, relative to the home folder.</param>
+    public void NoteRemoved(string path, string origin)
+    {
+        using var connection = database.Open();
+        RemovedRecords.Add(connection, path, RemovedKinds.Task, origin, time.GetUtcNow());
     }
 
     /// <summary>

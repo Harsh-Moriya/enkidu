@@ -12,6 +12,7 @@ describe('the address', () => {
     ['#/space/abc/tasks', { view: 'spaceTasks', id: 'abc' }],
     ['#/chat/abc', { view: 'chat', id: 'abc' }],
     ['#/chat/abc/files', { view: 'chatFiles', id: 'abc' }],
+    ['#/removed', { view: 'removed' }],
     ['#/task', { view: 'today' }],
     ['#/memory', { view: 'memory' }],
     ['#/permissions', { view: 'permissions', place: '' }],

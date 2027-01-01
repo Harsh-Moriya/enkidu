@@ -10,6 +10,7 @@ using Enkidu.Core.Knowledge;
 using Enkidu.Core.Learning;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Models;
+using Enkidu.Core.Removal;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tasks;
 using Enkidu.Core.Telegram;
@@ -724,7 +725,9 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapFiles(files, sent);
         app.MapBackup(paths, database, time);
         app.MapTelegram(telegram, secrets, telegramProbe, logger);
-        app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, time, logger);
+        var bin = new RemovedBin(paths, database, time, changes, files, tasks, trusted);
+        app.MapRemoved(bin, logger);
+        app.MapCustomTools(paths, builtInTools, trusted, secrets, liveLimits, time, bin, logger);
         app.MapMcp(paths, mcp, secrets, sandbox, run => LogRun(logger, run), logger);
         app.MapSpaces(paths);
         app.MapAgents(paths, toolNames);

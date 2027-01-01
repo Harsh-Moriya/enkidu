@@ -128,6 +128,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"POST {ApiV1.Tasks}/{{name}}/hold", $"POST {ApiV1.Tasks}/{{name}}/run", $"POST {ApiV1.ReleaseAllTasks}", $"GET {ApiV1.Tasks}/{{name}}/runs",
             $"GET {ApiV1.Suggestions}", $"PATCH {ApiV1.SuggestionRoute}", $"POST {ApiV1.SuggestionApproveRoute}", $"POST {ApiV1.SuggestionRejectRoute}", $"POST {ApiV1.LearningReview}",
             $"GET {ApiV1.Changes}", $"GET {ApiV1.ChangeRoute}", $"POST {ApiV1.ChangeUndoRoute}",
+            $"GET {ApiV1.Removed}", $"GET {ApiV1.RemovedPreviewRoute}", $"POST {ApiV1.RemovedRestoreRoute}", $"DELETE {ApiV1.Removed}",
             $"POST {ApiV1.Spaces}", $"GET {ApiV1.Spaces}/{{name}}", $"PATCH {ApiV1.Spaces}/{{name}}", $"DELETE {ApiV1.Spaces}/{{name}}",
             $"POST {ApiV1.Agents}", $"GET {ApiV1.Agents}/{{name}}", $"PATCH {ApiV1.Agents}/{{name}}", $"DELETE {ApiV1.Agents}/{{name}}",
             $"GET {ApiV1.Tools}", $"GET {ApiV1.Mcp}",
@@ -151,6 +152,27 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
         Assert.Equal(open.Select(route => $"device {route}").Order(), reached.Order());
         Assert.Equal(behindThePasskey.Select(route => $"device {route}").Order(), asksAgain.Order());
         Assert.Equal(HttpStatusCode.Unauthorized, await stranger.StatusAsync(HttpMethod.Post, "/auth/confirm"));
+    }
+
+    [Fact]
+    public async Task Restoring_a_removed_tool_takes_the_passkey_and_restoring_a_task_does_not()
+    {
+        await StartAsync();
+        var device = Browser();
+        await device.PairAsync((await CodeAsync()).Code);
+        const string Tool = "removed/20261201-100000-tool-say";
+        const string Task = "removed/20261201-100000-task-brief.md";
+        Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "removed", "20261201-100000-tool-say"));
+        File.WriteAllText(Path.Combine(_host.Paths.Home, Tool, "TOOL.md"), "---\nname: say\ndescription: Says.\ncommand: [say]\n---\n");
+        File.WriteAllText(Path.Combine(_host.Paths.Home, Task), "---\nname: brief\n---\nDo.");
+        var restore = (string path) => device.StatusAsync(HttpMethod.Post, ApiV1.RemovedRestoreRoute, new RestoreRemovedRequest(path));
+
+        var tool = await restore(Tool);
+        var task = await restore(Task);
+        await device.ConfirmAsync();
+        var confirmed = await restore(Tool);
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.OK, HttpStatusCode.OK), (tool, task, confirmed));
     }
 
     [Fact]

@@ -39,6 +39,7 @@ export function More({
         <div className="list">
           {row('suggestions', 'bulb', 'Suggestions', waiting === null ? ' ' : waiting === 0 ? 'nothing waiting' : `${waiting} waiting`)}
           {row('changes', 'undo', 'Changes', 'what was changed, and undo')}
+          {row('removed', 'bin', 'Removed', 'restore it, or delete it for good')}
         </div>
         <h2 className="group">What it knows and made</h2>
         <div className="list">

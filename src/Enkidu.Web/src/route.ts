@@ -41,6 +41,7 @@ export type Route =
   | { view: 'server' }
   | { view: 'settings' }
   | { view: 'memory' }
+  | { view: 'removed' }
   | { view: 'permissions'; place: string }
   | { view: 'memoryFile'; target: string; space: string | null; agent: string | null }
   | { view: 'agents' }
@@ -118,7 +119,7 @@ export function parseRoute(hash: string): Route {
     return { view, since: asked.get('since') ?? '30', by: asked.get('by') ?? 'model' };
   }
 
-  if (view === 'models' || view === 'vault' || view === 'telegram' || view === 'server' || view === 'settings') {
+  if (view === 'models' || view === 'vault' || view === 'telegram' || view === 'server' || view === 'settings' || view === 'removed') {
     return { view };
   }
 

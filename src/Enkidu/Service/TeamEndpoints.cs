@@ -37,7 +37,7 @@ internal static class TeamEndpoints
     internal static IResult Result(Func<string> change, int status = StatusCodes.Status200OK, string? refused = null) => Answer(
         () => TypedResults.Json(new DefinitionResult(change()), ContractsJsonContext.Default.DefinitionResult, statusCode: status), refused);
 
-    private static IResult Answer(Func<IResult> answer, string? refused = null)
+    internal static IResult Answer(Func<IResult> answer, string? refused = null)
     {
         try
         {

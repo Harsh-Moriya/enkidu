@@ -101,12 +101,25 @@ public static class CustomToolFiles
         }
     }
 
-    public static void Remove(string folder)
+    public static void Remove(string folder, string kept)
     {
         lock (Writing)
         {
-            Directory.Delete(folder, recursive: true);
+            Directory.CreateDirectory(Path.GetDirectoryName(kept)!);
+            Directory.Move(folder, kept);
         }
+    }
+
+    /// <summary>The path, with a number added when something is there already.</summary>
+    public static string Free(string path)
+    {
+        var free = path;
+        for (var next = 2; Directory.Exists(free); next++)
+        {
+            free = $"{path}-{next}";
+        }
+
+        return free;
     }
 
     /// <summary>The folders holding a <c>TOOL.md</c> under the roots, which are looked through a few folders deep.</summary>
@@ -192,11 +205,7 @@ public static class CustomToolFiles
                 string? old = null;
                 if (Directory.Exists(folder))
                 {
-                    old = kept;
-                    for (var next = 2; Directory.Exists(old); next++)
-                    {
-                        old = $"{kept}-{next}";
-                    }
+                    old = Free(kept);
 
                     Directory.CreateDirectory(Path.GetDirectoryName(old)!);
                     Directory.Move(folder, old);

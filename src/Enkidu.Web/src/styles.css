@@ -1067,6 +1067,13 @@ a.banner {
   overflow-wrap: anywhere;
 }
 
+/* The start of what a removed thing holds. */
+.peek {
+  max-height: 180px;
+  overflow: auto;
+  font-size: 12px;
+}
+
 /* What someone wrote, with its own lines. */
 .written {
   white-space: pre-wrap;

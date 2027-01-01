@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.CustomTools;
+using Enkidu.Core.Removal;
 using Enkidu.Core.Spaces;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,6 +23,7 @@ internal static class CustomToolEndpoints
         Secrets secrets,
         LiveLimits limits,
         TimeProvider time,
+        RemovedBin bin,
         Logger logger)
     {
         app.MapGet(ApiV1.Tools, IResult (Guid? spaceId) =>
@@ -120,7 +122,10 @@ internal static class CustomToolEndpoints
 
             return Answer(() =>
             {
-                CustomToolFiles.Remove(folder);
+                var kept = CustomToolFiles.Free(Kept(space, name));
+                CustomToolFiles.Remove(folder, kept);
+                trusted.Forget(space, name);
+                bin.NoteTool(kept, folder);
                 logger.Information("The user removed the custom tool {Tool} of space {Space}", name, space);
                 return TypedResults.NoContent();
             });
@@ -168,11 +173,15 @@ internal static class CustomToolEndpoints
                 }
 
                 var staging = Path.Combine(paths.StateDirectory, "tool-install", Guid.NewGuid().ToString("N"));
-                var kept = Path.Combine(
-                    paths.Home, Removed, $"{time.GetLocalNow():yyyyMMdd-HHmmss}-tool-{(request.Space is null ? "" : $"{request.Space}-")}{seen.Name}");
+                var kept = CustomToolFiles.Free(Kept(request.Space, seen.Name));
                 if (!CustomToolFiles.Install(draft.Folder, folder, staging, request.Fingerprint, kept))
                 {
                     return Changed();
+                }
+
+                if (Directory.Exists(kept))
+                {
+                    bin.NoteTool(kept, folder);
                 }
 
                 SecretValues.Store(secrets, request.Secrets);
@@ -180,6 +189,10 @@ internal static class CustomToolEndpoints
                 return TypedResults.Ok(Saved(request.Space, folder));
             });
         });
+
+        // Where what is removed or replaced is kept.
+        string Kept(string? space, string name) => Path.Combine(
+            paths.Home, Removed, $"{time.GetLocalNow():yyyyMMdd-HHmmss}-tool-{(space is null ? "" : $"{space}-")}{name}");
 
         string TrustOf(string? space, string name, string hash)
         {

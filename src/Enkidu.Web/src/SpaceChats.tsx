@@ -6,6 +6,7 @@ import { Older } from './Older';
 import { PageBar } from './PageBar';
 import { shown } from './skills';
 import { useChatMenu } from './useChatMenu';
+import { PickHead, SelectButton, useSelection } from './useSelection';
 import { usePages } from './usePages';
 
 /** Every chat of a space, and those that say what is searched for. */
@@ -33,7 +34,9 @@ export function SpaceChats({
     return () => clearTimeout(timer);
   }, [typed]);
   const { items, next, more, change, problem } = usePages(words, before => conversations(words, false, before, id), chats);
+  const selection = useSelection<Conversation>(items ?? [], chat => chat.id);
   const menu = useChatMenu({
+    selection,
     open: null,
     onEdit: (edited, chat) => {
       onEdit(edited, chat);
@@ -45,29 +48,49 @@ export function SpaceChats({
 
   return (
     <>
-      <PageBar title="Chats" sub={space && `in ${space.name}`} backTo={`/space/${id}`} />
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : (
+        <PageBar
+          title="Chats"
+          sub={space && `in ${space.name}`}
+          backTo={`/space/${id}`}
+          action={items && items.length > 0 && <SelectButton onStart={() => selection.start()} />}
+        />
+      )}
       <div className="scroll">
         <div className="narrow">
-          <input
-            type="search"
-            className="input"
-            aria-label="Search these chats"
-            placeholder="Search these chats"
-            value={typed}
-            onChange={event => setTyped(event.target.value)}
-          />
+          {!selection.on && (
+            <input
+              type="search"
+              className="input"
+              aria-label="Search these chats"
+              placeholder="Search these chats"
+              value={typed}
+              onChange={event => setTyped(event.target.value)}
+            />
+          )}
           {menu.problem}
           {items && items.length > 0 && (
             <div className="list">
-              {items.map(chat => (
-                <a key={chat.id} className="row holdable" href={`#/chat/${chat.id}`} onContextMenu={menu.hold(chat)}>
-                  <span>
-                    <span className="t">{chat.title ?? shown(chat.preview ?? 'New chat')}</span>
-                    <span className="small">{words && chat.snippet ? chat.snippet : when(chat.updatedAt)}</span>
-                  </span>
-                  <Icon name="next" />
-                </a>
-              ))}
+              {items.map(chat => {
+                const inside = (
+                  <>
+                    <span>
+                      <span className="t">{chat.title ?? shown(chat.preview ?? 'New chat')}</span>
+                      <span className="small">{words && chat.snippet ? chat.snippet : when(chat.updatedAt)}</span>
+                    </span>
+                    <Icon name="next" />
+                  </>
+                );
+                return selection.on ? (
+                  selection.row(chat, inside)
+                ) : (
+                  <a key={chat.id} className="row holdable" href={`#/chat/${chat.id}`} onContextMenu={menu.hold(chat)}>
+                    {inside}
+                  </a>
+                );
+              })}
             </div>
           )}
           {next && (
@@ -79,9 +102,10 @@ export function SpaceChats({
           <p className="problem" role="alert">
             {problem}
           </p>
-          {menu.menu}
         </div>
       </div>
+      {menu.picking}
+      {menu.menu}
     </>
   );
 }

@@ -1,6 +1,7 @@
-import type { Space, Tasks } from './api';
+import type { Space, Task, Tasks } from './api';
 import { PageBar } from './PageBar';
-import { Grouped } from './Tasks';
+import { Grouped, inGroups } from './Tasks';
+import { PickHead, SelectButton, useSelection } from './useSelection';
 import { useTaskMenu } from './useTaskMenu';
 
 /** Every task of a space, by where each stands. */
@@ -15,16 +16,28 @@ export function SpaceTasks({
   planned: Tasks | null;
   onChanged: () => Promise<void>;
 }) {
-  const menu = useTaskMenu(onChanged);
+  const tasks = planned?.items.filter(task => task.space === space?.name) ?? [];
+  const selection = useSelection<Task>(inGroups(tasks), task => task.id);
+  const menu = useTaskMenu(onChanged, selection);
   return (
     <>
-      <PageBar title="Tasks" sub={space && `in ${space.name}`} backTo={`/space/${id}`} />
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : (
+        <PageBar
+          title="Tasks"
+          sub={space && `in ${space.name}`}
+          backTo={`/space/${id}`}
+          action={tasks.length > 0 && <SelectButton onStart={() => selection.start()} />}
+        />
+      )}
       <div className="scroll">
         <div className="narrow">
-          <Grouped tasks={planned?.items.filter(task => task.space === space?.name) ?? []} open={null} onHold={menu.hold} />
+          <Grouped tasks={tasks} open={null} selection={selection} onHold={menu.hold} />
           {menu.menu}
         </div>
       </div>
+      {menu.picking}
     </>
   );
 }

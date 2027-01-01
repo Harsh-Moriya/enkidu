@@ -6,6 +6,7 @@ import { Older } from './Older';
 import { edited, extended, refreshed, type Listed } from './pages';
 import { shown } from './skills';
 import { useChatMenu } from './useChatMenu';
+import { PickHead, SelectButton, useSelection } from './useSelection';
 
 interface Props {
   chats: Conversation[] | null;
@@ -86,7 +87,9 @@ export function ChatList({ chats, next, older, onEdit, onUnarchived, waiting, ag
     setFound(now => now && { ...now, list: edited(now.list, id, chat) });
   }
   const title = (chat: Conversation) => chat.title ?? shown(chat.preview ?? 'New chat');
-  const menu = useChatMenu({ open, onEdit: show, onUnarchived, onChanged });
+  const selection = useSelection<Conversation>(listed ?? [], chat => chat.id);
+  const menu = useChatMenu({ open, onEdit: show, onUnarchived, onChanged, selection, archived });
+  const select = listed && listed.length > 0 && <SelectButton onStart={() => selection.start()} />;
   const inside = (chat: Conversation) => (
     <>
       <span className={dot(chat, waiting)} />
@@ -123,39 +126,49 @@ export function ChatList({ chats, next, older, onEdit, onUnarchived, waiting, ag
   return (
     <>
       {/* On a computer the search stays put as well, with the chats scrolling under it. */}
-      {wide ? (
+      {selection.on ? (
+        <PickHead count={selection.chosen.length} onAll={selection.all} onStop={selection.stop} />
+      ) : wide ? (
         <div className="top">
           <button type="button" className="btn go" onClick={onNew}>
             New chat
           </button>
           {box}
-          {which}
+          <div className="picks">
+            {which}
+            {select}
+          </div>
         </div>
       ) : (
         <header className="bar">
           <h1>Chats</h1>
+          {select}
           <button type="button" className="icon" aria-label="New chat" onClick={onNew}>
             <Icon name="plus" />
           </button>
         </header>
       )}
       <div className="scroll">
-        {!wide && box}
-        {!wide && which}
+        {!wide && !selection.on && box}
+        {!wide && !selection.on && which}
         {menu.problem}
         {listed && listed.length > 0 && (
           <nav className="list" aria-label="Chats">
-            {listed.map(chat => (
-              <a
-                key={chat.id}
-                className="row holdable"
-                href={`#/chat/${chat.id}`}
-                aria-current={chat.id === open ? 'page' : undefined}
-                onContextMenu={menu.hold(chat)}
-              >
-                {inside(chat)}
-              </a>
-            ))}
+            {listed.map(chat =>
+              selection.on ? (
+                selection.row(chat, inside(chat))
+              ) : (
+                <a
+                  key={chat.id}
+                  className="row holdable"
+                  href={`#/chat/${chat.id}`}
+                  aria-current={chat.id === open ? 'page' : undefined}
+                  onContextMenu={menu.hold(chat)}
+                >
+                  {inside(chat)}
+                </a>
+              ),
+            )}
           </nav>
         )}
         {after && (
@@ -165,6 +178,7 @@ export function ChatList({ chats, next, older, onEdit, onUnarchived, waiting, ag
         )}
         {listed?.length === 0 && <p className="note">{words ? 'No chat says that.' : archived ? 'Nothing is archived.' : 'No chats yet.'}</p>}
       </div>
+      {menu.picking}
       {menu.menu}
     </>
   );

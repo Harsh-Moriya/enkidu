@@ -34,5 +34,18 @@ export function usePages<T extends { id: string }>(
     setListed(now => (now?.key === key ? { key, list: joined(now.list, page) } : now));
   }
 
-  return { items: list?.items ?? null, next: list?.next ?? null, total: list?.total ?? null, more, problem };
+  // Shows at once what was done to one of them, which may be further down than what is read again.
+  function change(edit: (items: T[]) => T[]) {
+    setListed(now => {
+      if (!now) {
+        return now;
+      }
+
+      const items = edit(now.list.items);
+      const total = now.list.total;
+      return { key: now.key, list: { ...now.list, items, total: total == null ? total : total - (now.list.items.length - items.length) } };
+    });
+  }
+
+  return { items: list?.items ?? null, next: list?.next ?? null, total: list?.total ?? null, more, change, problem };
 }

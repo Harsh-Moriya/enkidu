@@ -5,10 +5,26 @@ import { when } from './names';
 import { Older } from './Older';
 import { PageBar } from './PageBar';
 import { shown } from './skills';
+import { useChatMenu } from './useChatMenu';
 import { usePages } from './usePages';
 
 /** Every chat of a space, and those that say what is searched for. */
-export function SpaceChats({ id, space, chats }: { id: string; space: Space | undefined; /** Every chat, which says when to read these again. */ chats: Conversation[] | null }) {
+export function SpaceChats({
+  id,
+  space,
+  chats,
+  onEdit,
+  onUnarchived,
+  onChanged,
+}: {
+  id: string;
+  space: Space | undefined;
+  /** Every chat, which says when to read these again. */
+  chats: Conversation[] | null;
+  onEdit: (id: string, chat: Conversation | null) => void;
+  onUnarchived: () => void;
+  onChanged: () => void;
+}) {
   const [typed, setTyped] = useState('');
   const [words, setWords] = useState('');
   // Words are waited for while they are being typed.
@@ -16,7 +32,16 @@ export function SpaceChats({ id, space, chats }: { id: string; space: Space | un
     const timer = setTimeout(() => setWords(typed.trim()), 250);
     return () => clearTimeout(timer);
   }, [typed]);
-  const { items, next, more, problem } = usePages(words, before => conversations(words, false, before, id), chats);
+  const { items, next, more, change, problem } = usePages(words, before => conversations(words, false, before, id), chats);
+  const menu = useChatMenu({
+    open: null,
+    onEdit: (edited, chat) => {
+      onEdit(edited, chat);
+      change(items => items.flatMap(one => (one.id !== edited ? [one] : chat ? [{ ...chat, snippet: one.snippet }] : [])));
+    },
+    onUnarchived,
+    onChanged,
+  });
 
   return (
     <>
@@ -31,10 +56,11 @@ export function SpaceChats({ id, space, chats }: { id: string; space: Space | un
             value={typed}
             onChange={event => setTyped(event.target.value)}
           />
+          {menu.problem}
           {items && items.length > 0 && (
             <div className="list">
               {items.map(chat => (
-                <a key={chat.id} className="row" href={`#/chat/${chat.id}`}>
+                <a key={chat.id} className="row holdable" href={`#/chat/${chat.id}`} onContextMenu={menu.hold(chat)}>
                   <span>
                     <span className="t">{chat.title ?? shown(chat.preview ?? 'New chat')}</span>
                     <span className="small">{words && chat.snippet ? chat.snippet : when(chat.updatedAt)}</span>
@@ -53,6 +79,7 @@ export function SpaceChats({ id, space, chats }: { id: string; space: Space | un
           <p className="problem" role="alert">
             {problem}
           </p>
+          {menu.menu}
         </div>
       </div>
     </>

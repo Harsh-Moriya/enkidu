@@ -1,10 +1,13 @@
-import { filesIn, type Named } from './api';
+import { useState } from 'react';
+import { filesIn, type AgentFile, type Named } from './api';
+import { FileAsk } from './FileAsk';
 import { iconOf, sizeOf } from './files';
 import { Icon, Lead } from './Icon';
 import { when } from './names';
 import { Older } from './Older';
 import { PageBar } from './PageBar';
-import { goInstead } from './route';
+import { go, goInstead } from './route';
+import { useMenu, type Choice } from './useMenu';
 import { usePages } from './usePages';
 
 const states: [string, string][] = [
@@ -26,7 +29,20 @@ export function FileList({
   spaces: Named[];
   wide: boolean;
 }) {
-  const { items, next, total, more, problem } = usePages(`${state} ${where}`, before => filesIn(state, where, before));
+  const { items, next, total, more, change, problem } = usePages(`${state} ${where}`, before => filesIn(state, where, before));
+  const [asking, setAsking] = useState<{ file: AgentFile; what: 'move' | 'describe' | 'remove' } | null>(null);
+  const menu = useMenu<AgentFile>('File', file => {
+    const ask = (what: 'move' | 'describe' | 'remove') => () => setAsking({ file, what });
+    const there: Choice[] = [
+      { label: 'Describe', icon: 'text', press: ask('describe') },
+      { label: 'Remove', icon: 'bin', bad: true, press: ask('remove') },
+    ];
+    return [
+      { label: 'Open', icon: 'next', press: () => go(`/file/${file.id}`) },
+      ...(file.state === 'present' ? [{ label: 'Move', icon: 'pen', press: ask('move') } as Choice] : []),
+      ...(file.state === 'removed' ? [] : there),
+    ];
+  });
   const space = spaces.find(one => one.id === where);
   const places: [string, string][] = [
     ['', 'All'],
@@ -66,7 +82,7 @@ export function FileList({
           {items && items.length > 0 && (
             <div className="list">
               {items.map(file => (
-                <a key={file.id} className="row" href={`#/file/${file.id}`}>
+                <a key={file.id} className="row holdable" href={`#/file/${file.id}`} onContextMenu={menu.hold(file)}>
                   <Lead icon={iconOf(file.name)} />
                   <span>
                     <span className="t">{file.name}</span>
@@ -90,6 +106,16 @@ export function FileList({
           <p className="problem" role="alert">
             {problem}
           </p>
+          {menu.menu}
+          {asking && (
+            <FileAsk
+              file={asking.file}
+              what={asking.what}
+              // One that is no longer of the state being listed leaves the list.
+              onDone={file => change(items => items.flatMap(one => (one.id !== file.id ? [one] : file.state === state ? [file] : [])))}
+              onClose={() => setAsking(null)}
+            />
+          )}
         </div>
       </div>
     </>

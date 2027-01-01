@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type MouseEventHandler } from 'react';
 import { releaseAll, said, type Task, type Tasks as Planned } from './api';
 import { Icon } from './Icon';
 import { cost, due, repeats, when } from './names';
 import { go } from './route';
 import { Sheet } from './Sheet';
+import { useTaskMenu } from './useTaskMenu';
 
 const groups: [Task['status'], string][] = [
   ['released', 'Released'],
@@ -27,6 +28,7 @@ export function Tasks({
   const [asking, setAsking] = useState(false);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
+  const menu = useTaskMenu(onChanged);
   const released = planned?.items.filter(task => task.status === 'released' && task.nextDue).length ?? 0;
   const held = planned?.items.filter(task => task.status === 'held').length ?? 0;
 
@@ -62,7 +64,8 @@ export function Tasks({
         </header>
       )}
       <div className="scroll">
-        <Grouped tasks={planned?.items ?? []} open={open} onReleaseAll={() => setAsking(true)} />
+        <Grouped tasks={planned?.items ?? []} open={open} onHold={menu.hold} onReleaseAll={() => setAsking(true)} />
+        {menu.menu}
         {done && (
           <p className="note said" role="status">
             {done}
@@ -96,7 +99,17 @@ export function Tasks({
 }
 
 /** Tasks by where they stand. */
-export function Grouped({ tasks, open, onReleaseAll }: { tasks: Task[]; open: string | null; onReleaseAll?: () => void }) {
+export function Grouped({
+  tasks,
+  open,
+  onHold,
+  onReleaseAll,
+}: {
+  tasks: Task[];
+  open: string | null;
+  onHold: (task: Task) => MouseEventHandler<HTMLElement>;
+  onReleaseAll?: () => void;
+}) {
   return groups.map(([status, label]) => {
     const listed = tasks.filter(task => task.status === status);
     return (
@@ -105,7 +118,7 @@ export function Grouped({ tasks, open, onReleaseAll }: { tasks: Task[]; open: st
           <h2 className="group">{label}</h2>
           <div className="list">
             {listed.map(task => (
-              <Row key={task.id} task={task} open={task.id === open} />
+              <Row key={task.id} task={task} open={task.id === open} onHold={onHold(task)} />
             ))}
           </div>
           {status === 'held' && onReleaseAll && (
@@ -138,11 +151,11 @@ export function standing(task: Task) {
   };
 }
 
-function Row({ task, open }: { task: Task; open: boolean }) {
+function Row({ task, open, onHold }: { task: Task; open: boolean; onHold: MouseEventHandler<HTMLElement> }) {
   const { dot, words } = standing(task);
   const run = task.lastRun;
   return (
-    <a className="row" href={`#/task/${task.id}`} aria-current={open ? 'page' : undefined}>
+    <a className="row holdable" href={`#/task/${task.id}`} aria-current={open ? 'page' : undefined} onContextMenu={onHold}>
       <span className={dot} />
       <span>
         <span className="t">{task.name}</span>

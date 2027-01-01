@@ -201,6 +201,9 @@ public sealed class GoogleApiTests : IAsyncLifetime
             await there.PostAsync(new Uri(_address, "/revoke"), content: null, Cancellation);
         }
 
+        using var notices = await _host.Client.GetAsync(ApiV1.Notices, HttpCompletionOption.ResponseHeadersRead, Cancellation);
+        using var told = new StreamReader(await notices.Content.ReadAsStreamAsync(Cancellation));
+
         // The token still held is refused, and no new one is given.
         var other = await _host.CreateConversationAsync();
         using var second = await _host.FollowAsync(other);
@@ -211,6 +214,14 @@ public sealed class GoogleApiTests : IAsyncLifetime
 
         Assert.Contains("sign-in", said);
         Assert.Equal(SignInStates.Ended, (await AccountAsync()).State);
+        string line;
+        do
+        {
+            line = await told.ReadLineAsync(Cancellation) ?? throw new InvalidOperationException("The notices ended.");
+        }
+        while (!line.Contains($"\"type\":\"{NoticeTypes.SignInEnded}\"", StringComparison.Ordinal));
+
+        Assert.Contains("\"account\":\"Google\"", line);
     }
 
     [Fact]

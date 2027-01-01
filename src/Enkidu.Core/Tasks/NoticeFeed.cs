@@ -86,6 +86,10 @@ public sealed class NoticeFeed : IAsyncDisposable
         ? new Notice(NoticeTypes.RunEnded, report.Run.EndedAt ?? _time.GetUtcNow(), report.Run.ConversationId, Run: report)
         : null);
 
+    /// <summary>Tells the feed that a sign-in to another service no longer works.</summary>
+    public void SignInEnded(string account) =>
+        _work.Writer.TryWrite(() => new Notice(NoticeTypes.SignInEnded, _time.GetUtcNow(), Account: account));
+
     /// <summary>Ends every follower once it has what was already sent.</summary>
     public async ValueTask DisposeAsync()
     {

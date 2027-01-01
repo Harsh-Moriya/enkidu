@@ -17,6 +17,9 @@ public static class NoticeTypes
 
     /// <summary>The last client following a chat left while a question about it waits. Carries <see cref="Notice.ConversationId"/>.</summary>
     public const string ChatUnwatched = "chat.unwatched";
+
+    /// <summary>A sign-in to another service no longer works. Carries <see cref="Notice.Account"/>.</summary>
+    public const string SignInEnded = "account.ended";
 }
 
 /// <summary>
@@ -31,6 +34,7 @@ public static class NoticeTypes
 /// <param name="Outcome">One of <see cref="ApprovalStatuses"/>: how it was settled.</param>
 /// <param name="Run">The run that ended.</param>
 /// <param name="Kind">One of <see cref="PendingKinds"/>: what sort of question was settled.</param>
+/// <param name="Account">The service whose sign-in ended: <c>Google</c>, or the host of a server.</param>
 public sealed record Notice(
     string Type,
     DateTimeOffset At,
@@ -39,7 +43,8 @@ public sealed record Notice(
     Guid? ApprovalId = null,
     string? Outcome = null,
     TaskRunReport? Run = null,
-    string? Kind = null);
+    string? Kind = null,
+    string? Account = null);
 
 /// <summary>A run of a task, with the task's name.</summary>
 /// <param name="Task">The task, <c>space:name</c> for a space's.</param>

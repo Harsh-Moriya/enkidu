@@ -189,7 +189,7 @@ public sealed class Google(AccountStore accounts, TimeProvider time, string? sta
         var error = Text(given, "error") ?? "";
         if (error == "invalid_grant" && form["grant_type"] == "refresh_token")
         {
-            accounts.Change(Key, account => account with { Ended = true });
+            accounts.End(Key);
             throw new ToolException("The sign-in to Google has ended. The user signs in again in the web app, under More, Accounts.");
         }
 

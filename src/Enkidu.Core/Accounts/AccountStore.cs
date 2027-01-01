@@ -15,7 +15,7 @@ public sealed record Account(
 /// The sign-ins to other services, in <c>accounts.json</c> beside <c>secrets.env</c>, which only its owner may read.
 /// Each is held under a name, which for a server signed in to is the one address its tokens are sent to.
 /// </summary>
-public sealed class AccountStore(EnkiduPaths paths)
+public sealed class AccountStore(EnkiduPaths paths, Action<string>? ended = null)
 {
     private static readonly Lock WriteLock = new();
 
@@ -37,8 +37,22 @@ public sealed class AccountStore(EnkiduPaths paths)
         }
     });
 
-    /// <summary>Notes that the sign-in no longer works, so that the user can be told to sign in again.</summary>
-    public void End(Uri address) => Change(address.AbsoluteUri, account => account with { Ended = true });
+    /// <summary>Notes that the sign-in no longer works, and has the user told of it the first time.</summary>
+    public void End(Uri address) => End(address.AbsoluteUri);
+
+    public void End(string key)
+    {
+        var first = false;
+        Change(key, account =>
+        {
+            first = !account.Ended;
+            return account with { Ended = true };
+        });
+        if (first)
+        {
+            ended?.Invoke(key);
+        }
+    }
 
     public void Remove(Uri address) => Remove(address.AbsoluteUri);
 

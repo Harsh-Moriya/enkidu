@@ -488,6 +488,9 @@ internal sealed class TelegramNotifier : IAsyncDisposable
             case NoticeTypes.RunEnded when notice.Run is { } report:
                 await ReportAsync(chat, report, stopping);
                 break;
+            case NoticeTypes.SignInEnded when notice.Account is { } account:
+                await SayAsync(chat, $"The sign-in to {account} has ended. Sign in again in the web app, under More, Accounts.", markdown: false, stopping);
+                break;
         }
     }
 

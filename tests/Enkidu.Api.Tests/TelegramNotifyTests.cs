@@ -191,6 +191,7 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
     [Theory]
     [InlineData(401, "Unauthorized", false)]
     [InlineData(403, "Forbidden: bot was blocked by the user", false)]
+    [InlineData(400, "Bad Request: chat not found", false)]
     [InlineData(401, "Unauthorized", true)]
     public async Task A_report_the_sending_bot_is_turned_away_with_comes_through_the_chat_bot_and_the_page_says_why(
         int code, string description, bool sinceBeforeAStart)
@@ -226,6 +227,11 @@ public sealed class TelegramNotifyTests : IAsyncLifetime
         var report = Assert.Single(_telegram.Outbox.Skip(already), message => message.Text.Contains("Task plan", StringComparison.Ordinal));
         Assert.Equal((StubTelegram.Token, StubTelegram.Token), (report.Bot, Assert.Single(_telegram.Documents).Bot));
         Assert.Contains(description, (await StatusAsync()).Problem);
+        // Handed over is told: a restart does not send it again.
+        await _host.StopAsync();
+        await StartAsync(model);
+        await Task.Delay(1000, Cancellation);
+        Assert.Single(_telegram.Outbox.Skip(already), message => message.Text.Contains("Task plan", StringComparison.Ordinal));
 
         _telegram.RefuseSecond = null;
         using var tested = await _host.Client.PostAsync(ApiV1.TelegramNotifyTest, content: null, Cancellation);

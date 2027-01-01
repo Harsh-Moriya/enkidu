@@ -105,8 +105,18 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
     /// <param name="conversationId">The conversation.</param>
     /// <param name="content">What the user said.</param>
     /// <param name="sent">The images sent with it, whose files are already written.</param>
-    public PostMessageResponse? PostMessage(Guid conversationId, string content, IReadOnlyList<StoredImage>? sent = null) => events.Write(write =>
-        write.Execute(TouchConversation, new { now = write.Now, conversationId }) == 0 ? null : Post(write, conversationId, content, sent));
+    /// <param name="imageModel">The model the user chose to make a picture with for this message; null when they chose none.</param>
+    public PostMessageResponse? PostMessage(Guid conversationId, string content, IReadOnlyList<StoredImage>? sent = null, string? imageModel = null) => events.Write(write =>
+        write.Execute(TouchConversation, new { now = write.Now, conversationId }) == 0 ? null : Post(write, conversationId, content, sent, imageModel));
+
+    /// <summary>The model the turn's message chose to make a picture with; null when it chose none.</summary>
+    public string? ImageModelOf(Guid turnId)
+    {
+        using var connection = database.Open();
+        var data = connection.ExecuteScalar<string?>(
+            "SELECT data FROM messages WHERE turn_id = @turnId AND role = @role ORDER BY rowid LIMIT 1", new { turnId, role = MessageRoles.User });
+        return data is null ? null : JsonSerializer.Deserialize(data, MessageDetailsJson.Default.MessageDetails)!.ImageModel;
+    }
 
     /// <summary>Makes the linked conversation that work is handed to, with the task as its first message and its turn queued.</summary>
     /// <param name="parentId">The conversation handing the work over.</param>
@@ -134,7 +144,7 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
                   (@id, @spaceId, @workingDirectory, @agentId, @title, @model, @reasoning, @kind, @parentId, @parentTurnId, @callId, @now, @now)
                 """,
                 new { id, spaceId, workingDirectory, agentId, title, model, reasoning, kind, parentId, parentTurnId, callId, now = write.Now });
-            return (id, Post(write, id, task, sent: null).TurnId);
+            return (id, Post(write, id, task, sent: null, imageModel: null).TurnId);
         });
 
     /// <summary>Says on the conversation that handed work over where it went.</summary>
@@ -411,6 +421,11 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
             unanswered.Clear();
             var calls = details.ToolCalls ?? [];
             var content = dated && message.Role == MessageRoles.User ? Dated(message.SentAt, message.Content) : message.Content;
+            if (details.ImageModel is not null)
+            {
+                content = $"{content}\n[The user chose \"Create an image\" for this message: make the picture with create_image.]";
+            }
+
             history.Add(new ModelMessage(message.Role, content) { ToolCalls = calls, Images = ImagesOf(conversationId, details) });
             unanswered.AddRange(calls.Select(call => call.Id));
         }
@@ -761,14 +776,15 @@ public sealed class ConversationStore(Database database, EventLog events, TimePr
         return true;
     });
 
-    private static PostMessageResponse Post(EventWrite write, Guid conversationId, string content, IReadOnlyList<StoredImage>? sent)
+    private static PostMessageResponse Post(
+        EventWrite write, Guid conversationId, string content, IReadOnlyList<StoredImage>? sent, string? imageModel)
     {
         var attached = sent is { Count: > 0 } ? sent : null;
         var message = new MessageData(Guid.CreateVersion7(), Guid.CreateVersion7(), MessageRoles.User, content, attached);
         write.Execute(
             "INSERT INTO turns (id, conversation_id, status, created_at) VALUES (@TurnId, @conversationId, @status, @now)",
             new { message.TurnId, conversationId, status = TurnStatuses.Queued, now = write.Now });
-        Insert(write, conversationId, message, attached is null ? null : new MessageDetails(Images: attached));
+        Insert(write, conversationId, message, attached is null && imageModel is null ? null : new MessageDetails(Images: attached, ImageModel: imageModel));
         write.Append(conversationId, EventTypes.MessageCreated, message, Json.MessageData);
         write.Append(conversationId, EventTypes.TurnQueued, new TurnData(message.TurnId), Json.TurnData);
         return new PostMessageResponse(message.MessageId, message.TurnId);

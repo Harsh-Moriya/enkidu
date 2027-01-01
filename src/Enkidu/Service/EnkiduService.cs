@@ -185,6 +185,11 @@ public sealed class EnkiduService : IAsyncDisposable
             tools.Add(AskUserTool.Create(approvals));
             var liveModels = new LiveModels(paths, config);
             var liveLimits = new LiveLimits(paths, config);
+            // Pictures are OpenRouter's, so the tool is made whether or not there is a key yet and offered once there is one.
+            var drawing = new OpenRouterImages(
+                ProviderHttp, addresses[ProviderTable.OpenRouterName], () => secrets.Find(ProviderTable.OpenRouterKeyName), paths.SecretsFile);
+            Func<bool> canDraw = () => secrets.Find(ProviderTable.OpenRouterKeyName) is not null;
+            tools.Add(CreateImageTool.Create(sandbox, paths, drawing.MakeAsync, () => liveModels.Image, sent, files));
             // OpenRouter serves the searches, so they can be made only when the cheap model is one of its own.
             const string searching = ProviderTable.OpenRouterName + ":";
             if (liveModels.Cheap.StartsWith(searching, StringComparison.Ordinal))
@@ -308,7 +313,8 @@ public sealed class EnkiduService : IAsyncDisposable
                 (conversationId, modelId) => taskRuns?.SpendStop(conversationId, modelId),
                 conversationId => taskRuns?.InRun(conversationId) == true,
                 conversationId => taskRuns?.InReview(conversationId) == true,
-                () => phone.Reachable);
+                () => phone.Reachable,
+                canDraw);
             turns = new TurnRunner(
                 conversations,
                 agent,
@@ -412,7 +418,9 @@ public sealed class EnkiduService : IAsyncDisposable
                 time,
                 telegram,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token),
-                web);
+                web,
+                drawing,
+                canDraw);
             await app.StartAsync(cancellationToken);
             listening = new Uri(app.Urls.First());
             // Queued turns run only once the service is sure to stay up.
@@ -659,7 +667,9 @@ public sealed class EnkiduService : IAsyncDisposable
         ZonedTime time,
         TelegramBot telegram,
         Func<string, TelegramApi> telegramProbe,
-        WebParts web)
+        WebParts web,
+        OpenRouterImages drawing,
+        Func<bool> canDraw)
     {
         // An empty builder reads no appsettings files or ASPNETCORE_ variables,
         // so nothing in the surroundings can add an address beyond this machine.
@@ -716,6 +726,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapToolSchemas();
         app.MapModels(catalog, liveModels);
         app.MapModelSettings(catalog, liveModels, logger);
+        app.MapImageModels(drawing, liveModels, canDraw);
         app.MapProviders(secrets, logger);
         app.MapVault(new Vault(paths), logger);
         app.MapSkills(paths);
@@ -740,7 +751,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapPermissions(paths, toolNames, mcp, logger);
         app.MapSignIn(web, time, logger);
         app.MapWeb(paths, web, secrets, logger);
-        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, () => liveLimits.ChatFolder, web);
+        app.MapConversations(conversations, library, events, turns, approvals, catalog, () => liveModels.Default, compactor, images, paths, () => liveLimits.ChatFolder, canDraw, web);
         return app;
     }
 }

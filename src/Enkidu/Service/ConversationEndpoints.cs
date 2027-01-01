@@ -36,6 +36,7 @@ internal static class ConversationEndpoints
         ImageFiles imageFiles,
         EnkiduPaths paths,
         Func<string?> chatFolderNow,
+        Func<bool> canDraw,
         WebParts web)
     {
         app.MapPost(ApiV1.Conversations, IResult (CreateConversationRequest? request) =>
@@ -305,6 +306,12 @@ internal static class ConversationEndpoints
                 return Invalid(problem);
             }
 
+            var imageModel = string.IsNullOrWhiteSpace(request.ImageModel) ? null : request.ImageModel.Trim();
+            if (imageModel is not null && (canDraw() ? ModelEndpoints.ImageModelProblem(imageModel) : "No image can be made, as OpenRouter has no key.") is { } undrawn)
+            {
+                return Invalid(undrawn);
+            }
+
             if (library.Summary(conversationId) is not { } current)
             {
                 return UnknownConversation(conversationId);
@@ -323,7 +330,7 @@ internal static class ConversationEndpoints
                 saved.AddRange(decoded.Select(image => imageFiles.Save(conversationId, image.MediaType, image.Data)));
                 // Noted first, so that the turn cannot end before it is.
                 web.FromApp[conversationId] = WebGate.DeviceOf(context) is not null;
-                posted = conversations.PostMessage(conversationId, content, saved);
+                posted = conversations.PostMessage(conversationId, content, saved, imageModel);
             }
             catch
             {

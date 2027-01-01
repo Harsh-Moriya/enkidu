@@ -38,7 +38,7 @@ public sealed class ModelSettingsApiTests : IAsyncLifetime
         (await _host.Client.PostAsync(ApiV1.Compact(chat), null, Cancellation)).EnsureSuccessStatusCode();
         var listed = (await _host.Client.GetFromJsonAsync<ModelList>(ApiV1.Models, Cancellation))!;
 
-        var expected = new ModelSettings(CatalogModels.Thinker, CatalogModels.Plain, "default", EnkiduConfig.BuiltInDefaultModel);
+        var expected = new ModelSettings(CatalogModels.Thinker, CatalogModels.Plain, "default", EnkiduConfig.BuiltInDefaultModel, EnkiduConfig.BuiltInImageModel);
         Assert.Equal(expected, set);
         Assert.Equal(CatalogModels.Thinker, listed.DefaultModel);
         Assert.Equal(

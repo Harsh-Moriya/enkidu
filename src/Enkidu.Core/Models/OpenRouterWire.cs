@@ -53,6 +53,20 @@ internal sealed record Annotation(string? Type, UrlCitation? UrlCitation);
 
 internal sealed record UrlCitation(string? Url, string? Title, string? Content);
 
+internal sealed record ImageRequest(string Model, string Prompt, string? AspectRatio, IReadOnlyList<ImageReference>? InputReferences);
+
+internal sealed record ImageReference(string Type, ImageAddress ImageUrl);
+
+internal sealed record ImageAddress(string Url);
+
+internal sealed record ImageResponse(IReadOnlyList<ImageData>? Data, ChunkError? Error, ChunkUsage? Usage = null);
+
+internal sealed record ImageData([property: JsonPropertyName("b64_json")] string? B64Json);
+
+internal sealed record ImageModels(IReadOnlyList<ImageModel>? Data);
+
+internal sealed record ImageModel(string? Id, string? Name);
+
 /// <summary>One event of a streamed reply, or the body of a refused request.</summary>
 internal sealed record CompletionChunk(IReadOnlyList<ChunkChoice>? Choices, ChunkUsage? Usage, ChunkError? Error);
 
@@ -83,4 +97,7 @@ internal sealed record ChunkError(JsonElement Code, string? Message);
 [JsonSerializable(typeof(CompletionChunk))]
 [JsonSerializable(typeof(SearchRequest))]
 [JsonSerializable(typeof(SearchResponse))]
+[JsonSerializable(typeof(ImageRequest))]
+[JsonSerializable(typeof(ImageResponse))]
+[JsonSerializable(typeof(ImageModels))]
 internal sealed partial class OpenRouterJson : JsonSerializerContext;

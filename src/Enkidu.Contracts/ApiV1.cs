@@ -66,6 +66,9 @@ public static class ApiV1
     /// <summary>GET lists the models chats can use (<c>?query=</c> words to look for in the id and name, <c>?limit=</c>).</summary>
     public const string Models = "/v1/models";
 
+    /// <summary>GET gives an <see cref="ImageModelList"/>.</summary>
+    public const string ImageModels = "/v1/image-models";
+
     /// <summary>
     /// GET lists the providers that are used with a key, and whether each key is set and where. The keys are never returned.
     /// </summary>

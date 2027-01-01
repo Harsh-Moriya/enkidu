@@ -75,16 +75,17 @@ public static partial class ReceivedFiles
         return kept.Append(extension).ToString();
     }
 
-    /// <summary>Saves the file in <c>received/</c> of the folder, beside any of the same name.</summary>
+    /// <summary>Saves the file in <c>received/</c> of the folder, or the one named, beside any of the same name.</summary>
     /// <returns>Where it is, from the working folder.</returns>
-    /// <exception cref="IOException">The file could not be saved, or <c>received</c> leads out of the working folder.</exception>
-    public static async Task<string> SaveAsync(string workingDirectory, string name, byte[] content, CancellationToken cancellationToken)
+    /// <exception cref="IOException">The file could not be saved, or the folder leads out of the working folder.</exception>
+    public static async Task<string> SaveAsync(
+        string workingDirectory, string name, byte[] content, CancellationToken cancellationToken, string into = Folder)
     {
         // The agent can make links in its working folder, and what comes from outside must not follow one out of it.
-        var (folder, inside) = FileReach.Follow(Path.Combine(workingDirectory, Folder), [workingDirectory]);
+        var (folder, inside) = FileReach.Follow(Path.Combine(workingDirectory, into), [workingDirectory]);
         if (!inside)
         {
-            throw new IOException($"{Folder} in the working folder leads outside it.");
+            throw new IOException($"{into} in the working folder leads outside it.");
         }
 
         Directory.CreateDirectory(folder);
@@ -97,7 +98,7 @@ public static partial class ReceivedFiles
                 // Only ever a new file, so that nothing is overwritten and a link with this name is not followed.
                 await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
                 await file.WriteAsync(content, cancellationToken);
-                return $"{Folder}/{kept}";
+                return $"{into}/{kept}";
             }
             catch (IOException) when (Path.Exists(path) || new FileInfo(path).LinkTarget is not null)
             {

@@ -63,14 +63,16 @@ public sealed class WebAppTests : IDisposable
         ILocator Heading(string name) => page.GetByRole(AriaRole.Heading, new() { Name = name });
         ILocator Part(string name) => page.GetByRole(AriaRole.Region, new() { Name = name });
 
+        // As long as a chat's first words can be, which then name it beside the question.
+        const string Asked = "Please restart it, and remind me of a few things tomorrow at 6 45 pm, with the list kept as I wrote it";
         const string Ran = "Ran a command · tap for details";
         await Open("Chats");
         await page.GetByRole(AriaRole.Button, new() { Name = "New chat" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Start chat" }).ClickAsync();
-        await message.FillAsync("Please restart it");
+        await message.FillAsync(Asked);
         await page.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
         await Assertions.Expect(approval).ToContainTextAsync("echo restarted");
-        await Assertions.Expect(page.Locator(".me")).ToHaveTextAsync("Please restart it");
+        await Assertions.Expect(page.Locator(".me")).ToHaveTextAsync(Asked);
 
         // A phone's other chats say that something waits, and the one that asks does not say it twice.
         var waits = page.GetByRole(AriaRole.Link, new() { Name = "1 thing waits for you" });
@@ -86,6 +88,9 @@ public sealed class WebAppTests : IDisposable
         await Open("Today");
         await Assertions.Expect(Heading("1 thing for you")).ToBeVisibleAsync();
         await Assertions.Expect(Part("Running now")).ToContainTextAsync("waiting for you");
+        var lines = await approval.Locator(".label span").First.EvaluateAsync<double>(
+            "word => word.getBoundingClientRect().height / parseFloat(getComputedStyle(word).lineHeight)");
+        Assert.True(lines < 1.5, $"What is asked for is broken over {lines} lines.");
         await approval.GetByRole(AriaRole.Button, new() { Name = "Yes", Exact = true }).ClickAsync();
         await Assertions.Expect(approval).ToHaveCountAsync(0);
         await Assertions.Expect(Heading("All clear")).ToBeVisibleAsync();
@@ -124,7 +129,7 @@ public sealed class WebAppTests : IDisposable
         Assert.Contains("All **done**.", await CopiedAsync(), StringComparison.Ordinal);
         await HoldAsync(page.Locator(".me").First);
         await Choice("Copy").ClickAsync();
-        Assert.Equal("Please restart it", await CopiedAsync());
+        Assert.Equal(Asked, await CopiedAsync());
 
         // A part of a message is picked where it is shown again, with the browser's own menu to copy it.
         await HoldAsync(replies.First);

@@ -782,6 +782,10 @@ a.banner {
   color: var(--accent);
 }
 
+.label > :first-child {
+  flex: none;
+}
+
 .label span + span {
   color: var(--dim);
   font-weight: 500;

@@ -46,6 +46,8 @@ export function activity(name: string, args: string): { active: string; done: st
       return say('Changing your setup', 'Changed your setup');
     case 'read_chats':
       return say('Reading earlier chats', 'Read earlier chats');
+    case 'ask_user':
+      return say('Asking you', 'Asked you');
     case 'use_server':
       return say('Connecting to', 'Connected to', text('name') || 'a server');
     default:

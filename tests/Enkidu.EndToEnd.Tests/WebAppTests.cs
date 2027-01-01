@@ -50,6 +50,8 @@ public sealed class WebAppTests : IDisposable
             "All **done**. <img src=x onerror=alert(1)> ![chart](http://example.invalid/chart.png)\n\n```bash\ndf -h\n```",
             said => said.Contains("restart", StringComparison.Ordinal) ? ("shell", """{"command":"echo restarted"}""")
                 : said.Contains("ask me", StringComparison.Ordinal) ? ("ask_user", """{"question":"Which project?"}""")
+                : said.Contains("plan a trip", StringComparison.Ordinal)
+                    ? ("ask_user", """{"question":"What should it include?","several":true,"options":[{"label":"The palace"},{"label":"A boat","detail":"an hour on the lake"}]}""")
                 : null);
         var (_, page, refused, _) = await PairAsync(browser, model);
         var fetched = new List<string>();
@@ -107,6 +109,27 @@ public sealed class WebAppTests : IDisposable
         await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran, Ran]);
         Assert.Equal(0, await page.Locator(".scroll").EvaluateAsync<int>("box => box.scrollWidth - box.clientWidth"));
 
+        // A question is answered by picking and by writing, and the message box answers the next. Each then stands in one line.
+        var asked = page.GetByRole(AriaRole.Region, new() { Name = "Question" });
+        await message.FillAsync("plan a trip");
+        await message.PressAsync("Enter");
+        await asked.GetByRole(AriaRole.Checkbox, new() { Name = "A boat" }).ClickAsync();
+        await asked.GetByRole(AriaRole.Checkbox, new() { Name = "The palace" }).ClickAsync();
+        await asked.GetByRole(AriaRole.Checkbox, new() { Name = "Something else" }).ClickAsync();
+        await asked.GetByLabel("Your answer").FillAsync("a good cafe");
+        await asked.GetByRole(AriaRole.Button, new() { Name = "Answer" }).ClickAsync();
+        await Assertions.Expect(asked).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator(".answered")).ToHaveTextAsync(["What should it include? The palace, A boat, a good cafe"]);
+        await Assertions.Expect(replies).ToHaveCountAsync(3);
+        await message.FillAsync("plan a trip once more");
+        await message.PressAsync("Enter");
+        await Assertions.Expect(asked).ToBeVisibleAsync();
+        await message.FillAsync("Nothing");
+        await message.PressAsync("Enter");
+        await Assertions.Expect(page.Locator(".answered").Nth(1)).ToHaveTextAsync("What should it include? Nothing");
+        await Assertions.Expect(replies).ToHaveCountAsync(4);
+        await Assertions.Expect(page.Locator(".me").GetByText("Nothing")).ToHaveCountAsync(0);
+
         // A tool's line opens what it ran and what came back, and a reply is copied as it was written.
         var detail = page.GetByRole(AriaRole.Dialog);
         await page.Locator(".tool").First.ClickAsync();
@@ -158,8 +181,8 @@ public sealed class WebAppTests : IDisposable
         var chat = page.Url;
         await page.ReloadAsync();
         await Assertions.Expect(page.Locator(".tool")).ToHaveTextAsync([Ran, Ran]);
-        await Assertions.Expect(page.Locator(".me")).ToHaveCountAsync(2);
-        await Assertions.Expect(replies).ToHaveCountAsync(2);
+        await Assertions.Expect(page.Locator(".me")).ToHaveCountAsync(4);
+        await Assertions.Expect(replies).ToHaveCountAsync(4);
 
         // Out of sight, the app stops following the chat, so that the service sends its questions elsewhere.
         var left = new TaskCompletionSource();
@@ -183,7 +206,7 @@ public sealed class WebAppTests : IDisposable
         var question = page.GetByRole(AriaRole.Region, new() { Name = "Question" });
         await Assertions.Expect(question).ToContainTextAsync("Which project?");
         await question.GetByLabel("Your answer").FillAsync("The garden one");
-        await question.GetByRole(AriaRole.Button, new() { Name = "Send answer" }).ClickAsync();
+        await question.GetByRole(AriaRole.Button, new() { Name = "Answer" }).ClickAsync();
         await Assertions.Expect(question).ToHaveCountAsync(0);
         await Assertions.Expect(Part("Finished today")).ToContainTextAsync("which");
 
@@ -203,7 +226,7 @@ public sealed class WebAppTests : IDisposable
         await page.SetViewportSizeAsync(1280, 800);
         await page.GotoAsync(chat);
         await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToBeVisibleAsync();
-        await Assertions.Expect(replies).ToHaveCountAsync(2);
+        await Assertions.Expect(replies).ToHaveCountAsync(4);
         await Assertions.Expect(page.GetByRole(AriaRole.Navigation, new() { Name = "Chats" }).Locator("[aria-current=page]")).ToHaveCountAsync(1);
         await page.Keyboard.PressAsync("Control+k");
         await Assertions.Expect(page.GetByRole(AriaRole.Searchbox)).ToBeFocusedAsync();

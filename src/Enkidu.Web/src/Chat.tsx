@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { change, imageUrl, stop, type Change, type Conversation, type Named } from './api';
+import { answer, askUser, change, imageUrl, stop, type Change, type Conversation, type Named } from './api';
+import { AskedLine } from './AskedLine';
 import { sendWith } from './attach';
 import { ChatMenu } from './ChatMenu';
 import { Composer } from './Composer';
@@ -76,6 +77,7 @@ export function Chat({
 
   const current = chat?.transcript.turns[0];
   const last = items?.at(-1);
+  const question = items?.flatMap(item => (item.kind === 'approval' && item.request.tool === askUser ? [item.request] : [])).at(0);
   // Something says that a reply is coming when nothing else does.
   const thinking = current && last?.kind !== 'approval' && !(last?.kind === 'tool' && last.state === 'running') && last?.kind !== 'reply';
 
@@ -92,7 +94,8 @@ export function Chat({
 
   async function post(text: string, files: File[]) {
     atEnd.current = true;
-    await sendWith(id, text, files);
+    // The chat goes no further until its question is answered, so words written to it are the answer.
+    await (question && files.length === 0 ? answer(id, question.approvalId, 'reply', text) : sendWith(id, text, files));
     onChanged();
   }
 
@@ -181,6 +184,7 @@ export function Chat({
       <Composer
         spaceId={summary?.spaceId ?? null}
         onSend={post}
+        hint={question && 'Write your own answer'}
         onStop={current ? () => void stop(id, current).catch(() => {}) : undefined}
         model={summary && <ModelChoice model={summary.model ?? usual} reasoning={summary.reasoning} onClick={() => setOver('model')} />}
       />
@@ -227,7 +231,9 @@ function Line({ item, conversationId, onHold }: { item: Shown; conversationId: s
         </div>
       );
     case 'tool':
-      return (
+      return item.name === askUser ? (
+        <AskedLine call={item} />
+      ) : (
         <>
           <ToolLine call={item} />
           <SentFiles call={item} />

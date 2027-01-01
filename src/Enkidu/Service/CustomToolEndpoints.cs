@@ -38,6 +38,7 @@ internal static class CustomToolEndpoints
             var scan = space is null ? CustomToolLibrary.ScanAll(paths, builtIn) : CustomToolLibrary.Scan(paths, space.Name, builtIn);
             var problems = scan.Problems.Select(problem => new CustomToolProblem(problem.Folder, problem.Reason)).ToList();
             var items = new List<CustomToolInfo>();
+            var updates = Drafts().Where(draft => draft.Update).ToList();
             foreach (var tool in scan.Tools)
             {
                 try
@@ -49,7 +50,9 @@ internal static class CustomToolEndpoints
                         continue;
                     }
 
-                    items.Add(new CustomToolInfo(tool.Name, tool.Description, tool.Space, TrustOf(tool.Space, tool.Name, folder.Hash), tool.Secrets));
+                    items.Add(new CustomToolInfo(
+                        tool.Name, tool.Description, tool.Space, TrustOf(tool.Space, tool.Name, folder.Hash), tool.Secrets,
+                        updates.FirstOrDefault(draft => draft.Name == tool.Name && draft.Space == tool.Space)?.Folder));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
@@ -67,7 +70,12 @@ internal static class CustomToolEndpoints
                 return ApiProblems.UnknownSpace();
             }
 
-            return Existing(space, name) is { } folder ? Answer(() => TypedResults.Ok(Saved(space, folder))) : NoSuchTool();
+            return Existing(space, name) is { } folder
+                ? Answer(() => TypedResults.Ok(Saved(space, folder) with
+                {
+                    Draft = Drafts().FirstOrDefault(draft => draft.Update && draft.Name == name && draft.Space == space)?.Folder,
+                }))
+                : NoSuchTool();
         });
 
         app.MapPut(ApiV1.ToolRoute, IResult (string name, string? space, SaveCustomToolRequest request) =>
@@ -131,10 +139,13 @@ internal static class CustomToolEndpoints
             });
         });
 
-        app.MapGet(ApiV1.ToolDrafts, () => new ToolDraftList([.. Drafts().Where(draft => !Installed(draft))]));
+        // An update is shown with the tool it updates, not here.
+        app.MapGet(ApiV1.ToolDrafts, () => new ToolDraftList([.. Drafts().Where(draft => !draft.Update)]));
 
         app.MapGet(ApiV1.ToolDraftFiles, IResult (string? folder) =>
-            Draft(folder) is { } draft ? Answer(() => TypedResults.Ok(Shown(draft.Folder))) : NoSuchDraft());
+            Draft(folder) is { } draft
+                ? Answer(() => TypedResults.Ok(Shown(draft.Folder) with { Update = Changes(draft) }))
+                : NoSuchDraft());
 
         app.MapPost(ApiV1.ToolInstall, IResult (InstallToolRequest request) =>
         {
@@ -172,6 +183,18 @@ internal static class CustomToolEndpoints
                     return Taken(seen.Name);
                 }
 
+                // Judged before the old folder is moved away.
+                string? carried = null;
+                if (draft.Update && draft.Space == request.Space && request.Replaces is not null)
+                {
+                    if (Changes(draft) is not { } update || update.Replaces != request.Replaces)
+                    {
+                        return Changed();
+                    }
+
+                    carried = ToolUpdates.Carried(trusted.Find(request.Space, seen.Name), update.Replaces, update.Wider, request.Fingerprint);
+                }
+
                 var staging = Path.Combine(paths.StateDirectory, "tool-install", Guid.NewGuid().ToString("N"));
                 var kept = CustomToolFiles.Free(Kept(request.Space, seen.Name));
                 if (!CustomToolFiles.Install(draft.Folder, folder, staging, request.Fingerprint, kept))
@@ -182,6 +205,11 @@ internal static class CustomToolEndpoints
                 if (Directory.Exists(kept))
                 {
                     bin.NoteTool(kept, folder);
+                }
+
+                if (carried is not null)
+                {
+                    trusted.Trust(request.Space, seen.Name, carried);
                 }
 
                 SecretValues.Store(secrets, request.Secrets);
@@ -236,6 +264,13 @@ internal static class CustomToolEndpoints
                 : details;
         }
 
+        // What the draft would change in the tool it updates; null when it is not an update of one that can be read.
+        CustomToolUpdate? Changes(ToolDraftInfo draft) =>
+            draft.Update && Existing(draft.Space, draft.Name) is { } installed
+            && ToolFolder.Read(installed).Folder is { } before && ToolFolder.Read(draft.Folder).Folder is { } after
+                ? ToolUpdates.Compare(draft.Space, installed, before, draft.Folder, after, trusted.Find(draft.Space, draft.Name), builtIn)
+                : null;
+
         // The agents' files, the chat folder and the folders of spaces: where a chat can have written a tool.
         IReadOnlyList<ToolDraftInfo> Drafts()
         {
@@ -245,22 +280,14 @@ internal static class CustomToolEndpoints
                 paths.FilesDirectory, limits.ChatFolder,
                 .. spaces.Select(space => paths.FilesDirectoryOf(space.Name)), .. spaces.Select(space => space.WorkingFolder),
             ];
-            return CustomToolFiles.Drafts(
+            return ToolUpdates.Sort(paths, spaces, CustomToolFiles.Drafts(
                 roots.OfType<string>(),
                 [
                     paths.StateDirectory, Path.Combine(paths.Home, Removed), paths.ToolsDirectory,
                     .. spaces.Select(space => paths.ToolsDirectoryOf(space.Name)),
                 ],
-                builtIn);
+                builtIn));
         }
-
-        // One that is installed as it stands, everywhere or in a space, has nothing left to do.
-        bool Installed(ToolDraftInfo draft) =>
-            ToolFolder.Read(draft.Folder).Folder?.Hash is { } written
-            && SpaceLibrary.Scan(paths).Spaces.Select(space => (string?)space.Name).Prepend(null).Any(space =>
-                CustomToolFiles.FolderOf(paths, space, draft.Name) is { } folder
-                && Directory.Exists(folder)
-                && ToolFolder.Read(folder).Folder?.Hash == written);
 
         // Only a folder that is listed is read or installed, so that no other path can be asked for.
         ToolDraftInfo? Draft(string? folder) => Drafts().FirstOrDefault(draft => draft.Folder == folder);

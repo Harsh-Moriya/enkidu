@@ -577,6 +577,13 @@ internal sealed class ServiceClient : IDisposable
         return (await response.Content.ReadFromJsonAsync(Json.McpServerList, cancellationToken))!;
     }
 
+    public async Task<ExtensionList> GetExtensionsAsync(CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync(ApiV1.Extensions, cancellationToken);
+        Require(response);
+        return (await response.Content.ReadFromJsonAsync(Json.ExtensionList, cancellationToken))!;
+    }
+
     public async Task<ProviderList> ListProvidersAsync(CancellationToken cancellationToken)
     {
         using var response = await _http.GetAsync(ApiV1.Providers, cancellationToken);

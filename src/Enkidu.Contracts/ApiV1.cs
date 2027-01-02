@@ -98,6 +98,9 @@ public static class ApiV1
     /// </summary>
     public const string Providers = "/v1/providers";
 
+    /// <summary>What is installed as extensions.</summary>
+    public const string Extensions = "/v1/extensions";
+
     /// <summary>PUT stores the key of a provider from a <see cref="SetKeyRequest"/>, replacing any in <c>secrets.env</c>. DELETE removes it.</summary>
     public const string ProviderKeyRoute = Providers + "/{name}/key";
 

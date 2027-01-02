@@ -9,4 +9,5 @@ public sealed record ExtensionLine(string Label, string Value);
 /// <param name="Lines">What it says about itself, when it is loaded.</param>
 public sealed record ExtensionInfo(string Name, string? Version, string? Problem, IReadOnlyList<ExtensionLine> Lines);
 
-public sealed record ExtensionList(IReadOnlyList<ExtensionInfo> Items);
+/// <param name="Folder">Where a folder for an extension goes.</param>
+public sealed record ExtensionList(IReadOnlyList<ExtensionInfo> Items, string Folder);

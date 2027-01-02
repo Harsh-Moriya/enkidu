@@ -8,6 +8,7 @@ using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
 using Enkidu.Core.Diagnosis;
+using Enkidu.Core.Extensions;
 using Enkidu.Core.Files;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Learning;
@@ -158,6 +159,28 @@ public sealed class EnkiduService : IAsyncDisposable
             var approvals = new ApprovalBroker(
                 conversations, (tool, scope, ownFiles, allowed) => Policy.RuleFor(paths, tool, scope, ownFiles, allowed), time, root => taskRuns?.WaitLimit(root),
                 root => taskRuns?.Waiting(root));
+            var usage = new UsageLog(database, time);
+            var schemas = new ToolSchemas();
+            // Known once the API is listening, and asked for only when a reply is made.
+            Uri? listening = null;
+            var extensions = ExtensionSet.Load(ExtensionLibrary.Find(paths), found => new ExtensionHost
+            {
+                Paths = paths,
+                Folder = found.Folder,
+                StateFolder = paths.ExtensionStateDirectory(found.Name),
+                Environment = environment,
+                Secrets = secrets,
+                Conversations = conversations,
+                Approvals = approvals,
+                Usage = usage,
+                Tools = schemas,
+                Address = () => listening!,
+            });
+            foreach (var extension in extensions.Describe().Where(extension => extension.Problem is not null))
+            {
+                logger.Warning("The extension {Extension} is not loaded: {Reason}", extension.Name, extension.Problem);
+            }
+
             var changes = new ChangeLog(paths, database, time);
             var addresses = ProviderTable.All.ToDictionary(provider => provider.Name, provider => AddressOf(provider, environment, logger));
             List<Tool> tools =
@@ -233,9 +256,6 @@ public sealed class EnkiduService : IAsyncDisposable
             }
 
             var claudeProgram = () => ClaudeCli.Find(config.ClaudePath, environment, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-            var schemas = new ToolSchemas();
-            // Known once the API is listening, and asked for only when a reply is made.
-            Uri? listening = null;
             var providers = model is null
                 ? Providers(paths, config, liveModels, secrets, addresses, claudeProgram, schemas, () => listening!)
                 : null;
@@ -268,7 +288,6 @@ public sealed class EnkiduService : IAsyncDisposable
                 provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
             var sideModel = new SideModel(() => liveModels.Cheap, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, time, images, sent);
-            var usage = new UsageLog(database, time);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
             var namer = titleModel ?? providers;
             var titles = namer is null
@@ -467,6 +486,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 notices,
                 database,
                 time,
+                extensions,
                 telegram,
                 notifier,
                 token => new TelegramApi(ProviderHttp, telegramAddress, () => token),
@@ -745,6 +765,7 @@ public sealed class EnkiduService : IAsyncDisposable
         NoticeFeed notices,
         Database database,
         ZonedTime time,
+        ExtensionSet extensions,
         TelegramBot telegram,
         TelegramNotifier notifier,
         Func<string, TelegramApi> telegramProbe,
@@ -811,6 +832,7 @@ public sealed class EnkiduService : IAsyncDisposable
         app.MapImageModels(media, liveModels, hasOpenRouterKey);
         app.MapSpeech(media, dictation, library, liveModels, hasOpenRouterKey, logger);
         app.MapProviders(secrets, logger);
+        app.MapExtensions(extensions, paths);
         app.MapVault(new Vault(paths), logger);
         app.MapSkills(paths);
         app.MapKnowledge(paths, knowledgeEditor, taskEditor);

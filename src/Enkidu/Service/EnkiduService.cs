@@ -207,10 +207,10 @@ public sealed class EnkiduService : IAsyncDisposable
             WaitingApprovals? waiting = null;
             tools.Add(CheckTool.Create(
                 paths, taskStates, conversations, time, secrets, sandbox, () => telegram!.Status(), () => waiting!.List()));
-            var taskEditor = new TaskEditor(paths, taskStates, time);
+            var taskEditor = new TaskEditor(paths, taskStates, time, [.. extensions.Runners.Keys]);
             var knowledgeEditor = new KnowledgeEditor(paths, time, changes);
             var suggestions = new Suggestions(database, paths, changes, editor, knowledgeEditor, time);
-            tools.Add(ManageTool.Create(editor, taskEditor));
+            tools.Add(ManageTool.Create(editor, taskEditor, [.. extensions.Runners.Values]));
             tools.Add(KnowledgeTool.Create(knowledgeEditor));
             var chatReader = new ChatReader(database, paths, time);
             tools.Add(SuggestTool.Create(suggestions, paths, chatReader));
@@ -255,17 +255,15 @@ public sealed class EnkiduService : IAsyncDisposable
                 }));
             }
 
-            var claudeProgram = () => ClaudeCli.Find(config.ClaudePath, environment, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var providers = model is null
-                ? Providers(paths, config, liveModels, secrets, addresses, claudeProgram, schemas, () => listening!)
+                ? Providers(paths, liveModels, secrets, addresses, extensions.Providers)
                 : null;
-            // A provider can be used when its program is installed, when its key is set, or when it needs none.
-            Func<string, bool> available = provider => provider == ClaudeCodeModel.ProviderName
-                ? claudeProgram() is not null
+            // A provider can be used when its key is set or it needs none, and one an extension provides when the extension says so.
+            Func<string, bool> available = provider => extensions.Providers.TryGetValue(provider, out var added)
+                ? added.Available()
                 : ProviderTable.Find(provider) is { } entry && (entry.KeyName is null || secrets.Find(entry.KeyName) is not null);
             var sources = new Dictionary<string, Func<CancellationToken, Task<IReadOnlyList<CatalogEntry>>>>
             {
-                [ClaudeCodeModel.ProviderName] = cancellationToken => ClaudeCatalog.FetchAsync(config.ClaudeModels ?? [], cancellationToken),
                 [ProviderTable.OpenRouterName] = new OpenRouterCatalog(ProviderHttp, addresses[ProviderTable.OpenRouterName]).FetchAsync,
             };
             foreach (var provider in ProviderTable.All.Skip(1))
@@ -274,6 +272,11 @@ public sealed class EnkiduService : IAsyncDisposable
                 sources[provider.Name] = provider.AnthropicApi
                     ? new AnthropicCatalog(ProviderHttp, addresses[provider.Name], key).FetchAsync
                     : new OpenAiCompatibleCatalog(ProviderHttp, provider, addresses[provider.Name], key).FetchAsync;
+            }
+
+            foreach (var (name, provider) in extensions.Providers)
+            {
+                sources[name] = provider.Catalog;
             }
 
             // OpenRouter lists its models to anyone, and the others only to a key.
@@ -285,7 +288,7 @@ public sealed class EnkiduService : IAsyncDisposable
                 (provider, error) => logger.Warning(
                     "Could not fetch the {Provider} models: {Reason}", provider,
                     error is OperationCanceledException ? "it did not answer in time." : error.Message),
-                provider => provider is ClaudeCodeModel.ProviderName or ProviderTable.OpenRouterName || available(provider));
+                provider => provider is ProviderTable.OpenRouterName || extensions.Providers.ContainsKey(provider) || available(provider));
             var sideModel = new SideModel(() => liveModels.Cheap, model => ModelRouter.TrySplit(model, out var provider, out _) && available(provider));
             var library = new ConversationLibrary(database, paths.ToolOutputDirectory, time, images, sent);
             // Titles are made by the real providers, or by the model a test names, and not by a model that stands in for them.
@@ -378,16 +381,6 @@ public sealed class EnkiduService : IAsyncDisposable
                     files.ReconcileChat(conversationId);
                 },
                 scopeFor);
-            var claudeJob = new ClaudeCodeJob(
-                () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath),
-                Path.Combine(paths.StateDirectory, "claude"),
-                schemas,
-                () => listening!,
-                conversations,
-                approvals,
-                usage,
-                secrets,
-                paths.ConfigDirectory);
             taskRuns = new TaskRuns(
                 paths,
                 taskStates,
@@ -397,8 +390,10 @@ public sealed class EnkiduService : IAsyncDisposable
                 () => liveLimits.DailyCapUsd,
                 time,
                 (runId, error) => logger.Error(error, "Task run {RunId} could not be carried out", runId),
-                claudeJob,
-                ProviderTable.KnowsPrice,
+                extensions.Runners,
+                modelId => ModelRouter.TrySplit(modelId, out var provider, out _) && extensions.Providers.TryGetValue(provider, out var added)
+                    ? added.KnowsPrice
+                    : ProviderTable.KnowsPrice(modelId),
                 files,
                 ended: runId =>
                 {
@@ -413,7 +408,6 @@ public sealed class EnkiduService : IAsyncDisposable
                 paths, taskStates, taskRuns, time, (taskId, error) => logger.Error(error, "Task {TaskId} could not be scheduled", taskId));
             // A service that died left runs going; they ended with it.
             taskRuns.InterruptLeftRuns();
-            claudeJob.RemoveLeftFiles();
             taskEditor.Released = taskRuns.StartReleased;
             waiting = new WaitingApprovals(conversations, approvals, taskRuns, events);
             notices = new NoticeFeed(
@@ -633,13 +627,10 @@ public sealed class EnkiduService : IAsyncDisposable
 
     private static ModelRouter Providers(
         EnkiduPaths paths,
-        EnkiduConfig config,
         LiveModels live,
         Secrets secrets,
         IReadOnlyDictionary<string, Uri> addresses,
-        Func<string?> claudeProgram,
-        ToolSchemas schemas,
-        Func<Uri> toolsAddress)
+        IReadOnlyDictionary<string, ExtensionProvider> added)
     {
         var models = ProviderTable.All.ToDictionary(
             provider => provider.Name,
@@ -653,8 +644,11 @@ public sealed class EnkiduService : IAsyncDisposable
                     () => provider.KeyName is { } name ? secrets.Find(name) : null,
                     paths.SecretsFile,
                     TimeProvider.System));
-        models[ClaudeCodeModel.ProviderName] = new ClaudeCodeModel(
-            () => claudeProgram() ?? throw ClaudeCli.NotInstalled(config.ClaudePath), Path.Combine(paths.StateDirectory, "claude"), schemas, toolsAddress);
+        foreach (var (name, provider) in added)
+        {
+            models[name] = provider.Model;
+        }
+
         return new ModelRouter(models, live.SkipsReasoning);
     }
 

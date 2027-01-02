@@ -62,6 +62,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
             () => "test:default", _ => { }, scopes: _store.ScopeFor);
         _runs = new TaskRuns(
             _store.Paths, _states, _store.Conversations, _turns, new UsageLog(_store.Database, TimeProvider.System), () => _cap, _time, (_, error) => _broken.Add(error),
+            runners: _runners,
             knowsPrice: Priced,
             files: _files,
             ended: _ended.Add);
@@ -70,6 +71,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
         _store.Waiting = root => _runs.Waiting(root);
         _waiting = new WaitingApprovals(_store.Conversations, _store.Approvals, _runs, _store.Events);
     }
+
+    private readonly Dictionary<string, ITaskRunner> _runners = [];
 
     private const double DailyCap = 2;
 
@@ -790,7 +793,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
     [Fact]
     public async Task A_task_made_released_with_no_time_starts_at_once_and_one_with_a_time_does_not()
     {
-        var editor = new TaskEditor(_store.Paths, _states, TimeProvider.System) { Released = _runs.StartReleased };
+        var editor = new TaskEditor(_store.Paths, _states, TimeProvider.System, []) { Released = _runs.StartReleased };
 
         editor.Make(maker => maker.Create("tidy", new(Title: "Tidy", Prompt: "Do it.", Released: true)));
         editor.Make(maker => maker.Create("weekly", new(Title: "Weekly", Prompt: "Do it.", Cron: "0 9 * * 1", Released: true)));
@@ -844,7 +847,8 @@ public sealed class TaskRunsTests : IAsyncLifetime
     // The manage tool as the service gives it to a chat, on the clock of the test.
     private Tool Managing() => ManageTool.Create(
         new TeamEditor(_store.Paths, ["read_file"], _time, _store.Changes),
-        new TaskEditor(_store.Paths, _states, _time) { Released = _runs.StartReleased });
+        new TaskEditor(_store.Paths, _states, _time, []) { Released = _runs.StartReleased },
+        []);
 
     [Fact]
     public async Task A_call_in_a_run_that_nobody_answers_in_time_is_declined_and_the_run_goes_on()
@@ -1032,7 +1036,7 @@ public sealed class TaskRunsTests : IAsyncLifetime
         var chat = _states.Runs(parent, 1).Single().ConversationId!.Value;
         var turn = TemporaryStore.Data<TurnData>(_store.EventsOf(chat, EventTypes.TurnStarted).Single()).TurnId;
         using var abandoned = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
-        // As the question of a claude-code job can, whose program ends before its request for an answer is dropped.
+        // As the question of a runner's job can, whose program ends before its request for an answer is dropped.
         var question = _store.Approvals.AskAsync(chat, turn, TurnScope.Lead, "a", "One?", choices: null, abandoned.Token);
         await WaitingAsync();
         _model.Open();
@@ -1342,6 +1346,186 @@ public sealed class TaskRunsTests : IAsyncLifetime
     }
 
     // The run's newest row once it has ended, waiting for it to; null when it never had one.
+    [Fact]
+    public async Task A_task_for_a_missing_runner_is_read_and_its_run_says_why()
+    {
+        var task = Guid.CreateVersion7();
+        Directory.CreateDirectory(_store.Paths.TasksDirectory);
+        File.WriteAllText(
+            Path.Combine(_store.Paths.TasksDirectory, "job.md"),
+            $"---\nid: {task}\nname: job\ntitle: Job\nrunner: ghost\nfolder: '{_store.Paths.Home}'\n---\nDo.");
+
+        _runs.Run(_runs.Find("job"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(
+            (TaskRunStatuses.Failed, "The task is run by \"ghost\", which no installed extension provides."), (run.Status, run.Reason));
+        Assert.Null(run.ConversationId);
+    }
+
+    [Theory]
+    [InlineData("cap_usd: 5\nhold_hours: 3\n", 2.0, 2.0, 3)]
+    [InlineData("cap_usd: 0.5\n", 2.0, 0.5, TaskRuns.DefaultHoldHours)]
+    [InlineData("cap_usd: 0.5\n", null, 0.5, TaskRuns.DefaultHoldHours)]
+    [InlineData("", null, null, TaskRuns.DefaultHoldHours)]
+    public async Task A_runner_is_given_what_the_limits_leave_and_how_long_it_may_wait(string front, double? daily, double? budget, int hours)
+    {
+        _cap = daily;
+        var runner = Runner((chat, turn, _) => Done(chat, turn));
+        var task = WriteJob(front);
+
+        _runs.Run(_runs.Find("job"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Completed, null), (run.Status, run.Reason));
+        Assert.Equal((budget, TimeSpan.FromHours(hours)), runner.Given);
+    }
+
+    [Fact]
+    public async Task What_earlier_runs_spent_today_is_taken_off_what_a_runner_is_given()
+    {
+        _cap = 2;
+        // On the runs' own clock, which says what day it is.
+        var usage = new UsageLog(_store.Database, _time);
+        var runner = Runner((chat, turn, _) =>
+        {
+            usage.Record(chat, turn, UsagePurposes.Reply, "stub:model", new ModelUsage(1, 1, 0.5));
+            return Done(chat, turn);
+        });
+        var task = WriteJob();
+
+        _runs.Run(_runs.Find("job"));
+        await EndedAsync(task);
+        _runs.Run(_runs.Find("job"));
+        await EndedAsync(task, expectedRuns: 2);
+
+        Assert.Equal(1.5, runner.Given!.Value.BudgetUsd);
+    }
+
+    [Theory]
+    [InlineData(TurnErrorCodes.ProviderNotInstalled, TaskRunStatuses.Failed)]
+    [InlineData(TurnErrorCodes.SpendingLimit, TaskRunStatuses.Stopped)]
+    public async Task A_runner_that_gives_up_ends_the_run_with_its_reason_and_a_one_off_task_is_held_again(string code, string status)
+    {
+        Runner((_, _, _) => throw new ModelException(code, "No more of that."));
+        var task = WriteJob();
+
+        _runs.Release(_runs.Find("job"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal((status, "No more of that."), (run.Status, run.Reason));
+        Assert.Equal(TaskStatuses.Held, _states.Statuses().GetValueOrDefault(task));
+        Assert.Empty(_broken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_runners_run_is_stopped_from_its_chat_and_by_a_stopping_service(bool service)
+    {
+        var started = new TaskCompletionSource<(Guid Chat, Guid Turn)>();
+        Runner(async (chat, turn, cancellationToken) =>
+        {
+            started.SetResult((chat, turn));
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        });
+        var task = WriteJob();
+        _runs.Release(_runs.Find("job"));
+        var job = await started.Task;
+
+        if (service)
+        {
+            _runs.StopStarting();
+            await _runs.StopAsync();
+        }
+        else
+        {
+            await _turns.CancelAsync(job.Chat, job.Turn);
+        }
+
+        var run = await EndedAsync(task);
+        Assert.Equal((TaskRunStatuses.Stopped, "It was stopped before it finished."), (run.Status, run.Reason));
+        Assert.Equal(TurnStatuses.Interrupted, _store.Conversations.Outcome(job.Chat, job.Turn).Status);
+        Assert.Equal(TaskStatuses.Held, _states.Statuses().GetValueOrDefault(task));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("..")]
+    [InlineData("inside")]
+    public async Task A_runner_is_not_started_in_a_folder_that_takes_in_the_keys(string from)
+    {
+        var folder = Path.GetFullPath(Path.Combine(_store.Paths.ConfigDirectory, from));
+        Directory.CreateDirectory(folder);
+        var runner = Runner((chat, turn, _) => Done(chat, turn));
+        var task = WriteJob(folder: folder);
+
+        _runs.Run(_runs.Find("job"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal(TaskRunStatuses.Failed, run.Status);
+        Assert.Contains("Enkidu's keys", run.Reason);
+        Assert.Null(runner.Given);
+    }
+
+    [Fact]
+    public async Task A_runner_is_not_started_for_a_folder_that_is_not_there()
+    {
+        var folder = Path.Combine(_store.Paths.Home, "gone");
+        var runner = Runner((chat, turn, _) => Done(chat, turn));
+        var task = WriteJob(folder: folder);
+
+        _runs.Run(_runs.Find("job"));
+        var run = await EndedAsync(task);
+
+        Assert.Equal((TaskRunStatuses.Failed, $"The folder of the task, {folder}, is not a folder on this computer."), (run.Status, run.Reason));
+        Assert.Null(runner.Given);
+    }
+
+    private StubRunner Runner(Func<Guid, Guid, CancellationToken, Task> does)
+    {
+        var runner = new StubRunner(does);
+        _runners[runner.Name] = runner;
+        return runner;
+    }
+
+    private Task Done(Guid chat, Guid turn)
+    {
+        _store.Conversations.CompleteTurn(chat, new MessageData(Guid.CreateVersion7(), turn, MessageRoles.Assistant, "Done."), null);
+        return Task.CompletedTask;
+    }
+
+    private Guid WriteJob(string front = "", string? folder = null)
+    {
+        var id = Guid.CreateVersion7();
+        Directory.CreateDirectory(_store.Paths.TasksDirectory);
+        File.WriteAllText(
+            Path.Combine(_store.Paths.TasksDirectory, "job.md"),
+            $"---\nid: {id}\nname: job\ntitle: Job\nrunner: stub\nfolder: '{folder ?? _store.Paths.Home}'\n{front}---\nDo.");
+        return id;
+    }
+
+    // Stands for what an extension provides: notes what it was given and does what the test says.
+    private sealed class StubRunner(Func<Guid, Guid, CancellationToken, Task> does) : ITaskRunner
+    {
+        public (double? BudgetUsd, TimeSpan Hold)? Given { get; private set; }
+
+        public string Name => "stub";
+
+        public string Title => "Stub";
+
+        public string Description => "For the tests.";
+
+        public string ModelName => "stub:model";
+
+        public Task RunAsync(
+            TaskDefinition task, Guid conversationId, Guid turnId, double? budgetUsd, TimeSpan hold, CancellationToken cancellationToken)
+        {
+            Given = (budgetUsd, hold);
+            return does(conversationId, turnId, cancellationToken);
+        }
+    }
+
     private async Task<TaskRunInfo> EndedAsync(Guid taskId, int expectedRuns = 1)
     {
         for (var attempt = 0; attempt < 600; attempt++)

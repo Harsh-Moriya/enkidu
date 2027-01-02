@@ -1562,6 +1562,7 @@ public sealed class WebAppTests : IDisposable
     public async Task A_task_is_made_and_changed_in_its_form()
     {
         SkipWithoutTheApp();
+        InstalledExtension.Running(_home.Paths, "echo", "echo");
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright);
         using var model = new StubOpenRouter(TestPorts.Next(), "Done.");
@@ -1609,7 +1610,7 @@ public sealed class WebAppTests : IDisposable
         Assert.Contains("2099-01-02T09:00", file);
         Assert.Empty(refused);
 
-        // One done by Claude Code takes the passkey, which the form asks for and then saves.
+        // One done by a runner takes the passkey, which the form asks for and then saves.
         var confirmations = 0;
         page.Request += (_, request) => confirmations += request.Url.EndsWith("/auth/confirm", StringComparison.Ordinal) ? 1 : 0;
         await Button("Back").ClickAsync();
@@ -1617,7 +1618,7 @@ public sealed class WebAppTests : IDisposable
         await Field("Name").FillAsync("tidy");
         await Field("What it is, on one line").FillAsync("Tidy the folder");
         await Field("What the agent is asked to do").FillAsync("Tidy it.");
-        await ChooseAsync(page, Field("Done by"), "Claude Code");
+        await ChooseAsync(page, Field("Done by"), "Echo");
         await Field("Folder, as a full path on the server").FillAsync(Directory.CreateDirectory(Path.Combine(_home.Paths.Home, "project")).FullName);
         await Button("Save").ClickAsync();
         await Assertions.Expect(heading).ToContainTextAsync("tidy");

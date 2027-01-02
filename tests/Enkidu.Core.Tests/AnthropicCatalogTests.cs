@@ -83,7 +83,6 @@ public sealed class AnthropicPricesTests
     [InlineData("anthropic:claude-opus-5-5", true)]
     [InlineData("anthropic:claude-brand-new", false)]
     [InlineData("openai:gpt-x", false)]
-    [InlineData("claude:opus", true)]
     public void A_model_of_Anthropic_is_priced_for_the_spending_limits_when_it_is_in_the_table(string id, bool priced) =>
         Assert.Equal(priced, ProviderTable.KnowsPrice(id));
 }

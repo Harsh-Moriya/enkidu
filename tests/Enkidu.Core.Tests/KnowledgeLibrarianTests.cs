@@ -16,7 +16,7 @@ public sealed class KnowledgeLibrarianTests : IDisposable
     public KnowledgeLibrarianTests()
     {
         _states = new TaskStore(_store.Database, TimeProvider.System);
-        _editor = new TaskEditor(_store.Paths, _states, TimeProvider.System);
+        _editor = new TaskEditor(_store.Paths, _states, TimeProvider.System, []);
     }
 
     public void Dispose() => _store.Dispose();

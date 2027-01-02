@@ -39,8 +39,8 @@ public sealed class UsageLogTests : IDisposable
             connection.Execute("UPDATE conversations SET parent_id = @parent WHERE id = @child", new { parent = chat.Id, child = child.Id });
         }
 
-        Log.Record(chat.Id, turnId: null, UsagePurposes.Reply, "claude:haiku", new ModelUsage(10, 1, 0.25));
-        Log.Record(child.Id, turnId: null, UsagePurposes.Reply, "claude:haiku", new ModelUsage(10, 1, null, ListCostUsd: 0.5));
+        Log.Record(chat.Id, turnId: null, UsagePurposes.Reply, "parrot:one", new ModelUsage(10, 1, 0.25));
+        Log.Record(child.Id, turnId: null, UsagePurposes.Reply, "parrot:one", new ModelUsage(10, 1, null, ListCostUsd: 0.5));
         Log.Record(child.Id, turnId: null, UsagePurposes.Reply, "other:model", new ModelUsage(10, 1, null));
         // A chat that no run is behind belongs to no run.
         Log.Record(_store.Conversations.Create(spaceId: null).Id, turnId: null, UsagePurposes.Reply, "p:m", new ModelUsage(10, 1, 9));

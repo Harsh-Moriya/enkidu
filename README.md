@@ -2,7 +2,7 @@
 
 A personal agent you run yourself, with a small core and behavior defined in files you can read and edit.
 
-Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), by OpenAI, Gemini, Mistral, Groq, xAI, DeepSeek or a local Ollama (see [other providers](#other-providers)), by [Anthropic's own API](#anthropics-api), or by the Claude Code program if you have it installed, and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
+Enkidu is in early development. You can chat in a terminal with language models served by [OpenRouter](https://openrouter.ai), by OpenAI, Gemini, Mistral, Groq, xAI, DeepSeek or a local Ollama (see [other providers](#other-providers)), or by [Anthropic's own API](#anthropics-api), and they can read your files, change them, run commands, search the web and read pages, each after you approve it unless your policy says otherwise.
 
 ## Requirements
 
@@ -11,7 +11,6 @@ Enkidu is in early development. You can chat in a terminal with language models 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), any feature band, so a Linux distribution's `dotnet-sdk-10.0` package works, only to build it from this repository
 - On Linux, [bubblewrap](https://github.com/containers/bubblewrap) for the [sandbox](#sandbox), recommended
 - An [OpenRouter API key](https://openrouter.ai/keys), which is what the built-in models use. Replies are billed to it. A key of another provider works for its own models, see [other providers](#other-providers)
-- Or, for the Claude models, [Claude Code](https://code.claude.com) installed and signed in; see [Claude models](#claude-models)
 
 ## Install and update
 
@@ -560,7 +559,7 @@ Read the files in notes/ from the last seven days, then write report.md in the w
 with three sections: done, next and blocked. Keep each item to one line.
 ```
 
-The name must be the same as the folder's and holds lowercase letters, digits and single hyphens, up to 64 characters. The description is up to 1024 characters. Other front matter fields, such as those that Claude Code skills have, are ignored, so a skill written for it can usually be put in the folder as it is. Its substitutions, such as `$ARGUMENTS`, are not applied. A skill can keep other files, such as scripts and notes, beside its `SKILL.md`.
+The name must be the same as the folder's and holds lowercase letters, digits and single hyphens, up to 64 characters. The description is up to 1024 characters. Other front matter fields are ignored, so a skill written for another program that keeps skills this way can usually be put in the folder as it is. Its substitutions, such as `$ARGUMENTS`, are not applied. A skill can keep other files, such as scripts and notes, beside its `SKILL.md`.
 
 Each message is sent with a list of the skills' names and descriptions, and nothing more. When a request fits one, the model calls `load_skill` and only then gets the instructions, so a long skill costs nothing until it is used. The folders are read again for every message, so an edit, a new skill or a removed one applies to the next message. The instructions that `load_skill` returns are followed as if you had written them in the chat, unlike other tool output, which the model is told to treat as data.
 
@@ -742,11 +741,13 @@ greeter  1.6.0  loaded
   Greeting: hello
 ```
 
+An extension can provide **models**, which are chosen like any other, as `name:model`, and **runners**, which do the [tasks](#tasks) that name them, in a folder and in place of Enkidu's own agents. A runner is not confined: the [web app](#web-app) takes your passkey to make or change a task one does, and a chat asks before it does. A task whose runner is not installed stays as it is and does not run, and a task cannot be saved for one.
+
 **An extension is code that runs as part of the service, with everything the service can do: your files, your keys and your accounts. Add only one whose source you trust.** Chats that are [confined](#sandbox) cannot change the folder.
 
 An extension is built for one version of Enkidu, so after an update it has to be built again, and until then it is not loaded. The service starts without any extension that fails, and `enkidu doctor` reports it. A [backup](#backup-and-restore), and so `enkidu move`, holds neither the extensions nor their working files, which are under `state/extensions/`.
 
-To write one, reference `src/Enkidu.Core/Enkidu.Core.csproj` from a checkout of the version you run, make one public class that implements `IEnkiduExtension`, and build it with `dotnet build -c Release`. `Register` is given an `ExtensionHost`: the extension's folders, its `settings.yaml` there, and the parts of the service it may use.
+To write one, reference `src/Enkidu.Core/Enkidu.Core.csproj` from a checkout of the version you run, make one public class that implements `IEnkiduExtension`, and build it with `dotnet build -c Release`. `Register` is given an `ExtensionHost`: the extension's folders, its `settings.yaml` there, and the parts of the service it may use. `AddProvider` adds models, `AddRunner` adds an `ITaskRunner`, and `AddLine` adds a line shown with the extension. `Tools` offers tool definitions to a program the extension runs, at the service's `/mcp` address under a token made for one use. A provider or runner name that is taken already leaves the whole extension out.
 
 ## Google account
 
@@ -1317,8 +1318,8 @@ Write the weekly status report from the notes in the project folder.
 | `catch_up` | For a recurring task, `once` (the default) to run one time for the times missed while the service was off, or `skip` to wait for the next. A task with no `cron` cannot have it |
 | `hold_hours` | The hours a run waits for you to answer a question about a call before the call is declined. More than 0 and at most 720, and a fraction such as `0.5` is fine. Without it, 12 |
 | `cap_usd` | The most a run may spend, in dollars. More than 0 and at most 100000. See [Spending limits](#spending-limits-on-runs). Without it, a run has no limit of its own |
-| `runner` | `claude-code` to have the claude program do the task in a folder, instead of an agent of yours. See [Tasks done by Claude Code](#tasks-done-by-claude-code). Needs `folder`, and cannot have `agent` |
-| `folder` | The full path of the folder a `claude-code` task works in. Only for that runner |
+| `runner` | A [runner](#tasks-done-by-a-runner) that an extension adds, to do the task in a folder instead of an agent of yours. Needs `folder`, and cannot have `agent` |
+| `folder` | The full path of the folder the runner works in. Only with a `runner` |
 | `id` | Kept by Enkidu. It adds the line the first time it reads the file, and a task keeps its state when you rename the file. If you copy a file, remove the `id` line from the copy: until then neither file is used, and `enkidu tasks` names both |
 
 The text must not be empty. A file that cannot be used is left out of the list, with the reason. Fields that are not in the table are ignored.
@@ -1375,28 +1376,22 @@ caps:
   daily_usd: 5
 ```
 
-A limit can be kept only when the price of a call is known, which it is for OpenRouter, Claude models and the models of [Anthropic's API](#anthropics-api) that Enkidu has a price for, and not for those of the [other providers](#other-providers). A run with a limit of its own, or that runs while `caps.daily_usd` is set, is stopped before its first call to such a model, with the reason `The model openai:gpt-x has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped.` A run with no limit at all goes on.
+A limit can be kept only when the price of a call is known, which it is for OpenRouter, the models of [Anthropic's API](#anthropics-api) that Enkidu has a price for and those of an [extension](#extensions) that says it knows, and not for those of the [other providers](#other-providers). A run with a limit of its own, or that runs while `caps.daily_usd` is set, is stopped before its first call to such a model, with the reason `The model openai:gpt-x has no known price, so a limit on what runs spend cannot be kept with it, and this run was stopped.` A run with no limit at all goes on.
 
 The limits are checked before each call to the model, so a run goes over its limit by at most one call. A run that reaches its own limit, or the day's, is recorded as `stopped` with the reason, such as `This run has spent $0.000446, which is its limit of $0.000001, so it was stopped.`, and a one-off task goes back to held. Once the day's limit is reached, any run that would start is recorded as `skipped` with the reason, until the next day begins. A change to `cap_usd` applies from the next call, and one to `config.yaml` once the service is started again.
 
-What a run spent is on the run, in `enkidu tasks runs` and as `costUsd` in the API. It is what OpenRouter charged. A Claude model reports no price, so its calls count at an estimate from the tokens at Claude's list prices, which is not what a subscription is charged. The estimate takes input that was not read from the cache as written to it, which is dearer, so it errs high. A call to [Anthropic's API](#anthropics-api) counts at the list price, which is what it costs. A call whose price is not known counts for nothing, so a model that reports none, and is not Claude, cannot be limited. The check that stops a run is made before each call of the run's own model; the titles and summaries that `model.cheap` makes for a run's chat are not checked, and count only if their price is known, so keep `model.cheap` on OpenRouter if you limit runs.
+What a run spent is on the run, in `enkidu tasks runs` and as `costUsd` in the API. It is what OpenRouter charged. A call to [Anthropic's API](#anthropics-api) counts at the list price, which is what it costs. A call whose price is not known counts for nothing, so a model that reports none cannot be limited. The check that stops a run is made before each call of the run's own model; the titles and summaries that `model.cheap` makes for a run's chat are not checked, and count only if their price is known, so keep `model.cheap` on OpenRouter if you limit runs.
 
 In a chat, say what you want. The agent calls `manage`, which shows you the file as it would be, and says whether the task starts released or held. A task made released with no time starts at once.
 
-#### Tasks done by Claude Code
+#### Tasks done by a runner
 
-A task with `runner: claude-code` and a `folder` is done by the `claude` program (Claude Code, installed and signed in as for the [Claude models](#claude-models)) instead of by an agent of yours:
+An [extension](#extensions) can add a runner: something that does a task itself, in a folder, in place of Enkidu's own agents. A task names it with `runner` and gives its `folder`, and the manage tool and the task form of the [web app](#web-app) offer the runners there are.
 
-```
-enkidu tasks add tidy-repo --title "Tidy the repo" --prompt "Remove the unused usings and run the tests." --runner claude-code --folder C:\Dev\Projects\Shop --cap-usd 2 --release
-```
-
-- **It works in the folder, under your own Claude Code settings.** The program is started there with your prompt, and reads that folder's `.claude/settings.json`, your user settings and your own MCP servers, as it does when you run it yourself. Enkidu's confinement, tools and agents do not apply to it, and the task has no `agent`. The model is whatever your Claude Code uses.
-- **It is kept from Enkidu's keys.** The program reads what is in its folder without asking, so a task whose folder holds the folder with your keys and vault, or lies in it, is not run. That rules out your whole home folder. The program is also told never to read that folder, and any key or vault password in what a job writes to its chat is replaced. A command you approve in a job is not confined, so approve only what you understand.
-- **Its questions come to you as the other tasks' do.** When the program wants permission for a call that its settings do not already allow, Enkidu holds the question in the run's chat: `enkidu approvals` lists it, and you answer in `enkidu chat --resume <chat>` or through the [API](#api). It waits for the task's `hold_hours` (12 by default), and the program is told to wait as long. After that, or when you answer no, the call is declined and the program goes on without it. A call you declined is not asked about again. A call your settings allow is not asked about at all.
-- **A limit becomes the program's budget.** The program is given `--max-budget-usd` with the smaller of the task's `cap_usd` and what is left of `caps.daily_usd` today. A job that spends it is recorded as `stopped`, as is any run that reaches a [spending limit](#spending-limits-on-runs). What the program reports it cost is recorded at list price, so it counts toward the limits but is not shown as a charge in `enkidu usage`.
-- **The run's chat shows what was done.** The prompt, the program's words, each tool call with its result, and the final reply are in the chat, and the run shows the cost. Stopping the turn in the chat, or the service, ends the program.
-- **A job that fails goes back to held,** like any one-off task, with the reason: a limit reached on the account, a program that is not installed (`claude.path` in `config.yaml`), or a program that ended without a result.
+- **It is not confined.** Enkidu's sandbox, tools and agents do not apply to it, and the task has no `agent`. So the [web app](#web-app) takes your passkey to make or change such a task.
+- **It is kept from Enkidu's keys.** A task whose folder holds the folder with your keys and vault, or lies in it, is not run. That rules out your whole home folder.
+- **It is told the limits.** It is given the smaller of the task's `cap_usd` and what is left of `caps.daily_usd` today, and how long a question may wait for you, the task's `hold_hours`.
+- **Its run is like any other.** What it writes is in the run's chat, stopping the turn there or the service stops it, and a one-off task that fails goes back to held with the reason.
 
 ### When a timed task runs
 
@@ -1477,7 +1472,7 @@ Two files in `logs/` mention a timeout: `logs/day2.log` and `logs/day5.log`.
 
 Each message is sent to the model together with the earlier messages of its conversation. They leave your machine for the provider of the model: OpenRouter and the host it passes them to, or the provider you named in the model id.
 
-Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `claude` by one of the [Claude models](#claude-models), `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, choose them in the [web app](#web-app) under **More**, then **Settings**, which applies them at once and writes them to `config.yaml`. Or set them in that file yourself and stop the service so that it reads it again:
+Model ids are written as `provider:model`. `openrouter` is followed by the model's id on OpenRouter, `anthropic` by the id Anthropic gives the model, and the [other providers](#other-providers) by the id the provider gives the model. To use other models than the built-in ones, choose them in the [web app](#web-app) under **More**, then **Settings**, which applies them at once and writes them to `config.yaml`. Or set them in that file yourself and stop the service so that it reads it again:
 
 ```yaml
 model:
@@ -1533,7 +1528,7 @@ What to know before you use one:
 
 ### Anthropic's API
 
-Anthropic's models can be asked directly with your own API key, from the [Console](https://console.anthropic.com). Store it with `enkidu providers add anthropic` and its models are listed as `anthropic:<model>`, such as `anthropic:claude-opus-5-5`. This is not the [Claude models](#claude-models) of the `claude` program, which use a Claude Code sign-in: nothing here reads that sign-in, and a key stored here is not passed to the program.
+Anthropic's models can be asked directly with your own API key, from the [Console](https://console.anthropic.com). Store it with `enkidu providers add anthropic` and its models are listed as `anthropic:<model>`, such as `anthropic:claude-opus-5-5`.
 
 - **It is not yet tried against the real service.** The code is tested against a stand-in that answers as Anthropic's documents say it does, and `enkidu providers` says so. OpenRouter is the one that has been used.
 - **The list comes from Anthropic**, with the size of each model's context, whether it takes images and which reasoning levels it accepts. Reasoning is asked for only when you choose a level, as adaptive thinking at that effort. A model that always thinks does so whatever you choose, and `off` sends nothing.
@@ -1541,27 +1536,6 @@ Anthropic's models can be asked directly with your own API key, from the [Consol
 - **Caching is asked for** on the instructions and on what a run has already sent, which Anthropic bills at a quarter more than plain input the first time and a small part of it after.
 - **What the model thought before it called a tool** is kept in memory for the run, and sent back with the tool's answer, as Anthropic requires. If the service is stopped in the middle of a run of tool calls, the next call of that run is sent without it, and Anthropic may refuse it.
 - **Where it is asked at** can be changed with `ENKIDU_ANTHROPIC_URL`, as for the [other providers](#other-providers).
-
-### Claude models
-
-If the `claude` program of Claude Code is installed and signed in, `claude:opus`, `claude:sonnet` and `claude:haiku` are listed beside the OpenRouter models, and a chat can use them like any other, including pictures. Enkidu finds the program by itself on your `PATH`, in `~/.local/bin` or in `~/.claude/local`. If it is somewhere else, name it in `config.yaml`; a `.cmd` file cannot be used, so name the `claude.exe` or `claude` itself. Models the program accepts that are not listed can be added too. Stop the service so that it reads the file again:
-
-```yaml
-claude:
-  path: C:\Users\you\.local\bin\claude.exe
-  models: [claude-fable-5-2]
-```
-
-How it works, and what to know before you use it:
-
-- Enkidu starts the program for each reply and talks to it, as you would at a terminal. The conversation so far is written to a session file under `state/claude/`, which the program is told to resume and which Enkidu deletes after the reply. The file's format is Claude Code's own, so a later version of the program could read it another way; it was checked with version 2.1.337. It does not read Claude Code's sign-in or send anything to Anthropic itself: the program signs in as it always does, with your subscription or whatever its environment gives it. Variables such as `ANTHROPIC_API_KEY` that Enkidu is started with are passed on to the program, so a key set for it is used. If the program is signed out, the turn fails with `provider_auth`: run `claude` in a terminal and sign in.
-- This is meant for your own use on your own computer. Whether a subscription may be used through a program you give to others is for Anthropic's terms to say, not Enkidu.
-- Nothing of your Claude Code setup reaches the model: beside Enkidu's instructions and your messages it gets only the program's short note of where the program runs, its name and the date, and Enkidu tells it that the folder and shell named there are not the ones its tools use. The program runs in an empty folder under `state/claude/` with its tools, skills, memory, settings and `CLAUDE.md` files switched off, and the variables that a running Claude Code leaves for the programs it starts are removed.
-- Enkidu's tools work on Claude models as on any other, with the same approvals and policy, and a picture a tool returns reaches the model too. The program is shown the tools' schemas by a local MCP endpoint of the service at `/mcp`, which lists them and runs none: when the model calls one, Enkidu ends the program, runs the call itself and starts it again with the result. The endpoint takes only a token made for the reply being made, which stops working when the reply ends. The API's token does not open it, and its token does not open the API. The program's own tools stay switched off. If the program cannot reach the endpoint, the reply fails with `provider_error` instead of the model answering as if it had no tools.
-- No prices are recorded for Claude replies, as a subscription is not billed by the token, and `enkidu usage` shows tokens only. The tokens are recorded, and so is an estimate at Claude's list prices, which counts toward the [spending limits](#spending-limits-on-runs) of task runs. No reasoning levels are offered, and a request to skip reasoning is ignored. The context length is not known, so a long chat is summarized at a standard length.
-- Each reply costs about a thousand tokens of the program's own instructions, and the tools' schemas, besides the chat.
-- A reply that fails because of the account, such as a limit reached or no credit, ends the turn with `rate_limited` or `insufficient_credit` and Claude's own words. Enkidu does not try again by itself.
-- If the program is not installed, `enkidu models` marks the Claude models `[not installed]` and a turn on one fails with `provider_not_installed`.
 
 ### Choosing a model
 
@@ -1593,7 +1567,7 @@ Inside a chat, `/model` shows the choice. At a terminal it then offers the model
 
 A new model or level is used from the next message. Choosing another model puts the level back to the model's own, unless the same command names one. A chat that never chose a model uses `model.default` from `config.yaml`, and a level it never chose is `model.reasoning`, then what the model does by itself.
 
-The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever provider serves the model. A model offers the ones it accepts. Some always reason and cannot be turned off, and some do not say which levels they accept, so only their own default can be chosen. Models that cannot call tools are not listed, because a chat could not use them. A model whose provider has no key set is listed with `[no key]`, and a Claude model without the program with `[not installed]`. The list is fetched from OpenRouter, which needs no key for it, and kept for an hour. When a refresh fails the last list is used until it can be fetched again.
+The levels are `off`, `low`, `medium`, `high`, `xhigh` and `max`, whichever provider serves the model. A model offers the ones it accepts. Some always reason and cannot be turned off, and some do not say which levels they accept, so only their own default can be chosen. Models that cannot call tools are not listed, because a chat could not use them. A model whose provider has no key set is listed with `[no key]`, and one that an [extension](#extensions) provides and that cannot be used now with `[not available]`. The list is fetched from OpenRouter, which needs no key for it, and kept for an hour. When a refresh fails the last list is used until it can be fetched again.
 
 A request that meets a passing problem, such as a rate limit or a server error, is tried up to four times, as long as nothing of the reply has arrived. A reply that stays silent for five minutes is given up. The service records each call to a model, with the model it asked for and the tokens and cost OpenRouter reports, in its database; see [Usage](#usage).
 
@@ -1621,7 +1595,7 @@ total      12  24,681     447  15,232   $0.0158
 
 Things to know:
 
-- A call whose cost the provider did not report, such as one to a model on the `claude` program, has no price. A sum that holds one is of the priced calls, with the others counted beside it, as in `$0.2400 (+11 calls not priced)`, and is `unknown` when no call in it has a price. Its tokens are still counted. The status line of a chat shows its cost only when every call of it has a price.
+- A call whose cost the provider did not report has no price. A sum that holds one is of the priced calls, with the others counted beside it, as in `$0.2400 (+11 calls not priced)`, and is `unknown` when no call in it has a price. Its tokens are still counted. The status line of a chat shows its cost only when every call of it has a price.
 - A call for which the provider reported no usage at all leaves no row. A reply that failed or was cancelled before the provider reported its usage is not counted.
 - What was spent stays counted when a chat is deleted. The chat then has no title in the list by chat.
 - The calls of the lead agent are listed under its name. An agent whose folder you removed is listed without a name.
@@ -1778,7 +1752,7 @@ To serve HTTPS with something else, have it forward to `127.0.0.1:47319`, which 
 - **Memory** shows the notes that go with prompts: `USER.md`, `ENKIDU.md`, `LEARNING.md` and the memory of each space and agent. Each is read and changed as a whole, and a save is a [change](#undoing-a-change) you can undo. If an agent wrote to the file while you had it open, your save is refused rather than written over it.
 - **Settings** sets the default model, the model for small jobs and the reasoning, each applied as it is chosen, and the [daily spending limit](#spending-limits-on-runs), the folder a chat works in and the [time zone](#time-zone). All of them apply without a restart.
 - **Permissions** sets what each tool may do, Allow, Ask or Never, [everywhere](#approvals) or for one [space or agent](#rules-for-a-space-or-an-agent). A rule applies from the next tool call, and only its line of the file is changed. What is always asked about is still asked about.
-- **Server** shows the version, sandbox, address, port and home folder, and downloads a [backup](#backup-and-restore). The port, the sandbox, the address and the path to Claude Code are set in `config.yaml` on the server, where the service is also stopped and the web app turned off or on.
+- **Server** shows the version, sandbox, address, port, home folder and [extensions](#extensions), and downloads a [backup](#backup-and-restore). The port, the sandbox and the address are set in `config.yaml` on the server, where the service is also stopped and the web app turned off or on.
 - Lists your chats, searches what was said in them, and starts one with an agent, in a space if you like. Older chats, and the older messages of a long chat, are read as you scroll to them.
 - Shows a reply as it is written, and what each tool did: a tool's line opens what it was given and what came back. A reply can be stopped, and a message sent while one is being written waits its turn.
 - A chat's menu (**⋮** at its top) renames it, exports it as a Markdown file, archives it or deletes it for good. Archived chats are listed under **Archived**, from where they can be brought back.
@@ -1811,7 +1785,7 @@ Notifications show the command or the question. With **Show what is asked** off 
 
 **To keep it as an app**, press **Add it** on Today when the browser offers it, or use the browser's own "Add to Home screen".
 
-**Your passkey again.** On a computer with a passphrase, that is what is asked. Storing or removing a provider key or a vault sign-in, storing either Telegram bot's token, making a pairing code, turning either bot off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, signing in to one or out of it, connecting, changing or disconnecting the Google or Microsoft account, saving, installing, removing or restoring a custom tool, and making or changing a task that [Claude Code does](#tasks-done-by-claude-code) (in its form, or by allowing an agent's request) need the device's passkey or passphrase once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a Claude Code task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
+**Your passkey again.** On a computer with a passphrase, that is what is asked. Storing or removing a provider key or a vault sign-in, storing either Telegram bot's token, making a pairing code, turning either bot off, downloading a backup, changing the daily spending limit or a permission rule, saving, removing or trying an MCP server, signing in to one or out of it, connecting, changing or disconnecting the Google or Microsoft account, saving, installing, removing or restoring a custom tool, and making or changing a task that a [runner does](#tasks-done-by-a-runner) (in its form, or by allowing an agent's request) need the device's passkey or passphrase once more, so that a sign-in that was stolen cannot do them. One confirmation covers 5 minutes; a backup asks each time, and a pairing code is shown only within those 5 minutes, though it can be sent to the bot for the 10 it lasts. The service refuses these without it, whatever the app does. Everything else a signed-in device can do, it can do without: it can chat, approve commands, make and release other tasks, run a runner's task that is there already and change agents and spaces, so remove a lost device at once. A command you approve is not held to any of this, and nor is an answer given in the terminal or in Telegram.
 
 A device stays signed in for 30 days after it was last used, and signing out signs out every tab of that browser. `enkidu web remove` signs it out at once, which is what to do about one that is lost. Attempts to sign in are limited for each visitor's address.
 
@@ -1835,7 +1809,7 @@ A backup is a zip of the home folder (`~/.enkidu` or `ENKIDU_HOME`): your settin
 What it leaves out:
 
 - **Keys.** The API keys, the service's token and the key that notifications are signed with live in the config folder (`secrets.env`), apart from the home folder, and are never in a backup, nor is the [vault](#password-vault); only a [move file](#moving-to-another-computer) holds them, sealed with a code. After a restore on another computer, store the keys again with `enkidu providers add` and the sign-ins with `enkidu vault add`; a new token is made when the service first starts. A new notification key is made too, and each device takes it up the next time the app is opened on it.
-- What only a running service needs: its logs, its lock and record, and the state of the `claude` program.
+- What only a running service needs: its logs, its lock and record, and the working files of [extensions](#extensions).
 - Links, which are not followed out of the home folder, and the folders that a space or a chat works in outside it. Restore names those that are not on the computer.
 
 A zip is not encrypted, and holds your chats and files, so keep it as private as they are.
@@ -1991,7 +1965,6 @@ The first run creates what is missing and never overwrites your edits.
 | `~/.enkidu/state/tool-output/` | The whole of each tool output too long to give the model. Nothing deletes these yet |
 | `~/.enkidu/state/attachments/` | The pictures attached to messages, in one folder per chat. Deleting a chat deletes its folder |
 | `~/.enkidu/state/sent/` | The copies of files sent to the [web app](#web-app), in one folder per chat. Deleting a chat deletes its folder |
-| `~/.enkidu/state/claude/` | The empty folder the `claude` program runs in, and, while a reply is made, files holding the system prompt and the conversation |
 | `%APPDATA%\enkidu\secrets.env` (Windows) or `~/.config/enkidu/secrets.env` (Linux) | Secrets as `NAME=value` lines without quotes: the generated API token and your provider keys, which [`enkidu providers`](#provider-keys) sets. You need not edit it |
 | `vault.yaml` beside `secrets.env` | The sign-ins of the [vault](#password-vault), passwords included, which [`enkidu vault`](#password-vault) sets |
 
@@ -2055,7 +2028,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `DELETE /v1/spaces/{name}`, `DELETE /v1/agents/{name}` | `200` when its folder was moved into `removed/` |
 | `GET /v1/settings/models` | `200` with `defaultModel`, `cheapModel`, `imageModel`, `speechModel`, `tidiesSpeech`, `reasoning` (`off`, `default` or `null`) and `builtInModel` |
 | `PATCH /v1/settings/models` | `200` with them as they are after the change, which applies at once and is written to `config.yaml`. Body: any of `defaultModel`, `cheapModel`, `imageModel`, `speechModel`, `tidiesSpeech` and `reasoning`; a field left out is not changed, and `""` takes the setting out of the file. `400` for a model that cannot be used |
-| `GET /v1/settings` | `200` with `dailyCapUsd` (`null` for no limit), `chatFolder` (`null` when none is set), `standardChatFolder`, `port` and `claudePath` |
+| `GET /v1/settings` | `200` with `dailyCapUsd` (`null` for no limit), `chatFolder` (`null` when none is set), `standardChatFolder` and `port` |
 | `PUT /v1/settings/daily-cap` | `200` with the settings, after the [daily limit](#spending-limits-on-runs) is set or, with `null`, taken away. Body: `{"usd": 5}`. It applies at once and is written to `config.yaml`. `400` for a limit of 0 or less |
 | `PUT /v1/settings/chat-folder` | `200` with the settings, after the folder of chats that name none is set or, with `null` or `""`, taken out. Body: `{"path": "/home/you/projects"}`. It applies to chats made from then on. `400` for a path that is not full or is no folder |
 | `GET /v1/permissions` | `200` with every tool as `items`, each with `tool`, the file's own `rule` (`allow`, `ask`, `deny`, or `null` where a space's or agent's file says nothing) and the rule `everywhere`. Without a query the file is `policies/default.yaml`; `space`, or `agent` with the `space` it is in, names the [`policy.yaml` beside it](#rules-for-a-space-or-an-agent). `404` for a space or agent that is not there, `400` when a file cannot be read |
@@ -2178,7 +2151,7 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 
 ### Provider keys in the API
 
-`GET /v1/extensions` lists the [extensions](#extensions): `folder`, where one goes, and `items`, each with `name`, `version` (the Enkidu version it was built for, or `null`), `problem` (why it is not loaded, or `null`) and `lines`, each a `label` and a `value`.
+`GET /v1/extensions` lists the [extensions](#extensions): `folder`, where one goes, and `items`, each with `name`, `version` (the Enkidu version it was built for, or `null`), `problem` (why it is not loaded, or `null`) and `lines`, each a `label` and a `value`. `runners` are those a task can name, each with its `name` and a `title`.
 
 `GET /v1/providers` lists the providers: `name`, `keyName` (what the key is called in `secrets.env` and in the environment; `null` for one that needs none), `keySource`, which is `file`, `environment` or `null` when no key is set, and `untried`, which is `true` for the providers that Enkidu has been tried against only through a stand-in. `PUT /v1/providers/{name}/key` with `{"key": "..."}` stores a key, replacing the one in `secrets.env`, and `DELETE` removes it; both answer with the provider as `GET` lists it. A key is never returned. A key that comes from the environment cannot be replaced or removed, which is a `409` with the code `key_from_environment`; a key that is not one (see [Provider keys](#provider-keys)), and a key for a provider that needs none, are a `400`; an unknown provider, and removing a key that is not stored, are a `404`.
 
@@ -2306,7 +2279,7 @@ The reply says what was done, and what that opens:
 
 ### Tasks
 
-`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `missed` is true for a released task whose time had passed when it was released, which therefore does not run by itself. `lastRun` is the newest run, when there is one. `capUsd` is the task's limit on one run, `null` for none. `holdHours` is the task's own wait for an answer, `null` for the default, and `waitingApprovals` is how many questions from its runs are waiting. `runner` and `folder` are those of a task done by [Claude Code](#tasks-done-by-claude-code), and `null` for any other. `?spaceId=` lists the tasks as they are inside a space, by their own names.
+`GET /v1/tasks` reads the task files as they are now. `items` holds the usable tasks by name, and `problems` the files that were left out and why, or a task that names an agent that does not exist. `status` is `held`, `released` or `done`, and a task the service has not heard of is held. `kind` is `recurring` when there is a `cron`, and otherwise `once`. `nextDue` is when the task is next wanted, `null` for a task with no time, a task that is done, or a one-off time that has passed. `missed` is true for a released task whose time had passed when it was released, which therefore does not run by itself. `lastRun` is the newest run, when there is one. `capUsd` is the task's limit on one run, `null` for none. `holdHours` is the task's own wait for an answer, `null` for the default, and `waitingApprovals` is how many questions from its runs are waiting. `runner` and `folder` are those of a task done by a [runner](#tasks-done-by-a-runner), and `null` for any other. `?spaceId=` lists the tasks as they are inside a space, by their own names.
 
 ```json
 {"items":[{"id":"01a26aa5-902f-7ad6-b338-4ec685efa06c","name":"report","title":"Weekly status report","prompt":"Write it.","kind":"recurring","status":"held","agent":null,"space":null,"cron":"0 9 * * 1","at":null,"timeZone":"Europe/London","catchUp":"once","nextDue":"2026-12-14T09:00:00+00:00","lastRun":null,"holdHours":null,"waitingApprovals":0,"capUsd":null,"runner":null,"folder":null,"missed":false}],"problems":[]}
@@ -2448,8 +2421,8 @@ The `error` of a failed turn has a `code` and a `message` written for the user, 
 | `code` | Cause |
 |---|---|
 | `missing_api_key` | The provider has no key set |
-| `provider_auth` | The key was refused, or holds characters no key has; for a Claude model, the program is signed out |
-| `provider_not_installed` | The `claude` program is not found, or cannot be started |
+| `provider_auth` | The key was refused, or holds characters no key has |
+| `provider_not_installed` | A program that the model needs is not found, or cannot be started |
 | `unknown_provider` | The model id names no known provider |
 | `insufficient_credit` | The account or key is out of credit |
 | `rate_limited` | Too many requests |

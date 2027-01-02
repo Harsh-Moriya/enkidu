@@ -29,7 +29,7 @@ public sealed class ModelListingTests : IAsyncLifetime
     [Theory]
     [InlineData("openrouter:a/b high", "openrouter:a/b", "high")]
     [InlineData("  HIGH ", "", "high")]
-    [InlineData("claude sonnet default", "claude sonnet", "default")]
+    [InlineData("some model default", "some model", "default")]
     [InlineData("high thinking", "high thinking", null)]
     [InlineData("", "", null)]
     public void A_level_word_at_the_end_is_split_from_the_words_before_it(string text, string words, string? level) =>
@@ -41,14 +41,14 @@ public sealed class ModelListingTests : IAsyncLifetime
         var thinker = CatalogModels.Entry(CatalogModels.Thinker, [ReasoningLevels.Low, ReasoningLevels.High], mandatory: true).Info;
         var silent = CatalogModels.Entry(CatalogModels.Silent, context: null, promptPrice: null, completionPrice: 0.25m).Info;
         var always = CatalogModels.Entry("p:always", mandatory: true).Info with { Available = true };
-        var claude = CatalogModels.Entry("claude:haiku").Info with { Provider = "claude" };
+        var added = CatalogModels.Entry("parrot:one").Info with { Provider = "parrot" };
 
-        var lines = ModelListing.Lines([thinker, silent, always, claude], defaultModel: CatalogModels.Silent, current: CatalogModels.Thinker).ToArray();
+        var lines = ModelListing.Lines([thinker, silent, always, added], defaultModel: CatalogModels.Silent, current: CatalogModels.Thinker).ToArray();
 
         Assert.Equal("openrouter:test/thinker  100K  $1/$2  reasoning: low,high (always on)  [this chat]  [no key]", lines[0]);
         Assert.Equal("openrouter:test/silent  -  -/$0.25  reasoning: model's own  [default]  [no key]", lines[1]);
         Assert.Equal("p:always  100K  $1/$2  reasons always", lines[2]);
-        Assert.EndsWith("  [not installed]", lines[3]);
+        Assert.EndsWith("  [not available]", lines[3]);
     }
 
     [Fact]

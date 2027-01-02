@@ -10,7 +10,7 @@ using ModelContextProtocol.Server;
 namespace Enkidu.Service;
 
 /// <summary>
-/// An MCP server that lists the tools of a reply being made by the claude program and runs none of them: the program shows
+/// An MCP server that lists the tools of a reply being made by an extension's program and runs none of them: the program shows
 /// the model the schemas, and Enkidu runs what the model calls, with its own approvals. The one exception is an offer that
 /// comes with an answer, which is how a job's permission questions reach Enkidu.
 /// </summary>

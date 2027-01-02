@@ -72,8 +72,7 @@ public static class ProviderTable
     /// <summary>Whether the cost of a call is known to the program that sums them up: the provider says it, or it is worked out from a list price.</summary>
     public static bool KnowsPrice(string modelId) =>
         ModelRouter.TrySplit(modelId, out var provider, out var model)
-        && (provider == ClaudeCodeModel.ProviderName
-            || Find(provider) is { OpenRouterExtensions: true }
+        && (Find(provider) is { OpenRouterExtensions: true }
             || provider == AnthropicName && AnthropicPrices.Find(model) is not null);
 
     /// <summary>Why a value cannot be a key, or null when it can.</summary>

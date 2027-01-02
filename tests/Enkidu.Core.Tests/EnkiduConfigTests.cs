@@ -127,10 +127,10 @@ public sealed class EnkiduConfigTests : IDisposable
     [InlineData("service:\n  porte: 1\n", "line 2: there is no setting `porte`.")]
     [InlineData("service: 5\n", "line 1: `service` must be `name: value` lines.")]
     [InlineData("service:\n  port: soon\n", "line 2: `service.port` must be a whole number.")]
-    [InlineData("claude:\n  models: opus\n", "line 2: `claude.models` must be a list.")]
-    [InlineData("claude:\n  models:\n    - a: b\n", "line 3: each item of `claude.models` must be text.")]
     [InlineData("model:\n  default: [a]\n", "line 2: `model.default` must be text.")]
     [InlineData("sandbox:\n  network: often\n", "line 2: `sandbox.network` must be true or false.")]
+    [InlineData("sandbox:\n  read_only: /srv\n", "line 2: `sandbox.read_only` must be a list.")]
+    [InlineData("sandbox:\n  read_only:\n    - a: b\n", "line 3: each item of `sandbox.read_only` must be text.")]
     [InlineData("caps:\n  daily_usd: lots\n", "line 2: `caps.daily_usd` must be a number.")]
     [InlineData("- a\n", "line 1: the file must be `name: value` lines.")]
     public void A_setting_of_the_wrong_kind_is_said_in_the_words_of_the_file(string yaml, string said)
@@ -197,26 +197,8 @@ public sealed class EnkiduConfigTests : IDisposable
         Assert.Equal(port, EnkiduConfig.Load(_home.Paths).ServicePort);
     }
 
-    [Fact]
-    public void The_claude_program_and_extra_models_come_from_the_file_and_default_to_none()
-    {
-        Directory.CreateDirectory(_home.Paths.Home);
-
-        var none = EnkiduConfig.Load(_home.Paths);
-        File.WriteAllText(_home.Paths.ConfigFile, "claude:\n  path: /opt/claude\n  models: [claude-fable-5-2, other]");
-        var set = EnkiduConfig.Load(_home.Paths);
-
-        Assert.Null(none.ClaudePath);
-        Assert.Empty(none.ClaudeModels!);
-        Assert.Equal("/opt/claude", set.ClaudePath);
-        Assert.Equal(["claude-fable-5-2", "other"], set.ClaudeModels);
-    }
-
     [Theory]
     [InlineData("service:\n  port: 0")]
-    [InlineData("claude:\n  models: [\"two words\"]")]
-    [InlineData("claude:\n  models: [\"\"]")]
-    [InlineData("claude:\n  pat: /opt/claude")]
     [InlineData("service:\n  port: 65536")]
     [InlineData("service:\n  port: soon")]
     [InlineData("service:\n  prot: 5123")]

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { agents as readAgents, changeTask, makeTask, tasks, type Named, type Task } from './api';
+import { agents as readAgents, changeTask, extensions, makeTask, tasks, type Named, type Runner, type Task } from './api';
 import { presentZone, zoneOptions } from './options';
 import { Field } from './Field';
 import { Icon } from './Icon';
@@ -9,7 +9,7 @@ import { back, goInstead } from './route';
 import { weekdays, type Schedule } from './schedule';
 import { Select } from './Select';
 import { Switch } from './Switch';
-import { changeOf, formOf, type TaskFields as Fields } from './taskFields';
+import { changeOf, formOf, runnerChoices, type TaskFields as Fields } from './taskFields';
 
 const zones = Intl.supportedValuesOf('timeZone');
 
@@ -36,7 +36,16 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const spaceId = spaces.find(space => space.name === form.space)?.id ?? null;
-  const claude = form.runner === 'claude-code';
+  const [runners, setRunners] = useState<Runner[] | null>(null);
+  // Offered once they are known, so that one that is there is not first called missing.
+  const doers = runners ? runnerChoices(runners, form.runner) : [];
+
+  useEffect(() => {
+    extensions().then(
+      found => setRunners(found.runners),
+      () => {},
+    );
+  }, []);
 
   useEffect(() => {
     let wanted = true;
@@ -167,7 +176,7 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
           )}
 
           <h2 className="group">More settings</h2>
-          {!claude &&
+          {!form.runner &&
             choice('Agent', 'agent', [
               ['', 'The lead chooses'],
               // One the file names that is not there is kept as it is until another is chosen.
@@ -177,8 +186,8 @@ export function TaskForm({ task, spaces, onChanged }: { task: Task | null; space
           {text('Most a run may spend, in dollars', 'cap', { type: 'number', min: 0, step: 'any', placeholder: 'no limit of its own' })}
           {text('Hours a run waits for your answer', 'hold', { type: 'number', min: 0, step: 'any', placeholder: '12' })}
           {form.when === 'repeats' && choice('Missed runs', 'catchUp', [['once', 'Run once'], ['skip', 'Skip']])}
-          {choice('Done by', 'runner', [['', 'Enkidu'], ['claude-code', 'Claude Code']])}
-          {claude && text('Folder, as a full path on the server', 'folder', { required: true })}
+          {doers.length > 0 && choice('Done by', 'runner', doers)}
+          {form.runner && text('Folder, as a full path on the server', 'folder', { required: true })}
 
           {!before && (
             <div className="list">

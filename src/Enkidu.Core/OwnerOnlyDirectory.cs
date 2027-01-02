@@ -1,6 +1,6 @@
 namespace Enkidu.Core;
 
-internal static class OwnerOnlyDirectory
+public static class OwnerOnlyDirectory
 {
     /// <summary>Creates missing directories so only the owner can enter them. Windows relies on the inherited ACL.</summary>
     public static void Create(string path)

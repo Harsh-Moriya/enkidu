@@ -24,7 +24,7 @@ namespace Enkidu.Core.Tasks;
 /// <param name="dailyCapUsd">The most all runs may spend in a local day, in dollars, as it is now; null for no limit.</param>
 /// <param name="time">The clock, and the time zone of a task that names none.</param>
 /// <param name="failed">Told of a run that broke in a way that is not its own failure, for the service's log.</param>
-/// <param name="job">Does the tasks that the claude program is to do; null where it cannot be had.</param>
+/// <param name="runners">Do the tasks that name them, by name; none when null.</param>
 /// <param name="ended">Told of each run when it ends, with the run's id, for whoever reports how the run went.</param>
 /// <param name="knowsPrice">Says by model id whether what a call of it costs is known, as no limit can be kept otherwise; every price is known when null.</param>
 public sealed class TaskRuns(
@@ -36,7 +36,7 @@ public sealed class TaskRuns(
     Func<double?> dailyCapUsd,
     TimeProvider time,
     Action<Guid, Exception> failed,
-    ClaudeCodeJob? job = null,
+    IReadOnlyDictionary<string, ITaskRunner>? runners = null,
     Func<string, bool>? knowsPrice = null,
     FileCatalog? files = null,
     Action<Guid>? ended = null)
@@ -499,9 +499,9 @@ public sealed class TaskRuns(
         }
 
         store.StartRun(runId, conversationId);
-        if (task.IsClaudeCode)
+        if (task.Runner is { } runner)
         {
-            await DoJobAsync(task, runId, conversationId, turnId);
+            await DoJobAsync(task, runners![runner], runId, conversationId, turnId);
         }
         else
         {
@@ -542,10 +542,10 @@ public sealed class TaskRuns(
         _limited.TryRemove(runId, out _);
     }
 
-    // The claude program does the work, and the turn is ended here as the turn runner would end it.
-    private async Task DoJobAsync(TaskDefinition task, Guid runId, Guid conversationId, Guid turnId)
+    // The runner does the work, and a turn it fails is ended here as the turn runner would end it.
+    private async Task DoJobAsync(TaskDefinition task, ITaskRunner runner, Guid runId, Guid conversationId, Guid turnId)
     {
-        if (!conversations.StartTurn(conversationId, turnId, ClaudeCodeJob.ModelName))
+        if (!conversations.StartTurn(conversationId, turnId, runner.ModelName))
         {
             return;
         }
@@ -555,12 +555,7 @@ public sealed class TaskRuns(
         using var adopted = turns.Adopt(turnId, cancel);
         try
         {
-            if (job is null)
-            {
-                throw new ModelException(TurnErrorCodes.ProviderNotInstalled, "Tasks run by claude-code cannot be run in this service.");
-            }
-
-            await job.RunAsync(
+            await runner.RunAsync(
                 task, conversationId, turnId, Budget(task), TimeSpan.FromHours(task.HoldHours ?? DefaultHoldHours), cancel.Token);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
@@ -611,14 +606,19 @@ public sealed class TaskRuns(
             return $"The working folder of the space {space.Name}, {folder}, is not a folder on this computer.";
         }
 
-        if (task.IsClaudeCode)
+        if (task.Runner is { } runner)
         {
+            if (runners?.ContainsKey(runner) != true)
+            {
+                return $"The task is run by \"{runner}\", which no installed extension provides.";
+            }
+
             if (!Directory.Exists(task.Folder))
             {
                 return $"The folder of the task, {task.Folder}, is not a folder on this computer.";
             }
 
-            // The program reads what is in its folder without asking, so it is not started where that takes in the keys.
+            // A runner reads what is in its folder without asking, so it is not started where that takes in the keys.
             var secrets = FileReach.WithReal([paths.ConfigDirectory]);
             if (FileReach.WithReal([task.Folder!]).Any(folder => secrets.Any(kept => FileReach.IsWithin(folder, kept) || FileReach.IsWithin(kept, folder))))
             {
@@ -627,7 +627,7 @@ public sealed class TaskRuns(
 
             var job = conversations.Create(space?.Id, Path.GetFullPath(task.Folder), null, ConversationTitles.Clean(task.Title));
             conversationId = job.Id;
-            // The prompt is the task's own words: the program is the user's Claude Code and needs no telling who started it.
+            // The prompt is the task's own words: a runner is another program and needs no telling who started it.
             turnId = conversations.PostMessage(job.Id, task.Prompt)!.TurnId;
             return null;
         }

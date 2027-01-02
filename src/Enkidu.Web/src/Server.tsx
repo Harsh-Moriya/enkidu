@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { backupUrl, said, serviceSettings, status, webAddress, type ServiceSettings, type Status } from './api';
+import { backupUrl, extensions, said, serviceSettings, status, webAddress, type Extension, type ServiceSettings, type Status } from './api';
 import { PageBar } from './PageBar';
 import { confirm, saidOfPasskey } from './passkey';
 
@@ -8,6 +8,7 @@ export function Server({ wide }: { wide: boolean }) {
   const [service, setService] = useState<Status | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [settings, setSettings] = useState<ServiceSettings | null>(null);
+  const [installed, setInstalled] = useState<Extension[]>([]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const [problem, setProblem] = useState('');
@@ -15,6 +16,7 @@ export function Server({ wide }: { wide: boolean }) {
     void status().then(setService, failure => setProblem(said(failure)));
     void serviceSettings().then(setSettings, failure => setProblem(said(failure)));
     void webAddress().then(setAddress, () => {});
+    void extensions().then(found => setInstalled(found.items), failure => setProblem(said(failure)));
   }, []);
 
   // The passkey is used each time: a download cannot be asked again once it was refused.
@@ -71,12 +73,6 @@ export function Server({ wide }: { wide: boolean }) {
                     <dd>{settings.port}</dd>
                   </div>
                 )}
-                {settings?.claudePath && (
-                  <div>
-                    <dt>Claude Code</dt>
-                    <dd>{settings.claudePath}</dd>
-                  </div>
-                )}
                 {service.home && (
                   <div>
                     <dt>Home folder</dt>
@@ -84,13 +80,28 @@ export function Server({ wide }: { wide: boolean }) {
                   </div>
                 )}
               </dl>
+              {installed.length > 0 && <h2 className="group">Extensions</h2>}
+              {installed.map(extension => (
+                <dl key={extension.name} className="card facts">
+                  <div>
+                    <dt>{extension.name}</dt>
+                    <dd>{extension.problem ?? `${extension.version} · Loaded`}</dd>
+                  </div>
+                  {extension.lines.map(line => (
+                    <div key={line.label}>
+                      <dt>{line.label}</dt>
+                      <dd>{line.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              ))}
               <h2 className="group">Backup</h2>
               <p className="note">A zip of chats, settings, agents, knowledge and files. Keys and the vault are not in it.</p>
               <button type="button" className="btn" disabled={busy} onClick={() => void download()}>
                 Download a backup
               </button>
               <p className="note">
-                The port, the sandbox, the web address and the path to Claude Code are set in config.yaml on the server, where the
+                The port, the sandbox and the web address are set in config.yaml on the server, where the
                 service is also stopped and the web app turned off or on.
               </p>
             </>

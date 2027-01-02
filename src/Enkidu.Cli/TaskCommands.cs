@@ -149,8 +149,8 @@ internal static class TaskCommands
             Description = "The most a run may spend, in dollars, before it is stopped. Without it, only the daily limit applies.",
         };
         command.Options.Add(capUsd);
-        var runner = Text("--runner", "claude-code has the claude program do it, in --folder, under your own Claude Code settings.");
-        var folder = Text("--folder", "The folder a claude-code task runs in, as a full path.");
+        var runner = Text("--runner", "The runner an extension provides that is to do it, in --folder, in place of Enkidu's own agents.");
+        var folder = Text("--folder", "The folder a task with a runner works in, as a full path.");
         Option<string[]>? unset = null;
         if (!adding)
         {

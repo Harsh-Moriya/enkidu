@@ -12,7 +12,7 @@ internal static class SettingsEndpoints
     public static void MapSettings(this WebApplication app, EnkiduPaths paths, EnkiduConfig config, LiveLimits limits, int port, Logger logger)
     {
         ServiceSettings Now() => new(
-            limits.DailyCapUsd, limits.ChatFolder, Path.Combine(paths.FilesDirectory, "chat"), port, config.ClaudePath);
+            limits.DailyCapUsd, limits.ChatFolder, Path.Combine(paths.FilesDirectory, "chat"), port);
 
         IResult Save(Action save)
         {

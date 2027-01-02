@@ -1,4 +1,4 @@
-import type { Task, TaskChange } from './api';
+import type { Runner, Task, TaskChange } from './api';
 import { cronOf, scheduleOf, type Schedule } from './schedule';
 
 /** What the form of a task holds, as its fields hold it. */
@@ -17,7 +17,8 @@ export interface TaskFields extends Schedule {
   cap: string;
   hold: string;
   catchUp: 'once' | 'skip';
-  runner: '' | 'claude-code';
+  /** The name of the runner that does it; empty for Enkidu's own agents. */
+  runner: string;
   folder: string;
   release: boolean;
 }
@@ -38,26 +39,37 @@ export function formOf(task: Task | null, zone: string): TaskFields {
     cap: task?.capUsd?.toString() ?? '',
     hold: task?.holdHours?.toString() ?? '',
     catchUp: task?.catchUp ?? 'once',
-    runner: task?.runner === 'claude-code' ? 'claude-code' : '',
+    runner: task?.runner ?? '',
     folder: task?.folder ?? '',
     release: false,
   };
 }
 
+/** Who can do a task, as values and what they are called; empty when there is no runner and the task names none. */
+export function runnerChoices(runners: Runner[], chosen: string): [string, string][] {
+  const choices = runners.map(runner => [runner.name, runner.title] as [string, string]);
+  // One that a task names and nothing provides is kept as it is until another is chosen.
+  if (chosen && !runners.some(runner => runner.name === chosen)) {
+    choices.push([chosen, `${chosen} (not installed)`]);
+  }
+
+  return choices.length > 0 ? [['', 'Enkidu'], ...choices] : [];
+}
+
 // The settings a form says, by the names the service takes them by; null for one that is to be absent.
 function settings(form: TaskFields) {
-  const claude = form.runner === 'claude-code';
+  const runner = form.runner || null;
   const number = (written: string) => (written.trim() ? Number(written) : null);
   return {
-    agent: claude ? null : form.agent || null,
+    agent: runner ? null : form.agent || null,
     cron: form.when === 'repeats' ? cronOf(form) : null,
     at: form.when === 'once' ? form.at : null,
     timeZone: form.when === 'none' ? null : form.timeZone.trim() || null,
     catchUp: form.when === 'repeats' && form.catchUp === 'skip' ? ('skip' as const) : null,
     holdHours: number(form.hold),
     capUsd: number(form.cap),
-    runner: claude ? 'claude-code' : null,
-    folder: claude ? form.folder.trim() || null : null,
+    runner,
+    folder: runner ? form.folder.trim() || null : null,
   };
 }
 

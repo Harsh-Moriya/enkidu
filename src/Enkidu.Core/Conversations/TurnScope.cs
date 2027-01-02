@@ -17,7 +17,8 @@ public sealed record TurnScope(
     /// <summary>Whether a person is answering through the turn, rather than a sub-agent, another agent or a task run.</summary>
     public bool Interactive => !SubAgent && Caller is null && !InRun;
 
-    internal static TurnScope Lead { get; } = new(AgentDefinition.BuiltIn);
+    /// <summary>The lead agent's, outside any space.</summary>
+    public static TurnScope Lead { get; } = new(AgentDefinition.BuiltIn);
 
     /// <summary>
     /// Reads the files afresh. A space that can no longer be found adds nothing, and an agent that can no longer be had

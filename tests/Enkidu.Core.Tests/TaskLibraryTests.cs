@@ -47,14 +47,15 @@ public sealed class TaskLibraryTests : IDisposable
     }
 
     [Fact]
-    public void A_task_can_be_run_by_claude_code_in_a_folder()
+    public void A_task_can_name_any_runner_to_run_in_a_folder()
     {
         var folder = Path.GetFullPath(Path.GetTempPath());
-        Task("job", $"---\nname: job\ntitle: Job\nrunner: claude-code\nfolder: '{folder}'\n---\nDo it.");
+        // Whether anything installed provides it is not the file's concern, so that it stays usable when that is removed.
+        Task("job", $"---\nname: job\ntitle: Job\nrunner: night-shift\nfolder: '{folder}'\n---\nDo it.");
 
         var task = Assert.Single(TaskLibrary.ScanAll(_home.Paths).Tasks);
 
-        Assert.Equal((true, folder), (task.IsClaudeCode, task.Folder));
+        Assert.Equal((true, "night-shift", folder), (task.HasRunner, task.Runner, task.Folder));
     }
 
     [Theory]
@@ -159,11 +160,11 @@ public sealed class TaskLibraryTests : IDisposable
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: 0\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: -2\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
     [InlineData("---\nname: bad\ntitle: T\nhold_hours: 721\n---\nDo.", "hold_hours must be more than 0 and at most 720")]
-    [InlineData("---\nname: bad\ntitle: T\nrunner: gpt\n---\nDo.", "runner must be claude-code")]
-    [InlineData("---\nname: bad\ntitle: T\nrunner: claude-code\n---\nDo.", "needs a folder to work in")]
-    [InlineData("---\nname: bad\ntitle: T\nrunner: claude-code\nfolder: work\n---\nDo.", "needs a folder to work in")]
-    [InlineData("---\nname: bad\ntitle: T\nrunner: claude-code\nfolder: /tmp\nagent: helper\n---\nDo.", "has no agent")]
-    [InlineData("---\nname: bad\ntitle: T\nfolder: /tmp\n---\nDo.", "folder applies only to a task whose runner is claude-code")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: Night Shift\n---\nDo.", "runner must be lowercase letters, digits and single hyphens")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: night-shift\n---\nDo.", "needs a folder to work in")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: night-shift\nfolder: work\n---\nDo.", "needs a folder to work in")]
+    [InlineData("---\nname: bad\ntitle: T\nrunner: night-shift\nfolder: /tmp\nagent: helper\n---\nDo.", "has no agent")]
+    [InlineData("---\nname: bad\ntitle: T\nfolder: /tmp\n---\nDo.", "folder applies only to a task that has a runner")]
     [InlineData("---\nname: bad\ntitle: T\ncap_usd: 0\n---\nDo.", "cap_usd must be more than 0")]
     [InlineData("---\nname: bad\ntitle: T\ncap_usd: -1\n---\nDo.", "cap_usd must be more than 0")]
     public void A_file_that_cannot_be_used_is_left_out_with_the_reason(string content, string reason)

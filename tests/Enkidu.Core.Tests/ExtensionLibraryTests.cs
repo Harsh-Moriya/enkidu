@@ -93,22 +93,65 @@ public sealed class ExtensionLibraryTests : IDisposable
         Assert.Null(Assert.Single(listed).Problem);
     }
 
+    [Theory]
+    [InlineData("openrouter")]
+    [InlineData("ollama")]
+    public void A_provider_name_that_is_taken_leaves_the_extension_out(string name)
+    {
+        InstalledExtension.Providing(_store.Paths, "greeter", name);
+
+        var set = LoadSet();
+
+        var listed = Assert.Single(set.Describe());
+        Assert.Equal($"It provides the models \"{name}\", which are provided already.", listed.Problem);
+        Assert.Empty(listed.Lines);
+        Assert.Empty(set.Providers);
+    }
+
+    [Fact]
+    public void Of_two_providing_one_name_the_first_provides_it()
+    {
+        InstalledExtension.Providing(_store.Paths, "first", "parrot");
+        InstalledExtension.Providing(_store.Paths, "second", "parrot");
+
+        var set = LoadSet();
+
+        Assert.Equal(
+            [null, "It provides the models \"parrot\", which are provided already."], set.Describe().Select(listed => listed.Problem));
+        Assert.Equal(["parrot"], set.Providers.Keys);
+    }
+
+    [Fact]
+    public void A_runner_name_that_is_taken_leaves_the_extension_out()
+    {
+        InstalledExtension.Running(_store.Paths, "first", "echo");
+        InstalledExtension.Running(_store.Paths, "second", "echo");
+
+        var set = LoadSet();
+
+        Assert.Equal(
+            [null, "It runs tasks as \"echo\", which is taken already."], set.Describe().Select(listed => listed.Problem));
+        Assert.Equal(["echo"], set.Runners.Keys);
+    }
+
     [Fact]
     public void With_no_extensions_folder_there_are_none() => Assert.Empty(Load());
 
-    private IReadOnlyList<ExtensionInfo> Load() => ExtensionSet.Load(
-        ExtensionLibrary.Find(_store.Paths),
-        found => new ExtensionHost
-        {
-            Paths = _store.Paths,
-            Folder = found.Folder,
-            StateFolder = _store.Paths.ExtensionStateDirectory(found.Name),
-            Environment = _ => null,
-            Secrets = new Secrets(_store.Paths, _ => null),
-            Conversations = _store.Conversations,
-            Approvals = _store.Approvals,
-            Usage = new UsageLog(_store.Database, TimeProvider.System),
-            Tools = new ToolSchemas(),
-            Address = () => new Uri("http://127.0.0.1:1/"),
-        }).Describe();
+    private IReadOnlyList<ExtensionInfo> Load() => LoadSet().Describe();
+
+    private ExtensionSet LoadSet() => ExtensionSet.Load(ExtensionLibrary.Find(_store.Paths), found => Host(found.Name, found.Folder));
+
+    private ExtensionHost Host(string name, string folder) => new()
+    {
+        Paths = _store.Paths,
+        Folder = folder,
+        StateFolder = _store.Paths.ExtensionStateDirectory(name),
+        Environment = _ => null,
+        Secrets = new Secrets(_store.Paths, _ => null),
+        Conversations = _store.Conversations,
+        Approvals = _store.Approvals,
+        Usage = new UsageLog(_store.Database, TimeProvider.System),
+        Tools = new ToolSchemas(),
+        Address = () => new Uri("http://127.0.0.1:1/"),
+    };
 }

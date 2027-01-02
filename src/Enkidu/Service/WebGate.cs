@@ -204,6 +204,7 @@ internal sealed class WebGate(WebSettings settings, WebStore store, OpenRequests
         ("PUT", ApiV1.TimeZone),
         ("GET", ApiV1.ModelSettings),
         ("PATCH", ApiV1.ModelSettings),
+        ("GET", ApiV1.Extensions),
         ("GET", ApiV1.Settings),
         ("PUT", ApiV1.ChatFolder),
         ("GET", ApiV1.Memory),

@@ -132,6 +132,11 @@ public sealed record EnkiduPaths(string Home, string ConfigDirectory)
     /// <summary>Holds the copies of the files sent to the user, which the web app serves.</summary>
     public string SentDirectory => Path.Combine(StateDirectory, "sent");
 
+    /// <summary>A folder for each extension, which holds its library. Code the service runs, so it is kept where the keys are.</summary>
+    public string ExtensionsDirectory => Path.Combine(ConfigDirectory, "extensions");
+
+    public string ExtensionStateDirectory(string name) => Path.Combine(StateDirectory, "extensions", name);
+
     public string SecretsFile => Path.Combine(ConfigDirectory, "secrets.env");
 
     /// <summary>The sign-ins to other services, apart from the home folder as the secrets are.</summary>

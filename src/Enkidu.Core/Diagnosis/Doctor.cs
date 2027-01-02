@@ -7,6 +7,7 @@ using Enkidu.Core.Skills;
 using Enkidu.Core.Spaces;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tasks;
+using Enkidu.Core.Tools;
 using YamlDotNet.Core;
 
 namespace Enkidu.Core.Diagnosis;
@@ -30,7 +31,10 @@ public sealed record Finding(FindingLevel Level, string Place, string Problem, s
 public static class Doctor
 {
     /// <summary>What is wrong, broken things and warnings in the order the files were read. Changes nothing.</summary>
-    public static IReadOnlyList<Finding> Examine(EnkiduPaths paths)
+    public static IReadOnlyList<Finding> Examine(EnkiduPaths paths) =>
+        Examine(paths, settings => Sandbox.Detect(settings, [paths.Home, paths.ConfigDirectory]));
+
+    internal static IReadOnlyList<Finding> Examine(EnkiduPaths paths, Func<SandboxSettings, Sandbox> sandbox)
     {
         var findings = new List<Finding>();
         Check(findings, Place(paths, paths.ConfigFile), "Fix the file. Until then Enkidu does not start.", () => EnkiduConfig.Load(paths));
@@ -62,6 +66,10 @@ public static class Doctor
         CheckDatabase(findings, paths);
         findings.AddRange(LeftOut(paths).Select(left =>
             new Finding(FindingLevel.Broken, left.Place, left.Reason, "Fix the file. Until then it is left out.")));
+        CheckDefaults(findings, paths);
+        CheckFolders(findings, paths);
+        CheckSandbox(findings, paths, sandbox);
+        CheckRules(findings, paths);
         return findings;
     }
 
@@ -85,6 +93,80 @@ public static class Doctor
                 FindingLevel.Broken, place,
                 $"A newer version of Enkidu wrote it: its schema is {version}, and this one reads up to {Database.SchemaVersion}.",
                 $"Update Enkidu. {Restore}"));
+        }
+    }
+
+    private static void CheckDefaults(List<Finding> findings, EnkiduPaths paths) =>
+        findings.AddRange(HomeBootstrap.Missing(paths).Select(file => new Finding(
+            FindingLevel.Warning, Place(paths, file), "The file is not there.", "Enkidu makes it again when it next starts.",
+            new Repair($"Make {Place(paths, file)} again", () => HomeBootstrap.Run(paths)))));
+
+    private static void CheckFolders(List<Finding> findings, EnkiduPaths paths)
+    {
+        var named = SpaceLibrary.Scan(paths, writeIds: false).Spaces
+            .Select(space => (Place: $"spaces/{space.Name}/{SpaceLibrary.FileName}", Folder: space.WorkingFolder))
+            .Prepend((Place: Place(paths, paths.ConfigFile), Folder: Config(paths)?.ChatFolder));
+        findings.AddRange(named
+            .Where(setting => setting.Folder is not null && !Directory.Exists(setting.Folder))
+            .Select(setting => new Finding(
+                FindingLevel.Warning, setting.Place, $"The working folder {setting.Folder} is not there.", "Make the folder, or change the setting.")));
+    }
+
+    private static void CheckSandbox(List<Finding> findings, EnkiduPaths paths, Func<SandboxSettings, Sandbox> sandbox)
+    {
+        var settings = Config(paths)?.Sandbox ?? new SandboxSettings();
+        var required = SpaceLibrary.Scan(paths, writeIds: false).Spaces
+            .Where(space => space.Sandbox == SandboxMode.Required)
+            .Select(space => $"spaces/{space.Name}/{SpaceLibrary.FileName}")
+            .ToList();
+        if (settings.Mode == SandboxMode.Required)
+        {
+            required.Insert(0, Place(paths, paths.ConfigFile));
+        }
+
+        // Looking for bwrap runs it, which is only worth doing when something depends on the answer.
+        if (required.Count > 0 && sandbox(settings).Unavailable is { } reason)
+        {
+            findings.AddRange(required.Select(place => new Finding(
+                FindingLevel.Broken, place, $"The sandbox is required, and programs cannot be confined here: {reason}",
+                "Install what is missing, or set the sandbox to auto.")));
+        }
+    }
+
+    // What a policy file lets be changed or run with nobody asked.
+    private static void CheckRules(List<Finding> findings, EnkiduPaths paths)
+    {
+        foreach (var file in PolicyFiles(paths))
+        {
+            IReadOnlyDictionary<string, ToolRule> rules;
+            try
+            {
+                rules = Policy.Listed(file);
+            }
+            // Reported already, as a file that cannot be used.
+            catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            findings.AddRange(new[] { "shell", "edit_file", "write_file" }
+                .Where(tool => rules.TryGetValue(tool, out var rule) && rule == ToolRule.Allow)
+                .Select(tool => new Finding(
+                    FindingLevel.Warning, Place(paths, file), $"{tool} is set to allow, so it runs without asking.",
+                    "Set it to ask, unless that is what you want.")));
+        }
+    }
+
+    // Null when the file cannot be used, which is reported by itself.
+    private static EnkiduConfig? Config(EnkiduPaths paths)
+    {
+        try
+        {
+            return EnkiduConfig.Load(paths);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

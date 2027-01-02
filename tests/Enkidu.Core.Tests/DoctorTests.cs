@@ -1,5 +1,6 @@
 using Enkidu.Core.Diagnosis;
 using Enkidu.Core.Storage;
+using Enkidu.Core.Tools;
 
 namespace Enkidu.Core.Tests;
 
@@ -185,6 +186,67 @@ public sealed class DoctorTests : IDisposable
         Write("spaces/work/tasks/daily.md", "---\nname: daily\ntitle: Daily\n---\nDo it.\n");
 
         Assert.Empty(Examine());
+    }
+
+    [Theory]
+    [InlineData("config.yaml")]
+    [InlineData("policies/default.yaml")]
+    [InlineData("USER.md")]
+    public void A_default_file_that_is_gone_is_warned_about_and_can_be_made_again(string file)
+    {
+        File.Delete(Path.Combine(_home.Paths.Home, file));
+
+        var finding = Assert.Single(Examine());
+        finding.Repair!.Apply();
+
+        Assert.Equal(FindingLevel.Warning, finding.Level);
+        Assert.Equal(file, finding.Place);
+        Assert.Empty(Examine());
+    }
+
+    [Fact]
+    public void A_folder_to_work_in_that_is_not_there_is_warned_about()
+    {
+        var gone = Path.Combine(_home.Paths.Home, "gone");
+        Write("config.yaml", $"chats:\n  working_folder: '{gone}'\n");
+        Write("spaces/work/SPACE.md", $"---\nname: work\ndescription: Work.\nworking_folder: '{gone}'\n---\n");
+        Write("spaces/home/SPACE.md", $"---\nname: home\ndescription: Home.\nworking_folder: '{_home.Paths.Home}'\n---\n");
+
+        var findings = Examine();
+
+        Assert.Equal(["config.yaml", "spaces/work/SPACE.md"], findings.Select(finding => finding.Place));
+        Assert.All(findings, finding => Assert.Equal((FindingLevel.Warning, null), (finding.Level, finding.Repair)));
+        Assert.All(findings, finding => Assert.Contains(gone, finding.Problem));
+    }
+
+    [Theory]
+    [InlineData("required", "no bwrap", 2)]
+    [InlineData("required", null, 0)]
+    [InlineData("auto", "no bwrap", 0)]
+    public void A_sandbox_that_is_required_and_cannot_be_had_is_broken(string mode, string? unavailable, int expected)
+    {
+        Write("config.yaml", $"sandbox:\n  mode: {mode}\n");
+        Write("spaces/work/SPACE.md", $"---\nname: work\ndescription: Work.\nsandbox: {mode}\n---\n");
+
+        var findings = Doctor.Examine(_home.Paths, settings => Sandbox.ForTests(settings, [], [], unavailable: unavailable));
+
+        Assert.Equal(new[] { "config.yaml", "spaces/work/SPACE.md" }.Take(expected), findings.Select(finding => finding.Place));
+        Assert.All(findings, finding => Assert.Equal(FindingLevel.Broken, finding.Level));
+        Assert.All(findings, finding => Assert.Contains("no bwrap", finding.Problem));
+    }
+
+    [Theory]
+    [InlineData("policies/default.yaml")]
+    [InlineData("spaces/work/policy.yaml")]
+    [InlineData("agents/writer/policy.yaml")]
+    public void Changing_things_without_asking_is_warned_about(string file)
+    {
+        Write(file, "tools:\n  shell: allow\n  edit_file: allow\n  write_file: ask\n  web_search: allow\n");
+
+        var findings = Examine();
+
+        Assert.Equal(["shell", "edit_file"], findings.Select(finding => finding.Problem.Split(' ')[0]));
+        Assert.All(findings, finding => Assert.Equal((FindingLevel.Warning, file, null), (finding.Level, finding.Place, finding.Repair)));
     }
 
     private Database Migrated()

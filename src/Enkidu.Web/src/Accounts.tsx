@@ -71,7 +71,7 @@ export function Accounts({ wide }: { wide: boolean }) {
           {google && microsoft && (
             <div className="list">
               <Own name="Google" state={google.state} sub={summary(google, 'Gmail, Drive and Calendar')} />
-              <Own name="Microsoft" state={microsoft.state} sub={summary(microsoft, 'Outlook mail and calendar')} />
+              <Own name="Microsoft" state={microsoft.state} sub={summary(microsoft, 'Outlook, its calendar and OneDrive')} />
             </div>
           )}
           {list && list.length > 0 && (

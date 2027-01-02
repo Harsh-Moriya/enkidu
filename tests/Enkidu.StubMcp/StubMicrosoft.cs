@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 
-// What stands in for Microsoft: its two sign-in addresses and what of Graph holds the mail and the calendar. GET /log says
+// What stands in for Microsoft: its two sign-in addresses and what of Graph holds the mail, the calendar and the drive. GET /log says
 // what it was asked. POST /approve and /decline answer for the user at the code, POST /short makes the tokens given from
 // then on run out at once, and POST /revoke ends every sign-in. A token that renews the sign-in is good once.
 internal static class StubMicrosoft
@@ -100,6 +100,17 @@ internal static class StubMicrosoft
             renewal.Clear();
         });
         app.MapGet("/log", () => Results.Json(log.ToArray()));
+        // The address of a file holds its own permission, so no token is to come with it.
+        app.MapGet("/download/{id}", (HttpRequest request, string id, string? format) =>
+        {
+            log.Enqueue($"download {id}{(format is null ? "" : $" as {format}")}{(request.Headers.ContainsKey("Authorization") ? " with a token" : "")}");
+            return id switch
+            {
+                "f1" => Results.Text("Rent is 900", "text/plain"),
+                "f2" => Results.Bytes(Pdf("The lease ends in May."), "application/pdf"),
+                _ => Results.Bytes([0xFF, 0xD8, 0, 1], "image/jpeg"),
+            };
+        });
         app.Map("/v1.0/{**path}", async (HttpContext context, string path) =>
         {
             var given = context.Request.Headers.Authorization.ToString();
@@ -127,12 +138,54 @@ internal static class StubMicrosoft
                 ("POST", "me/messages/m1/createReply") => Json("""{"id":"d2"}"""),
                 ("POST", "me/messages/m1/move") => Json("""{"id":"m2"}"""),
                 ("POST", "me/events") => Json("""{"id":"e2"}"""),
+                ("GET", "me/drive/root/search(q='rent')") or ("GET", "me/drive/root/children") or ("GET", "me/drive/root:/Documents:/children") =>
+                    Json($$"""{"value":[{{Item("f1", "notes.txt", 11)}},{"id":"d1","name":"Old","folder":{"childCount":3},"lastModifiedDateTime":"2026-12-01T04:30:00Z"}]}"""),
+                ("GET", "me/drive/items/f1") or ("GET", "me/drive/root:/Documents/notes.txt") => Json(Item("f1", "notes.txt", 11)),
+                ("GET", "me/drive/items/f2") => Json(Item("f2", "Lease.docx", 900)),
+                ("GET", "me/drive/items/f3") => Json(Item("f3", "photo.jpg", 4)),
+                ("GET", "me/drive/items/f4") => Json(Item("f4", "film.txt", 900_000_000)),
+                ("GET", "me/drive/items/f5") => Json(Item("f5", "elsewhere.txt", 4)),
+                ("GET", "me/drive/items/f5/content") => Results.Redirect("http://files.invalid/f5"),
+                ("GET", _) when path.StartsWith("me/drive/items/", StringComparison.Ordinal) && path.EndsWith("/content", StringComparison.Ordinal) =>
+                    Results.Redirect($"{context.Request.Scheme}://{context.Request.Host}/download/{path.Split('/')[3]}{context.Request.QueryString}"),
+                ("PUT", _) => Json("""{"id":"f9"}"""),
                 ("DELETE", _) => Results.NoContent(),
                 ("PATCH", _) => Json("{}"),
                 ("POST", _) => Results.Accepted(),
                 _ => Results.NotFound(),
             };
         });
+    }
+
+    private static string Item(string id, string name, long size) => $$"""
+        {"id":"{{id}}","name":"{{name}}","size":{{size}},"lastModifiedDateTime":"2026-12-01T04:30:00Z",
+         "parentReference":{"path":"/drive/root:/Documents"} }
+        """;
+
+    // A page of words, as a PDF.
+    private static byte[] Pdf(string words)
+    {
+        var said = $"BT /F1 12 Tf 72 720 Td ({words}) Tj ET";
+        string[] objects =
+        [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [4 0 R] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>",
+            $"<< /Length {said.Length} >>\nstream\n{said}\nendstream",
+        ];
+        var file = new StringBuilder("%PDF-1.4\n");
+        var places = new List<int>();
+        for (var number = 1; number <= objects.Length; number++)
+        {
+            places.Add(file.Length);
+            file.Append($"{number} 0 obj\n{objects[number - 1]}\nendobj\n");
+        }
+
+        var table = file.Length;
+        file.Append($"xref\n0 {objects.Length + 1}\n0000000000 65535 f \n");
+        places.ForEach(place => file.Append($"{place:D10} 00000 n \n"));
+        return Encoding.ASCII.GetBytes(file.Append($"trailer\n<< /Size {objects.Length + 1} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF\n").ToString());
     }
 
     private const string Message = """

@@ -8,14 +8,14 @@ import { PageBar } from './PageBar';
 import { confirmed, saidOfPasskey } from './passkey';
 import { Switch } from './Switch';
 
-const hints: Record<string, string> = { mail: 'read, draft, sort, send', calendar: 'read and change events' };
+const hints: Record<string, string> = { mail: 'read, draft, sort, send', calendar: 'read and change events', files: 'find, read and save' };
 
-const icons: Record<string, IconName> = { mail: 'mail', calendar: 'clock' };
+const icons: Record<string, IconName> = { mail: 'mail', calendar: 'clock', files: 'folder' };
 
 /** Connecting the Microsoft account with a code typed on Microsoft's page and, once connected, what agents may do with it. */
 export function MicrosoftAccountScreen() {
   const [account, setAccount] = useState<MicrosoftAccount | null>(null);
-  const [wanted, setWanted] = useState<string[]>(['mail', 'calendar']);
+  const [wanted, setWanted] = useState<string[]>(['mail', 'calendar', 'files']);
   const [clientId, setClientId] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -53,7 +53,7 @@ export function MicrosoftAccountScreen() {
     <>
       <PageBar
         title={account && account.state !== 'none' ? 'Microsoft' : 'Connect Microsoft'}
-        sub={account ? (account.state === 'none' ? 'Outlook mail and calendar' : (account.who ?? undefined)) : undefined}
+        sub={account ? (account.state === 'none' ? 'Outlook, calendar and OneDrive' : (account.who ?? undefined)) : undefined}
         backTo="/accounts"
       />
       <div className="scroll">
@@ -126,9 +126,9 @@ export function MicrosoftAccountScreen() {
               state={account.state}
               services={account.services}
               icons={icons}
-              free="Reads mail and events. Writes drafts, marks and files mail, and makes and changes events with no guests."
-              asks="Sending, replying, forwarding, inviting people, changing a meeting of yours, answering an invitation, deleting an event and moving mail to Deleted Items."
-              never="Deleting mail for good."
+              free="Reads mail, events and files. Writes drafts, marks and files mail, makes and changes events with no guests, and saves new files."
+              asks="Sending, replying, forwarding, inviting people, changing a meeting of yours, answering an invitation, deleting an event, replacing a file, and moving mail or files to the bin."
+              never="Sharing a file, or deleting mail or files for good."
               busy={busy}
               onSignIn={services => void signIn(services)}
               onSwitch={services => void attempt(async () => setAccount(await confirmed(() => switchMicrosoft(services))))}
@@ -141,7 +141,7 @@ export function MicrosoftAccountScreen() {
           {leaving && (
             <Confirm
               label="Disconnect"
-              question="Disconnect Microsoft? Agents can no longer use your mail or calendar."
+              question="Disconnect Microsoft? Agents can no longer use your mail, calendar or files."
               yes="Disconnect"
               action={async () => {
                 await confirmed(() => disconnectMicrosoft());

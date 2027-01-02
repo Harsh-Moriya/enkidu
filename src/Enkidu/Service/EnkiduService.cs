@@ -131,6 +131,8 @@ public sealed class EnkiduService : IAsyncDisposable
             // What a service that died left behind must not be taken for this one.
             ServiceRecord.Delete(paths);
             HomeBootstrap.Run(paths);
+            // Made so that there is a folder to keep confined chats out of before anything is in it.
+            Directory.CreateDirectory(paths.ExtensionsDirectory);
             var config = EnkiduConfig.Load(paths);
             // What reads now is what a repair would put back.
             LastGood.Keep(paths);
@@ -139,7 +141,7 @@ public sealed class EnkiduService : IAsyncDisposable
             var token = secrets.GetOrCreateApiToken();
             var sandbox = Sandbox.Detect(
                 config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory], paths.IsInFiles,
-                InstalledFiles.Of(Environment.ProcessPath!, environment));
+                InstalledFiles.Of(Environment.ProcessPath!, paths.ExtensionsDirectory, environment));
             LogSandbox(logger, sandbox);
             database.Migrate();
             var files = new FileCatalog(

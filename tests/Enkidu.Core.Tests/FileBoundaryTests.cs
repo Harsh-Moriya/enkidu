@@ -293,7 +293,7 @@ public sealed class FileBoundaryTests : IDisposable
                 var changed = await RunAsync(sandbox, tool, Arguments(tool, path), SandboxMode.Auto);
 
                 Assert.True(changed.Failed);
-                Assert.Contains("Enkidu's own program or service file", changed.Output);
+                Assert.Contains("Enkidu's own program, service file or extensions", changed.Output);
             }
         }
 
@@ -302,6 +302,21 @@ public sealed class FileBoundaryTests : IDisposable
         // Where the chat is not confined, it is a file like any other in the working folder.
         var unconfined = await RunAsync(sandbox, "write_file", Arguments("write_file", program), SandboxMode.Off);
         Assert.False(unconfined.Failed, unconfined.Output);
+    }
+
+    [Fact]
+    public async Task A_protected_folder_is_not_written_into_where_programs_are_confined()
+    {
+        var extensions = Directory.CreateDirectory(Path.Combine(Sandbox.Real(_folder), "extensions")).FullName;
+        var sandbox = Sandbox.ForTests(
+            new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], installed: [extensions]);
+        var planted = Path.Combine(extensions, "planted.dll");
+
+        var written = await RunAsync(sandbox, "write_file", Arguments("write_file", planted), SandboxMode.Auto);
+
+        Assert.True(written.Failed);
+        Assert.Contains("Enkidu's own program, service file or extensions", written.Output);
+        Assert.False(File.Exists(planted));
     }
 
     private static object Arguments(string tool, string path) => tool switch

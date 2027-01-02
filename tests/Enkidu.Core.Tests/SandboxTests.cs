@@ -212,6 +212,21 @@ public sealed class SandboxTests : IDisposable
         Assert.Equal(Joined(Sandbox.ForTests(new SandboxSettings(), [], []).Arguments(reach)), arguments);
     }
 
+    [Fact]
+    public void Folders_above_a_protected_folder_are_pinned_and_it_is_not_bound_over()
+    {
+        var (root, _, _) = Installed();
+        var config = Path.Combine(root, ".config");
+        var own = Path.Combine(config, "enkidu");
+        var extensions = Directory.CreateDirectory(Path.Combine(own, "extensions")).FullName;
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [own], [], installed: [extensions]);
+
+        var arguments = Joined(sandbox.Arguments(new SandboxReach(false, [root], root)));
+
+        Assert.Contains($"--bind {root} {root} --bind {config} {config} --bind {own} {own} --tmpfs {own}", arguments);
+        Assert.DoesNotContain($"--ro-bind {extensions}", arguments);
+    }
+
     // ##### When programs run as they are, and when they are refused #####
 
     [Fact]
@@ -423,6 +438,22 @@ public sealed class SandboxTests : IDisposable
         Assert.DoesNotContain("sk-very-secret-value", output);
         Assert.Contains("secrets.env: No such file or directory", output);
         Assert.Contains("listed", output);
+    }
+
+    [Fact]
+    public async Task A_confined_command_cannot_move_a_folder_aside_to_plant_an_extension()
+    {
+        var root = Path.GetDirectoryName(_home.Paths.Home)!;
+        var paths = new EnkiduPaths(_home.Paths.Home, Path.Combine(root, "dot", "enkidu"));
+        var extensions = Directory.CreateDirectory(paths.ExtensionsDirectory).FullName;
+        var sandbox = Real(installed: [extensions], hidden: [paths.Home, paths.ConfigDirectory]);
+
+        var output = await RunAsync(
+            sandbox, "mv dot moved; mkdir -p dot/enkidu/extensions; echo planted > dot/enkidu/extensions/planted; echo done", root);
+
+        Assert.Contains("done", output);
+        Assert.False(Directory.Exists(Path.Combine(root, "moved")));
+        Assert.False(File.Exists(Path.Combine(extensions, "planted")));
     }
 
     [Fact]

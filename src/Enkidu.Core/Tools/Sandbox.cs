@@ -212,7 +212,7 @@ public sealed class Sandbox
         if (changing && Within(target, _installed))
         {
             throw new ToolException(
-                $"{shown} is Enkidu's own program or service file, which this conversation's file tools cannot change. The user can change it outside the chat.");
+                $"{shown} is Enkidu's own program, service file or extensions, which this conversation's file tools cannot change. The user can change it outside the chat.");
         }
 
         if (Shut(target))
@@ -339,10 +339,10 @@ public sealed class Sandbox
             mounted.Add(folder);
         }
 
-        var installed = _installed.Select(Real).Distinct().Where(File.Exists)
+        var installed = _installed.Select(Real).Distinct().Where(Path.Exists)
             .Where(file => reach.Writable.Any(folder => FileReach.IsWithin(file, folder)))
             .ToList();
-        // A folder above a read-only file can be moved aside and another made in its place, so each is made a mount point,
+        // A folder above a protected path can be moved aside and another made in its place, so each is made a mount point,
         // which cannot be moved. It has to be before anything is hidden: a folder mounted again shows all that is in it.
         foreach (var pinned in installed
             .SelectMany(file => reach.Writable.Where(folder => FileReach.IsWithin(file, folder)).SelectMany(folder => Between(folder, file)))
@@ -376,7 +376,8 @@ public sealed class Sandbox
             arguments.AddRange(["--bind", folder, folder]);
         }
 
-        foreach (var file in installed)
+        // A protected folder is among Enkidu's own, which are hidden, and binding it here would show it again.
+        foreach (var file in installed.Where(File.Exists))
         {
             arguments.AddRange(["--ro-bind", file, file]);
         }

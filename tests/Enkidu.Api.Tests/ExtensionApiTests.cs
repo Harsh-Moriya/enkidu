@@ -66,6 +66,9 @@ public sealed class ExtensionApiTests : IAsyncLifetime
     {
         await _host.StartAsync();
 
+        // Made at the start, so that there is a folder to keep confined chats out of.
+        Assert.True(Directory.Exists(_host.Paths.ExtensionsDirectory));
+
         Assert.Equal([$"No extensions. One is a folder in {_host.Paths.ExtensionsDirectory}."], await PrintedAsync());
     }
 

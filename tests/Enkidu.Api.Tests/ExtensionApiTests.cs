@@ -72,6 +72,10 @@ public sealed class ExtensionApiTests : IAsyncLifetime
         Assert.Equal([$"No extensions. One is a folder in {_host.Paths.ExtensionsDirectory}."], await PrintedAsync());
     }
 
+    [Fact]
+    public void The_extensions_folder_is_among_what_confined_chats_are_kept_from() =>
+        Assert.Contains("the extensions folder", InstalledFiles.Of("the program", "the extensions folder", _ => null));
+
     private async Task<ExtensionList> ListAsync() =>
         (await _host.Client.GetFromJsonAsync<ExtensionList>(ApiV1.Extensions, Cancellation))!;
 

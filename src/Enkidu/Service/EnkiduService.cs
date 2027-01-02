@@ -7,6 +7,7 @@ using Enkidu.Core.Backup;
 using Enkidu.Core.Changes;
 using Enkidu.Core.Conversations;
 using Enkidu.Core.CustomTools;
+using Enkidu.Core.Diagnosis;
 using Enkidu.Core.Files;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Learning;
@@ -130,6 +131,8 @@ public sealed class EnkiduService : IAsyncDisposable
             ServiceRecord.Delete(paths);
             HomeBootstrap.Run(paths);
             var config = EnkiduConfig.Load(paths);
+            // What reads now is what a repair would put back.
+            LastGood.Keep(paths);
             var time = new ZonedTime(config.TimeZone);
             var secrets = new Secrets(paths, environment);
             var token = secrets.GetOrCreateApiToken();

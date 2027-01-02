@@ -93,6 +93,10 @@ public static class HomeBootstrap
     internal static IEnumerable<string> Missing(EnkiduPaths paths) =>
         Defaults(paths).Select(entry => entry.File).Where(file => !File.Exists(file));
 
+    /// <summary>What <see cref="Run"/> would write to a file; null when it makes no such file.</summary>
+    internal static string? Default(EnkiduPaths paths, string file) =>
+        Defaults(paths).FirstOrDefault(entry => entry.File == file).Content;
+
     private static (string File, string Content)[] Defaults(EnkiduPaths paths) =>
     [
         (paths.ConfigFile, ConfigTemplate),

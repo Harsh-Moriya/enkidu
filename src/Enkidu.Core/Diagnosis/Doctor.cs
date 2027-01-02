@@ -22,7 +22,8 @@ public enum FindingLevel
 }
 
 /// <param name="Description">What will be done, in the words of the question that asks for it.</param>
-public sealed record Repair(string Description, Action Apply);
+/// <param name="Change">The lines the repair takes out and puts in, to be seen before it is agreed to.</param>
+public sealed record Repair(string Description, Action Apply, string? Change = null);
 
 /// <param name="Place">The file or folder: a path inside the home folder, else a full path.</param>
 public sealed record Finding(FindingLevel Level, string Place, string Problem, string Remedy, Repair? Repair = null);
@@ -37,10 +38,13 @@ public static class Doctor
     internal static IReadOnlyList<Finding> Examine(EnkiduPaths paths, Func<SandboxSettings, Sandbox> sandbox)
     {
         var findings = new List<Finding>();
-        Check(findings, Place(paths, paths.ConfigFile), "Fix the file. Until then Enkidu does not start.", () => EnkiduConfig.Load(paths));
+        Check(findings, Place(paths, paths.ConfigFile), "Fix the file. Until then Enkidu does not start.", () => EnkiduConfig.Load(paths),
+            repair: () => LastGood.For(paths, paths.ConfigFile));
         foreach (var file in PolicyFiles(paths))
         {
-            Check(findings, Place(paths, file), "Fix the file. Until then the tools it covers cannot be used.", () => Policy.Listed(file));
+            Check(
+                findings, Place(paths, file), "Fix the file. Until then the tools it covers cannot be used.", () => Policy.Listed(file),
+                repair: () => LastGood.For(paths, file));
         }
 
         Check(
@@ -194,7 +198,8 @@ public static class Doctor
 
     // Reads something as Enkidu does, and reports why it could not.
     private static void Check(
-        List<Finding> findings, string place, string remedy, Action read, Func<InvalidDataException, string>? invalid = null)
+        List<Finding> findings, string place, string remedy, Action read, Func<InvalidDataException, string>? invalid = null,
+        Func<Repair?>? repair = null)
     {
         try
         {
@@ -202,7 +207,7 @@ public static class Doctor
         }
         catch (InvalidDataException exception)
         {
-            findings.Add(new Finding(FindingLevel.Broken, place, invalid?.Invoke(exception) ?? exception.Message, remedy));
+            findings.Add(new Finding(FindingLevel.Broken, place, invalid?.Invoke(exception) ?? exception.Message, remedy, repair?.Invoke()));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -210,10 +215,10 @@ public static class Doctor
         }
     }
 
-    private static string Place(EnkiduPaths paths, string file) => Path.GetRelativePath(paths.Home, file).Replace('\\', '/');
+    internal static string Place(EnkiduPaths paths, string file) => Path.GetRelativePath(paths.Home, file).Replace('\\', '/');
 
     // Found by their place rather than through the spaces and agents, whose own files may be what is broken.
-    private static IEnumerable<string> PolicyFiles(EnkiduPaths paths)
+    internal static IEnumerable<string> PolicyFiles(EnkiduPaths paths)
     {
         var spaces = Folders(paths.SpacesDirectory).Select(folder => Path.GetFileName(folder)).ToList();
         return spaces.Select(paths.SpacePolicyFile)

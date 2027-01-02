@@ -1,4 +1,5 @@
 using Enkidu.Contracts;
+using Enkidu.Core.Diagnosis;
 
 namespace Enkidu.Core.Mcp;
 
@@ -53,6 +54,8 @@ public static class BrowserServer
         {
             Policy.Save(paths.PolicyFile, $"{Name}__{tool}", rule);
         }
+
+        LastGood.Keep(paths);
 
         return new BrowserAdded(server, missing.Length > 0);
     }

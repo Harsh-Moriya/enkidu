@@ -55,6 +55,9 @@ public sealed record AccountService(
         new(MicrosoftAccount.Key, "calendar", "outlook-calendar", "Outlook Calendar", "The user's own Outlook calendar: read, make and change events, and answer invitations.",
             ["Calendars.ReadWrite"],
             ["list_events", "get_event", "create_event", "update_event", "delete_event", "respond_to_event"]),
+        new(MicrosoftAccount.Key, "files", "onedrive", "OneDrive", "The user's own files in OneDrive: find, read and save them.",
+            ["Files.ReadWrite"],
+            ["search_files", "list_folder", "read_file", "save_file", "trash_file"]),
     ];
 
     public static AccountService? OfServer(string server) => All.FirstOrDefault(service => service.Server == server);

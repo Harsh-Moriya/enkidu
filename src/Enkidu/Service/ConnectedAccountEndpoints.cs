@@ -87,7 +87,7 @@ internal static class ConnectedAccountEndpoints
                 .Select(service => service.Id).ToList();
             if (services.Count == 0)
             {
-                return Refused("Choose at least one of mail and calendar.");
+                return Refused("Choose at least one of mail, calendar and files.");
             }
 
             logger.Information("The user signs in to Microsoft");

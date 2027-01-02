@@ -21,7 +21,7 @@ internal sealed class MicrosoftServer : IAsyncDisposable
 
     private MicrosoftServer(MicrosoftAccount account, string name, Func<TimeZoneInfo> zone)
     {
-        var tools = name == "outlook" ? OutlookMail.Tools : OutlookCalendar.Tools;
+        var tools = name switch { "outlook" => OutlookMail.Tools, "outlook-calendar" => OutlookCalendar.Tools, _ => OneDrive.Tools };
         _calls = account.Client();
         _graph = new Graph(_calls, account.Graph, zone, () => account.Account?.Who);
         Tools = tools.ToDictionary(tool => tool.Name, StringComparer.Ordinal);

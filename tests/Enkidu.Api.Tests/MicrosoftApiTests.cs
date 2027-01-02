@@ -114,7 +114,7 @@ public sealed class MicrosoftApiTests : IAsyncLifetime
         Assert.Equal(("STUB-CODE", "STUB-CODE"), (code.Code, waiting.Waiting?.Code));
         Assert.Equal(SignInStates.None, waiting.State);
         Assert.Equal(("someone@outlook.com", "stub-client", null), (connected.Who, connected.ClientId, connected.Waiting));
-        Assert.Equal([("mail", true, true), ("calendar", false, false)], connected.Services.Select(service => (service.Id, service.On, service.Granted)));
+        Assert.Equal([("mail", true, true), ("calendar", false, false), ("files", false, false)], connected.Services.Select(service => (service.Id, service.On, service.Granted)));
         Assert.Equal([("outlook", "account")], servers.Select(server => (server.Name, server.Kind)));
         Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.OK), (ungranted, off));
         Assert.Equal(SignInStates.Connected, stayed.State);
@@ -226,13 +226,21 @@ public sealed class MicrosoftApiTests : IAsyncLifetime
         "outlook-calendar__respond_to_event", """{"id":"e1","response":"tentative"}""",
         "To: someone@outlook.com\nAnswer: maybe\nEvent: Viewing",
         "POST /me/events/e1/tentativelyAccept")]
+    [InlineData(
+        "onedrive__save_file", """{"path":"Documents/notes.txt","content":"Rent is 950"}""",
+        "Replace file with OneDrive\n\nFile: Documents/notes.txt\n11 bytes, changed 2026-12-01 10:00 +05:30\n\nWith:\nRent is 950",
+        "PUT /me/drive/items/f1/content Rent is 950")]
+    [InlineData(
+        "onedrive__trash_file", """{"id":"f1"}""",
+        "Trash file with OneDrive\n\nFile: Documents/notes.txt",
+        "DELETE /me/drive/items/f1")]
     public async Task What_reaches_someone_or_removes_something_is_asked_with_who_and_what_and_done_only_on_a_yes(
         string tool, string arguments, string shown, string done)
     {
         var server = tool[..tool.IndexOf("__", StringComparison.Ordinal)];
         _model = Calling(server, (tool, arguments));
         var browser = await StartAsync();
-        await ConnectAsync(browser, "mail", "calendar");
+        await ConnectAsync(browser, "mail", "calendar", "files");
 
         foreach (var (answer, happens) in new[] { (ApprovalAnswers.No, false), (ApprovalAnswers.Yes, true) })
         {
@@ -311,6 +319,42 @@ public sealed class MicrosoftApiTests : IAsyncLifetime
         Assert.Contains(log, line => line.StartsWith("GET /me/calendarView?startDateTime=2027-02-28T18:30:00Z&endDateTime=2027-03-01T18:30:00Z", StringComparison.Ordinal));
         Assert.Contains(log, line => line.StartsWith("PATCH /me/events/theirs", StringComparison.Ordinal));
         Assert.Contains("invited: agent@example.com", said);
+    }
+
+    [Fact]
+    public async Task Files_are_found_and_read_as_text_and_a_new_one_is_saved_unasked()
+    {
+        _model = Calling(
+            "onedrive",
+            ("onedrive__search_files", """{"query":"rent"}"""),
+            ("onedrive__list_folder", """{"path":"Documents"}"""),
+            ("onedrive__read_file", """{"path":"Documents/notes.txt"}"""),
+            ("onedrive__read_file", """{"id":"f2"}"""),
+            ("onedrive__read_file", """{"id":"f3"}"""),
+            ("onedrive__read_file", """{"id":"f4"}"""),
+            ("onedrive__read_file", """{"id":"f5"}"""),
+            ("onedrive__save_file", """{"path":"Documents/new.txt","content":"Paid in January."}"""),
+            ("onedrive__save_file", """{"path":"Documents/../../new.txt","content":"x"}"""));
+        var browser = await StartAsync();
+        await ConnectAsync(browser, "files");
+
+        var said = await SayAsync("look");
+
+        var log = await AskedAsync();
+        Assert.Contains("path: Documents/notes.txt\n11 bytes, changed 2026-12-01 10:00 +05:30", said);
+        Assert.Contains("folder, 3 in it", said);
+        Assert.Contains("Rent is 900", said);
+        Assert.Contains("The lease ends in May.", said);
+        Assert.Contains("photo.jpg is not a file that can be read as text.", said);
+        Assert.Contains("film.txt is larger than 20 MB", said);
+        Assert.Contains("an address for the file that is not encrypted", said);
+        Assert.Contains("is not a path in the drive", said);
+        Assert.Contains("download f2 as pdf", log);
+        // The token goes to Microsoft and not to where a file is fetched from.
+        Assert.DoesNotContain(log, line => line.EndsWith("with a token", StringComparison.Ordinal));
+        Assert.DoesNotContain("download f4", log);
+        Assert.Single(log, line => line.StartsWith("PUT ", StringComparison.Ordinal));
+        Assert.Contains("PUT /me/drive/root:/Documents/new.txt:/content?@microsoft.graph.conflictBehavior=fail Paid in January.", log);
     }
 
     // A model that loads the server, makes the calls one at a time and then says it is done.

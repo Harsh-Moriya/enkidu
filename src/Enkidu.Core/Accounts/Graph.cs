@@ -32,17 +32,46 @@ internal sealed class Graph(HttpClient calls, string root, Func<TimeZoneInfo> zo
 
     public string? Own => own();
 
+    // A file is fetched from an address that holds its own permission, so the token is not sent there.
+    private static readonly HttpClient Downloads = new() { MaxResponseContentBufferSize = LargestFile, Timeout = TimeSpan.FromMinutes(2) };
+
+    /// <summary>The largest file that is read from the drive.</summary>
+    public const int LargestFile = 20 * 1024 * 1024;
+
     public Task<JsonElement> GetAsync(string path, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Get, path, body: null, cancellationToken);
 
     public Task<JsonElement> PostAsync(string path, JsonNode? body, CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Post, path, body, cancellationToken);
+        SendAsync(HttpMethod.Post, path, body is null ? null : Json(body), cancellationToken);
 
     public Task<JsonElement> PatchAsync(string path, JsonNode body, CancellationToken cancellationToken) =>
-        SendAsync(HttpMethod.Patch, path, body, cancellationToken);
+        SendAsync(HttpMethod.Patch, path, Json(body), cancellationToken);
 
     public Task DeleteAsync(string path, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, path, body: null, cancellationToken);
+
+    /// <summary>As <see cref="GetAsync"/>, with null for what is not there.</summary>
+    public Task<JsonElement?> FindAsync(string path, CancellationToken cancellationToken) =>
+        AnswerAsync(HttpMethod.Get, path, body: null, missing: true, cancellationToken);
+
+    public Task<JsonElement> PutTextAsync(string path, string text, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Put, path, new StringContent(text, Encoding.UTF8, "text/plain"), cancellationToken);
+
+    /// <summary>The bytes of a file that Graph answers with the address of.</summary>
+    public async Task<byte[]> DownloadAsync(string path, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, root + path);
+        using var answered = await calls.SendAsync(request, cancellationToken);
+        if (answered.Headers.Location is not { IsAbsoluteUri: true } address)
+        {
+            throw new ToolException($"Microsoft refused: {Reason(await answered.Content.ReadAsStringAsync(cancellationToken), answered.StatusCode)}");
+        }
+
+        // Anywhere but an encrypted address is only ever the stand-in's own.
+        return address.Scheme == Uri.UriSchemeHttps || address.Authority == new Uri(root).Authority
+            ? await Downloads.GetByteArrayAsync(address, cancellationToken)
+            : throw new ToolException("Microsoft gave an address for the file that is not encrypted.");
+    }
 
     /// <summary>A moment that Graph gave, as the user reads it.</summary>
     public string Local(string moment) =>
@@ -81,20 +110,26 @@ internal sealed class Graph(HttpClient calls, string root, Func<TimeZoneInfo> zo
     /// <summary>A piece of a question that the user reads on one line, which nothing in it can break into further lines.</summary>
     public static string Line(string text) => string.Join(' ', text.Split(['\r', '\n', '\t', '\u2028', '\u2029', '\u0085', '\v', '\f']));
 
-    private async Task<JsonElement> SendAsync(HttpMethod method, string path, JsonNode? body, CancellationToken cancellationToken)
+    private static StringContent Json(JsonNode body) => new(body.ToJsonString(), Encoding.UTF8, "application/json");
+
+    private async Task<JsonElement> SendAsync(HttpMethod method, string path, HttpContent? body, CancellationToken cancellationToken) =>
+        await AnswerAsync(method, path, body, missing: false, cancellationToken) ?? default;
+
+    private async Task<JsonElement?> AnswerAsync(
+        HttpMethod method, string path, HttpContent? body, bool missing, CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(method, root + path);
+        using var request = new HttpRequestMessage(method, root + path) { Content = body };
         request.Headers.TryAddWithoutValidation("Prefer", $"outlook.body-content-type=\"text\", outlook.timezone=\"{Zone.Id}\"");
-        if (body is not null)
+        using var answered = await calls.SendAsync(request, cancellationToken);
+        if (missing && answered.StatusCode == HttpStatusCode.NotFound)
         {
-            request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
+            return null;
         }
 
-        using var answered = await calls.SendAsync(request, cancellationToken);
         var text = await answered.Content.ReadAsStringAsync(cancellationToken);
         if (answered.IsSuccessStatusCode)
         {
-            return text.Length == 0 ? default : JsonElement.Parse(text);
+            return text.Length == 0 ? default(JsonElement) : JsonElement.Parse(text);
         }
 
         throw new ToolException($"Microsoft refused: {Reason(text, answered.StatusCode)}");

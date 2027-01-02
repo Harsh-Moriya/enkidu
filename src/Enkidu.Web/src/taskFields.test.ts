@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from './api';
-import { changeOf, formOf, type TaskFields } from './taskFields';
+import { changeOf, formOf, runnerChoices, type TaskFields } from './taskFields';
 
 const task = (more: Partial<Task> = {}): Task => ({
   id: '1',
@@ -75,13 +75,26 @@ describe('a task form', () => {
     expect(formOf(task({ at: '2027-01-02T09:00:00' }), zone)).toMatchObject({ when: 'once', at: '2027-01-02T09:00', timeZone: '' });
   });
 
-  it('gives a job for Claude Code a folder and no agent', () => {
+  it('gives a job for a runner a folder and no agent', () => {
     const led = task({ agent: 'researcher' });
-    expect(changed(led, { runner: 'claude-code', folder: '/srv/site' })).toEqual({
-      runner: 'claude-code',
+    expect(changed(led, { runner: 'day-shift', folder: '/srv/site' })).toEqual({
+      runner: 'day-shift',
       folder: '/srv/site',
       unset: ['agent'],
     });
-    expect(changed(task({ runner: 'claude-code', folder: '/srv/site' }), { runner: '' })).toEqual({ unset: ['runner', 'folder'] });
+    expect(changed(task({ runner: 'day-shift', folder: '/srv/site' }), { runner: '' })).toEqual({ unset: ['runner', 'folder'] });
+  });
+
+  it('keeps a runner the form does not know', () => {
+    const night = task({ runner: 'night-shift', folder: '/srv/site' });
+    expect(formOf(night, zone).runner).toBe('night-shift');
+    expect(changed(night, {})).toBeNull();
+    expect(changed(night, { title: 'Every night' })).toEqual({ title: 'Every night' });
+    expect(runnerChoices([], 'night-shift')).toEqual([['', 'Enkidu'], ['night-shift', 'night-shift (not installed)']]);
+  });
+
+  it('offers no runner when there is none', () => {
+    expect(runnerChoices([], '')).toEqual([]);
+    expect(runnerChoices([{ name: 'night-shift', title: 'Night shift' }], '')).toEqual([['', 'Enkidu'], ['night-shift', 'Night shift']]);
   });
 });

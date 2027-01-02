@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/Enkidu/Enkidu.csproj" />
-    <ProjectReference Include="../Enkidu.StubClaude/Enkidu.StubClaude.csproj" />
     <ProjectReference Include="../Enkidu.StubMcp/Enkidu.StubMcp.csproj" />
     <ProjectReference Include="../Enkidu.TestExtension/Enkidu.TestExtension.csproj" />
     <Compile Include="../Enkidu.Core.Tests/TemporaryHome.cs" Link="TemporaryHome.cs" />

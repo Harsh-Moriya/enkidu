@@ -5,9 +5,8 @@ namespace Enkidu.Contracts;
 /// <param name="ChatFolder">Where a chat works when its client names no folder and it is in no space; null for the standard one.</param>
 /// <param name="StandardChatFolder">Where such a chat works while none is set.</param>
 /// <param name="Port">The port the service listens on, set only on the server.</param>
-/// <param name="ClaudePath">Where the claude program is, when the settings say; set only on the server.</param>
 public sealed record ServiceSettings(
-    double? DailyCapUsd, string? ChatFolder, string StandardChatFolder, int Port, string? ClaudePath);
+    double? DailyCapUsd, string? ChatFolder, string StandardChatFolder, int Port);
 
 /// <param name="Usd">More than nothing; null for no limit.</param>
 public sealed record SetDailyCapRequest(double? Usd);

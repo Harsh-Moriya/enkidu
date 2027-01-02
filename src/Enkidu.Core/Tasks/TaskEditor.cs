@@ -14,7 +14,8 @@ namespace Enkidu.Core.Tasks;
 /// <param name="paths">Where the tasks are.</param>
 /// <param name="store">Where a task's state is kept, which a task made released is given.</param>
 /// <param name="time">Says whether a task's time has passed, and dates the files that are removed.</param>
-public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider time)
+/// <param name="runners">The names of the runners there are, as no task is saved for another.</param>
+public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider time, IReadOnlyCollection<string> runners)
 {
     // Two changes at once could both find a name free, or each write over what the other made of a file.
     private static readonly Lock Changing = new();
@@ -24,9 +25,9 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
     /// <summary>Told of a task that was made released, so that one with no time, or whose time has passed, is started at once.</summary>
     public Action<Guid>? Released { get; set; }
 
-    /// <summary>Whether a change makes or changes a task that the claude program does.</summary>
+    /// <summary>Whether a change makes or changes a task that a runner does.</summary>
     /// <param name="name">The task's name; <c>space:name</c> for a task of a space.</param>
-    public bool ForClaudeCode(string name, TaskChange change)
+    public bool ForRunner(string name, TaskChange change)
     {
         if (change.Runner is not null || change.Folder is not null)
         {
@@ -36,7 +37,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
         try
         {
             // Read from the file, as one that does not load yet may be made to load by this change.
-            return FrontMatterEdit.Front(SharedFile.ReadAllText(Existing(name).File))?.GetValueOrDefault("runner") is TaskDefinition.ClaudeCodeRunner;
+            return FrontMatterEdit.Front(SharedFile.ReadAllText(Existing(name).File))?.GetValueOrDefault("runner") is not null;
         }
         catch (TeamException)
         {
@@ -279,7 +280,7 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
 
 
 
-    private static TaskDefinition Verify(Target target, string text)
+    private TaskDefinition Verify(Target target, string text)
     {
         if (FrontMatterEdit.Readable(text) is { } unreadable)
         {
@@ -287,7 +288,16 @@ public sealed class TaskEditor(EnkiduPaths paths, TaskStore store, TimeProvider 
         }
 
         var (task, problem) = TaskLibrary.Parse(target.Space, target.Name, text);
-        return task ?? throw Invalid(problem!);
+        if (task is null)
+        {
+            throw Invalid(problem!);
+        }
+
+        return task.Runner is null || runners.Contains(task.Runner)
+            ? task
+            : throw Invalid(
+                $"There is no runner named \"{task.Runner}\". Installed extensions provide: "
+                + $"{(runners.Count == 0 ? "none" : string.Join(", ", runners.Order(StringComparer.Ordinal)))}.");
     }
 
     private bool IsReleased(Target target) =>

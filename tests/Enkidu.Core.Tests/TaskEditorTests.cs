@@ -14,7 +14,7 @@ public sealed class TaskEditorTests : IDisposable
     public TaskEditorTests()
     {
         _states = new TaskStore(_store.Database, TimeProvider.System);
-        _editor = new TaskEditor(_store.Paths, _states, new FixedTime());
+        _editor = new TaskEditor(_store.Paths, _states, new FixedTime(), ["night-shift"]);
     }
 
     public void Dispose() => _store.Dispose();
@@ -275,18 +275,39 @@ public sealed class TaskEditorTests : IDisposable
     }
 
     [Fact]
-    public void A_task_run_by_claude_code_is_written_with_its_folder_and_made_ordinary_by_taking_both_out()
+    public void A_task_for_a_runner_is_written_with_its_folder_and_made_ordinary_by_taking_both_out()
     {
         var folder = Path.GetFullPath(Path.GetTempPath());
-        Create("job", new(Title: "Job", Prompt: "Do.", Runner: "claude-code", Folder: folder));
+        Create("job", new(Title: "Job", Prompt: "Do.", Runner: "night-shift", Folder: folder));
         var file = Path.Combine(Paths.TasksDirectory, "job.md");
-        Assert.Contains("runner: claude-code", File.ReadAllText(file));
+        Assert.Contains("runner: night-shift", File.ReadAllText(file));
 
         var alone = Assert.Throws<TeamException>(() => _editor.Edit("job", new(Unset: ["runner"])));
         _editor.Make(editor => editor.Edit("job", new(Unset: ["runner", "folder"])));
 
         Assert.Contains("folder applies only", alone.Message);
         Assert.DoesNotContain("runner:", File.ReadAllText(file));
+    }
+
+    [Fact]
+    public void Saving_a_task_for_a_missing_runner_is_refused()
+    {
+        var folder = Path.GetFullPath(Path.GetTempPath());
+        var asked = new TaskChange(Title: "Job", Prompt: "Do.", Runner: "ghost", Folder: folder);
+        var without = new TaskEditor(Paths, _states, new FixedTime(), []);
+        Directory.CreateDirectory(Paths.TasksDirectory);
+        File.WriteAllText(Path.Combine(Paths.TasksDirectory, "left.md"), $"---\nname: left\ntitle: Left\nrunner: ghost\nfolder: '{folder}'\n---\nDo.");
+
+        var created = Assert.Throws<TeamException>(() => _editor.Create("job", asked));
+        var withNone = Assert.Throws<TeamException>(() => without.Create("job", asked));
+        var changed = Assert.Throws<TeamException>(() => _editor.Edit("left", new(Title: "Still left")));
+        _editor.Make(editor => editor.Edit("left", new(Unset: ["runner", "folder"])));
+
+        Assert.Equal("There is no runner named \"ghost\". Installed extensions provide: night-shift.", created.Message);
+        Assert.Equal("There is no runner named \"ghost\". Installed extensions provide: none.", withNone.Message);
+        Assert.Equal(created.Message, changed.Message);
+        Assert.False(File.Exists(Path.Combine(Paths.TasksDirectory, "job.md")));
+        Assert.DoesNotContain("runner:", File.ReadAllText(Path.Combine(Paths.TasksDirectory, "left.md")));
     }
 
     [Fact]

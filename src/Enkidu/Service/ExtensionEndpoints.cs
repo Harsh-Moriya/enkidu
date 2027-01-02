@@ -10,5 +10,8 @@ namespace Enkidu.Service;
 internal static class ExtensionEndpoints
 {
     public static void MapExtensions(this WebApplication app, ExtensionSet extensions, EnkiduPaths paths) =>
-        app.MapGet(ApiV1.Extensions, () => TypedResults.Ok(new ExtensionList(extensions.Describe(), paths.ExtensionsDirectory)));
+        app.MapGet(ApiV1.Extensions, () => TypedResults.Ok(new ExtensionList(
+            extensions.Describe(),
+            paths.ExtensionsDirectory,
+            [.. extensions.Runners.Values.Select(runner => new RunnerInfo(runner.Name, runner.Title)).OrderBy(runner => runner.Title, StringComparer.Ordinal)])));
 }

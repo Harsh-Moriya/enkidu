@@ -69,8 +69,8 @@ internal static class TaskEndpoints
                 return Refused(refused);
             }
         });
-        // The claude program is not confined, so the web app takes the passkey to make or change a task it does.
-        bool Asks(HttpContext context, string name, TaskChange change) => WebGate.LacksPasskey(context) && editor.ForClaudeCode(name, change);
+        // A runner is not confined, so the web app takes the passkey to make or change a task one does.
+        bool Asks(HttpContext context, string name, TaskChange change) => WebGate.LacksPasskey(context) && editor.ForRunner(name, change);
         app.MapPost(ApiV1.Tasks, (TaskChange request, HttpContext context) =>
             string.IsNullOrWhiteSpace(request.Name)
                 ? ApiProblems.Result(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "name is required.")

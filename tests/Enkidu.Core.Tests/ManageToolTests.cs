@@ -17,7 +17,7 @@ public sealed class ManageToolTests : IDisposable
     private readonly TemporaryStore _store = new();
     private readonly Tool _tool;
 
-    public ManageToolTests() => _tool = ManageTool.Create(new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System, _store.Changes), new TaskEditor(_store.Paths, new TaskStore(_store.Database, TimeProvider.System), TimeProvider.System));
+    public ManageToolTests() => _tool = ManageTool.Create(new TeamEditor(_store.Paths, ["read_file"], TimeProvider.System, _store.Changes), new TaskEditor(_store.Paths, new TaskStore(_store.Database, TimeProvider.System), TimeProvider.System, []), []);
 
     public void Dispose() => _store.Dispose();
 
@@ -37,6 +37,37 @@ public sealed class ManageToolTests : IDisposable
         Assert.StartsWith("Created the agent writer", result.Text);
         var writer = AgentLibrary.Scan(_store.Paths).Agents.Single(agent => agent.Name == "writer");
         Assert.Equal(("low", "read_file"), (writer.Reasoning, Assert.Single(writer.Tools!)));
+    }
+
+    [Fact]
+    public void The_manage_tool_offers_only_installed_runners()
+    {
+        var tasks = new TaskEditor(_store.Paths, new TaskStore(_store.Database, TimeProvider.System), TimeProvider.System, ["night-shift"]);
+        var offering = ManageTool.Create(new TeamEditor(_store.Paths, [], TimeProvider.System, _store.Changes), tasks, [new NightShift()]);
+
+        var with = offering.Definition.Parameters.GetProperty("properties");
+        var without = _tool.Definition.Parameters.GetProperty("properties");
+
+        Assert.Equal("night-shift", Assert.Single(with.GetProperty("runner").GetProperty("enum").EnumerateArray()).GetString());
+        Assert.True(with.TryGetProperty("folder", out _));
+        Assert.EndsWith(" Set runner to night-shift for work at night.", offering.Definition.Description);
+        Assert.False(without.TryGetProperty("runner", out _) || without.TryGetProperty("folder", out _));
+        Assert.DoesNotContain("runner", _tool.Definition.Description);
+    }
+
+    private sealed class NightShift : ITaskRunner
+    {
+        public string Name => "night-shift";
+
+        public string Title => "Night shift";
+
+        public string Description => "Set runner to night-shift for work at night.";
+
+        public string ModelName => "night-shift:night-shift";
+
+        public Task RunAsync(
+            TaskDefinition task, Guid conversationId, Guid turnId, double? budgetUsd, TimeSpan hold, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
     }
 
     [Theory]

@@ -11,7 +11,7 @@ internal static class BearerToken
 {
     /// <summary>
     /// Rejects every request without the token, including requests for paths that do not exist. The tool schemas are asked
-    /// for by the claude program with a token of its reply, which the API does not take, as the API's token does not open them.
+    /// for by an extension's program with a token of its reply, which the API does not take, as the API's token does not open them.
     /// </summary>
     public static void RequireBearerToken(this WebApplication app, Func<string> currentToken, ToolSchemas schemas, WebGate? web)
     {

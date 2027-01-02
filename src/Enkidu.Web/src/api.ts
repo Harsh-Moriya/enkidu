@@ -754,8 +754,24 @@ export interface ServiceSettings {
   chatFolder: string | null;
   standardChatFolder: string;
   port: number;
-  claudePath: string | null;
 }
+
+/** What can do tasks in place of Enkidu's own agents. */
+export interface Runner {
+  name: string;
+  title: string;
+}
+
+export interface Extension {
+  name: string;
+  /** The Enkidu version it was built for; null when that could not be read. */
+  version: string | null;
+  /** Why it is not loaded; null when it is. */
+  problem: string | null;
+  lines: { label: string; value: string }[];
+}
+
+export const extensions = () => get<{ items: Extension[]; runners: Runner[] }>('/v1/extensions');
 
 export const serviceSettings = () => get<ServiceSettings>('/v1/settings');
 

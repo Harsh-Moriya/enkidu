@@ -1,7 +1,7 @@
 namespace Enkidu.Core.Tools;
 
 /// <summary>Where a path really leads, and whether that is inside folders a tool may use without asking.</summary>
-internal static class FileReach
+public static class FileReach
 {
     private const int MostLinks = 40;
 

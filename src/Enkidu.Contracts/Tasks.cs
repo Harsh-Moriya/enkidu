@@ -77,8 +77,8 @@ public sealed record TaskRunInfo(
 /// <param name="HoldHours">The hours a run waits for an answer about a call that needs approval; null is the default, 12.</param>
 /// <param name="WaitingApprovals">How many questions about calls in the task's runs are waiting for an answer.</param>
 /// <param name="CapUsd">The most a run of the task may spend, in dollars; null for no limit of its own.</param>
-/// <param name="Runner">Who does it: <c>claude-code</c> for a job run by the claude program in <paramref name="Folder"/>; null for Enkidu's own agents.</param>
-/// <param name="Folder">The folder a <c>claude-code</c> job runs in, as a full path.</param>
+/// <param name="Runner">The runner that does it, in <paramref name="Folder"/>; null for Enkidu's own agents.</param>
+/// <param name="Folder">The folder its runner works in, as a full path.</param>
 /// <param name="Missed">Whether it is released with a time that had passed when it was released, so that it will not run by itself.</param>
 public sealed record TaskInfo(
     Guid Id,
@@ -126,8 +126,8 @@ public sealed record TaskList(IReadOnlyList<TaskInfo> Items, IReadOnlyList<TaskP
 /// <param name="CapUsd">The most a run may spend, in dollars, more than 0 and at most 100000.</param>
 /// <param name="Unset">Fields to take out of the file, by the names the file gives them, such as <c>catch_up</c>.</param>
 /// <param name="Released">When making a task: whether it starts released. It starts held when this is not true.</param>
-/// <param name="Runner">Who does it: <c>claude-code</c> to have the claude program do it in <paramref name="Folder"/>.</param>
-/// <param name="Folder">The folder a <c>claude-code</c> job runs in, as a full path.</param>
+/// <param name="Runner">The runner to do it, in <paramref name="Folder"/>.</param>
+/// <param name="Folder">The folder its runner works in, as a full path.</param>
 public sealed record TaskChange(
     string? Name = null,
     string? Title = null,

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Enkidu.Contracts;
 using Enkidu.Core.Changes;
 using Enkidu.Core.Models;
@@ -31,9 +32,7 @@ public static class ManageTool
         + "space or agent) and prompt (of a task) replace all of them, so read the file first. A task is held until it is "
         + "released, and then runs: at once if it has no time, at its time if it has one (at, once; or cron, over and "
         + "over). Make a task released only when the user asked for it to run, such as \"every morning at 8, do ...\"; "
-        + "when they only asked to add or note a task, leave released out. A released task is not changed that way later. "
-        + "Set runner to claude-code, with a folder, only when the user asks for Claude Code to do a task in a folder: that job "
-        + "runs the claude program under the user's own settings, outside Enkidu's confinement, and has no agent.",
+        + "when they only asked to add or note a task, leave released out. A released task is not changed that way later.",
         JsonElement.Parse(
             """
             {
@@ -60,8 +59,6 @@ public static class ManageTool
                 "timezone": { "type": "string", "description": "A task: the time zone of cron or at, such as Europe/London. Leave out for the one Enkidu keeps, which the line at the start of a message names." },
                 "catch_up": { "type": "string", "enum": ["once", "skip"], "description": "A recurring task: whether to run once for times missed while off, or skip them." },
                 "cap_usd": { "type": "number", "description": "A task: the most a run may spend, in dollars, before it is stopped. Leave out for no limit of its own." },
-                "runner": { "type": "string", "enum": ["claude-code"], "description": "A task: claude-code has the claude program do it, in folder, under the user's own Claude Code settings. Leave out for Enkidu's own agents." },
-                "folder": { "type": "string", "description": "A claude-code task: the folder it works in, as a full path." },
                 "hold_hours": { "type": "number", "description": "A task: the hours a run waits for the user to answer a question about a call, before it is declined. Leave out for 12." },
                 "released": { "type": "boolean", "description": "For create of a task: true only if the user asked for it to run. Otherwise leave out and it is held." },
                 "unset": { "type": "array", "items": { "type": "string" }, "description": "For edit: fields to take out of the file." }
@@ -73,8 +70,8 @@ public static class ManageTool
     /// <summary>A change as asked for: what it would do, to show the user, doing it, and whether a yes takes the passkey.</summary>
     private sealed record Change(Func<string> Summary, Func<string> Make, Func<bool>? NeedsPasskey = null);
 
-    public static Tool Create(TeamEditor editor, TaskEditor tasks) => new(
-        Definition,
+    public static Tool Create(TeamEditor editor, TaskEditor tasks, IReadOnlyCollection<ITaskRunner> runners) => new(
+        Offering(runners),
         (arguments, context) =>
         {
             var change = Planned(arguments, context, editor, tasks, allowed: false);
@@ -86,6 +83,34 @@ public static class ManageTool
             var change = Planned(arguments, context, editor, tasks, allowed: true);
             return Task.FromResult<ToolOutput>(Refusing(change.Make));
         });
+
+    // A model is told of a runner only where there is one to choose.
+    private static ToolDefinition Offering(IReadOnlyCollection<ITaskRunner> runners)
+    {
+        if (runners.Count == 0)
+        {
+            return Definition;
+        }
+
+        var schema = JsonNode.Parse(Definition.Parameters.GetRawText())!;
+        var properties = schema["properties"]!.AsObject();
+        properties["runner"] = new JsonObject
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray([.. runners.Select(runner => (JsonNode)runner.Name)]),
+            ["description"] = "A task: who does it, in folder, in place of Enkidu's own agents. Leave out for them.",
+        };
+        properties["folder"] = new JsonObject
+        {
+            ["type"] = "string",
+            ["description"] = "A task with a runner: the folder it works in, as a full path.",
+        };
+        return Definition with
+        {
+            Description = Definition.Description + string.Concat(runners.Select(runner => $" {runner.Description}")),
+            Parameters = JsonSerializer.SerializeToElement(schema),
+        };
+    }
 
     private static T Refusing<T>(Func<T> work)
     {
@@ -119,7 +144,7 @@ public static class ManageTool
             var plan = PlannedTask(arguments, action, name, allowed);
             var named = new TaskChange(Runner: Given(arguments, "runner"), Folder: Given(arguments, "folder"));
             return new Change(
-                () => plan(tasks).Summary, () => tasks.Make(plan), () => action != "remove" && tasks.ForClaudeCode(name, named));
+                () => plan(tasks).Summary, () => tasks.Make(plan), () => action != "remove" && tasks.ForRunner(name, named));
         }
 
         var kind = kindName switch { "space" => TeamKind.Space, "skill" => TeamKind.Skill, _ => TeamKind.Agent };

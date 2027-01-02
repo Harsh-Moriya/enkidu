@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { actOnTask, changeTask, removeTask, taskRuns, type Run, type Task } from './api';
+import { actOnTask, changeTask, extensions, removeTask, taskRuns, type Run, type Runner, type Task } from './api';
 import type { PageOf } from './pages';
 import { Icon } from './Icon';
 import { due } from './names';
@@ -10,6 +10,7 @@ import { scheduleWords } from './schedule';
 import { few, SeeAll } from './SeeAll';
 import { Sheet } from './Sheet';
 import { standing } from './Tasks';
+import { runnerChoices } from './taskFields';
 
 /** One task: what it is, what is done with it and how its runs went. */
 export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; loaded: boolean; onChanged: () => Promise<void> }) {
@@ -181,12 +182,23 @@ export function TaskPage({ task, loaded, onChanged }: { task: Task | undefined; 
 
 function Facts({ task }: { task: Task }) {
   const timed = task.cron !== null || task.at !== null;
+  const [runners, setRunners] = useState<Runner[] | null>(null);
+  useEffect(() => {
+    if (task.runner) {
+      extensions().then(
+        found => setRunners(found.runners),
+        () => {},
+      );
+    }
+  }, [task.runner]);
+  // By its name until the runners are known, and said to be missing only once they are.
+  const doer = task.runner && runners ? new Map(runnerChoices(runners, task.runner)).get(task.runner) : task.runner;
   const facts: [string, ReactNode][] = [
     ['What it is', task.title],
     ['Runs', task.cron ? scheduleWords(task.cron) : task.at ? `once at ${task.at.slice(0, 16).replace('T', ' ')}` : 'when released'],
     ['Next', task.status === 'released' && task.nextDue ? due(task.nextDue) : null],
     ['Time zone', timed ? (task.timeZone ?? "the server's") : null],
-    ['Done by', task.runner ? `Claude Code in ${task.folder}` : (task.agent ?? 'the lead chooses')],
+    ['Done by', doer ? `${doer} in ${task.folder}` : (task.agent ?? 'the lead chooses')],
     ['Missed runs', task.cron ? (task.catchUp === 'skip' ? 'skipped' : 'run once') : null],
     ['A run may spend', task.capUsd === null ? null : `$${task.capUsd}`],
     ['Waits for you', `${task.holdHours ?? 12} hours`],

@@ -11,8 +11,6 @@ namespace Enkidu.Core;
 /// <param name="DefaultModel">Answers conversations that name no model of their own.</param>
 /// <param name="CheapModel">For small jobs done on the side.</param>
 /// <param name="Reasoning"><c>off</c> or <c>default</c> for every model; null when the file says neither.</param>
-/// <param name="ClaudePath">Where the <c>claude</c> executable is, when it is not found on its own.</param>
-/// <param name="ClaudeModels">Names of Claude models to offer besides the built-in ones.</param>
 /// <param name="Sandbox">How programs run for the model are confined; the defaults when null.</param>
 /// <param name="DailyCapUsd">The most all task runs may spend in a local day, in dollars; null for no limit.</param>
 /// <param name="ChatFolder">Where a chat works when its client names no folder and it is in no space; null for the chat folder among the files.</param>
@@ -23,8 +21,6 @@ public sealed partial record EnkiduConfig(
     string DefaultModel,
     string CheapModel,
     string? Reasoning,
-    string? ClaudePath = null,
-    IReadOnlyList<string>? ClaudeModels = null,
     SandboxSettings? Sandbox = null,
     double? DailyCapUsd = null,
     string? ChatFolder = null,
@@ -88,8 +84,6 @@ public sealed partial record EnkiduConfig(
             ModelId("model.default", document?.Model?.Default ?? BuiltInDefaultModel, paths),
             ModelId("model.cheap", document?.Model?.Cheap ?? BuiltInCheapModel, paths),
             reasoning,
-            document?.Claude?.Path,
-            ClaudeModelNames(document?.Claude?.Models, paths),
             SandboxOf(document?.Sandbox, paths),
             document?.Caps?.DailyUsd,
             chatFolder,
@@ -269,19 +263,6 @@ public sealed partial record EnkiduConfig(
             : throw new InvalidDataException($"{setting} in {paths.ConfigFile} must be one of OpenRouter's, such as {suchAs}, not \"{model}\".");
     }
 
-    private static List<string> ClaudeModelNames(List<string>? names, EnkiduPaths paths)
-    {
-        foreach (var name in names ?? [])
-        {
-            if (string.IsNullOrWhiteSpace(name) || name.Any(char.IsWhiteSpace))
-            {
-                throw new InvalidDataException($"claude.models in {paths.ConfigFile} must be names without spaces, not \"{name}\".");
-            }
-        }
-
-        return names ?? [];
-    }
-
     private static SandboxSettings SandboxOf(SandboxSection? section, EnkiduPaths paths)
     {
         var defaults = new SandboxSettings();
@@ -327,8 +308,6 @@ public sealed partial record EnkiduConfig(
         public ServiceSection? Service { get; set; }
 
         public ModelSection? Model { get; set; }
-
-        public ClaudeSection? Claude { get; set; }
 
         public SandboxSection? Sandbox { get; set; }
 
@@ -376,13 +355,6 @@ public sealed partial record EnkiduConfig(
         public string? Speech { get; set; }
 
         public bool? TidySpeech { get; set; }
-    }
-
-    private sealed class ClaudeSection
-    {
-        public string? Path { get; set; }
-
-        public List<string>? Models { get; set; }
     }
 
     private sealed class SandboxSection

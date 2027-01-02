@@ -184,7 +184,7 @@ public sealed class ChangeLogTests : IDisposable
     {
         var chat = _store.Conversations.Create(spaceId: null);
         var context = new ToolContext(null, ConversationId: chat.Id);
-        var manage = ManageTool.Create(_team, new Core.Tasks.TaskEditor(_store.Paths, new Core.Tasks.TaskStore(_store.Database, TimeProvider.System), TimeProvider.System));
+        var manage = ManageTool.Create(_team, new Core.Tasks.TaskEditor(_store.Paths, new Core.Tasks.TaskStore(_store.Database, TimeProvider.System), TimeProvider.System, []), []);
         var knowledge = KnowledgeTool.Create(_knowledge);
 
         await manage.RunAsync(JsonElement.Parse("""{"action":"create","kind":"agent","name":"writer","description":"Writes."}"""), context, Cancellation);

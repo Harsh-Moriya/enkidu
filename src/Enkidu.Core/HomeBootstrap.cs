@@ -14,10 +14,6 @@ public static class HomeBootstrap
         #   images: {EnkiduConfig.BuiltInImageModel}
         #   reasoning: off  # or default; applies to every model
         #
-        # claude:
-        #   path: /full/path/to/claude  # only when it is not found on its own
-        #   models: [claude-fable-5-2]  # offered besides opus, sonnet and haiku
-        #
         # timezone: Europe/London  # times are read and shown in it; else in this computer's
         #
         # sandbox:  # Linux with bubblewrap; a space's SPACE.md can say sandbox and sandbox_network

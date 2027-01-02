@@ -141,7 +141,7 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
             $"GET {ApiV1.Providers}", $"GET {ApiV1.Vault}", $"GET {ApiV1.Telegram}", $"GET {ApiV1.Usage}", $"PUT {ApiV1.TimeZone}",
             $"GET {ApiV1.TelegramNotify}", $"PATCH {ApiV1.TelegramNotify}", $"POST {ApiV1.TelegramNotifyTest}",
             $"GET {ApiV1.ModelSettings}", $"PATCH {ApiV1.ModelSettings}",
-            $"GET {ApiV1.Settings}", $"PUT {ApiV1.ChatFolder}", $"GET {ApiV1.Memory}", $"GET {ApiV1.MemoryFile}", $"PUT {ApiV1.MemoryFile}", $"GET {ApiV1.Permissions}",
+            $"GET {ApiV1.Extensions}", $"GET {ApiV1.Settings}", $"PUT {ApiV1.ChatFolder}", $"GET {ApiV1.Memory}", $"GET {ApiV1.MemoryFile}", $"PUT {ApiV1.MemoryFile}", $"GET {ApiV1.Permissions}",
             $"GET {ApiV1.McpServerRoute}", $"GET {ApiV1.Accounts}", $"GET {ApiV1.GoogleAccount}", $"GET {ApiV1.MicrosoftAccount}", $"GET {ApiV1.ToolRoute}", $"GET {ApiV1.ToolDrafts}", $"DELETE {ApiV1.ToolDrafts}", $"GET {ApiV1.ToolDraftFiles}",
         ];
         string[] behindThePasskey =
@@ -262,19 +262,21 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_task_that_claude_code_does_is_made_or_changed_from_the_web_app_only_with_the_passkey()
+    public async Task A_task_for_a_runner_is_made_or_changed_from_the_web_app_only_with_the_passkey()
     {
+        const string runner = "echo";
+        InstalledExtension.Running(_host.Paths, "echo", runner);
         await StartAsync();
         var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "project")).FullName;
         var device = Browser();
         await device.PairAsync((await CodeAsync()).Code);
-        var job = new TaskChange("build", "Build", "Build it.", Runner: "claude-code", Folder: folder);
+        var job = new TaskChange("build", "Build", "Build it.", Runner: runner, Folder: folder);
         var ordinary = new TaskChange("notes", "Notes", "Write them.");
 
         var unconfirmed = await device.StatusAsync(HttpMethod.Post, ApiV1.Tasks, job);
         var other = await device.StatusAsync(HttpMethod.Post, ApiV1.Tasks, ordinary);
         var otherChanged = await device.StatusAsync(HttpMethod.Patch, ApiV1.Task("notes"), new TaskChange(Title: "My notes"));
-        var turnedIntoAJob = await device.StatusAsync(HttpMethod.Patch, ApiV1.Task("notes"), new TaskChange(Runner: "claude-code", Folder: folder));
+        var turnedIntoAJob = await device.StatusAsync(HttpMethod.Patch, ApiV1.Task("notes"), new TaskChange(Runner: runner, Folder: folder));
         await device.ConfirmAsync();
         var confirmed = await device.StatusAsync(HttpMethod.Post, ApiV1.Tasks, job);
         var another = Browser();
@@ -287,10 +289,11 @@ public sealed partial class WebSignInApiTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task An_agents_request_for_a_claude_code_task_is_allowed_from_the_web_app_only_with_the_passkey()
+    public async Task An_agents_request_for_a_task_of_a_runner_is_allowed_from_the_web_app_only_with_the_passkey()
     {
+        InstalledExtension.Running(_host.Paths, "echo", "echo");
         var folder = Directory.CreateDirectory(Path.Combine(_host.Paths.Home, "project")).FullName;
-        var arguments = JsonSerializer.Serialize(new { action = "create", kind = "task", name = "build", title = "Build", prompt = "Build it.", runner = "claude-code", folder });
+        var arguments = JsonSerializer.Serialize(new { action = "create", kind = "task", name = "build", title = "Build", prompt = "Build it.", runner = "echo", folder });
         await StartAsync(model: new ListedModel([ListedModel.Calls("1", "manage", arguments), new ReplyEnd("tool_calls", null)], ListedModel.Says("Done.")));
         var device = Browser();
         await device.PairAsync((await CodeAsync()).Code);

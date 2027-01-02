@@ -129,17 +129,15 @@ public sealed class OtherProviderTests : IDisposable
         Assert.Equal(all.Count, all.Select(provider => provider.AddressVariable).Distinct().Count());
         Assert.Equal(ProviderTable.KeyNames.Count, ProviderTable.KeyNames.Distinct().Count());
         Assert.Equal("ENKIDU_OPENROUTER_URL", ProviderTable.OpenRouter.AddressVariable);
-        Assert.All(all, provider => Assert.True(provider.Name != ClaudeCodeModel.ProviderName));
     }
 
     [Theory]
     [InlineData("openrouter:vendor/name", true)]
-    [InlineData("claude:sonnet", true)]
     [InlineData("openai:gpt-x", false)]
     [InlineData("ollama:llama", false)]
     [InlineData("nobody:model", false)]
     [InlineData("no-provider", false)]
-    public void Only_OpenRouter_and_the_claude_program_say_what_a_call_cost(string model, bool known) =>
+    public void Only_OpenRouter_says_what_a_call_cost(string model, bool known) =>
         Assert.Equal(known, ProviderTable.KnowsPrice(model));
 
     private static ModelRequest Question(string model) => new(model, null, [new ModelMessage(MessageRoles.User, "hi")], []);

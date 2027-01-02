@@ -27,7 +27,7 @@ public sealed record RestoreResult(
 /// <summary>
 /// A zip of the home folder: the settings, agents, knowledge and files, and the database as one consistent copy. Left out are the
 /// secrets, which are kept apart from the home folder, and what only the running service needs: its logs, its lock and record,
-/// and the state of the claude program and of the extensions. A move file is such a zip with one more entry, the secrets sealed with a code.
+/// and the state of the extensions. A move file is such a zip with one more entry, the secrets sealed with a code.
 /// </summary>
 public static class HomeBackup
 {
@@ -39,7 +39,7 @@ public static class HomeBackup
 
     // Inside the state folder, what is left out; the database goes in as a copy of its own.
     private static readonly string[] KeptOut =
-        ["enkidu.db", "enkidu.db-wal", "enkidu.db-shm", "service.lock", "service.json", "logs", "claude", "extensions"];
+        ["enkidu.db", "enkidu.db-wal", "enkidu.db-shm", "service.lock", "service.json", "logs", "extensions"];
 
     private const string DatabaseEntry = "state/enkidu.db";
 

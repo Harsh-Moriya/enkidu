@@ -195,13 +195,14 @@ public sealed class DoctorTests : IDisposable
     public void A_default_file_that_is_gone_is_warned_about_and_can_be_made_again(string file)
     {
         File.Delete(Path.Combine(_home.Paths.Home, file));
+        File.Delete(_home.Paths.LearningFile);
 
-        var finding = Assert.Single(Examine());
+        var finding = Assert.Single(Examine(), found => found.Place == file);
         finding.Repair!.Apply();
 
         Assert.Equal(FindingLevel.Warning, finding.Level);
-        Assert.Equal(file, finding.Place);
-        Assert.Empty(Examine());
+        // Only what was asked about is made.
+        Assert.Equal("LEARNING.md", Assert.Single(Examine()).Place);
     }
 
     [Fact]

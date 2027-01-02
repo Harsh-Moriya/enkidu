@@ -149,6 +149,7 @@ public static class CliApp
             TimeZoneCommands.Create(installation, OpenOutput),
             WebCommands.Create(installation, OpenOutput, () => RestartAsync(installation)), BrowserCommands.Create(installation, OpenOutput),
             chat, Chats(installation), Models(installation), Providers(installation), VaultCommands.Create(installation, OpenOutput, Terminal()), TelegramCommands.Create(installation, OpenOutput, Terminal()), Agents(installation), Spaces(installation), Tasks(installation), Approvals(installation), AnswerCommand.Create(installation), Tools(installation), Knowledge(installation), ChangeCommands.Changes(installation, OpenOutput), ChangeCommands.Undo(installation, OpenOutput), SuggestionCommands.Create(installation, OpenOutput), Files(installation), Mcp(installation), Usage(installation), background, status, StartAtLogin(installation), stop,
+            DoctorCommands.Create(installation, OpenOutput, Terminal(), () => StartupFindings(installation)),
             rootResume, rootModel, rootReasoning, rootAgent, rootSpace,
         };
         root.SetAction((result, _) => Chat(result, rootResume, rootModel, rootReasoning, rootAgent, rootSpace, menuFirst: true));
@@ -373,6 +374,13 @@ public static class CliApp
         });
         return startup;
     }
+
+    // The unit file is what starts Enkidu on a server, and what this program writes there is known here.
+    private static IEnumerable<DoctorFinding> StartupFindings(Installation installation) => OperatingSystem.IsLinux()
+        ? DoctorCommands.UnitFindings(
+            LinuxStartup.UnitPath(Environment.GetEnvironmentVariable),
+            LinuxStartup.UnitText(Startup.Program(Environment.ProcessPath!, Environment.GetCommandLineArgs()), installation.ServiceEnvironment))
+        : [];
 
     // Only the entry that starts this install: another one serves another home folder, and is left alone.
     private static string? TurnStartupOff(Installation installation)

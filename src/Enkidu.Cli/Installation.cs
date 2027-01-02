@@ -8,6 +8,7 @@ namespace Enkidu.Cli;
 /// <param name="Home">This computer's home folder, links followed, which a service used from here has to serve.</param>
 /// <param name="BrowserOn">Gives this computer's agent a browser; null where it cannot.</param>
 /// <param name="Moving">What a move needs; null where it cannot be done.</param>
+/// <param name="Examine">Says what is wrong with this computer's install; null where it cannot be examined.</param>
 /// <param name="Restore">Puts a backup in place of this computer's home folder, as the executable does since the CLI reads no files; null where it cannot.</param>
 public sealed record Installation(
     Func<ServiceEndpoint> ReadEndpoint,
@@ -17,7 +18,16 @@ public sealed record Installation(
     Func<RestoreRequest, RestoreOutcome>? Restore = null,
     string? Home = null,
     Func<BrowserOutcome>? BrowserOn = null,
-    Moving? Moving = null);
+    Moving? Moving = null,
+    Func<IReadOnlyList<DoctorFinding>>? Examine = null);
+
+/// <summary>Something <c>enkidu doctor</c> found, looked for by the executable since the CLI reads no files.</summary>
+/// <param name="Broken">Whether something does not work until it is put right; else it is only a warning.</param>
+public sealed record DoctorFinding(bool Broken, string Place, string Problem, string Remedy, DoctorRepair? Repair = null);
+
+/// <summary>What can be done about a finding.</summary>
+/// <param name="Change">The lines it takes out and puts in, shown before it is agreed to.</param>
+public sealed record DoctorRepair(string Description, string? Change, Action Apply);
 
 /// <summary>What a restore did.</summary>
 /// <param name="SetAside">Where the home folder that was there before now is; null when there was none.</param>

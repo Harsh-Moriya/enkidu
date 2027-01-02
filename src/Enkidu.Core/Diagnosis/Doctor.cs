@@ -103,7 +103,7 @@ public static class Doctor
     private static void CheckDefaults(List<Finding> findings, EnkiduPaths paths) =>
         findings.AddRange(HomeBootstrap.Missing(paths).Select(file => new Finding(
             FindingLevel.Warning, Place(paths, file), "The file is not there.", "Enkidu makes it again when it next starts.",
-            new Repair($"Make {Place(paths, file)} again", () => HomeBootstrap.Run(paths)))));
+            new Repair($"Make {Place(paths, file)} again", () => HomeBootstrap.Make(paths, file)))));
 
     private static void CheckFolders(List<Finding> findings, EnkiduPaths paths)
     {

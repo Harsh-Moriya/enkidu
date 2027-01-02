@@ -81,11 +81,19 @@ public static class HomeBootstrap
         OwnerOnlyDirectory.Create(paths.StateDirectory);
         foreach (var (file, content) in Defaults(paths))
         {
-            if (!File.Exists(file))
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                File.WriteAllText(file, content);
-            }
+            Create(file, content);
+        }
+    }
+
+    /// <summary>Makes one of the files <see cref="Run"/> makes, if it is not there.</summary>
+    internal static void Make(EnkiduPaths paths, string file) => Create(file, Default(paths, file)!);
+
+    private static void Create(string file, string content)
+    {
+        if (!File.Exists(file))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, content);
         }
     }
 

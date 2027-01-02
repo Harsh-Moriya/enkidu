@@ -199,7 +199,7 @@ export function Inventory({
                 given(read[2].items).map(server => {
                   // One that comes with an account is in no file: it is changed and taken away with the account.
                   const ofAccount = server.kind === 'account';
-                  const account = server.name.startsWith('outlook') ? 'Microsoft' : 'Google';
+                  const account = ['outlook', 'outlook-calendar', 'onedrive'].includes(server.name) ? 'Microsoft' : 'Google';
                   const to = ofAccount ? `#/accounts/${account.toLowerCase()}` : `#/connection/${server.name}${placeQuery(server.space)}`;
                   return row(
                     'plug',

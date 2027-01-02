@@ -1024,7 +1024,7 @@ public sealed class WebAppTests : IDisposable
             ILocator Part(string name) => page.GetByRole(AriaRole.Switch, new() { Name = name });
 
             await page.EvaluateAsync("() => { location.hash = '/accounts'; }");
-            await Assertions.Expect(Row("Microsoft")).ToContainTextAsync("Outlook mail and calendar");
+            await Assertions.Expect(Row("Microsoft")).ToContainTextAsync("Outlook, its calendar and OneDrive");
             await Row("Microsoft").ClickAsync();
             await page.GetByLabel("Application (client) ID").FillAsync("stub-client");
             await Button("Sign in with Microsoft").ClickAsync();

@@ -746,15 +746,17 @@ The sign-in is kept in `accounts.json`, as [server sign-ins](#signing-in-to-a-se
 
 ## Microsoft account
 
-Agents can work with the mail and calendar of a personal Microsoft account (Outlook.com, Hotmail, Live). Enkidu serves these tools itself and calls [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview). You connect the account once, in the [web app](#web-app) under **More → Accounts → Microsoft**:
+Agents can work with the mail, calendar and OneDrive files of a personal Microsoft account (Outlook.com, Hotmail, Live). Enkidu serves these tools itself and calls [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview). You connect the account once, in the [web app](#web-app) under **More → Accounts → Microsoft**:
 
 1. Register an application of your own at [entra.microsoft.com](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade): **App registrations → New registration**, with **Personal accounts only** and no redirect address. Microsoft asks for an Azure account to do this.
 2. Under **Authentication**, turn on **Allow public client flows**.
-3. Paste its **Application (client) ID**, choose mail and calendar, and press **Sign in with Microsoft**. This takes your passkey. The app shows a code to type on Microsoft's page, on this device or any other, and moves on once you have. There is no client secret.
+3. Paste its **Application (client) ID**, choose mail, calendar and files, and press **Sign in with Microsoft**. This takes your passkey. The app shows a code to type on Microsoft's page, on this device or any other, and moves on once you have. There is no client secret.
 
-The parts then appear as MCP servers named `outlook` and `outlook-calendar`, as the [Google ones](#google-account) do: without an entry in `mcp.yaml`, loaded when needed, and given to an [agent](#agents) as `outlook__*`.
+The parts then appear as MCP servers named `outlook`, `outlook-calendar` and `onedrive`, as the [Google ones](#google-account) do: without an entry in `mcp.yaml`, loaded when needed, and given to an [agent](#agents) as `outlook__*`.
 
-**What asks and what does not.** Reading, drafting, marking, filing in the archive or junk, and making or changing events with no guests go ahead without a question. Enkidu asks before a mail is sent, replied to, forwarded or moved to Deleted Items, before people are invited or a meeting of yours changes, before an invitation is answered, and before an event is deleted. The card names who it reaches and what is sent, there is no "always allow", and your [policy](#approvals) can make any tool ask or refuse, such as `outlook__send_message: deny`. No tool deletes mail for good. As with a Google account, once a chat has read from the account each `web_fetch` in it is asked about.
+**What asks and what does not.** Reading, drafting, marking, filing in the archive or junk, making or changing events with no guests, and saving a new file go ahead without a question. Enkidu asks before a mail is sent, replied to, forwarded or moved to Deleted Items, before people are invited or a meeting of yours changes, before an invitation is answered, before an event is deleted, and before a file is replaced or moved to the recycle bin. The card names who it reaches and what is sent, there is no "always allow", and your [policy](#approvals) can make any tool ask or refuse, such as `outlook__send_message: deny`. No tool shares a file or deletes anything for good. As with a Google account, once a chat has read from the account each `web_fetch` in it is asked about.
+
+**Files.** Text files and PDFs up to 20 MB are read as text, as are Word, Excel and PowerPoint documents, which OneDrive turns into PDF first. Files are saved as text only.
 
 Times of events are read and given in Enkidu's [time zone](#time-zone). The sign-in is kept in `accounts.json` and is renewed as it is used. **Disconnect** forgets it; to take the application's access away at Microsoft as well, remove it at [account.live.com/consent/Manage](https://account.live.com/consent/Manage).
 
@@ -2036,7 +2038,7 @@ curl -H "Authorization: Bearer $token" http://127.0.0.1:47318/v1/status
 | `POST /v1/accounts/google/sign-in` | Body `{"clientId":..., "clientSecret":..., "services":[...]}`, where the client is left out to use the stored one. `200` with the `url` of Google's page |
 | `PUT /v1/accounts/google/services` | Body `{"services":[...]}`: the parts agents may use. `400` for one the sign-in has no rights for |
 | `DELETE /v1/accounts/google` | `204` after the sign-in is forgotten and Google is told to end it |
-| `GET /v1/accounts/microsoft` | `200` with the Microsoft account: `state`, `who`, `clientId`, `waiting` (the `code`, `url` and `until` of a sign-in under way), `failed` (why the last one did not complete) and `services` (`mail`, `calendar`) |
+| `GET /v1/accounts/microsoft` | `200` with the Microsoft account: `state`, `who`, `clientId`, `waiting` (the `code`, `url` and `until` of a sign-in under way), `failed` (why the last one did not complete) and `services` (`mail`, `calendar`, `files`) |
 | `POST /v1/accounts/microsoft/sign-in` | Body `{"clientId":..., "services":[...]}`, where the client is left out to use the stored one. `200` with `code`, `url` and `until`; the service then waits for the code to be typed |
 | `PUT /v1/accounts/microsoft/services` | Body `{"services":[...]}`: the parts agents may use. `400` for one the sign-in has no rights for |
 | `DELETE /v1/accounts/microsoft` | `204` after the sign-in, or the code that waits, is forgotten |

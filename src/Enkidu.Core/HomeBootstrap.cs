@@ -79,21 +79,39 @@ public static class HomeBootstrap
     public static void Run(EnkiduPaths paths)
     {
         OwnerOnlyDirectory.Create(paths.StateDirectory);
-        CreateIfMissing(paths.ConfigFile, ConfigTemplate);
-        CreateIfMissing(paths.UserFile, UserTemplate);
-        CreateIfMissing(paths.InstructionsFile, InstructionsTemplate);
-        CreateIfMissing(paths.LearningFile, LearningTemplate);
-        Directory.CreateDirectory(Path.GetDirectoryName(paths.PolicyFile)!);
-        CreateIfMissing(paths.PolicyFile, PolicyTemplate);
-        Directory.CreateDirectory(Path.GetDirectoryName(paths.OrchestratorFile)!);
-        CreateIfMissing(paths.OrchestratorFile, Agents.AgentLibrary.OrchestratorTemplate());
+        foreach (var (file, content) in Defaults(paths))
+        {
+            Create(file, content);
+        }
     }
 
-    private static void CreateIfMissing(string file, string content)
+    /// <summary>Makes one of the files <see cref="Run"/> makes, if it is not there.</summary>
+    internal static void Make(EnkiduPaths paths, string file) => Create(file, Default(paths, file)!);
+
+    private static void Create(string file, string content)
     {
         if (!File.Exists(file))
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, content);
         }
     }
+
+    /// <summary>The files <see cref="Run"/> would make.</summary>
+    internal static IEnumerable<string> Missing(EnkiduPaths paths) =>
+        Defaults(paths).Select(entry => entry.File).Where(file => !File.Exists(file));
+
+    /// <summary>What <see cref="Run"/> would write to a file; null when it makes no such file.</summary>
+    internal static string? Default(EnkiduPaths paths, string file) =>
+        Defaults(paths).FirstOrDefault(entry => entry.File == file).Content;
+
+    private static (string File, string Content)[] Defaults(EnkiduPaths paths) =>
+    [
+        (paths.ConfigFile, ConfigTemplate),
+        (paths.UserFile, UserTemplate),
+        (paths.InstructionsFile, InstructionsTemplate),
+        (paths.LearningFile, LearningTemplate),
+        (paths.PolicyFile, PolicyTemplate),
+        (paths.OrchestratorFile, Agents.AgentLibrary.OrchestratorTemplate()),
+    ];
 }

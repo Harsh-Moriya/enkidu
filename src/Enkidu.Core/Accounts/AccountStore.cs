@@ -67,6 +67,25 @@ public sealed class AccountStore(EnkiduPaths paths, Action<string>? ended = null
     /// <summary>The store as the MCP client asks it for one server's tokens.</summary>
     public ITokenCache TokensFor(Uri address) => new Kept(this, address);
 
+    /// <summary>The line at which the file stops being readable; null when it is read, or is not there.</summary>
+    internal long? DamagedLine()
+    {
+        if (!File.Exists(paths.AccountsFile))
+        {
+            return null;
+        }
+
+        try
+        {
+            JsonSerializer.Deserialize<Dictionary<string, Account>>(SharedFile.ReadAllText(paths.AccountsFile));
+            return null;
+        }
+        catch (JsonException exception)
+        {
+            return (exception.LineNumber ?? 0) + 1;
+        }
+    }
+
     private Dictionary<string, Account> All()
     {
         if (!File.Exists(paths.AccountsFile))

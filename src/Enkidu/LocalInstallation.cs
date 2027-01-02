@@ -2,6 +2,7 @@ using Enkidu.Cli;
 using Enkidu.Client;
 using Enkidu.Core;
 using Enkidu.Core.Backup;
+using Enkidu.Core.Diagnosis;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Storage;
 using Enkidu.Core.Tools;
@@ -32,11 +33,19 @@ internal static class LocalInstallation
                     restored.FromAnotherSystem, restored.Missing, restored.Keys);
             },
             Home: paths.RealHome,
+            Examine: () => Examine(paths),
             BrowserOn: OperatingSystem.IsLinux() ? () => TurnBrowserOn(paths) : null,
             Moving: new Moving(
                 () => MovedNote.Refusal(paths), () => MovedNote.Leave(paths, TimeProvider.System), () => MovedNote.Remove(paths),
                 path => WriteMoveFile(paths, path)));
     }
+
+    private static IReadOnlyList<DoctorFinding> Examine(EnkiduPaths paths) =>
+    [
+        .. Doctor.Examine(paths).Select(finding => new DoctorFinding(
+            finding.Level == FindingLevel.Broken, finding.Place, finding.Problem, finding.Remedy,
+            finding.Repair is { } repair ? new DoctorRepair(repair.Description, repair.Change, repair.Apply) : null)),
+    ];
 
     private static string WriteMoveFile(EnkiduPaths paths, string path)
     {

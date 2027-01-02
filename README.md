@@ -1856,6 +1856,27 @@ Then remove the copies of the file. Signed-in phones stay signed in where the ne
 
 If you change your mind, or lose the code: `enkidu move --cancel` lets the old computer start again (`enkidu startup on` turns starting at boot back on), and `enkidu move` can be run again for a new file and code. A key that is set only in an environment variable is not in the file.
 
+## When something is wrong
+
+If Enkidu does not start, or something of yours stopped working, ask it what is wrong:
+
+```
+enkidu doctor         Say what is wrong. Changes nothing
+enkidu doctor --fix   Repair what can be repaired, asking before each change
+```
+
+Neither needs the service. Both look at the computer they run on, so `--remote` is refused: for a server, log in and run it there.
+
+As **broken** it reports a config or policy file that cannot be used; a `secrets.env`, `vault.yaml` or `accounts.json` that cannot be read, by line number and never by content; a skill, agent, space, task, [custom tool](#custom-tools), document or MCP server that is left out; a database that is damaged or was written by a newer version; and a sandbox that is required and cannot be had. As a **warning** it reports a default file that is gone, a working folder that is not there, `shell`, `write_file` or `edit_file` set to `allow`, and on Linux an `enkidu.service` other than the one `enkidu startup on` writes. It exits with 1 when something is broken. A custom tool that takes the name of a built-in one is reported by a running service, not here.
+
+`--fix` repairs these:
+
+- A broken `config.yaml` or policy file gets back the copy that last worked, kept under `state/last-good/` and taken as the service starts and as a setting or rule is saved. With no copy, `config.yaml` and `policies/default.yaml` get the default. A space's or agent's `policy.yaml` is then left as it is, since removing it would loosen its rules.
+- The broken file is kept beside the repaired one as `<name>.broken-<date>-<time>`, and the lines that change are shown before the question. The copy can be older than your last edit by hand, so read them.
+- A default file that is gone is made again.
+
+The rest is for you to fix. Files you wrote are never rewritten, and the database is never repaired in place: restore a [backup](#backup-and-restore) with `enkidu restore <file.zip> --replace`.
+
 ## Telegram
 
 In the [web app](#web-app), **More → Telegram** stores the bot's token, makes the pairing code and turns Telegram off.

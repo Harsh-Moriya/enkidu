@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using Enkidu.Core.Diagnosis;
 using Enkidu.Core.Models;
 using Enkidu.Core.Tools;
 
@@ -207,7 +208,9 @@ public sealed partial record EnkiduConfig(
             OwnerOnlyFile.Write(paths.ConfigFile, change(before, newline));
             try
             {
-                return Load(paths);
+                var saved = Load(paths);
+                LastGood.Keep(paths);
+                return saved;
             }
             catch (InvalidDataException)
             {

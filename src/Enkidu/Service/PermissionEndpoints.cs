@@ -1,6 +1,7 @@
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Agents;
+using Enkidu.Core.Diagnosis;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Spaces;
 using Microsoft.AspNetCore.Builder;
@@ -96,6 +97,7 @@ internal static class PermissionEndpoints
                 }
 
                 Policy.Save(file, request.Tool, rule);
+                LastGood.Keep(paths);
                 logger.Information(
                     "The user set the rule of {Tool} to {Rule} for space {Space} and agent {Agent}", request.Tool, request.Rule, space, agent);
                 return TypedResults.Ok(Rules(file));

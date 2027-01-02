@@ -44,6 +44,18 @@ public sealed class PermissionApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_config_and_policy_files_are_copied_as_the_service_starts_and_as_the_app_saves_them()
+    {
+        string Kept(string file) => Path.Combine(_host.Paths.StateDirectory, "last-good", file);
+        var atStart = File.Exists(Kept("config.yaml"));
+
+        await PutAsync("?space=work", "shell", "deny");
+
+        Assert.True(atStart);
+        Assert.Equal(File.ReadAllText(_host.Paths.SpacePolicyFile("work")), File.ReadAllText(Kept("spaces/work/policy.yaml")));
+    }
+
+    [Fact]
     public async Task Each_place_lists_every_tool_with_its_own_rule_and_the_one_everywhere()
     {
         File.WriteAllText(_host.Paths.PolicyFile, "tools:\n  shell: deny\n  brought__along: allow\n");

@@ -19,7 +19,7 @@ public class CommandLineTests
         var (exitCode, output, _) = await RunAsync("--help");
 
         Assert.Equal(0, exitCode);
-        foreach (var command in new[] { "chat", "serve", "stop" })
+        foreach (var command in new[] { "chat", "serve", "stop", "doctor" })
         {
             Assert.Matches($@"(?m)^\s+{command}\s", output);
         }
@@ -70,6 +70,51 @@ public class CommandLineTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    // The install here cannot start a service, which is when the command is wanted.
+    [Fact]
+    public async Task Doctor_says_what_keeps_a_service_from_starting_and_repairs_only_at_a_terminal()
+    {
+        var root = Directory.CreateTempSubdirectory("enkidu-doctor-").FullName;
+        try
+        {
+            var config = Path.Combine(root, "home", "config.yaml");
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            File.WriteAllText(config, "prot: 1\n");
+
+            var looked = await RunInAsync(root, "doctor");
+            var fixing = await RunInAsync(root, "doctor", "--fix");
+
+            Assert.Equal(1, looked.ExitCode);
+            Assert.Contains("Broken: config.yaml", looked.Output);
+            Assert.Contains("there is no setting `prot`", looked.Output);
+            Assert.Equal(1, fixing.ExitCode);
+            Assert.Contains("at a terminal", fixing.Errors);
+            Assert.Equal("prot: 1\n", File.ReadAllText(config));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // Everything the program looks at is under the folder, and its input is not a terminal.
+    private static async Task<(int ExitCode, string Output, string Errors)> RunInAsync(string root, params string[] arguments)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var start = EnkiduExecutable.StartInfo(arguments);
+        start.RedirectStandardInput = true;
+        start.Environment["ENKIDU_HOME"] = Path.Combine(root, "home");
+        start.Environment["ENKIDU_CONFIG_DIR"] = Path.Combine(root, "config");
+        start.Environment["XDG_CONFIG_HOME"] = root;
+        start.Environment.Remove("ENKIDU_REMOTE");
+        using var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var errors = process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken);
+        return (process.ExitCode, await output, await errors);
     }
 
     // None of these get as far as a service or a home folder.

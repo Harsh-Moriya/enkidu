@@ -62,16 +62,16 @@ public static class AgentLibrary
     /// Reads the agents afresh, so that an edit applies to the next message: every agent, the lead agent first, then
     /// those that work everywhere and then each space's.
     /// </summary>
-    public static AgentScan ScanAll(EnkiduPaths paths)
+    public static AgentScan ScanAll(EnkiduPaths paths, bool writeIds = true)
     {
         lock (Scanning)
         {
             var found = new List<AgentDefinition>();
             var problems = new List<AgentProblem>();
-            ReadFolder(paths, space: null, found, problems);
-            foreach (var space in SpaceLibrary.Scan(paths).Spaces)
+            ReadFolder(paths, space: null, writeIds, found, problems);
+            foreach (var space in SpaceLibrary.Scan(paths, writeIds).Spaces)
             {
-                ReadFolder(paths, space.Name, found, problems);
+                ReadFolder(paths, space.Name, writeIds, found, problems);
             }
 
             found = FrontMatter.WithUniqueIds(
@@ -124,7 +124,7 @@ public static class AgentLibrary
 
         """;
 
-    private static void ReadFolder(EnkiduPaths paths, string? space, List<AgentDefinition> found, List<AgentProblem> problems)
+    private static void ReadFolder(EnkiduPaths paths, string? space, bool writeIds, List<AgentDefinition> found, List<AgentProblem> problems)
     {
         var directory = paths.AgentsDirectoryOf(space);
         if (!Directory.Exists(directory))
@@ -137,12 +137,12 @@ public static class AgentLibrary
             var file = Path.Combine(folder, FileName);
             if (File.Exists(file))
             {
-                Read(space, Path.GetFileName(folder), file, found, problems);
+                Read(space, Path.GetFileName(folder), file, writeIds, found, problems);
             }
         }
     }
 
-    private static void Read(string? space, string name, string file, List<AgentDefinition> found, List<AgentProblem> problems)
+    private static void Read(string? space, string name, string file, bool writeIds, List<AgentDefinition> found, List<AgentProblem> problems)
     {
         var folder = space is null ? name : $"{space}:{name}";
         try
@@ -155,7 +155,7 @@ public static class AgentLibrary
                 return;
             }
 
-            if (addId)
+            if (addId && writeIds)
             {
                 File.WriteAllText(file, FrontMatter.WithId(text, agent.Id));
             }

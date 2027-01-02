@@ -46,7 +46,7 @@ public static class SpaceLibrary
     private static readonly Lock Scanning = new();
 
     /// <summary>Reads the spaces afresh, so that an edit applies to the next message. A folder without a <c>SPACE.md</c> is not a space.</summary>
-    public static SpaceScan Scan(EnkiduPaths paths)
+    public static SpaceScan Scan(EnkiduPaths paths, bool writeIds = true)
     {
         lock (Scanning)
         {
@@ -59,7 +59,7 @@ public static class SpaceLibrary
                     var file = Path.Combine(folder, FileName);
                     if (File.Exists(file))
                     {
-                        Read(Path.GetFileName(folder), file, found, problems);
+                        Read(Path.GetFileName(folder), file, writeIds, found, problems);
                     }
                 }
             }
@@ -77,7 +77,7 @@ public static class SpaceLibrary
     /// <summary>Why a file with this text would be left out; null when it would be read.</summary>
     internal static string? Problem(string name, string text) => Load(name, text, out _).Problem;
 
-    private static void Read(string name, string file, List<SpaceDefinition> found, List<SpaceProblem> problems)
+    private static void Read(string name, string file, bool writeIds, List<SpaceDefinition> found, List<SpaceProblem> problems)
     {
         try
         {
@@ -89,7 +89,7 @@ public static class SpaceLibrary
                 return;
             }
 
-            if (addId)
+            if (addId && writeIds)
             {
                 File.WriteAllText(file, FrontMatter.WithId(text, space.Id));
             }

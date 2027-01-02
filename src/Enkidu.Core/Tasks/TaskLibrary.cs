@@ -85,16 +85,16 @@ public static class TaskLibrary
     private static readonly Lock Scanning = new();
 
     /// <summary>Reads the tasks afresh, so that an edit applies at once: those that work everywhere, then each space's.</summary>
-    public static TaskScan ScanAll(EnkiduPaths paths)
+    public static TaskScan ScanAll(EnkiduPaths paths, bool writeIds = true)
     {
         lock (Scanning)
         {
             var found = new List<TaskDefinition>();
             var problems = new List<TaskProblem>();
-            ReadFolder(paths, space: null, found, problems);
-            foreach (var space in SpaceLibrary.Scan(paths).Spaces)
+            ReadFolder(paths, space: null, writeIds, found, problems);
+            foreach (var space in SpaceLibrary.Scan(paths, writeIds).Spaces)
             {
-                ReadFolder(paths, space.Name, found, problems);
+                ReadFolder(paths, space.Name, writeIds, found, problems);
             }
 
             found = FrontMatter.WithUniqueIds(
@@ -121,7 +121,7 @@ public static class TaskLibrary
     /// <summary>The task a file with this text holds, or why the file would be left out.</summary>
     internal static (TaskDefinition? Task, string? Problem) Parse(string? space, string name, string text) => Load(space, name, text, out _);
 
-    private static void ReadFolder(EnkiduPaths paths, string? space, List<TaskDefinition> found, List<TaskProblem> problems)
+    private static void ReadFolder(EnkiduPaths paths, string? space, bool writeIds, List<TaskDefinition> found, List<TaskProblem> problems)
     {
         var directory = paths.TasksDirectoryOf(space);
         if (!Directory.Exists(directory))
@@ -131,11 +131,11 @@ public static class TaskLibrary
 
         foreach (var file in Directory.EnumerateFiles(directory, $"*{Extension}").Order(StringComparer.Ordinal))
         {
-            Read(space, Path.GetFileNameWithoutExtension(file), file, found, problems);
+            Read(space, Path.GetFileNameWithoutExtension(file), file, writeIds, found, problems);
         }
     }
 
-    private static void Read(string? space, string name, string file, List<TaskDefinition> found, List<TaskProblem> problems)
+    private static void Read(string? space, string name, string file, bool writeIds, List<TaskDefinition> found, List<TaskProblem> problems)
     {
         var shown = space is null ? name : $"{space}:{name}";
         try
@@ -148,7 +148,7 @@ public static class TaskLibrary
                 return;
             }
 
-            if (addId)
+            if (addId && writeIds)
             {
                 File.WriteAllText(file, FrontMatter.WithId(text, task.Id));
             }

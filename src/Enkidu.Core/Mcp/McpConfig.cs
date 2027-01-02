@@ -98,7 +98,7 @@ public static partial class McpConfig
     }
 
     /// <summary>Every server there is, those of each space as well, for listing them.</summary>
-    public static McpScan ScanAll(EnkiduPaths paths)
+    public static McpScan ScanAll(EnkiduPaths paths, bool ofAccounts = true)
     {
         var servers = new List<McpServerDefinition>();
         var problems = new List<McpProblem>();
@@ -109,7 +109,11 @@ public static partial class McpConfig
             servers.AddRange(found.Values);
         }
 
-        servers.AddRange(OfAccounts(paths).Where(own => !servers.Any(server => server.Space is null && server.Name == own.Name)));
+        if (ofAccounts)
+        {
+            servers.AddRange(OfAccounts(paths).Where(own => !servers.Any(server => server.Space is null && server.Name == own.Name)));
+        }
+
         return new McpScan(servers, problems);
     }
 

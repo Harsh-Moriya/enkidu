@@ -1,4 +1,5 @@
 using Enkidu.Core.Diagnosis;
+using Enkidu.Core.Storage;
 
 namespace Enkidu.Core.Tests;
 
@@ -77,17 +78,120 @@ public sealed class DoctorTests : IDisposable
         Assert.DoesNotContain(Secret, finding.ToString());
     }
 
-    [Fact]
-    public void A_secrets_file_that_cannot_be_opened_is_broken()
+    [Theory]
+    [InlineData("secrets.env")]
+    [InlineData("vault.yaml")]
+    [InlineData("accounts.json")]
+    public void A_file_of_secrets_that_cannot_be_opened_is_broken(string name)
     {
         Directory.CreateDirectory(_home.Paths.ConfigDirectory);
-        File.WriteAllText(_home.Paths.SecretsFile, $"OPENROUTER_API_KEY={Secret}\n");
-        using var held = new FileStream(_home.Paths.SecretsFile, FileMode.Open, FileAccess.Read, FileShare.None);
+        var file = Path.Combine(_home.Paths.ConfigDirectory, name);
+        File.WriteAllText(file, "");
+        using var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
 
         var finding = Assert.Single(Doctor.Examine(_home.Paths));
 
         Assert.Equal(FindingLevel.Broken, finding.Level);
-        Assert.Equal(_home.Paths.SecretsFile, finding.Place);
+        Assert.Equal(file, finding.Place);
+    }
+
+    [Theory]
+    [InlineData("skills/tidy/SKILL.md", "skills/tidy")]
+    [InlineData("agents/writer/AGENT.md", "agents/writer")]
+    [InlineData("spaces/home/SPACE.md", "spaces/home")]
+    [InlineData("tasks/daily.md", "tasks/daily.md")]
+    [InlineData("tools/mine/TOOL.md", "tools/mine")]
+    [InlineData("knowledge/notes.md", "knowledge/notes")]
+    [InlineData("spaces/work/skills/tidy/SKILL.md", "spaces/work/skills/tidy")]
+    [InlineData("spaces/work/agents/writer/AGENT.md", "spaces/work/agents/writer")]
+    [InlineData("spaces/work/tasks/daily.md", "spaces/work/tasks/daily.md")]
+    [InlineData("spaces/work/knowledge/notes.md", "spaces/work/knowledge/notes")]
+    [InlineData("spaces/work/tools/mine/TOOL.md", "spaces/work/tools/mine")]
+    public void A_file_of_the_users_that_is_left_out_is_broken(string file, string place)
+    {
+        Write("spaces/work/SPACE.md", "---\nname: work\ndescription: Work.\n---\n");
+        Write(file, "no front matter\n");
+
+        var finding = Assert.Single(Examine());
+
+        Assert.Equal(FindingLevel.Broken, finding.Level);
+        Assert.Equal(place, finding.Place);
+        Assert.Contains("---", finding.Problem);
+    }
+
+    [Theory]
+    [InlineData("mcp.yaml")]
+    [InlineData("spaces/work/mcp.yaml")]
+    public void A_server_that_cannot_be_used_is_broken(string file)
+    {
+        Write(file, "servers:\n  search: {}\n");
+
+        var finding = Assert.Single(Examine());
+
+        Assert.Equal(FindingLevel.Broken, finding.Level);
+        Assert.Equal($"{file}: search", finding.Place);
+    }
+
+    [Fact]
+    public void A_database_in_order_is_not_reported()
+    {
+        Migrated().Dispose();
+
+        Assert.Empty(Examine());
+    }
+
+    [Fact]
+    public void A_database_that_is_damaged_is_broken_and_left_as_it_is()
+    {
+        Migrated().Dispose();
+        using (var file = new FileStream(_home.Paths.DatabaseFile, FileMode.Open))
+        {
+            file.Position = 4096;
+            file.Write(Enumerable.Repeat((byte)0xFF, 8192).ToArray());
+        }
+
+        var before = File.ReadAllBytes(_home.Paths.DatabaseFile);
+
+        var finding = Assert.Single(Doctor.Examine(_home.Paths));
+
+        Assert.Equal(FindingLevel.Broken, finding.Level);
+        Assert.Equal("state/enkidu.db", finding.Place);
+        Assert.Contains("enkidu restore", finding.Remedy);
+        Assert.Equal(before, File.ReadAllBytes(_home.Paths.DatabaseFile));
+    }
+
+    [Fact]
+    public void A_database_from_a_newer_version_is_broken()
+    {
+        using (var database = Migrated())
+        using (var connection = database.Open())
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = $"PRAGMA user_version = {Database.SchemaVersion + 1}";
+            command.ExecuteNonQuery();
+        }
+
+        var finding = Assert.Single(Doctor.Examine(_home.Paths));
+
+        Assert.Equal("state/enkidu.db", finding.Place);
+        Assert.Contains("newer", finding.Problem);
+    }
+
+    [Fact]
+    public void Files_without_an_id_are_not_given_one_by_looking()
+    {
+        Write("spaces/work/SPACE.md", "---\nname: work\ndescription: Work.\n---\n");
+        Write("spaces/work/agents/writer/AGENT.md", "---\nname: writer\ndescription: Writes.\n---\n");
+        Write("spaces/work/tasks/daily.md", "---\nname: daily\ntitle: Daily\n---\nDo it.\n");
+
+        Assert.Empty(Examine());
+    }
+
+    private Database Migrated()
+    {
+        var database = new Database(_home.Paths.DatabaseFile);
+        database.Migrate();
+        return database;
     }
 
     private void Write(string file, string content)
@@ -111,6 +215,7 @@ public sealed class DoctorTests : IDisposable
         .. new[] { _home.Paths.Home, _home.Paths.ConfigDirectory }
             .Where(Directory.Exists)
             .SelectMany(root => Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories))
+            .Where(path => !path.EndsWith("-wal", StringComparison.Ordinal) && !path.EndsWith("-shm", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .Select(path => File.Exists(path) ? $"{path}:{Convert.ToHexString(File.ReadAllBytes(path))}" : path),
     ];

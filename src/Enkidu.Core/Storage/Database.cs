@@ -29,6 +29,25 @@ public sealed class Database(string file) : IDisposable
     /// <summary>The newest schema version this enkidu knows.</summary>
     public static int SchemaVersion => ReadMigrations().Length;
 
+    /// <summary>What a database file says of itself, read without changing what it holds.</summary>
+    /// <returns>Its schema version, and why it cannot be read or what is wrong in it; null when nothing is.</returns>
+    public static (int Version, string? Damage) Inspect(string file)
+    {
+        try
+        {
+            using var connection = new SqliteConnection(
+                new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            connection.Open();
+            var version = connection.ExecuteScalar<int>("PRAGMA user_version");
+            var said = connection.Query<string>("PRAGMA quick_check(1)").First();
+            return (version, said == "ok" ? null : said.ReplaceLineEndings(" "));
+        }
+        catch (SqliteException exception)
+        {
+            return (0, exception.Message);
+        }
+    }
+
     /// <summary>Brings the schema up to date, applying all pending migrations or none.</summary>
     /// <exception cref="InvalidDataException">A newer version of Enkidu wrote the database.</exception>
     public void Migrate()

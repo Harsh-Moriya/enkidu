@@ -1,4 +1,5 @@
 using System.Net;
+using Enkidu.Cli;
 using Enkidu.Contracts;
 using Enkidu.Core;
 using Enkidu.Core.Accounts;
@@ -132,7 +133,9 @@ public sealed class EnkiduService : IAsyncDisposable
             var time = new ZonedTime(config.TimeZone);
             var secrets = new Secrets(paths, environment);
             var token = secrets.GetOrCreateApiToken();
-            var sandbox = Sandbox.Detect(config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory], paths.IsInFiles);
+            var sandbox = Sandbox.Detect(
+                config.Sandbox ?? new SandboxSettings(), [paths.Home, paths.ConfigDirectory], paths.IsInFiles,
+                InstalledFiles.Of(Environment.ProcessPath!, environment));
             LogSandbox(logger, sandbox);
             database.Migrate();
             var files = new FileCatalog(

@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.RegularExpressions;
 
@@ -64,8 +63,8 @@ public static partial class ExtensionLibrary
                 ? Refused("It has no extension in it.", version)
                 : new(name, folder, version, null, () => (IEnkiduExtension)Activator.CreateInstance(type)!);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BadImageFormatException
-            or TypeLoadException or ReflectionTypeLoadException)
+        // A library Enkidu does not know, and nothing about it may stop the service from starting.
+        catch (Exception exception)
         {
             return Refused($"It could not be loaded: {exception.Message}", version);
         }

@@ -131,8 +131,6 @@ public sealed class EnkiduService : IAsyncDisposable
             // What a service that died left behind must not be taken for this one.
             ServiceRecord.Delete(paths);
             HomeBootstrap.Run(paths);
-            // Made so that there is a folder to keep confined chats out of before anything is in it.
-            Directory.CreateDirectory(paths.ExtensionsDirectory);
             var config = EnkiduConfig.Load(paths);
             // What reads now is what a repair would put back.
             LastGood.Keep(paths);

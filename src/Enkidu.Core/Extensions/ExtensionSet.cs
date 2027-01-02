@@ -43,8 +43,21 @@ public sealed class ExtensionSet
             extension.Found.Name,
             extension.Found.Version,
             extension.Problem,
-            [.. (extension.Host?.Lines ?? []).Select(line => (line.Label, Value: line.Value()))
+            [.. (extension.Host?.Lines ?? []).Select(line => (line.Label, Value: Read(line.Value)))
                 .Where(line => line.Value is not null)
                 .Select(line => new ExtensionLine(line.Label, line.Value!))])),
     ];
+
+    private static string? Read(Func<string?> line)
+    {
+        try
+        {
+            return line();
+        }
+        // The extension's own code, which the service reads as it starts: it is not trusted to return.
+        catch (Exception exception)
+        {
+            return $"Could not be read: {exception.Message}";
+        }
+    }
 }

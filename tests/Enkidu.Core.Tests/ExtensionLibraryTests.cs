@@ -72,6 +72,17 @@ public sealed class ExtensionLibraryTests : IDisposable
     }
 
     [Fact]
+    public void A_line_that_cannot_be_read_says_so_and_the_rest_are_listed()
+    {
+        File.WriteAllText(Path.Combine(InstalledExtension.Put(_store.Paths, "greeter"), "badline"), "");
+
+        var listed = Assert.Single(Load());
+
+        Assert.Null(listed.Problem);
+        Assert.Equal([new ExtensionLine("Greeting", "hello"), new ExtensionLine("Broken", "Could not be read: No answer.")], listed.Lines);
+    }
+
+    [Fact]
     public void The_folder_can_be_deleted_once_loaded()
     {
         var folder = InstalledExtension.Put(_store.Paths, "greeter");

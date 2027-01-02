@@ -18,6 +18,20 @@ public sealed class HomeBootstrapTests : IDisposable
     }
 
     [Fact]
+    public void The_config_folder_and_the_extensions_folder_are_made_for_the_owner_only()
+    {
+        HomeBootstrap.Run(_home.Paths);
+
+        Assert.True(Directory.Exists(_home.Paths.ExtensionsDirectory));
+        if (!OperatingSystem.IsWindows())
+        {
+            const UnixFileMode owner = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Assert.Equal(owner, File.GetUnixFileMode(_home.Paths.ConfigDirectory));
+            Assert.Equal(owner, File.GetUnixFileMode(_home.Paths.ExtensionsDirectory));
+        }
+    }
+
+    [Fact]
     public void The_lead_agents_file_is_written_once_with_an_id_the_scan_agrees_with_and_never_rewritten()
     {
         HomeBootstrap.Run(_home.Paths);

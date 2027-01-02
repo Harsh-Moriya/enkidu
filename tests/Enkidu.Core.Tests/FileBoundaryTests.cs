@@ -268,6 +268,42 @@ public sealed class FileBoundaryTests : IDisposable
         Assert.EndsWith(", outside the working folder", question.Summary);
     }
 
+    [Fact]
+    public async Task An_installed_file_is_read_but_not_changed_where_programs_are_confined()
+    {
+        var program = Path.Combine(Sandbox.Real(_folder), "enkidu");
+        File.WriteAllText(program, "private");
+        var sandbox = Sandbox.ForTests(
+            new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], [], installed: [program]);
+        var paths = new List<string> { program };
+        if (!OperatingSystem.IsWindows())
+        {
+            var link = Path.Combine(_folder, "link");
+            File.CreateSymbolicLink(link, program);
+            paths.Add(link);
+        }
+
+        var read = await RunAsync(sandbox, "read_file", Arguments("read_file", program), SandboxMode.Auto);
+
+        Assert.Equal(new ToolResult("private", Failed: false), read);
+        foreach (var path in paths)
+        {
+            foreach (var tool in new[] { "write_file", "edit_file" })
+            {
+                var changed = await RunAsync(sandbox, tool, Arguments(tool, path), SandboxMode.Auto);
+
+                Assert.True(changed.Failed);
+                Assert.Contains("Enkidu's own program or service file", changed.Output);
+            }
+        }
+
+        Assert.Equal("private", File.ReadAllText(program));
+        Assert.Single(_asked);
+        // Where the chat is not confined, it is a file like any other in the working folder.
+        var unconfined = await RunAsync(sandbox, "write_file", Arguments("write_file", program), SandboxMode.Off);
+        Assert.False(unconfined.Failed, unconfined.Output);
+    }
+
     private static object Arguments(string tool, string path) => tool switch
     {
         "read_file" => new { path },

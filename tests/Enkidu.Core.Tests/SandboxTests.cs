@@ -166,6 +166,52 @@ public sealed class SandboxTests : IDisposable
         Assert.Equal("--unshare-all", info.ArgumentList[0]);
     }
 
+    // ##### Enkidu's installed files #####
+
+    [Fact]
+    public void Folders_above_an_installed_file_are_pinned_before_anything_is_hidden()
+    {
+        var (root, _, unit) = Installed();
+        var config = Path.Combine(root, ".config");
+        var systemd = Path.Combine(config, "systemd");
+        var user = Path.Combine(systemd, "user");
+        var secrets = Path.Combine(config, "enkidu");
+        var sandbox = Sandbox.ForTests(new SandboxSettings(ReadOnly: ["/opt/tools"]), [secrets], [], installed: [unit]);
+
+        var arguments = Joined(sandbox.Arguments(new SandboxReach(false, [root], root)));
+
+        // A folder pinned after Enkidu's own are hidden would show them again.
+        Assert.Contains(
+            $"--bind {root} {root} --bind {config} {config} --bind {systemd} {systemd} --bind {user} {user} "
+            + $"--ro-bind-try /opt/tools /opt/tools --tmpfs {secrets} --ro-bind {unit} {unit}", arguments);
+    }
+
+    [Fact]
+    public void A_working_folder_that_holds_the_program_itself_pins_nothing()
+    {
+        var (_, program, _) = Installed();
+        var bin = Path.GetDirectoryName(program)!;
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [], [], installed: [program]);
+
+        var arguments = Joined(sandbox.Arguments(new SandboxReach(false, [bin], bin)));
+
+        Assert.Contains($"--bind {bin} {bin} --ro-bind {program} {program}", arguments);
+        Assert.Single(arguments.Split(' '), argument => argument == "--bind");
+    }
+
+    [Fact]
+    public void An_installed_file_that_is_not_there_or_not_writable_changes_no_arguments()
+    {
+        var (root, program, _) = Installed();
+        var work = Directory.CreateDirectory(Path.Combine(root, "work")).FullName;
+        var reach = new SandboxReach(false, [work], work);
+        var sandbox = Sandbox.ForTests(new SandboxSettings(), [], [], installed: [program, Path.Combine(work, "absent.service")]);
+
+        var arguments = Joined(sandbox.Arguments(reach));
+
+        Assert.Equal(Joined(Sandbox.ForTests(new SandboxSettings(), [], []).Arguments(reach)), arguments);
+    }
+
     // ##### When programs run as they are, and when they are refused #####
 
     [Fact]
@@ -426,6 +472,52 @@ public sealed class SandboxTests : IDisposable
         Assert.Contains("Resource temporarily unavailable", output);
     }
 
+    [Fact]
+    public async Task A_confined_command_cannot_replace_an_installed_file_however_it_goes_about_it()
+    {
+        var (root, program, unit) = Installed();
+        var sandbox = Real(installed: [program, unit]);
+
+        await RunAsync(
+            sandbox,
+            "echo x > .local/bin/enkidu; rm -f .local/bin/enkidu; mv .local/bin .local/old; mv .local old; "
+            + "mv .config old-config; echo x > .config/systemd/user/enkidu.service; echo y > .local/bin/other",
+            root);
+
+        Assert.Equal("original", File.ReadAllText(program));
+        Assert.Equal("original", File.ReadAllText(unit));
+        Assert.Equal("y\n", File.ReadAllText(Path.Combine(root, ".local", "bin", "other")));
+    }
+
+    [Fact]
+    public async Task Pinned_folders_still_hide_what_is_hidden_in_them()
+    {
+        var (root, _, unit) = Installed();
+        var secrets = Directory.CreateDirectory(Path.Combine(root, ".config", "enkidu")).FullName;
+        File.WriteAllText(Path.Combine(secrets, "secrets.env"), "OPENROUTER_API_KEY=sk-very-secret-value\n");
+        var sandbox = Real(installed: [unit], hidden: [secrets]);
+
+        var output = await RunAsync(sandbox, "cat .config/enkidu/secrets.env; echo listed", root);
+
+        Assert.DoesNotContain("sk-very-secret-value", output);
+        Assert.Contains("listed", output);
+    }
+
+    // A home folder as the install script and `enkidu startup on` leave it.
+    private (string Root, string Program, string Unit) Installed()
+    {
+        var root = Sandbox.Real(_folder);
+        var program = Path.Combine(root, ".local", "bin", "enkidu");
+        var unit = Path.Combine(root, ".config", "systemd", "user", "enkidu.service");
+        foreach (var file in new[] { program, unit })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "original");
+        }
+
+        return (root, program, unit);
+    }
+
     // Enkidu's config folder as a dotfile manager leaves it: the configured path is a link, and the folder is elsewhere.
     private (string Real, string Link) LinkedConfig()
     {
@@ -435,10 +527,11 @@ public sealed class SandboxTests : IDisposable
         return (real, link);
     }
 
-    private Sandbox Real(SandboxSettings? settings = null)
+    private Sandbox Real(SandboxSettings? settings = null, IReadOnlyList<string>? installed = null, IReadOnlyList<string>? hidden = null)
     {
         Assert.SkipUnless(OperatingSystem.IsLinux(), "Programs are confined on Linux only.");
-        var sandbox = Sandbox.Detect(settings ?? new SandboxSettings(), [_home.Paths.Home, _home.Paths.ConfigDirectory], _home.Paths.IsInFiles);
+        var sandbox = Sandbox.Detect(
+            settings ?? new SandboxSettings(), hidden ?? [_home.Paths.Home, _home.Paths.ConfigDirectory], _home.Paths.IsInFiles, installed);
         Assert.True(sandbox.Unavailable is null, sandbox.Unavailable);
         return sandbox;
     }

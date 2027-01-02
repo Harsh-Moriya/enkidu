@@ -79,6 +79,10 @@ public static class HomeBootstrap
     public static void Run(EnkiduPaths paths)
     {
         OwnerOnlyDirectory.Create(paths.StateDirectory);
+        // The extensions folder is made before anything is in it, so that confined chats can be kept out of it. The config
+        // folder is named first, as it holds the secrets and must not be made open to others on the way to the other.
+        OwnerOnlyDirectory.Create(paths.ConfigDirectory);
+        OwnerOnlyDirectory.Create(paths.ExtensionsDirectory);
         foreach (var (file, content) in Defaults(paths))
         {
             Create(file, content);

@@ -47,7 +47,7 @@ public sealed class HomeBackupTests : IDisposable
         Assert.Contains("agents/", names);
         Assert.All(
             names,
-            name => Assert.DoesNotMatch(@"^state/(logs|claude|service\.|enkidu\.db-|backup-tmp-)", name));
+            name => Assert.DoesNotMatch(@"^state/(logs|claude|extensions|service\.|enkidu\.db-|backup-tmp-)", name));
         Assert.Equal(archive.Entries.Count(entry => !entry.FullName.EndsWith('/')) - 1, written);
         Assert.DoesNotContain(archive.Entries.Where(entry => !entry.FullName.EndsWith('/')), entry => ReadText(entry).Contains("hunter2", StringComparison.Ordinal));
         using var manifest = JsonDocument.Parse(ReadText(archive.GetEntry(HomeBackup.ManifestName)!));
@@ -276,6 +276,7 @@ public sealed class HomeBackupTests : IDisposable
         Put("state/attachments/chat/a.png", "png");
         Put("state/logs/service.log", "line");
         Put("state/claude/credentials.json", "{}");
+        Put("state/extensions/greeter/credentials.json", "{}");
         Put("state/service.json", "{}");
         // What another backup that is being made at this moment has put there.
         Put("state/backup-tmp-other/enkidu.db", "half a copy");

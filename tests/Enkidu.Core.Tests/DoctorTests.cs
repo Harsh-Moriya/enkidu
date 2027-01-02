@@ -17,6 +17,30 @@ public sealed class DoctorTests : IDisposable
     [Fact]
     public void A_new_home_has_nothing_wrong_with_it() => Assert.Empty(Examine());
 
+    [Fact]
+    public void An_extension_that_cannot_be_loaded_is_broken()
+    {
+        var folder = Path.Combine(_home.Paths.ExtensionsDirectory, "greeter");
+        Directory.CreateDirectory(folder);
+
+        var finding = Assert.Single(Examine());
+
+        Assert.Equal(FindingLevel.Broken, finding.Level);
+        Assert.Equal(folder, finding.Place);
+        Assert.Equal("There is no greeter.dll in the folder.", finding.Problem);
+        Assert.Equal("Put one built for this Enkidu in the folder, or remove the folder.", finding.Remedy);
+        Assert.Null(finding.Repair);
+    }
+
+    [Fact]
+    public void A_good_extension_is_not_reported_and_is_not_started()
+    {
+        // It would throw if it were asked to register.
+        File.WriteAllText(Path.Combine(InstalledExtension.Put(_home.Paths, "greeter"), "fail"), "");
+
+        Assert.Empty(Examine());
+    }
+
     [Theory]
     [InlineData("service:\n  prot: 1\n", "there is no setting `prot`")]
     [InlineData("service:\n  port: 70000\n", "must be between 1 and 65535")]

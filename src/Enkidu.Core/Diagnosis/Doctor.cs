@@ -1,6 +1,7 @@
 using Enkidu.Core.Accounts;
 using Enkidu.Core.Agents;
 using Enkidu.Core.CustomTools;
+using Enkidu.Core.Extensions;
 using Enkidu.Core.Knowledge;
 using Enkidu.Core.Mcp;
 using Enkidu.Core.Skills;
@@ -70,6 +71,7 @@ public static class Doctor
         CheckDatabase(findings, paths);
         findings.AddRange(LeftOut(paths).Select(left =>
             new Finding(FindingLevel.Broken, left.Place, left.Reason, "Fix the file. Until then it is left out.")));
+        CheckExtensions(findings, paths);
         CheckDefaults(findings, paths);
         CheckFolders(findings, paths);
         CheckSandbox(findings, paths, sandbox);
@@ -99,6 +101,11 @@ public static class Doctor
                 $"Update Enkidu. {Restore}"));
         }
     }
+
+    // Read and not started, as what an extension does when it starts needs a running service.
+    private static void CheckExtensions(List<Finding> findings, EnkiduPaths paths) =>
+        findings.AddRange(ExtensionLibrary.Find(paths).Where(found => found.Problem is not null).Select(found => new Finding(
+            FindingLevel.Broken, found.Folder, found.Problem!, "Put one built for this Enkidu in the folder, or remove the folder.")));
 
     private static void CheckDefaults(List<Finding> findings, EnkiduPaths paths) =>
         findings.AddRange(HomeBootstrap.Missing(paths).Select(file => new Finding(

@@ -488,7 +488,7 @@ To turn it off, set `ask_user` to `deny` in a [policy](#approvals), or to **Neve
 On Linux, Enkidu runs each `shell` command inside [bubblewrap](https://github.com/containers/bubblewrap) when it is installed (`sudo apt install bubblewrap` on Debian and Ubuntu; Ubuntu 24.04 and later need [one more step](#ubuntu-2404-and-later)). A confined command:
 
 - can change files only in the chat's working folder, at the same path as outside;
-- cannot change Enkidu's own program or its `enkidu.service` file, even when the working folder contains them. The folders above them then cannot be moved or renamed, and a program that renames a file into or out of one of them gets an error (`mv` copies instead);
+- cannot change Enkidu's own program, its `enkidu.service` file or its [extensions](#extensions) folder, even when the working folder contains them. The folders above them then cannot be moved or renamed, and a program that renames a file into or out of one of them gets an error (`mv` copies instead);
 - sees the system's own folders (`/usr`, `/etc`, `/opt` and the `/bin` and `/lib` folders) read-only, and none of your other files: not your home folder, not Enkidu's home folder and not `secrets.env`, even when the working folder contains them. The one exception is a [files folder](#where-agents-keep-what-they-make) used as the working folder, which the command sees and changes like any other and which shows nothing else of the home folder;
 - starts with an empty `HOME` and `/tmp`, which are lost when it ends;
 - has no network unless a setting allows it, and "the network" then includes this computer's own loopback and its abstract Unix sockets, so a confined command that may reach the network can also reach whatever listens on `127.0.0.1`, such as Enkidu's own service, which still needs its API token, and a desktop's X server where it listens on an abstract socket;
@@ -542,7 +542,7 @@ Home folder: /home/sam/.enkidu
 Sandbox: auto, on, without network unless a space says otherwise, at most 2048 MB and 512 processes a run.
 ```
 
-The file tools keep to the same boundary where the chat is confined, and under `required` even where the sandbox cannot run: `read_file` reads only the working folder, the skills, the kept copies of long tool output and the `read_only` folders, and `write_file` and `edit_file` change only the working folder. A path outside, a link that leads outside, and anything in Enkidu's own folders, the working folder or not, is refused with a message and no question, and so is a change to Enkidu's own program or its `enkidu.service` file. A files folder is not one of Enkidu's own folders for this: a chat working in one reads and changes it, and reaches nothing else of the home folder. Under `off`, and under `auto` where there is no sandbox, they ask as described under [approvals](#approvals). `manage` and the API never write the sandbox settings: edit `config.yaml` and `SPACE.md` yourself.
+The file tools keep to the same boundary where the chat is confined, and under `required` even where the sandbox cannot run: `read_file` reads only the working folder, the skills, the kept copies of long tool output and the `read_only` folders, and `write_file` and `edit_file` change only the working folder. A path outside, a link that leads outside, and anything in Enkidu's own folders, the working folder or not, is refused with a message and no question, and so is a change to Enkidu's own program, its `enkidu.service` file or its [extensions](#extensions) folder. A files folder is not one of Enkidu's own folders for this: a chat working in one reads and changes it, and reaches nothing else of the home folder. Under `off`, and under `auto` where there is no sandbox, they ask as described under [approvals](#approvals). `manage` and the API never write the sandbox settings: edit `config.yaml` and `SPACE.md` yourself.
 
 ## Skills
 
@@ -725,6 +725,28 @@ enkidu mcp    List the servers and whether each is running, with the entries tha
 files  local, running, 16 tools. Reads and lists files in the notes folder
 github  remote, not started. Issues and pull requests on GitHub
 ```
+
+## Extensions
+
+An extension is a library that Enkidu loads when its service starts. Each is a folder in the `extensions` folder of the config directory (`~/.config/enkidu` on Linux, `%APPDATA%\enkidu` on Windows), holding one library named as the folder is:
+
+```
+extensions/greeter/greeter.dll
+```
+
+The folder's name is lowercase letters, digits and hyphens. To add an extension, put its folder there. To remove it, delete the folder. Either takes effect when the service next starts, so stop it with `enkidu stop`. `enkidu extensions` lists what was loaded, with what each says about itself, and why one was not:
+
+```
+broken   There is no broken.dll in the folder.
+greeter  1.6.0  loaded
+  Greeting: hello
+```
+
+**An extension is code that runs as part of the service, with everything the service can do: your files, your keys and your accounts. Add only one whose source you trust.** Chats that are [confined](#sandbox) cannot change the folder.
+
+An extension is built for one version of Enkidu, so after an update it has to be built again, and until then it is not loaded. The service starts without any extension that fails, and `enkidu doctor` reports it. A [backup](#backup-and-restore), and so `enkidu move`, holds neither the extensions nor their working files, which are under `state/extensions/`.
+
+To write one, reference `src/Enkidu.Core/Enkidu.Core.csproj` from a checkout of the version you run, make one public class that implements `IEnkiduExtension`, and build it with `dotnet build -c Release`. `Register` is given an `ExtensionHost`: the extension's folders, its `settings.yaml` there, and the parts of the service it may use.
 
 ## Google account
 
@@ -1867,7 +1889,7 @@ enkidu doctor --fix   Repair what can be repaired, asking before each change
 
 Neither needs the service. Both look at the computer they run on, so `--remote` is refused: for a server, log in and run it there.
 
-As **broken** it reports a config or policy file that cannot be used; a `secrets.env`, `vault.yaml` or `accounts.json` that cannot be read, by line number and never by content; a skill, agent, space, task, [custom tool](#custom-tools), document or MCP server that is left out; a database that is damaged or was written by a newer version; and a sandbox that is required and cannot be had. As a **warning** it reports a default file that is gone, a working folder that is not there, `shell`, `write_file` or `edit_file` set to `allow`, and on Linux an `enkidu.service` other than the one `enkidu startup on` writes. It exits with 1 when something is broken. A custom tool that takes the name of a built-in one is reported by a running service, not here.
+As **broken** it reports a config or policy file that cannot be used; a `secrets.env`, `vault.yaml` or `accounts.json` that cannot be read, by line number and never by content; a skill, agent, space, task, [custom tool](#custom-tools), document or MCP server that is left out; a database that is damaged or was written by a newer version; an [extension](#extensions) that cannot be loaded; and a sandbox that is required and cannot be had. As a **warning** it reports a default file that is gone, a working folder that is not there, `shell`, `write_file` or `edit_file` set to `allow`, and on Linux an `enkidu.service` other than the one `enkidu startup on` writes. It exits with 1 when something is broken. A custom tool that takes the name of a built-in one is reported by a running service, not here.
 
 `--fix` repairs these:
 
@@ -2155,6 +2177,8 @@ The message in `GET /v1/conversations/{id}` and in the `message.created` event t
 ```
 
 ### Provider keys in the API
+
+`GET /v1/extensions` lists the [extensions](#extensions): `folder`, where one goes, and `items`, each with `name`, `version` (the Enkidu version it was built for, or `null`), `problem` (why it is not loaded, or `null`) and `lines`, each a `label` and a `value`.
 
 `GET /v1/providers` lists the providers: `name`, `keyName` (what the key is called in `secrets.env` and in the environment; `null` for one that needs none), `keySource`, which is `file`, `environment` or `null` when no key is set, and `untried`, which is `true` for the providers that Enkidu has been tried against only through a stand-in. `PUT /v1/providers/{name}/key` with `{"key": "..."}` stores a key, replacing the one in `secrets.env`, and `DELETE` removes it; both answer with the provider as `GET` lists it. A key is never returned. A key that comes from the environment cannot be replaced or removed, which is a `409` with the code `key_from_environment`; a key that is not one (see [Provider keys](#provider-keys)), and a key for a provider that needs none, are a `400`; an unknown provider, and removing a key that is not stored, are a `404`.
 

@@ -56,6 +56,7 @@ namespace Enkidu.Contracts;
 [JsonSerializable(typeof(NamedModelList))]
 [JsonSerializable(typeof(SpeechText))]
 [JsonSerializable(typeof(ProviderList))]
+[JsonSerializable(typeof(ExtensionList))]
 [JsonSerializable(typeof(TelegramStatus))]
 [JsonSerializable(typeof(SetTelegramTokenRequest))]
 [JsonSerializable(typeof(TelegramNotifyStatus))]
